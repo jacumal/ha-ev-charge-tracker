@@ -195,10 +195,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
         self._reconcile_charging_state()
-        strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
-        if strategy == FINALIZE_MANUAL:
-            self.data["diagnostic"] = "Carga pendiente de confirmación manual"
-            return
         observations = self._charging_observations()
         if "on" in observations:
             self.data["diagnostic"] = (
@@ -700,8 +696,32 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         if session is None:
             return
+        strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
+        if strategy == FINALIZE_MANUAL:
+            self.data["diagnostic"] = "Carga pendiente de confirmación manual"
+            return
         observations = self._charging_observations()
-        if "on" in observations:
+        now = dt_util.utcnow()
+        odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
+        odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
+        current_odometer = self._read_odometer()
+        odometer_start = session.get("odometer_start_km")
+        odometer_advanced = bool(
+            current_odometer is not None and odometer_start is not None
+            and current_odometer > odometer_start
+            and _state_updated_at_or_after(
+                odometer_state, datetime.fromisoformat(session.get("started_at") or session.get("ended_at") or now.isoformat())
+            )
+        )
+        # An odometer increase is definitive evidence that the vehicle has moved,
+        # even if one charging-state source is stuck ON or unavailable.
+        if odometer_advanced and session.get("finalization_reason") is None:
+            if session.get("ended_at") is None:
+                self._stop_session()
+            session["finalization_reason"] = "odometer_advanced"
+            session["finalization_detected_at"] = now.isoformat()
+            session["odometer_end_km"] = current_odometer
+        if "on" in observations and not odometer_advanced:
             if session.get("ended_at") is not None:
                 session["ended_at"] = None
                 session["status"] = "charging"
@@ -709,7 +729,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session.pop("finalization_reason", None)
             return
 
-        now = dt_util.utcnow()
         soc = self._read_soc()
         target = self._read_target_soc()
         all_stopped = bool(observations) and all(value == "off" for value in observations)
@@ -721,16 +740,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._charge_completion_signal() and self._soc_is_fresh()
             and soc is not None and session.get("energy_valid")
         )
-        odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
-        odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
-        current_odometer = self._read_odometer()
-        odometer_start = session.get("odometer_start_km")
-        odometer_advanced = bool(
-            current_odometer is not None and odometer_start is not None
-            and current_odometer > odometer_start
-            and _state_updated_at_or_after(odometer_state, datetime.fromisoformat(session.get("started_at") or session["ended_at"]))
-        )
-
         reason = (
             "target_soc" if target_reached else
             "vehicle_complete" if vehicle_complete else
