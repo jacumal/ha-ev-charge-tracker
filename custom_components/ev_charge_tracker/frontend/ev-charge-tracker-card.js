@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.7.1";
+const CARD_VERSION = "0.7.2";
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
 const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
 class EVChargeTrackerCard extends HTMLElement {
@@ -134,7 +134,13 @@ class EVChargeTrackerCard extends HTMLElement {
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
     };
-    const charging = status === "charging";
+    const powerValue = this._number(e.power);
+    const powerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
+    const powerKw = powerValue === null ? null :
+      (powerUnit === "w" ? powerValue / 1000 : powerUnit === "kw" ? powerValue : null);
+    const hasPowerEntity = Boolean(e.power);
+    const charging = status === "charging" &&
+      (!hasPowerEntity || (powerKw !== null && powerKw > 0.05));
     const statusWarning = ["pending_finalization", "needs_attention", "not_configured", "unavailable"].includes(status);
     const energy = this._number(e.energy);
     const cost = this._number(e.cost);
@@ -211,8 +217,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const portYValue = vehicle.visual_port_y == null || vehicle.visual_port_y === "" ? defaultPortY : Number(vehicle.visual_port_y);
     const portX = Math.round((Number.isFinite(portXValue) ? Math.min(100, Math.max(0, portXValue)) : 67) * 2.6);
     const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 1.1);
-    // Route a physical cable from the wallbox to the vehicle charge port.
-    const cablePath = "M292 35 V65 C292 88 274 96 250 96 H" +
+    // A smooth, gravity-led cable route from the wallbox outlet to the
+    // vehicle-side plug. The endpoint remains anchored to the configured port.
+    const cablePath = "M292 51 V66 C292 89 274 96 250 96 H" +
       Math.max(112, portX + 18) + " C" + Math.max(96, portX + 5) + " 96 " +
       (portX + 5) + " " + (portY + 13) + " " + portX + " " + portY;
     const lastChargeCompleted = Boolean(
@@ -249,13 +256,31 @@ class EVChargeTrackerCard extends HTMLElement {
         : fallbackMarkup) +
       '<svg class="cable-overlay" viewBox="0 0 320 110" aria-hidden="true">' +
         (cableConnected || charging
-          ? '<g class="wallbox"><rect x="280" y="8" width="25" height="39" rx="7"/><rect x="288" y="15" width="9" height="17" rx="4"/><path d="M292 47 V35"/></g>' +
+          ? '<defs><linearGradient id="ctWallboxBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".48" stop-color="#334155"/><stop offset="1" stop-color="#1e293b"/></linearGradient><linearGradient id="ctCableSheath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#263445"/><stop offset="1" stop-color="#111827"/></linearGradient></defs>' +
+            '<g class="wallbox" transform="translate(278 4)">' +
+              '<path class="wallbox-shadow" d="M5 2 Q0 4 0 10 V39 Q0 47 8 48 H21 Q28 47 28 39 V9 Q28 2 21 1 Z"/>' +
+              '<rect class="wallbox-shell" x="0" y="0" width="28" height="47" rx="8"/>' +
+              '<rect class="wallbox-screen" x="5" y="6" width="18" height="13" rx="3"/>' +
+              '<path class="wallbox-screen-mark" d="M9 12 H13 L15 9 L18 14 H20"/>' +
+              '<circle class="wallbox-led" cx="14" cy="25" r="2.2"/>' +
+              '<path class="wallbox-bolt" d="M15 29 L11 36 H14 L13 41 L18 33 H15 Z"/>' +
+              '<circle class="wallbox-outlet" cx="14" cy="43" r="4.2"/>' +
+            '</g>' +
             '<path class="cable-shadow" d="' + cablePath + '"/>' +
             '<path class="cable-line" d="' + cablePath + '"/>' +
-            '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
-            '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-            '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-            '<g class="connector connector-plug" transform="translate(' + portX + ' ' + portY + ') rotate(90) translate(-7.5 -18)"><rect x="0" y="0" width="15" height="18" rx="4"/><path d="M5 0 V-5 M10 0 V-5"/></g>'
+            '<path class="cable-highlight" d="' + cablePath + '"/>' +
+            (charging
+              ? '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
+                '<circle class="energy-particle"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
+                '<circle class="energy-particle delay"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
+              : '') +
+            '<g class="connector connector-plug" transform="translate(' + portX + ' ' + portY + ') rotate(90) translate(-7.5 -18)">' +
+              '<path class="connector-strain" d="M7.5 18 V22"/>' +
+              '<rect class="connector-handle" x="1" y="2" width="13" height="18" rx="5"/>' +
+              '<rect class="connector-head" x="3" y="0" width="9" height="7" rx="2"/>' +
+              '<path class="connector-pin" d="M5 1 V-3 M10 1 V-3"/>' +
+              '<path class="connector-grip" d="M4 12 H11 M4 15 H11"/>' +
+            '</g>'
           : '') +
         '<circle class="charge-port" cx="' + portX + '" cy="' + portY + '" r="5"/>' +
       '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
@@ -334,22 +359,33 @@ class EVChargeTrackerCard extends HTMLElement {
         .vehicle-image { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
         .vehicle-image-credit{margin-top:3px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
         .vehicle-image-credit a{color:inherit;text-decoration:underline}
-        .cable-overlay { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-        .cable-shadow,.cable-line,.energy-line { fill:none; stroke-linecap:round; }
-        .cable-shadow { stroke:var(--primary-text-color); stroke-width:5; opacity:.16; }
-        .cable-line { stroke:var(--secondary-text-color); stroke-width:3; }
-        .energy-line { stroke:var(--success-color,#42a66b); stroke-width:3; stroke-dasharray:5 8; opacity:0; }
-        .wallbox rect:first-child { fill:var(--secondary-background-color); stroke:var(--secondary-text-color); stroke-width:1.5; }
-        .wallbox rect:nth-child(2) { fill:var(--success-color,#30a854); }
-        .wallbox path { stroke:var(--secondary-text-color); stroke-width:2; fill:none; }
-        .cable-shadow,.cable-line,.energy-line { transition:opacity .2s ease; }
-        .connector rect { fill:var(--secondary-text-color); stroke:var(--card-background-color); stroke-width:1.5; }
-        .connector path { stroke:var(--secondary-text-color); stroke-width:2; }
+        .cable-overlay { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+        .cable-shadow,.cable-line,.cable-highlight,.energy-line { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+        .cable-shadow { stroke:#0f172a; stroke-width:8; opacity:.24; }
+        .cable-line { stroke:url(#ctCableSheath); stroke-width:5; }
+        .cable-highlight { stroke:#cbd5e1; stroke-width:1.15; opacity:.62; }
+        .energy-line { stroke:var(--success-color,#42a66b); stroke-width:3.2; stroke-dasharray:5 9; opacity:0; }
+        .wallbox-shadow { fill:#0f172a; opacity:.22; }
+        .wallbox-shell { fill:url(#ctWallboxBody); stroke:#94a3b8; stroke-width:1.1; }
+        .wallbox-screen { fill:#0b1220; stroke:#94a3b8; stroke-opacity:.48; stroke-width:.7; }
+        .wallbox-screen-mark { fill:none; stroke:#93c5fd; stroke-width:1.15; stroke-linecap:round; stroke-linejoin:round; }
+        .wallbox-led { fill:#94a3b8; stroke:#e2e8f0; stroke-width:.65; }
+        .wallbox-bolt { fill:#cbd5e1; opacity:.9; }
+        .wallbox-outlet { fill:#111827; stroke:#94a3b8; stroke-width:1; }
+        .connector-strain { fill:none; stroke:#334155; stroke-width:5; stroke-linecap:round; }
+        .connector-handle { fill:#334155; stroke:#cbd5e1; stroke-width:.9; }
+        .connector-head { fill:#1e293b; stroke:#e2e8f0; stroke-width:.8; }
+        .connector-pin { fill:none; stroke:#f8fafc; stroke-width:1.2; stroke-linecap:round; }
+        .connector-grip { fill:none; stroke:#94a3b8; stroke-width:.8; stroke-linecap:round; opacity:.8; }
+        .cable-shadow,.cable-line,.cable-highlight,.energy-line { transition:opacity .2s ease,stroke .2s ease; }
         .charge-port { fill:var(--secondary-background-color); stroke:var(--secondary-text-color); stroke-width:2.5; }
-        .state-connected .cable-line,.state-connected .connector-plug { opacity:1; }
+        .state-connected .cable-line,.state-connected .cable-highlight,.state-connected .connector-plug { opacity:1; }
+        .state-connected .wallbox-led { fill:#94a3b8; }
         .state-charging .energy-line { opacity:1; animation:energy-flow 1s linear infinite; }
+        .state-charging .energy-particle { fill:var(--success-color,#42a66b); }
         .state-charging .cable-line { stroke:var(--success-color,#30a854); }
-        .state-completed .energy-line { opacity:0; }
+        .state-charging .wallbox-led { fill:var(--success-color,#42a66b); stroke:#dcfce7; }
+        .state-completed .energy-line,.state-completed .energy-particle { opacity:0; }
         .state-completed .charge-port { fill:var(--success-color,#42a66b); }
         .state-error .cable-line,.state-error .connector,.state-error .charge-port { stroke:var(--warning-color,#d69b32); }
         .vehicle-state { grid-area:state; display:flex; align-items:center; gap:6px; max-width:108px; color:var(--secondary-text-color); font-size:11px; line-height:1.35; margin:0; padding:8px 9px; border-radius:18px; background:var(--secondary-background-color); white-space:normal; }
