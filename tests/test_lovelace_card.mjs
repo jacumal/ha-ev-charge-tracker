@@ -658,6 +658,29 @@ test("shows live energy flow when measured power is positive despite a stale com
   assert.match(html, /class="energy-line"/);
 });
 
+test("surfaces unavailable and stale configured telemetry sources in card diagnostics", () => {
+  const html = createCard(
+    { display_mode: "complete", entities: { history: "sensor.history" } },
+    {
+      "sensor.history": {
+        state: "0",
+        attributes: {
+          sessions: [],
+          configured_source_diagnostics: {
+            "sensor.leapmotor_battery": { role: "battery_soc", status: "stale" },
+            "sensor.evse_energy": { role: "energy_counter", status: "unavailable_state" },
+          },
+        },
+      },
+    },
+  );
+  assert.match(html, /Fuentes a revisar \(2\)/);
+  assert.match(html, /sensor\.leapmotor_battery/);
+  assert.match(html, /Sin actualización reciente/);
+  assert.match(html, /sensor\.evse_energy/);
+  assert.match(html, /No disponible/);
+});
+
 test("uses the approved vehicle-first layout and neutral image fallback", () => {
   assert.match(source, /grid-template-areas:"stage state"/);
   assert.match(source, /vehicle-subtitle/);
