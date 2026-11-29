@@ -949,6 +949,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 soc_end = None
         else:
             soc_end = None
+        if soc_end is not None and soc_last_at and session.get("ended_at"):
+            try:
+                end_age = abs((
+                    datetime.fromisoformat(session["ended_at"])
+                    - datetime.fromisoformat(soc_last_at)
+                ).total_seconds())
+                if end_age > 600:
+                    soc_end = None
+            except (TypeError, ValueError):
+                soc_end = None
         session["soc_end"] = (
             soc_end if soc_end is not None and 0 < soc_end <= 100 else None
         )
