@@ -225,9 +225,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         charging = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
         previous_session = self.data.get("session")
         self._reconcile_source_diagnostics()
-        self._capture_soc_observation()
+        soc_updated = self._capture_soc_observation()
         self._try_finalize()
-        if previous_session is not None and self.data.get("session") is None:
+        if soc_updated or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -636,37 +636,37 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         value = _number(state.state)
         return value if value is not None and 0 < value <= 100 else None
 
-    def _capture_soc_observation(self) -> None:
+    def _capture_soc_observation(self) -> bool:
         """Capture a fresh SOC report during a session, including unchanged reports."""
         session = self.data.get("session")
         entity_id = self.config.get(CONF_SOC_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id else None
         if session is None or state is None:
-            return
+            return False
         if (state.attributes.get("unit_of_measurement") or "").strip() != "%":
-            return
+            return False
         observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
         if observed_at is None:
-            return
+            return False
         try:
             started_at = datetime.fromisoformat(session.get("started_at") or "")
         except (TypeError, ValueError):
-            return
+            return False
         if observed_at.tzinfo is None and started_at.tzinfo is not None:
             observed_at = observed_at.replace(tzinfo=started_at.tzinfo)
         if observed_at < started_at:
-            return
+            return False
         age = (dt_util.utcnow() - observed_at).total_seconds()
         if age < 0 or age > 600:
-            return
+            return False
         value = _number(state.state)
         if value is None or not 0 < value <= 100:
-            return
+            return False
         previous_at = session.get("soc_last_at")
         if previous_at:
             try:
                 if observed_at <= datetime.fromisoformat(previous_at):
-                    return
+                    return False
             except (TypeError, ValueError):
                 pass
         session["soc_last"] = value
@@ -675,6 +675,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if previous_max is None or value >= previous_max:
             session["soc_max"] = value
             session["soc_max_at"] = observed_at.isoformat()
+        return True
 
     def _currency_code(self) -> str:
         """Return the profile's three-letter currency code."""
