@@ -91,6 +91,15 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._finalize.assert_not_called()
         self.assertIn("Potencia activa", self.coordinator.data["diagnostic"])
 
+    def test_stale_off_sources_do_not_confirm_that_charging_has_stopped(self):
+        stale = self.now - timedelta(minutes=10)
+        for entity in ("binary_sensor.vehicle_charging", "binary_sensor.evse_charging"):
+            self.states[entity] = SimpleNamespace(state="off", last_updated=stale)
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("Estado de carga desconocido", self.coordinator.data["diagnostic"])
+
     def test_target_soc_sensor_has_priority_over_manual_value(self):
         self.states["sensor.target"] = SimpleNamespace(
             state="85", last_updated=self.now,
