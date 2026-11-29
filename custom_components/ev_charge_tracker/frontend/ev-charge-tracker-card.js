@@ -139,8 +139,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const powerKw = powerValue === null ? null :
       (powerUnit === "w" ? powerValue / 1000 : powerUnit === "kw" ? powerValue : null);
     const hasPowerEntity = Boolean(e.power);
-    const charging = status === "charging" &&
-      (!hasPowerEntity || (powerKw !== null && powerKw > 0.05));
+    const powerActive = hasPowerEntity && powerKw !== null && powerKw > 0.05;
+    const reportedCharging = status === "charging";
+    // Fresh positive power wins over a delayed status entity; a configured
+    // zero/unavailable power reading suppresses the green energy animation.
+    const charging = powerActive || (reportedCharging && !hasPowerEntity);
     const statusWarning = ["pending_finalization", "needs_attention", "not_configured", "unavailable"].includes(status);
     const energy = this._number(e.energy);
     const cost = this._number(e.cost);
@@ -195,7 +198,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = inconsistentConnection ? "Señales contradictorias" : (statusLabels[status] || status);
+    const statusLabel = inconsistentConnection ? "Señales contradictorias" :
+      (powerActive && status !== "charging" ? "Potencia activa · Revisar sesión" :
+      (reportedCharging && hasPowerEntity && powerKw === null ? "Potencia no disponible" :
+      (reportedCharging && hasPowerEntity && powerKw <= 0.05 ? "Sin potencia · En espera" :
+      (statusLabels[status] || status))));
     const vehicle = this.config.vehicle_visual || {};
     const visualColor = /^#[0-9a-f]{6}$/i.test(vehicle.visual_color || "") ? vehicle.visual_color : "#71869A";
     const bodyStyle = ["suv", "sedan", "hatchback", "van", "pickup"].includes(vehicle.visual_body_style) ? vehicle.visual_body_style : "suv";
