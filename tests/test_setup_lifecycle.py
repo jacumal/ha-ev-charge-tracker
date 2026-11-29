@@ -300,7 +300,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             attributes={"unit_of_measurement": "kWh"},
             last_updated=datetime.now(timezone.utc),
         )
-        charger_state = SimpleNamespace(state="off")
+        charger_state = SimpleNamespace(state="off", last_updated=datetime.now(timezone.utc))
         coordinator.hass = SimpleNamespace(
             states=SimpleNamespace(get=lambda entity_id: (
                 charger_state if entity_id == "binary_sensor.charger" else energy_state
