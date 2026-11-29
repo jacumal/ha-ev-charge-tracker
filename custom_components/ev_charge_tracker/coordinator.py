@@ -859,7 +859,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
         if not self._energy_is_quiet(now):
             self.data["diagnostic"] = (
-                "Fin detectado, pero la energía sigue cambiando; esperando 2 minutos de estabilidad"
+                "Fin detectado; esperando una lectura de energía reciente y 2 minutos de estabilidad"
             )
             return
         self._finalize()
