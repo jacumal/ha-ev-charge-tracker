@@ -127,6 +127,14 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
 
+    def test_one_off_and_one_unavailable_source_is_not_confirmed_stopped(self):
+        self.states["binary_sensor.vehicle_charging"] = SimpleNamespace(state="off")
+        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="unavailable")
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_not_called()
+        self.assertNotIn("finalization_reason", self.session)
+
     def test_odometer_increase_is_decisive_even_if_charging_state_is_stuck_on(self):
         self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on")
         self.states["sensor.odometer"] = SimpleNamespace(
