@@ -630,6 +630,20 @@ test("uses the same verified official transparent C10 image in card and editor",
   assert.match(html, /vehicle-image custom/);
 });
 
+test("does not animate energy when a configured power sensor reports zero", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "0", attributes: { unit_of_measurement: "kW" } },
+    },
+  );
+  assert.match(html, /state-connected/);
+  assert.doesNotMatch(html, /class="energy-line"/);
+  assert.doesNotMatch(html, /class="energy-particle/);
+});
+
 test("uses the approved vehicle-first layout and neutral image fallback", () => {
   assert.match(source, /grid-template-areas:"stage state"/);
   assert.match(source, /vehicle-subtitle/);
@@ -723,9 +737,13 @@ test("renders a complete wallbox cable only while connected and animates it whil
     },
   );
   assert.match(connected, /class="wallbox"/);
+  assert.match(connected, /class="wallbox-shell"/);
   assert.match(connected, /class="cable-line"/);
   assert.match(connected, /class="connector connector-plug"/);
+  assert.doesNotMatch(connected, /class="energy-line"/);
+  assert.doesNotMatch(connected, /class="energy-particle/);
   assert.match(charging, /state-charging/);
   assert.match(charging, /class="energy-line"/);
+  assert.match(charging, /class="energy-particle"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
 });
