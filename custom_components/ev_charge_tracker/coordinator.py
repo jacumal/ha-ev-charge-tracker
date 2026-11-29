@@ -722,9 +722,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         current_odometer = self._read_odometer()
         odometer_start = session.get("odometer_start_km")
         odometer_advanced = bool(
-            session.get("ended_at") is not None and current_odometer is not None
-            and odometer_start is not None and current_odometer > odometer_start
-            and _state_updated_at_or_after(odometer_state, datetime.fromisoformat(session["ended_at"]))
+            current_odometer is not None and odometer_start is not None
+            and current_odometer > odometer_start
+            and _state_updated_at_or_after(odometer_state, datetime.fromisoformat(session["started_at"]))
         )
 
         reason = (
@@ -734,6 +734,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         if reason and session.get("ended_at") is None:
             self._stop_session()
+        if reason and session.get("finalization_reason") is None:
             session["finalization_reason"] = reason
             session["finalization_detected_at"] = now.isoformat()
             if reason == "odometer_advanced":
@@ -765,32 +766,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         if session is None:
             return
-        # The odometer workflow mirrors the user's proven V2C automation:
-        # keep the maximum valid SOC observed during charging and while waiting
-        # for the odometer to advance. Do not replace it with a stale last sample.
-        strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
-        if strategy == FINALIZE_ODOMETER:
-            soc_max = session.get("soc_max")
-            session["soc_end"] = (
-                soc_max if soc_max is not None and 0 < soc_max <= 100 else None
-            )
-        else:
-            # Other finalization modes use the latest SOC only when it is close
-            # enough to the stop time to avoid persisting stale vehicle telemetry.
-            soc_last_at = session.get("soc_last_at")
-            ended_at = session.get("ended_at")
-            soc_end = None
-            if soc_last_at and ended_at:
-                try:
-                    soc_age = (
-                        datetime.fromisoformat(ended_at)
-                        - datetime.fromisoformat(soc_last_at)
-                    ).total_seconds()
-                    if abs(soc_age) <= 600:
-                        soc_end = session.get("soc_last")
-                except (TypeError, ValueError):
-                    pass
-            session["soc_end"] = soc_end
+        # All finalization paths preserve the maximum valid SOC captured
+        # during charging and the pending window, not a stale lower reading.
+        soc_max = session.get("soc_max")
+        session["soc_end"] = (
+            soc_max if soc_max is not None and 0 < soc_max <= 100 else None
+        )
         price = session.get("price_per_kwh")
         energy = session.get("energy_kwh")
         buckets = session.get("tariff_breakdown") or {}
