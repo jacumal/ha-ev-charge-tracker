@@ -413,8 +413,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if session.get("soc_start") is None:
                     session["soc_start"] = value
                 previous = session.get("soc_max")
-                if previous is None or value > previous:
-                    session["soc_max"] = value
+                # Once the odometer proves the vehicle has moved, freeze the
+                # maximum at the last observation before that movement.
+                if session.get("finalization_reason") != "odometer_advanced":
+                    if previous is None or value > previous:
+                        session["soc_max"] = value
 
         if self.config.get(CONF_ODOMETER_ENTITY) == entity_id:
             value = self._read_odometer()
@@ -719,6 +722,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._stop_session()
             session["finalization_reason"] = "odometer_advanced"
             session["finalization_detected_at"] = now.isoformat()
+            session["soc_end_candidate"] = session.get("soc_max")
             session["odometer_end_km"] = current_odometer
         if "on" in observations and not odometer_advanced:
             if session.get("ended_at") is not None:
@@ -790,7 +794,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
         # All finalization paths preserve the maximum valid SOC captured
         # during charging and the pending window, not a stale lower reading.
-        soc_max = session.get("soc_max")
+        soc_max = (
+            session.get("soc_end_candidate")
+            if session.get("finalization_reason") == "odometer_advanced"
+            else session.get("soc_max")
+        )
         if soc_max is None:
             # Backward compatibility for sessions persisted before Beta 13.
             soc_last_at = session.get("soc_last_at")
