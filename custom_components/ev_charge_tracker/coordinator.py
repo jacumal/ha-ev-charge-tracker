@@ -733,6 +733,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session["status"] = "charging"
                 self.data["status"] = "charging"
                 session.pop("finalization_reason", None)
+                session.pop("finalization_detected_at", None)
+                session.pop("soc_end_candidate", None)
             return
 
         soc = self._read_soc()
