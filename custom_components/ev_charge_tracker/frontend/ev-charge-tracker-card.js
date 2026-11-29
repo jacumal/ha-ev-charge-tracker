@@ -209,9 +209,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const portX = Math.round((Number.isFinite(portXValue) ? Math.min(100, Math.max(0, portXValue)) : 67) * 2.6);
     const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 1.1);
     // Route a physical cable from the wallbox to the vehicle charge port.
-    const cablePath = "M232 35 V65 C232 82 222 91 205 91 H" +
-      Math.max(112, portX + 12) + " C" + Math.max(96, portX + 2) + " 91 " +
-      (portX + 4) + " " + (portY + 10) + " " + portX + " " + portY;
+    const cablePath = "M292 35 V65 C292 88 274 96 250 96 H" +
+      Math.max(112, portX + 18) + " C" + Math.max(96, portX + 5) + " 96 " +
+      (portX + 5) + " " + (portY + 13) + " " + portX + " " + portY;
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
@@ -244,12 +244,14 @@ class EVChargeTrackerCard extends HTMLElement {
       (customImage
         ? '<img class="vehicle-image custom" src="' + this._escape(customImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">'
         : fallbackMarkup) +
-      '<svg class="cable-overlay" viewBox="0 0 260 110" aria-hidden="true">' +
+      '<svg class="cable-overlay" viewBox="0 0 320 110" aria-hidden="true">' +
         (cableConnected || charging
           ? '<g class="wallbox"><rect x="220" y="12" width="24" height="31" rx="6"/><rect x="228" y="18" width="8" height="15" rx="3"/><path d="M232 43 V35"/></g>' +
             '<path class="cable-shadow" d="' + cablePath + '"/>' +
             '<path class="cable-line" d="' + cablePath + '"/>' +
-            '<path class="energy-line" d="' + cablePath + '"/>' +
+            '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
+            '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
+            '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
             '<g class="connector connector-plug" transform="translate(' + (portX - 8) + ' ' + (portY - 18) + ') rotate(90)"><rect x="0" y="0" width="15" height="18" rx="4"/><path d="M5 0 V-5 M10 0 V-5"/></g>'
           : '') +
         '<circle class="charge-port" cx="' + portX + '" cy="' + portY + '" r="5"/>' +
@@ -352,7 +354,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging + .vehicle-state i { background:var(--success-color,#42a66b); }
         .state-error + .vehicle-state i { background:var(--warning-color,#d69b32); }
         @keyframes energy-flow { to { stroke-dashoffset:-26; } }
-        @media(prefers-reduced-motion:reduce) { .state-charging .energy-line { animation:none; opacity:.8; } .connector,.battery-track span { transition:none!important; } }
+        @media(prefers-reduced-motion:reduce) { .state-charging .energy-line { animation:none; opacity:.8; }.state-charging .energy-particle{display:none} .connector,.battery-track span { transition:none!important; } }
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -707,6 +709,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
             <label class="field">Posición vertical <output id="visual_port_y_value"></output><input id="visual_port_y" type="range" min="0" max="100" step="1"></label>
             <p class="hint">Los modelos del catálogo incluyen una posición inicial recomendada. Puedes afinarla viendo el punto en la previsualización.</p>
           </section>
+          <section class="charge-port-settings" aria-label="Leyenda de estados"><h3>Leyenda de iconos y estados</h3><div class="hint">🟢 Cargando: flujo de energía activo hacia la batería<br>⚪ Conectado: cable enchufado, sin transferencia<br>⚫ Desconectado: cable retirado<br>🟠 Atención: señales contradictorias o telemetría obsoleta<br>🔌 Wallbox: cargador de pared y recorrido del cable</div></section>
         </details>
         <div id="editorFeedback" class="hint" role="status" aria-live="polite"></div>
         <button id="refreshProfiles" type="button">Actualizar perfiles</button>
