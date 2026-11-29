@@ -115,6 +115,13 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._finalize.assert_called_once()
         self.assertEqual(self.session["finalization_reason"], "target_soc")
 
+    def test_target_soc_does_not_finalize_when_energy_source_is_stale(self):
+        self.states["sensor.energy"].last_updated = self.now - timedelta(minutes=10)
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("energía sigue cambiando", self.coordinator.data["diagnostic"])
+
     def test_vehicle_complete_does_not_finalize_with_stale_energy(self):
         self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
             state="on", last_updated=self.now,
