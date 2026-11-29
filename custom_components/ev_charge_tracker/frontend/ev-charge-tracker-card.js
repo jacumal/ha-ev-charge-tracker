@@ -294,6 +294,23 @@ class EVChargeTrackerCard extends HTMLElement {
       (imageCredit && (imageLicense || imagePage) ? '<div class="vehicle-image-credit">Imagen: ' + (imagePage ? '<a href="' + this._escape(imagePage) + '" target="_blank" rel="noopener noreferrer">' : '') + this._escape(imageCredit) + (imagePage ? '</a>' : '') + (imageLicense ? ' · ' : '') + (imageLicenseUrl ? '<a href="' + this._escape(imageLicenseUrl) + '" target="_blank" rel="noopener noreferrer">' + this._escape(imageLicense) + '</a>' : this._escape(imageLicense)) + '</div>' : '') +
       '</div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
+    const configuredSourceDiagnostics = this._attr(e.history, "configured_source_diagnostics", {}) || {};
+    const sourceStatusLabels = {
+      missing_entity: "Entidad inexistente",
+      unavailable_state: "No disponible",
+      stale: "Sin actualización reciente",
+      invalid_value: "Valor no válido",
+      invalid_value_or_unit: "Valor o unidad incompatible",
+      invalid_state: "Estado no válido",
+    };
+    const sourceIssues = Object.entries(configuredSourceDiagnostics)
+      .filter(([, item]) => item && item.status && item.status !== "valid")
+      .map(([entityId, item]) => ({ entityId, label: sourceStatusLabels[item.status] || item.status }));
+    const sourceIssuesMarkup = sourceIssues.length
+      ? '<div class="source-diagnostics"><strong>Fuentes a revisar (' + sourceIssues.length + ')</strong><ul>' +
+        sourceIssues.map(item => '<li><code>' + this._escape(item.entityId) + '</code><span>' + this._escape(item.label) + '</span></li>').join("") +
+        '</ul></div>'
+      : "";
     const record = current || latest || {};
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
     const costStatus = this._attr(e.cost, "cost_status", record.cost_status || "unknown");
@@ -462,6 +479,12 @@ class EVChargeTrackerCard extends HTMLElement {
         .row-value small { display:block; margin-top:3px; color:var(--secondary-text-color); font-size:10px; font-weight:400; }
         .empty { padding:18px 4px; color:var(--secondary-text-color); font-size:13px; }
         .diagnostic { margin-top:13px; color:var(--secondary-text-color); font-size:11px; line-height:1.4; }
+        .source-diagnostics{margin-top:10px;padding:12px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color);font-size:11px}
+        .source-diagnostics strong{display:block;margin-bottom:7px;color:var(--primary-text-color);font-size:12px}
+        .source-diagnostics ul{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+        .source-diagnostics li{display:flex;justify-content:space-between;gap:12px;align-items:baseline;min-width:0}
+        .source-diagnostics code{overflow-wrap:anywhere;color:var(--primary-text-color);font-size:10px}
+        .source-diagnostics li span{flex:0 0 auto;color:var(--warning-color,#d69b32)}
         @media(max-width:520px) { .charts{grid-template-columns:1fr;gap:9px}.chart-card{padding:12px}.bars{height:78px}.live-hero{gap:12px;padding:16px}.live-reading{font-size:36px}.odo-reading{font-size:23px} }
         @media(max-width:520px) { .vehicle-visual{gap:8px;padding:8px}.vehicle-caption{flex-basis:36%}.vehicle-stage{height:76px}.vehicle-state{font-size:9px} }
         @media(max-width:420px) { .row{grid-template-columns:minmax(0,1fr);gap:8px}.row-stats{justify-content:space-between}.row-value{text-align:left}.row-energy{grid-column:1}.wrap{padding:15px}.ring{width:72px;height:72px}.ring span{font-size:19px}.metric{padding:10px 8px}.metric strong{font-size:17px}.row{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,.8fr)}.vehicle-caption{flex-basis:40%}.vehicle-stage{height:68px}.vehicle-state{font-size:8px}.live-hero{padding:14px;gap:10px}.live-reading{font-size:31px}.odo-reading{font-size:20px}.live-label{font-size:9px} }
@@ -590,6 +613,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>`;
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
           ${diagnostic ? `<div class="diagnostic">${this._escape(diagnostic)}</div>` : ""}
+          ${sourceIssuesMarkup}
         </div>` : ""}
       </ha-card>`;
     let customVehicleImage = typeof this.shadowRoot.querySelector === "function"
