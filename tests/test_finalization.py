@@ -54,7 +54,7 @@ class SessionFinalizationTests(unittest.TestCase):
             "2026-11-19T10:00:00+00:00",
         )
 
-    def test_odometer_workflow_uses_latest_post_start_soc_not_session_maximum(self):
+    def test_odometer_workflow_uses_recent_maximum_when_latest_soc_is_stale(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
             "ended_at": "2026-11-19T11:00:00+00:00",
@@ -73,7 +73,7 @@ class SessionFinalizationTests(unittest.TestCase):
         coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         coordinator._finalize()
 
-        self.assertEqual(coordinator.data["latest"]["soc_end"], 84.0)
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 91.5)
 
     def test_soc_reported_during_finalization_grace_is_saved(self):
         coordinator = self.make_coordinator({
