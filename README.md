@@ -4,7 +4,7 @@
 
 ChargeTrack brings your electric vehicle's charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history together in one platform. It is designed to work with existing Home Assistant entities, independently of vehicle and charger brands.
 
-**Project status:** beta `0.1.0-beta.14` under review. Beta 14 hardens charging-session finalization, prevents consolidation while charging signals or energy telemetry remain active, fixes chunked personal-image uploads, and aligns the cable connector with the configured vehicle charge port. CI and live Home Assistant validation are required before publication.
+**Project status:** beta `0.1.0-beta.14.1` under review. Beta 14 hardens charging-session finalization, prevents consolidation while charging signals or energy telemetry remain active, fixes chunked personal-image uploads, and aligns the cable connector with the configured vehicle charge port. CI and live Home Assistant validation are required before publication.
 
 ## ChargeTrack identity
 
