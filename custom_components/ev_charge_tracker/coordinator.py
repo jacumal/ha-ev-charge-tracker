@@ -195,6 +195,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
         self._reconcile_charging_state()
+        strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
+        if strategy == FINALIZE_MANUAL:
+            self.data["diagnostic"] = "Carga pendiente de confirmación manual"
+            return
         observations = self._charging_observations()
         if "on" in observations:
             self.data["diagnostic"] = (
@@ -724,7 +728,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         odometer_advanced = bool(
             current_odometer is not None and odometer_start is not None
             and current_odometer > odometer_start
-            and _state_updated_at_or_after(odometer_state, datetime.fromisoformat(session["started_at"]))
+            and _state_updated_at_or_after(odometer_state, datetime.fromisoformat(session.get("started_at") or session["ended_at"]))
         )
 
         reason = (
@@ -749,6 +753,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         reason = session.get("finalization_reason")
         if reason not in ("target_soc", "vehicle_complete", "odometer_advanced"):
+            if strategy == FINALIZE_IMMEDIATE:
+                elapsed = (now - datetime.fromisoformat(session["ended_at"])).total_seconds()
+                if elapsed >= 60 and session.get("energy_valid"):
+                    session["finalization_reason"] = "charging_stopped"
+                    self._finalize()
+                elif elapsed < 60:
+                    self.data["diagnostic"] = "Carga detenida; esperando lecturas finales"
+                else:
+                    self.data["diagnostic"] = "Carga detenida; esperando una lectura válida de energía"
+                return
             self.data["diagnostic"] = "Carga pendiente de confirmación: esperando objetivo, fin del vehículo u odómetro"
             return
 
