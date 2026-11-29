@@ -725,12 +725,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             ) if entity_id
         ))
 
-    def _charging_observations(self) -> list[str]:
-        """Return only explicit on/off readings; unavailable is never off."""
+    def _charging_observations(self, now=None) -> list[str]:
+        """Return only fresh explicit on/off readings; stale states are unknown."""
+        now = now or dt_util.utcnow()
         states = []
         for entity_id in self._charging_entity_ids():
             state = self.hass.states.get(entity_id)
-            if state is not None and state.state in ("on", "off"):
+            if (
+                state is not None
+                and state.state in ("on", "off")
+                and _state_is_fresh(state, now, 300)
+            ):
                 states.append(state.state)
         return states
 
