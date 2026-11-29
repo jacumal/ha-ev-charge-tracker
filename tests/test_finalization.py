@@ -254,7 +254,7 @@ class FinalizationStrategyTests(unittest.TestCase):
             "diagnostic": "",
         }
         self.coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(state="off"))
+            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(state="off", last_updated=self.now))
         )
         self.coordinator._finalize = Mock()
         self.coordinator._read_odometer = Mock(return_value=101.0)
@@ -284,7 +284,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         old_state = SimpleNamespace(last_updated=self.stopped_at - timedelta(seconds=1))
-        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off") if entity_id == "binary_sensor.charger" else old_state)
+        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else old_state)
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
 
@@ -293,7 +293,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
-        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off") if entity_id == "binary_sensor.charger" else fresh_state)
+        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else fresh_state)
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
 
@@ -304,7 +304,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         self.coordinator.data["session"]["energy_valid"] = False
         fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
         self.coordinator.hass.states.get = lambda entity_id: (
-            SimpleNamespace(state="off")
+            SimpleNamespace(state="off", last_updated=self.now)
             if entity_id == "binary_sensor.charger"
             else fresh_state
         )
