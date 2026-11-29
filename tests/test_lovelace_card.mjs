@@ -337,7 +337,7 @@ test("promotes live SOC and odometer into the dashboard hero", () => {
 });
 
 
-test("hides stale SOC and odometer readings instead of presenting obsolete values", () => {
+test("hides stale SOC but retains a valid event-driven odometer reading", () => {
   const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
   const html = createCard(
     { entities: { current_soc: "sensor.soc", odometer: "sensor.odo" } },
@@ -673,7 +673,7 @@ test("beta 9 selector is limited to bundled images plus generic and personal opt
   assert.ok(source.includes('id="restoreVehicleImage"'));
   assert.ok(source.includes("_restoreCatalogVehicleImage"));
   assert.ok(source.includes("Configuración del punto de carga"));
-  assert.ok(source.includes("ChargeTrack conectará visualmente el cable en ese punto"));
+  assert.ok(source.includes("el punto exacto donde debe terminar el cable en el vehículo"));
   assert.ok(source.includes("portPreview"));
   assert.ok(source.includes("1200"));
   assert.ok(source.includes("675"));
