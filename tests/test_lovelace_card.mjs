@@ -644,6 +644,20 @@ test("does not animate energy when a configured power sensor reports zero", () =
   assert.doesNotMatch(html, /class="energy-particle/);
 });
 
+test("shows live energy flow when measured power is positive despite a stale completed status", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "850", attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /state-charging/);
+  assert.match(html, /Potencia activa · Revisar sesión/);
+  assert.match(html, /class="energy-line"/);
+});
+
 test("uses the approved vehicle-first layout and neutral image fallback", () => {
   assert.match(source, /grid-template-areas:"stage state"/);
   assert.match(source, /vehicle-subtitle/);
