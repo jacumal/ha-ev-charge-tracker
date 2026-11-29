@@ -674,7 +674,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["status"] = "charging"
                 self.data["diagnostic"] = "Carga reanudada; se conserva la sesión"
             return
-        if observations and all(value == "off" for value in observations) and session is not None:
+        all_stopped = (
+            len(observations) == len(self._charging_entity_ids())
+            and bool(observations)
+            and all(value == "off" for value in observations)
+        )
+        if all_stopped and session is not None:
             if session.get("ended_at") is None:
                 self._stop_session()
 
@@ -745,7 +750,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         soc = self._read_soc()
         target = self._read_target_soc()
-        all_stopped = bool(observations) and all(value == "off" for value in observations)
+        all_stopped = (
+            len(observations) == len(self._charging_entity_ids())
+            and bool(observations)
+            and all(value == "off" for value in observations)
+        )
         target_reached = bool(
             all_stopped and self._soc_is_fresh() and soc is not None
             and target is not None and soc >= target
