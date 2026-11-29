@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.7.0";
+const CARD_VERSION = "0.7.1";
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
 const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
 class EVChargeTrackerCard extends HTMLElement {
@@ -252,7 +252,7 @@ class EVChargeTrackerCard extends HTMLElement {
             '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
             '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
             '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-            '<g class="connector connector-plug" transform="translate(' + (portX - 8) + ' ' + (portY - 18) + ') rotate(90)"><rect x="0" y="0" width="15" height="18" rx="4"/><path d="M5 0 V-5 M10 0 V-5"/></g>'
+            '<g class="connector connector-plug" transform="translate(' + portX + ' ' + portY + ') rotate(90) translate(-7.5 -18)"><rect x="0" y="0" width="15" height="18" rx="4"/><path d="M5 0 V-5 M10 0 V-5"/></g>'
           : '') +
         '<circle class="charge-port" cx="' + portX + '" cy="' + portY + '" r="5"/>' +
       '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
@@ -703,7 +703,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
           <input id="visual_brand" type="hidden"><input id="visual_model" type="hidden"><input id="visual_generation" type="hidden"><input id="visual_year" type="hidden"><input id="visual_trim" type="hidden"><input id="visual_color" type="hidden" value="#71869A"><input id="visual_body_style" type="hidden" value="suv"><input id="visual_image" type="hidden">
           <section class="charge-port-settings">
             <h3>Configuración del punto de carga</h3>
-            <p class="hint">Ajusta dónde está el puerto de carga en la imagen del vehículo. ChargeTrack conectará visualmente el cable en ese punto. No afecta a la carga eléctrica ni al cargador.</p>
+            <p class="hint">Ajusta el punto exacto donde debe terminar el cable en el vehículo (puerto de carga). El wallbox permanece fijo y separado del coche; este ajuste solo mueve el conector del extremo del cable.</p>
             <div id="portPreview" class="port-preview"></div>
             <label class="field">Posición horizontal <output id="visual_port_x_value"></output><input id="visual_port_x" type="range" min="0" max="100" step="1"></label>
             <label class="field">Posición vertical <output id="visual_port_y_value"></output><input id="visual_port_y" type="range" min="0" max="100" step="1"></label>
