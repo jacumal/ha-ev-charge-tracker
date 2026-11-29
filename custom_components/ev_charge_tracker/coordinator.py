@@ -435,11 +435,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if session.get("soc_start") is None:
                     session["soc_start"] = value
                 previous = session.get("soc_max")
-                # Once the odometer proves the vehicle has moved, freeze the
-                # maximum at the last observation before that movement.
+                # Preserve a timestamp for the maximum so it can be used as a
+                # final SOC fallback only when it was observed near session end.
                 if session.get("finalization_reason") != "odometer_advanced":
-                    if previous is None or value > previous:
+                    if previous is None or value >= previous:
                         session["soc_max"] = value
+                        session["soc_max_at"] = observed_at.isoformat()
 
         if self.config.get(CONF_ODOMETER_ENTITY) == entity_id:
             value = self._read_odometer()
@@ -657,8 +658,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["soc_last"] = value
         session["soc_last_at"] = observed_at.isoformat()
         previous_max = session.get("soc_max")
-        if previous_max is None or value > previous_max:
+        if previous_max is None or value >= previous_max:
             session["soc_max"] = value
+            session["soc_max_at"] = observed_at.isoformat()
 
     def _currency_code(self) -> str:
         """Return the profile's three-letter currency code."""
@@ -934,31 +936,32 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         if session is None:
             return
-        # End SOC must be a post-start observation, never a copy of the
-        # start baseline or the maximum SOC reached earlier in the session.
-        # This prevents an unchanged/stale 90% reading from being presented as
-        # both the start and end when the vehicle never refreshed its telemetry.
-        soc_end = session.get("soc_last")
-        soc_last_at = session.get("soc_last_at")
+        # End SOC must come from a post-start report close to session end.
+        # Prefer the latest reading; if it is stale, a recently observed session
+        # maximum is a safe fallback. Never reuse the start baseline by itself.
         started_at = session.get("started_at")
-        if soc_end is not None and soc_last_at and started_at:
+        ended_at = session.get("ended_at")
+        soc_end = None
+        for candidate_key, timestamp_key in (
+            ("soc_last", "soc_last_at"),
+            ("soc_max", "soc_max_at"),
+        ):
+            candidate = session.get(candidate_key)
+            observed = session.get(timestamp_key)
+            if candidate is None or not observed or not started_at or not ended_at:
+                continue
             try:
-                if datetime.fromisoformat(soc_last_at) < datetime.fromisoformat(started_at):
-                    soc_end = None
+                observed_at = datetime.fromisoformat(observed)
+                start_at = datetime.fromisoformat(started_at)
+                end_at = datetime.fromisoformat(ended_at)
+                if observed_at < start_at:
+                    continue
+                if abs((end_at - observed_at).total_seconds()) > 600:
+                    continue
             except (TypeError, ValueError):
-                soc_end = None
-        else:
-            soc_end = None
-        if soc_end is not None and soc_last_at and session.get("ended_at"):
-            try:
-                end_age = abs((
-                    datetime.fromisoformat(session["ended_at"])
-                    - datetime.fromisoformat(soc_last_at)
-                ).total_seconds())
-                if end_age > 600:
-                    soc_end = None
-            except (TypeError, ValueError):
-                soc_end = None
+                continue
+            soc_end = candidate
+            break
         session["soc_end"] = (
             soc_end if soc_end is not None and 0 < soc_end <= 100 else None
         )
