@@ -279,7 +279,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         self._clear_source_diagnostic(entity_id)
 
-        if entity_id in self._charging_entity_ids():
+        if entity_id in self._charging_entity_ids() or entity_id == self.config.get(CONF_POWER_ENTITY):
             self._reconcile_charging_state()
 
         if self.data.get("session") is not None:
@@ -578,6 +578,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 })
                 if len(samples) > 5000:
                     session["price_samples"] = samples[-5000:]
+    def _power_is_active(self, now=None) -> bool:
+        """Return true only for a fresh, measurable power draw above 50 W."""
+        entity_id = self.config.get(CONF_POWER_ENTITY)
+        if not entity_id:
+            return False
+        now = now or dt_util.utcnow()
+        state = self.hass.states.get(entity_id)
+        if not _state_is_fresh(state, now, 180):
+            return False
+        power = self._read_power_kw()
+        return power is not None and power > 0.05
+
     def _read_power_kw(self) -> float | None:
         """Read and normalize an optional instantaneous power sensor to kW."""
         entity_id = self.config.get(CONF_POWER_ENTITY)
@@ -726,7 +738,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Start/resume only on explicit activity; stop only when no source says on."""
         observations = self._charging_observations()
         session = self.data.get("session")
-        if "on" in observations:
+        # Fresh positive power is direct evidence of energy delivery even if
+        # a vehicle/EVSE binary sensor is late or incorrectly reports OFF.
+        if "on" in observations or self._power_is_active():
             if session is None:
                 self._start_session()
             elif session.get("ended_at") is not None:
@@ -836,6 +850,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session.pop("finalization_detected_at", None)
                 session.pop("soc_end_candidate", None)
             self.data["diagnostic"] = "Carga activa; no se puede consolidar mientras vehículo o EVSE indiquen ON"
+            return
+
+        if self._power_is_active(now):
+            if session.get("ended_at") is not None:
+                session["ended_at"] = None
+                session["status"] = "charging"
+                session.pop("finalization_reason", None)
+                session.pop("finalization_detected_at", None)
+                session.pop("soc_end_candidate", None)
+            self.data["status"] = "charging"
+            session["status"] = "charging"
+            self.data["diagnostic"] = "Potencia activa detectada; la sesión sigue cargando"
             return
 
         if not all_stopped:
