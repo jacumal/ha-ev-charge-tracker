@@ -254,7 +254,11 @@ class FinalizationStrategyTests(unittest.TestCase):
             "diagnostic": "",
         }
         self.coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(state="off", last_updated=self.stopped_at))
+            states=SimpleNamespace(get=lambda entity_id: (
+                SimpleNamespace(state="off", last_updated=self.stopped_at)
+                if entity_id == "binary_sensor.charger"
+                else SimpleNamespace(state="off")
+            ))
         )
         self.coordinator._finalize = Mock()
         self.coordinator._read_odometer = Mock(return_value=101.0)
