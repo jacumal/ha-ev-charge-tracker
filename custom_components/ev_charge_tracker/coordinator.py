@@ -719,6 +719,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _energy_is_quiet(self, now, quiet_seconds: int = 120) -> bool:
         """Require a stable energy counter and no measurable live charging power."""
         session = self.data.get("session") or {}
+        # A quiet historical counter is not enough if its source has gone stale.
+        if not self._energy_is_fresh():
+            return False
         sampled_at = session.get("last_energy_sample_at")
         if not sampled_at:
             return False
