@@ -779,8 +779,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
 
         elapsed = (now - datetime.fromisoformat(session["ended_at"])).total_seconds()
-        if elapsed < 60:
-            self.data["diagnostic"] = f"Fin detectado ({reason}); esperando lecturas finales ({max(0, int(60-elapsed))} s)"
+        if elapsed < 120:
+            self.data["diagnostic"] = f"Fin detectado ({reason}); validando coherencia de sensores ({max(0, int(120-elapsed))} s)"
             return
         if not session.get("energy_valid"):
             self.data["diagnostic"] = "Fin detectado; falta una lectura válida de energía"
