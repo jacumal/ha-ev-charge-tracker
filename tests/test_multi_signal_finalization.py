@@ -87,6 +87,26 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator.config[CONF_SOC_TARGET] = 80
         self.assertEqual(self.coordinator._read_target_soc(), 80.0)
 
+    def test_stale_target_sensor_does_not_silently_fall_back_to_manual(self):
+        self.states["sensor.target"] = SimpleNamespace(
+            state="85", last_updated=self.now - timedelta(minutes=10),
+            attributes={"unit_of_measurement": "%"},
+        )
+        self.coordinator.config[CONF_SOC_TARGET_ENTITY] = "sensor.target"
+        self.coordinator.config[CONF_SOC_TARGET] = 70
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.assertIsNone(self.coordinator._read_target_soc())
+
+    def test_vehicle_charge_complete_signal_finalizes_with_fresh_soc_and_energy(self):
+        self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
+            state="on", last_updated=self.now,
+        )
+        self.coordinator._read_soc.return_value = 77.0
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_called_once()
+        self.assertEqual(self.session["finalization_reason"], "vehicle_complete")
+
     def test_target_soc_finalizes_when_all_available_charging_sources_are_off(self):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
