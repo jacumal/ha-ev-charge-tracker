@@ -48,13 +48,13 @@ class SessionFinalizationTests(unittest.TestCase):
         self.assertEqual(len(coordinator.data["history"]), 1)
         self.assertEqual(coordinator.data["latest"]["energy_kwh"], 12.5)
         self.assertEqual(coordinator.data["latest"]["cost"], 2.5)
-        self.assertEqual(coordinator.data["latest"]["soc_end"], 80.0)
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 77.0)
         self.assertEqual(
             coordinator.data["latest"]["session_id"],
             "2026-11-19T10:00:00+00:00",
         )
 
-    def test_odometer_workflow_uses_maximum_soc_not_last_stale_sample(self):
+    def test_odometer_workflow_uses_latest_post_start_soc_not_session_maximum(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
             "ended_at": "2026-11-19T11:00:00+00:00",
@@ -72,7 +72,7 @@ class SessionFinalizationTests(unittest.TestCase):
         coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         coordinator._finalize()
 
-        self.assertEqual(coordinator.data["latest"]["soc_end"], 91.5)
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 84.0)
 
     def test_soc_reported_during_finalization_grace_is_saved(self):
         coordinator = self.make_coordinator({
@@ -90,6 +90,26 @@ class SessionFinalizationTests(unittest.TestCase):
         coordinator._finalize()
 
         self.assertEqual(coordinator.data["latest"]["soc_end"], 85.0)
+
+    def test_start_soc_is_not_reused_as_end_soc_without_a_post_start_report(self):
+        coordinator = self.make_coordinator({
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "energy_kwh": 32.5,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_last": None,
+            "soc_last_at": None,
+        })
+
+        coordinator._finalize()
+
+        self.assertEqual(coordinator.data["latest"]["soc_start"], 90.0)
+        self.assertIsNone(coordinator.data["latest"]["soc_end"])
 
     def test_stale_final_soc_is_not_saved(self):
         coordinator = self.make_coordinator({
