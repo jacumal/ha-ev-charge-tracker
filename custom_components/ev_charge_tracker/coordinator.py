@@ -77,7 +77,9 @@ def _state_is_fresh(state, now: datetime, max_age_seconds: int = 600) -> bool:
     """Return whether a Home Assistant state has a recent observation timestamp."""
     if state is None or state.state in ("unknown", "unavailable"):
         return False
-    updated = getattr(state, "last_updated", None)
+    # last_reported is refreshed even when an entity reports the same value.
+    # last_updated alone can incorrectly make a stable EVSE counter look stale.
+    updated = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
     if updated is None:
         return False
     age = (now - updated).total_seconds()
@@ -86,7 +88,7 @@ def _state_is_fresh(state, now: datetime, max_age_seconds: int = 600) -> bool:
 
 def _state_updated_at_or_after(state, moment: datetime) -> bool:
     """Return whether a state was observed at or after a lifecycle boundary."""
-    updated = getattr(state, "last_updated", None)
+    updated = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
     if updated is None:
         return False
     if updated.tzinfo is None and moment.tzinfo is not None:
