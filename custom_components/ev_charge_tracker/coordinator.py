@@ -707,6 +707,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         state = self.hass.states.get(entity_id) if entity_id else None
         return bool(_state_is_fresh(state, dt_util.utcnow(), 300) and self._read_soc() is not None)
 
+    def _energy_is_fresh(self) -> bool:
+        """Require a recent valid energy-counter observation for completion signals."""
+        entity_id = self.config.get(CONF_ENERGY_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return bool(
+            _state_is_fresh(state, dt_util.utcnow(), 300)
+            and self._read_energy_kwh() is not None
+        )
+
     def _try_finalize(self) -> None:
         """Finalize on the first corroborated target, vehicle-complete or odometer signal."""
         session = self.data.get("session")
@@ -761,7 +770,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         vehicle_complete = bool(
             self._charge_completion_signal() and self._soc_is_fresh()
-            and soc is not None and session.get("energy_valid")
+            and self._energy_is_fresh() and soc is not None
+            and session.get("energy_valid")
         )
         reason = (
             "target_soc" if target_reached else
