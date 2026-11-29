@@ -172,7 +172,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.assertNotIn("finalization_reason", self.session)
 
     def test_odometer_increase_never_overrides_an_explicit_charging_on(self):
-        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on")
+        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on", last_updated=self.now)
         self.states["sensor.odometer"] = SimpleNamespace(
             state="9501", last_updated=self.now,
             attributes={"unit_of_measurement": "km"},
