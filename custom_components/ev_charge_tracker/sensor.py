@@ -306,7 +306,16 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
                         status = "invalid_value"
                 # Odometer values are event-driven and must not be flagged stale
                 # just because the parked vehicle has not changed its mileage.
-                if status == "valid" and kind != "odometer" and age is not None and age > 600:
+                max_age = {
+                    "binary": 300,
+                    "energy": 300,
+                    "power": 180,
+                    "target_soc": 300,
+                    "soc": 600,
+                    "price": 600,
+                    "number": 600,
+                }.get(kind, 600)
+                if status == "valid" and kind != "odometer" and age is not None and age > max_age:
                     status = "stale"
             result[entity_id] = {
                 "role": role,
