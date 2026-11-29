@@ -31,6 +31,7 @@ from .const import (
     CONF_PRICE_ENTITY,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
+    CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_VEHICLE_NAME,
     DOMAIN,
@@ -67,8 +68,6 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             charger_name = user_input[CONF_CHARGER_NAME].strip()
             if not vehicle_name or not charger_name:
                 errors["base"] = "name_required"
-            elif user_input[CONF_FINALIZATION] == FINALIZE_ODOMETER and not user_input.get(CONF_ODOMETER_ENTITY):
-                errors["base"] = "odometer_required"
             elif user_input[CONF_PRICE_MODE] == PRICE_MODE_SENSOR and not user_input.get(CONF_PRICE_ENTITY):
                 errors["base"] = "price_sensor_required"
             else:
@@ -124,6 +123,16 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_SOC_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
+                vol.Optional(CONF_SOC_TARGET_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_SOC_TARGET, default=90): All(Coerce(float), Range(min=0, max=100)),
+                vol.Optional(CONF_CHARGING_CONFIRM_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="binary_sensor")
+                ),
+                vol.Optional(CONF_CHARGE_COMPLETE_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="binary_sensor")
+                ),
                 vol.Optional(CONF_RANGE_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
@@ -155,7 +164,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_FINALIZATION, default=FINALIZE_ODOMETER): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
-                            {"value": FINALIZE_ODOMETER, "label": "V2C · Odómetro aumentado + SOC máximo"},
+                            {"value": FINALIZE_ODOMETER, "label": "Automático · objetivo, fin del vehículo u odómetro"},
                             {"value": FINALIZE_IMMEDIATE, "label": "Al terminar la carga"},
                             {"value": FINALIZE_MANUAL, "label": "Confirmación manual desde un botón"},
                         ],
@@ -215,14 +224,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         current = {**self.config_entry.data, **self.config_entry.options}
         errors = {}
         if user_input is not None:
-            if user_input[CONF_FINALIZATION] == FINALIZE_ODOMETER and not user_input.get(CONF_ODOMETER_ENTITY):
-                errors["base"] = "odometer_required"
-            else:
-                # Pricing is configured only in the tariff section. Legacy
-                # global price values remain stored for backwards compatibility.
-                return self.async_create_entry(
-                    title="", data={**self.config_entry.options, **user_input}
-                )
+            # Pricing is configured only in the tariff section. Legacy
+            # global price values remain stored for backwards compatibility.
+            return self.async_create_entry(
+                title="", data={**self.config_entry.options, **user_input}
+            )
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
@@ -256,6 +262,16 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_SOC_ENTITY, default=current.get(CONF_SOC_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
+            vol.Optional(CONF_SOC_TARGET_ENTITY, default=current.get(CONF_SOC_TARGET_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor")
+            ),
+            vol.Optional(CONF_SOC_TARGET, default=current.get(CONF_SOC_TARGET, 90)): All(Coerce(float), Range(min=0, max=100)),
+            vol.Optional(CONF_CHARGING_CONFIRM_ENTITY, default=current.get(CONF_CHARGING_CONFIRM_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor")
+            ),
+            vol.Optional(CONF_CHARGE_COMPLETE_ENTITY, default=current.get(CONF_CHARGE_COMPLETE_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor")
+            ),
             vol.Optional(CONF_RANGE_ENTITY, default=current.get(CONF_RANGE_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
@@ -274,7 +290,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_FINALIZATION, default=current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
-                        {"value": FINALIZE_ODOMETER, "label": "V2C · Esperar aumento del odómetro + conservar SOC máximo"},
+                        {"value": FINALIZE_ODOMETER, "label": "Automático · objetivo, fin del vehículo u odómetro"},
                         {"value": FINALIZE_IMMEDIATE, "label": "Al terminar la carga"},
                         {"value": FINALIZE_MANUAL, "label": "Confirmación manual"},
                     ],

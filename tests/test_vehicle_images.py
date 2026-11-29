@@ -86,7 +86,7 @@ class VehicleImageUploadTests(unittest.IsolatedAsyncioTestCase):
     async def test_valid_normalized_transparent_png_is_saved_locally(self):
         request = self.request()
 
-        response = await self.view.async_post(request)
+        response = await self.view.post(request)
 
         self.assertEqual(response.status, 201)
         result = json.loads(response.text)
@@ -102,22 +102,22 @@ class VehicleImageUploadTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_non_png_content_type(self):
         with self.assertRaises(web.HTTPUnsupportedMediaType):
-            await self.view.async_post(self.request(content_type="image/webp"))
+            await self.view.post(self.request(content_type="image/webp"))
 
     async def test_rejects_payload_larger_than_eight_megabytes(self):
         with self.assertRaises(web.HTTPRequestEntityTooLarge):
-            await self.view.async_post(
+            await self.view.post(
                 self.request(body=b"x", content_length=MAX_IMAGE_BYTES + 1)
             )
 
     async def test_rejects_png_without_transparency(self):
         self.image = FakeImage(valid_alpha=False)
         with self.assertRaises(web.HTTPBadRequest):
-            await self.view.async_post(self.request())
+            await self.view.post(self.request())
 
     async def test_rejects_oversized_stream_even_without_content_length(self):
         with self.assertRaises(web.HTTPRequestEntityTooLarge):
-            await self.view.async_post(
+            await self.view.post(
                 self.request(body=b"x" * (MAX_IMAGE_BYTES + 1), content_length=0)
             )
 

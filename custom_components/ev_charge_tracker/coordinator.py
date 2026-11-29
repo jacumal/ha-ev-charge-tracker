@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timezone
 from homeassistant.util import dt as dt_util
 import logging
@@ -27,6 +28,7 @@ from .const import (
     CONF_POWER_ENTITY,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
+    CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     DOMAIN,
     ENERGY_MODE_CUMULATIVE,
     FINALIZE_IMMEDIATE,
@@ -171,11 +173,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         entities = [
             self.config[CONF_CHARGING_ENTITY],
             self.config[CONF_ENERGY_ENTITY],
+            *[self.config[key] for key in (CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY, CONF_SOC_TARGET_ENTITY) if self.config.get(key)],
         ]
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
-        for key in (CONF_SOC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY):
+        for key in (CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY):
             if self.config.get(key):
                 entities.append(self.config[key])
         self._unsub.append(
@@ -190,39 +193,34 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             else:
                 self._clear_source_diagnostic(entity_id)
 
-        # Reconcile persisted state only when the charger reports a definitive state.
+        # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
-        charging_state = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
-        action = _session_recovery_action(
-            charging_state.state if charging_state is not None else None,
-            self.data.get("session"),
-        )
-        if action == "start":
-            self._start_session()
-            self.data["diagnostic"] = "Carga detectada al iniciar Home Assistant"
-        elif action == "resume":
-            self.data["session"]["status"] = "charging"
-            self.data["session"]["ended_at"] = None
-            self.data["status"] = "charging"
-            self.data["diagnostic"] = "Sesión recuperada tras reiniciar Home Assistant"
-        elif action == "stop":
-            self._stop_session()
-            self._try_finalize()
+        restored_session_before = deepcopy(self.data.get("session"))
+        self._reconcile_charging_state()
+        observations = self._charging_observations()
+        if "on" in observations:
+            self.data["diagnostic"] = (
+                "Sesión recuperada tras reiniciar Home Assistant"
+                if had_restored_session else "Carga detectada al iniciar Home Assistant"
+            )
+        self._try_finalize()
         self._refresh_source_diagnostic()
-        if action != "preserve":
-            if had_restored_session and self.data.get("session") is not None:
-                # A restart is a new observation point: do not carry a pre-restart
-                # dynamic price forward if its source is now unavailable.
-                self._capture_initial_tariff_prices(
-                    self.data["session"], dt_util.utcnow().isoformat()
-                )
+        if had_restored_session and self.data.get("session") is not None:
+            # A restart is a new observation point: do not carry a pre-restart
+            # dynamic price forward if its source is now unavailable.
+            self._capture_initial_tariff_prices(
+                self.data["session"], dt_util.utcnow().isoformat()
+            )
+        # Persist only when startup produced a meaningful session change or an
+        # explicit charging observation. Unknown/unavailable telemetry alone
+        # must not rewrite a restored active session on every HA restart.
+        session_changed = self.data.get("session") != restored_session_before
+        if observations or session_changed:
             await self._async_save()
 
     async def _async_update_data(self):
         """Expose current state and retry eligible session finalization."""
         charging = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
-        if charging is None:
-            raise UpdateFailed("No se encuentra la entidad de estado de carga")
         previous_session = self.data.get("session")
         self._try_finalize()
         if previous_session is not None and self.data.get("session") is None:
@@ -268,19 +266,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         self._clear_source_diagnostic(entity_id)
 
-        if entity_id == self.config[CONF_CHARGING_ENTITY]:
-            action = _session_recovery_action(new_state.state, self.data.get("session"))
-            if action == "start":
-                self._start_session()
-            elif action == "resume":
-                # A brief OFF/ON transition resumes the pending session.
-                self.data["session"]["ended_at"] = None
-                self.data["session"]["status"] = "charging"
-                self.data["status"] = "charging"
-                self.data["diagnostic"] = "Carga reanudada; se conserva la sesión"
-            elif action == "stop":
-                # Also reconcile unknown/unavailable -> OFF after a restart.
-                self._stop_session()
+        if entity_id in self._charging_entity_ids():
+            self._reconcile_charging_state()
 
         if self.data.get("session") is not None:
             if self._is_tariff_price_entity(entity_id):
@@ -429,9 +416,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if unit == "%" and value is not None and 0 < value <= 100:
                 session["soc_last"] = value
                 session["soc_last_at"] = dt_util.utcnow().isoformat()
+                if session.get("soc_start") is None:
+                    session["soc_start"] = value
                 previous = session.get("soc_max")
-                if previous is None or value > previous:
-                    session["soc_max"] = value
+                # Once the odometer proves the vehicle has moved, freeze the
+                # maximum at the last observation before that movement.
+                if session.get("finalization_reason") != "odometer_advanced":
+                    if previous is None or value > previous:
+                        session["soc_max"] = value
 
         if self.config.get(CONF_ODOMETER_ENTITY) == entity_id:
             value = self._read_odometer()
@@ -648,88 +640,209 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         configured = self.config.get(CONF_ODOMETER_UNIT, "km")
         return _normalize_odometer(value, unit, configured)
 
-    def _try_finalize(self) -> None:
-        """Finalize once, using the configured strategy."""
+    def _charging_entity_ids(self) -> list[str]:
+        """Return configured vehicle/EVSE charging state entities."""
+        return list(dict.fromkeys(
+            entity_id for entity_id in (
+                self.config.get(CONF_CHARGING_ENTITY),
+                self.config.get(CONF_CHARGING_CONFIRM_ENTITY),
+            ) if entity_id
+        ))
+
+    def _charging_observations(self) -> list[str]:
+        """Return only explicit on/off readings; unavailable is never off."""
+        states = []
+        for entity_id in self._charging_entity_ids():
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state in ("on", "off"):
+                states.append(state.state)
+        return states
+
+    def _reconcile_charging_state(self) -> None:
+        """Start/resume only on explicit activity; stop only when no source says on."""
+        observations = self._charging_observations()
         session = self.data.get("session")
-        if session is None or session.get("ended_at") is None:
+        if "on" in observations:
+            if session is None:
+                self._start_session()
+            elif session.get("ended_at") is not None:
+                session["ended_at"] = None
+                session["status"] = "charging"
+                session.pop("finalization_reason", None)
+                session.pop("finalization_detected_at", None)
+                session.pop("soc_end_candidate", None)
+                self.data["status"] = "charging"
+                self.data["diagnostic"] = "Carga reanudada; se conserva la sesión"
             return
-        charging_state = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
-        # Never finalize from a stale persisted OFF, or while charging state is
-        # unknown/unavailable/on. Recovery must first establish an explicit OFF.
-        if charging_state is None or charging_state.state != "off":
+        all_stopped = (
+            len(observations) == len(self._charging_entity_ids())
+            and bool(observations)
+            and all(value == "off" for value in observations)
+        )
+        if all_stopped and session is not None:
+            if session.get("ended_at") is None:
+                self._stop_session()
+
+    def _read_target_soc(self) -> float | None:
+        """Read target SOC sensor first, falling back to the configured manual target."""
+        entity_id = self.config.get(CONF_SOC_TARGET_ENTITY)
+        if entity_id:
+            state = self.hass.states.get(entity_id)
+            if not _state_is_fresh(state, dt_util.utcnow(), 300):
+                return None
+            value = _number(state.state)
+            unit = (state.attributes.get("unit_of_measurement") or "%").strip()
+            return value if value is not None and 0 <= value <= 100 and unit in ("", "%") else None
+        value = _number(str(self.config.get(CONF_SOC_TARGET, 90)))
+        return value if value is not None and 0 <= value <= 100 else None
+
+    def _charge_completion_signal(self) -> bool:
+        """Read an optional explicit vehicle charge-complete binary sensor."""
+        entity_id = self.config.get(CONF_CHARGE_COMPLETE_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return bool(_state_is_fresh(state, dt_util.utcnow(), 300) and state.state == "on")
+
+    def _soc_is_fresh(self) -> bool:
+        entity_id = self.config.get(CONF_SOC_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return bool(_state_is_fresh(state, dt_util.utcnow(), 300) and self._read_soc() is not None)
+
+    def _energy_is_fresh(self) -> bool:
+        """Require a recent valid energy-counter observation for completion signals."""
+        entity_id = self.config.get(CONF_ENERGY_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return bool(
+            _state_is_fresh(state, dt_util.utcnow(), 300)
+            and self._read_energy_kwh() is not None
+        )
+
+    def _try_finalize(self) -> None:
+        """Finalize on the first corroborated target, vehicle-complete or odometer signal."""
+        session = self.data.get("session")
+        if session is None:
             return
         strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
-        if strategy == FINALIZE_IMMEDIATE:
-            # Keep the session open briefly after OFF: some chargers publish their
-            # final energy counter (and the vehicle its final SOC) asynchronously.
-            ended_at = datetime.fromisoformat(session["ended_at"])
-            elapsed = (dt_util.utcnow() - ended_at).total_seconds()
-            if elapsed < 60:
-                self.data["diagnostic"] = (
-                    "Carga detenida; esperando lecturas finales "
-                    f"({max(0, int(60 - elapsed))} s)"
-                )
-                return
-            if session.get("energy_valid"):
-                self._finalize()
-            else:
-                self.data["diagnostic"] = (
-                    "Carga detenida; no se recibió una lectura válida de energía "
-                    "durante el margen de consolidación"
-                )
-            return
         if strategy == FINALIZE_MANUAL:
             self.data["diagnostic"] = "Carga pendiente de confirmación manual"
             return
-        if strategy == FINALIZE_ODOMETER:
-            odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
-            odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
-            ended_at = datetime.fromisoformat(session["ended_at"])
-            current = self._read_odometer()
-            start = session.get("odometer_start_km")
-            if (
-                current is not None
-                and start is not None
-                and current > start
-                and _state_updated_at_or_after(odometer_state, ended_at)
-            ):
-                if session.get("energy_valid"):
-                    session["odometer_end_km"] = current
+        observations = self._charging_observations()
+        now = dt_util.utcnow()
+        odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
+        odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
+        current_odometer = self._read_odometer()
+        odometer_start = session.get("odometer_start_km")
+        odometer_advanced = bool(
+            current_odometer is not None and odometer_start is not None
+            and current_odometer > odometer_start
+            and _state_updated_at_or_after(
+                odometer_state, datetime.fromisoformat(session.get("started_at") or session.get("ended_at") or now.isoformat())
+            )
+        )
+        # An odometer increase is definitive evidence that the vehicle has moved,
+        # even if one charging-state source is stuck ON or unavailable.
+        if odometer_advanced and session.get("finalization_reason") is None:
+            if session.get("ended_at") is None:
+                self._stop_session()
+            session["finalization_reason"] = "odometer_advanced"
+            session["finalization_detected_at"] = now.isoformat()
+            session["soc_end_candidate"] = session.get("soc_max")
+            session["odometer_end_km"] = current_odometer
+        if "on" in observations and not odometer_advanced:
+            if session.get("ended_at") is not None:
+                session["ended_at"] = None
+                session["status"] = "charging"
+                self.data["status"] = "charging"
+                session.pop("finalization_reason", None)
+                session.pop("finalization_detected_at", None)
+                session.pop("soc_end_candidate", None)
+            return
+
+        soc = self._read_soc()
+        target = self._read_target_soc()
+        all_stopped = (
+            len(observations) == len(self._charging_entity_ids())
+            and bool(observations)
+            and all(value == "off" for value in observations)
+        )
+        target_reached = bool(
+            all_stopped and self._soc_is_fresh() and soc is not None
+            and target is not None and soc >= target
+        )
+        vehicle_complete = bool(
+            self._charge_completion_signal() and self._soc_is_fresh()
+            and self._energy_is_fresh() and soc is not None
+            and session.get("energy_valid")
+        )
+        reason = (
+            "target_soc" if target_reached else
+            "vehicle_complete" if vehicle_complete else
+            "odometer_advanced" if odometer_advanced else None
+        )
+        if reason and session.get("ended_at") is None:
+            self._stop_session()
+        if reason and session.get("finalization_reason") is None:
+            session["finalization_reason"] = reason
+            session["finalization_detected_at"] = now.isoformat()
+            if reason == "odometer_advanced":
+                session["odometer_end_km"] = current_odometer
+
+        if session.get("ended_at") is None:
+            if not observations:
+                self.data["diagnostic"] = "Estado de carga desconocido; esperando vehículo o EVSE"
+            elif all_stopped:
+                self.data["diagnostic"] = "Carga detenida; comprobando objetivo, fin del vehículo u odómetro"
+            return
+
+        reason = session.get("finalization_reason")
+        if reason not in ("target_soc", "vehicle_complete", "odometer_advanced"):
+            if strategy == FINALIZE_IMMEDIATE:
+                elapsed = (now - datetime.fromisoformat(session["ended_at"])).total_seconds()
+                if elapsed >= 60 and session.get("energy_valid"):
+                    session["finalization_reason"] = "charging_stopped"
                     self._finalize()
+                elif elapsed < 60:
+                    self.data["diagnostic"] = "Carga detenida; esperando lecturas finales"
                 else:
-                    self.data["diagnostic"] = "Odómetro aumentado; falta una lectura válida de energía"
+                    self.data["diagnostic"] = "Carga detenida; esperando una lectura válida de energía"
+                return
+            self.data["diagnostic"] = "Carga pendiente de confirmación: esperando objetivo, fin del vehículo u odómetro"
+            return
+
+        elapsed = (now - datetime.fromisoformat(session["ended_at"])).total_seconds()
+        if elapsed < 120:
+            self.data["diagnostic"] = f"Fin detectado ({reason}); validando coherencia de sensores ({max(0, int(120-elapsed))} s)"
+            return
+        if not session.get("energy_valid"):
+            self.data["diagnostic"] = "Fin detectado; falta una lectura válida de energía"
+            return
+        self._finalize()
 
     def _finalize(self) -> None:
         """Commit an immutable summary to history."""
         session = self.data.get("session")
         if session is None:
             return
-        # The odometer workflow mirrors the user's proven V2C automation:
-        # keep the maximum valid SOC observed during charging and while waiting
-        # for the odometer to advance. Do not replace it with a stale last sample.
-        strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
-        if strategy == FINALIZE_ODOMETER:
-            soc_max = session.get("soc_max")
-            session["soc_end"] = (
-                soc_max if soc_max is not None and 0 < soc_max <= 100 else None
-            )
-        else:
-            # Other finalization modes use the latest SOC only when it is close
-            # enough to the stop time to avoid persisting stale vehicle telemetry.
+        # All finalization paths preserve the maximum valid SOC captured
+        # during charging and the pending window, not a stale lower reading.
+        soc_max = (
+            session.get("soc_end_candidate")
+            if session.get("finalization_reason") == "odometer_advanced"
+            else session.get("soc_max")
+        )
+        if soc_max is None:
+            # Backward compatibility for sessions persisted before Beta 13.
             soc_last_at = session.get("soc_last_at")
             ended_at = session.get("ended_at")
-            soc_end = None
             if soc_last_at and ended_at:
                 try:
-                    soc_age = (
-                        datetime.fromisoformat(ended_at)
-                        - datetime.fromisoformat(soc_last_at)
-                    ).total_seconds()
-                    if abs(soc_age) <= 600:
-                        soc_end = session.get("soc_last")
+                    age = abs((datetime.fromisoformat(ended_at) - datetime.fromisoformat(soc_last_at)).total_seconds())
+                    if age <= 600:
+                        soc_max = session.get("soc_last")
                 except (TypeError, ValueError):
                     pass
-            session["soc_end"] = soc_end
+        session["soc_end"] = (
+            soc_max if soc_max is not None and 0 < soc_max <= 100 else None
+        )
         price = session.get("price_per_kwh")
         energy = session.get("energy_kwh")
         buckets = session.get("tariff_breakdown") or {}

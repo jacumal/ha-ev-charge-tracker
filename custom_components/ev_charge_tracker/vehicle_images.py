@@ -24,7 +24,7 @@ class VehicleImageUploadView(HomeAssistantView):
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
 
-    async def async_post(self, request: web.Request) -> web.Response:
+    async def post(self, request: web.Request) -> web.Response:
         """Validate and persist a normalized transparent PNG."""
         if request.content_type != "image/png":
             raise web.HTTPUnsupportedMediaType(
