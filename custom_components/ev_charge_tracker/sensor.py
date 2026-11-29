@@ -326,7 +326,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             return {"energy_source_entity": entity_id, "energy_source_status": "missing_entity"}
         raw = state.state
         unit = str(state.attributes.get("unit_of_measurement") or "")
-        updated = state.last_updated
+        updated = getattr(state, "last_reported", None) or state.last_updated
         age = None if updated is None else max(0, int((dt_util.utcnow() - updated).total_seconds()))
         if raw in ("unknown", "unavailable", "none"):
             reason = "unavailable_state"
