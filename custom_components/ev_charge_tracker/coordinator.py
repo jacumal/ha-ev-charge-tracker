@@ -201,10 +201,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "Sesión recuperada tras reiniciar Home Assistant"
                 if had_restored_session else "Carga detectada al iniciar Home Assistant"
             )
-        elif observations and all(value == "off" for value in observations):
-            self._try_finalize()
+        self._try_finalize()
         self._refresh_source_diagnostic()
-        if action != "preserve":
+        if observations or had_restored_session:
             if had_restored_session and self.data.get("session") is not None:
                 # A restart is a new observation point: do not carry a pre-restart
                 # dynamic price forward if its source is now unavailable.
