@@ -745,5 +745,7 @@ test("renders a complete wallbox cable only while connected and animates it whil
   assert.match(charging, /state-charging/);
   assert.match(charging, /class="energy-line"/);
   assert.match(charging, /class="energy-particle"/);
+  assert.match(connected, /class="wallbox-screen"/);
+  assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
 });
