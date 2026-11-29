@@ -271,8 +271,8 @@ class EVChargeTrackerCard extends HTMLElement {
             '<path class="cable-highlight" d="' + cablePath + '"/>' +
             (charging
               ? '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
-                '<circle class="energy-particle"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-                '<circle class="energy-particle delay"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
+                '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
+                '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
               : '') +
             '<g class="connector connector-plug" transform="translate(' + portX + ' ' + portY + ') rotate(90) translate(-7.5 -18)">' +
               '<path class="connector-strain" d="M7.5 18 V22"/>' +
