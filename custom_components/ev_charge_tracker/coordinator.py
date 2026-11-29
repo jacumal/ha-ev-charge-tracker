@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timezone
 from homeassistant.util import dt as dt_util
 import logging
@@ -194,6 +195,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
+        restored_session_before = deepcopy(self.data.get("session"))
         self._reconcile_charging_state()
         observations = self._charging_observations()
         if "on" in observations:
@@ -203,13 +205,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )
         self._try_finalize()
         self._refresh_source_diagnostic()
-        if observations or had_restored_session:
-            if had_restored_session and self.data.get("session") is not None:
-                # A restart is a new observation point: do not carry a pre-restart
-                # dynamic price forward if its source is now unavailable.
-                self._capture_initial_tariff_prices(
-                    self.data["session"], dt_util.utcnow().isoformat()
-                )
+        if had_restored_session and self.data.get("session") is not None:
+            # A restart is a new observation point: do not carry a pre-restart
+            # dynamic price forward if its source is now unavailable.
+            self._capture_initial_tariff_prices(
+                self.data["session"], dt_util.utcnow().isoformat()
+            )
+        # Persist only when startup produced a meaningful session change or an
+        # explicit charging observation. Unknown/unavailable telemetry alone
+        # must not rewrite a restored active session on every HA restart.
+        session_changed = self.data.get("session") != restored_session_before
+        if observations or session_changed:
             await self._async_save()
 
     async def _async_update_data(self):
