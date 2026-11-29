@@ -222,6 +222,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Expose current state and retry eligible session finalization."""
         charging = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
         previous_session = self.data.get("session")
+        self._reconcile_source_diagnostics()
+        self._capture_soc_observation()
         self._try_finalize()
         if previous_session is not None and self.data.get("session") is None:
             await self._async_save()
@@ -240,6 +242,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Clear only the recovered source and preserve warnings for other entities."""
         diagnostics = self.data.setdefault("source_diagnostics", {})
         diagnostics.pop(entity_id, None)
+        self._refresh_source_diagnostic()
+
+    def _reconcile_source_diagnostics(self) -> None:
+        """Clear persisted unavailable warnings when their HA entities recover."""
+        diagnostics = self.data.setdefault("source_diagnostics", {})
+        for entity_id in list(diagnostics):
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state not in ("unknown", "unavailable"):
+                diagnostics.pop(entity_id, None)
         self._refresh_source_diagnostic()
 
     def _refresh_source_diagnostic(self) -> None:
@@ -414,8 +425,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
             value = _number(raw_value)
             if unit == "%" and value is not None and 0 < value <= 100:
+                observed_at = (
+                    getattr(state, "last_reported", None)
+                    or getattr(state, "last_updated", None)
+                    or dt_util.utcnow()
+                )
                 session["soc_last"] = value
-                session["soc_last_at"] = dt_util.utcnow().isoformat()
+                session["soc_last_at"] = observed_at.isoformat()
                 if session.get("soc_start") is None:
                     session["soc_start"] = value
                 previous = session.get("soc_max")
@@ -589,16 +605,60 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return _number(state.state) if state else None
 
     def _read_soc(self) -> float | None:
-        """Read SOC only when the source explicitly reports percent."""
+        """Read SOC only when the source explicitly reports percent and was recently reported."""
         entity_id = self.config.get(CONF_SOC_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or (state.attributes.get("unit_of_measurement") or "").strip() != "%":
             return None
-        # A sleeping vehicle can leave a plausible but obsolete SOC in HA.
-        if not _state_is_fresh(state, dt_util.utcnow()):
+        # last_reported advances even when the SOC value is unchanged. This is
+        # important for EV integrations that periodically refresh an unchanged SOC.
+        observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+        if observed_at is None:
+            return None
+        age = (dt_util.utcnow() - observed_at).total_seconds()
+        if age < 0 or age > 600:
             return None
         value = _number(state.state)
         return value if value is not None and 0 < value <= 100 else None
+
+    def _capture_soc_observation(self) -> None:
+        """Capture a fresh SOC report during a session, including unchanged reports."""
+        session = self.data.get("session")
+        entity_id = self.config.get(CONF_SOC_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if session is None or state is None:
+            return
+        if (state.attributes.get("unit_of_measurement") or "").strip() != "%":
+            return
+        observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+        if observed_at is None:
+            return
+        try:
+            started_at = datetime.fromisoformat(session.get("started_at") or "")
+        except (TypeError, ValueError):
+            return
+        if observed_at.tzinfo is None and started_at.tzinfo is not None:
+            observed_at = observed_at.replace(tzinfo=started_at.tzinfo)
+        if observed_at < started_at:
+            return
+        age = (dt_util.utcnow() - observed_at).total_seconds()
+        if age < 0 or age > 600:
+            return
+        value = _number(state.state)
+        if value is None or not 0 < value <= 100:
+            return
+        previous_at = session.get("soc_last_at")
+        if previous_at:
+            try:
+                if observed_at <= datetime.fromisoformat(previous_at):
+                    return
+            except (TypeError, ValueError):
+                pass
+        session["soc_last"] = value
+        session["soc_last_at"] = observed_at.isoformat()
+        previous_max = session.get("soc_max")
+        if previous_max is None or value > previous_max:
+            session["soc_max"] = value
 
     def _currency_code(self) -> str:
         """Return the profile's three-letter currency code."""
@@ -818,7 +878,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["finalization_detected_at"] = now.isoformat()
             if reason == "odometer_advanced":
                 session["odometer_end_km"] = current_odometer
-                session["soc_end_candidate"] = session.get("soc_max")
+                session["soc_end_candidate"] = session.get("soc_last")
 
         if session.get("ended_at") is None:
             self.data["diagnostic"] = (
@@ -874,26 +934,23 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         if session is None:
             return
-        # All finalization paths preserve the maximum valid SOC captured
-        # during charging and the pending window, not a stale lower reading.
-        soc_max = (
-            session.get("soc_end_candidate")
-            if session.get("finalization_reason") == "odometer_advanced"
-            else session.get("soc_max")
-        )
-        if soc_max is None:
-            # Backward compatibility for sessions persisted before Beta 13.
-            soc_last_at = session.get("soc_last_at")
-            ended_at = session.get("ended_at")
-            if soc_last_at and ended_at:
-                try:
-                    age = abs((datetime.fromisoformat(ended_at) - datetime.fromisoformat(soc_last_at)).total_seconds())
-                    if age <= 600:
-                        soc_max = session.get("soc_last")
-                except (TypeError, ValueError):
-                    pass
+        # End SOC must be a post-start observation, never a copy of the
+        # start baseline or the maximum SOC reached earlier in the session.
+        # This prevents an unchanged/stale 90% reading from being presented as
+        # both the start and end when the vehicle never refreshed its telemetry.
+        soc_end = session.get("soc_last")
+        soc_last_at = session.get("soc_last_at")
+        started_at = session.get("started_at")
+        if soc_end is not None and soc_last_at and started_at:
+            try:
+                if datetime.fromisoformat(soc_last_at) < datetime.fromisoformat(started_at):
+                    soc_end = None
+            except (TypeError, ValueError):
+                soc_end = None
+        else:
+            soc_end = None
         session["soc_end"] = (
-            soc_max if soc_max is not None and 0 < soc_max <= 100 else None
+            soc_end if soc_end is not None and 0 < soc_end <= 100 else None
         )
         price = session.get("price_per_kwh")
         energy = session.get("energy_kwh")
