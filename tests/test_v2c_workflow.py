@@ -3,7 +3,9 @@
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+from custom_components.ev_charge_tracker import coordinator as coordinator_module
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 from custom_components.ev_charge_tracker.const import (
@@ -150,11 +152,18 @@ class V2CWorkflowTests(unittest.TestCase):
             last_updated=stopped.replace(minute=1),
             attributes={"unit_of_measurement": "km"},
         )
+        observed_at = stopped.replace(minute=4)
+        energy = SimpleNamespace(
+            state="25.0",
+            last_updated=observed_at,
+            attributes={"unit_of_measurement": "kWh"},
+        )
         session = {
             "status": "pending_finalization",
             "ended_at": stopped.isoformat(),
             "odometer_start_km": 12000.0,
             "energy_valid": True,
+            "last_energy_sample_at": stopped.replace(minute=1).isoformat(),
         }
         config = {
             CONF_CHARGING_ENTITY: "binary_sensor.charger",
@@ -165,12 +174,17 @@ class V2CWorkflowTests(unittest.TestCase):
         coordinator = self.make_coordinator(
             session,
             config,
-            {"binary_sensor.charger": charger, "sensor.odometer": odometer},
+            {
+                "binary_sensor.charger": charger,
+                "sensor.odometer": odometer,
+                "sensor.evse_energy": energy,
+            },
         )
         coordinator._read_odometer = Mock(return_value=12001.0)
         coordinator._finalize = Mock()
 
-        coordinator._try_finalize()
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=observed_at):
+            coordinator._try_finalize()
 
         coordinator._finalize.assert_called_once()
         self.assertEqual(session["odometer_end_km"], 12001.0)
