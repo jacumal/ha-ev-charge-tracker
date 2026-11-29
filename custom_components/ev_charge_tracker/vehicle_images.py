@@ -35,11 +35,21 @@ class VehicleImageUploadView(HomeAssistantView):
                 max_size=MAX_IMAGE_BYTES, actual_size=request.content_length
             )
 
-        body = await request.content.read(MAX_IMAGE_BYTES + 1)
-        if not body or len(body) > MAX_IMAGE_BYTES:
-            raise web.HTTPRequestEntityTooLarge(
-                max_size=MAX_IMAGE_BYTES, actual_size=len(body)
-            )
+        # StreamReader.read(n) may return fewer than n bytes before EOF.
+        # A single read therefore risks passing a partial PNG to Pillow and
+        # producing the misleading "image file is truncated" error.
+        chunks = []
+        total = 0
+        async for chunk in request.content.iter_chunked(64 * 1024):
+            total += len(chunk)
+            if total > MAX_IMAGE_BYTES:
+                raise web.HTTPRequestEntityTooLarge(
+                    max_size=MAX_IMAGE_BYTES, actual_size=total
+                )
+            chunks.append(chunk)
+        body = b"".join(chunks)
+        if not body:
+            raise web.HTTPBadRequest(text="El archivo de imagen está vacío.")
 
         try:
             from PIL import Image, UnidentifiedImageError
