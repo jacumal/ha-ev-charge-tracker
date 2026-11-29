@@ -210,6 +210,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         )
         self.coordinator._finalize = Mock()
         self.coordinator._read_odometer = Mock(return_value=101.0)
+        self.coordinator._energy_is_fresh = Mock(return_value=True)
 
     def test_immediate_strategy_waits_for_post_stop_grace_period(self):
         from datetime import timedelta
