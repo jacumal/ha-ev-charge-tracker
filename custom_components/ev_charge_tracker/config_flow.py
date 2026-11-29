@@ -224,12 +224,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         current = {**self.config_entry.data, **self.config_entry.options}
         errors = {}
         if user_input is not None:
-            if True:
-                # Pricing is configured only in the tariff section. Legacy
-                # global price values remain stored for backwards compatibility.
-                return self.async_create_entry(
-                    title="", data={**self.config_entry.options, **user_input}
-                )
+            # Pricing is configured only in the tariff section. Legacy
+            # global price values remain stored for backwards compatibility.
+            return self.async_create_entry(
+                title="", data={**self.config_entry.options, **user_input}
+            )
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
