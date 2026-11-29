@@ -20,7 +20,7 @@
           "price_mode": "Origen del precio eléctrico",
           "price_per_kwh": "Precio fijo por kWh",
           "price_entity": "Precio por kWh (sensor, opcional según origen)",
-          "finalization": "Cuándo consolidar una carga",
+          "finalization": "Modo automático recomendado: ChargeTrack finaliza con la primera evidencia fiable entre batería objetivo + estado detenido, vehículo declara carga completada u odómetro aumentado. unknown/unavailable nunca se interpretan como OFF. El odómetro es opcional si se utilizan las otras evidencias.",
           "power_entity": "Potencia instantánea de carga (W/kW, opcional)",
           "plugged_entity": "Sensor de cable conectado (opcional)",
           "range_entity": "Autonomía indicada por el vehículo (sensor opcional)"
