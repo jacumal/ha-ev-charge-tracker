@@ -68,8 +68,6 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             charger_name = user_input[CONF_CHARGER_NAME].strip()
             if not vehicle_name or not charger_name:
                 errors["base"] = "name_required"
-            elif user_input[CONF_FINALIZATION] == FINALIZE_ODOMETER and not user_input.get(CONF_ODOMETER_ENTITY):
-                errors["base"] = "odometer_required"
             elif user_input[CONF_PRICE_MODE] == PRICE_MODE_SENSOR and not user_input.get(CONF_PRICE_ENTITY):
                 errors["base"] = "price_sensor_required"
             else:
@@ -166,7 +164,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_FINALIZATION, default=FINALIZE_ODOMETER): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
-                            {"value": FINALIZE_ODOMETER, "label": "V2C · Odómetro aumentado + SOC máximo"},
+                            {"value": FINALIZE_ODOMETER, "label": "Automático · objetivo, fin del vehículo u odómetro"},
                             {"value": FINALIZE_IMMEDIATE, "label": "Al terminar la carga"},
                             {"value": FINALIZE_MANUAL, "label": "Confirmación manual desde un botón"},
                         ],
@@ -226,9 +224,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         current = {**self.config_entry.data, **self.config_entry.options}
         errors = {}
         if user_input is not None:
-            if user_input[CONF_FINALIZATION] == FINALIZE_ODOMETER and not user_input.get(CONF_ODOMETER_ENTITY):
-                errors["base"] = "odometer_required"
-            else:
+            if True:
                 # Pricing is configured only in the tariff section. Legacy
                 # global price values remain stored for backwards compatibility.
                 return self.async_create_entry(
@@ -295,7 +291,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_FINALIZATION, default=current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
-                        {"value": FINALIZE_ODOMETER, "label": "V2C · Esperar aumento del odómetro + conservar SOC máximo"},
+                        {"value": FINALIZE_ODOMETER, "label": "Automático · objetivo, fin del vehículo u odómetro"},
                         {"value": FINALIZE_IMMEDIATE, "label": "Al terminar la carga"},
                         {"value": FINALIZE_MANUAL, "label": "Confirmación manual"},
                     ],
