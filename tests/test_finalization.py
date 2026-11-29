@@ -234,7 +234,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         )
         self.module = coordinator_module
         self.Mock = Mock
-        self.now = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+        self.now = coordinator_module.dt_util.utcnow()
         self.stopped_at = self.now - timedelta(minutes=2)
         self.config_keys = (CONF_CHARGING_ENTITY, CONF_FINALIZATION, CONF_ODOMETER_ENTITY)
         self.strategies = (FINALIZE_IMMEDIATE, FINALIZE_MANUAL, FINALIZE_ODOMETER)
@@ -254,7 +254,7 @@ class FinalizationStrategyTests(unittest.TestCase):
             "diagnostic": "",
         }
         self.coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(state="off", last_updated=self.now))
+            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(state="off", last_updated=self.stopped_at))
         )
         self.coordinator._finalize = Mock()
         self.coordinator._read_odometer = Mock(return_value=101.0)
