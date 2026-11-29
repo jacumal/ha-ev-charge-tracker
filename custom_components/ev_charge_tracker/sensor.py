@@ -244,7 +244,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             (CONF_CHARGING_CONFIRM_ENTITY, "vehicle_charging_state", "binary"),
             (CONF_CHARGE_COMPLETE_ENTITY, "charge_complete", "binary"),
             (CONF_SOC_ENTITY, "battery_soc", "soc"),
-            (CONF_SOC_TARGET_ENTITY, "target_soc", "soc"),
+            (CONF_SOC_TARGET_ENTITY, "target_soc", "target_soc"),
             (CONF_ENERGY_ENTITY, "energy_counter", "energy"),
             (CONF_POWER_ENTITY, "instantaneous_power", "power"),
             (CONF_ODOMETER_ENTITY, "odometer", "odometer"),
@@ -282,10 +282,11 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
                         status = "valid" if float(raw) >= 0 else "invalid_value"
                     except (TypeError, ValueError):
                         status = "invalid_value_or_unit"
-                elif kind == "soc":
+                elif kind in ("soc", "target_soc"):
                     try:
                         value = float(raw)
-                        status = "valid" if 0 <= value <= 100 and unit in ("", "%") else "invalid_value_or_unit"
+                        accepted_units = ("%",) if kind == "soc" else ("", "%")
+                        status = "valid" if 0 <= value <= 100 and unit in accepted_units else "invalid_value_or_unit"
                     except (TypeError, ValueError):
                         status = "invalid_value"
                 elif kind == "odometer":
