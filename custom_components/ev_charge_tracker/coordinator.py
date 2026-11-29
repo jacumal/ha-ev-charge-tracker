@@ -662,6 +662,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             elif session.get("ended_at") is not None:
                 session["ended_at"] = None
                 session["status"] = "charging"
+                session.pop("finalization_reason", None)
+                session.pop("finalization_detected_at", None)
+                session.pop("soc_end_candidate", None)
                 self.data["status"] = "charging"
                 self.data["diagnostic"] = "Carga reanudada; se conserva la sesión"
             return
