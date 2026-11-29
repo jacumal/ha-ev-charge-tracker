@@ -64,6 +64,7 @@ class SessionFinalizationTests(unittest.TestCase):
             "cost_complete": True,
             "tariff_breakdown": {},
             "soc_max": 91.5,
+            "soc_max_at": "2026-11-19T10:59:00+00:00",
             "soc_last": 84.0,
             "soc_last_at": "2026-11-19T10:20:00+00:00",
         })
