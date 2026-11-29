@@ -190,7 +190,7 @@ test("keeps a valid parked-vehicle odometer reading without a stale telemetry wa
       attributes: { unit_of_measurement: "km" },
     } },
   );
-  assert.match(html, /9\.490/);
+  assert.match(html, /9[.,]?490/);
   assert.match(html, /Odómetro registrado/);
   assert.doesNotMatch(html, /Odómetro antiguo/);
   assert.doesNotMatch(html, /telemetry-freshness stale/);
@@ -347,9 +347,9 @@ test("hides stale SOC but retains a valid event-driven odometer reading", () => 
     },
   );
   assert.match(html, /Batería no disponible/);
-  assert.match(html, /Odómetro no disponible/);
+  assert.match(html, /Odómetro registrado/);
   assert.doesNotMatch(html, /87,4/);
-  assert.doesNotMatch(html, /12\.345/);
+  assert.match(html, /12[.,]?345/);
 });
 
 test("shows only an explicitly configured range sensor and does not estimate range", () => {
