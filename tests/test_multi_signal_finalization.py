@@ -74,6 +74,23 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             attributes={"unit_of_measurement": "kWh"},
         )
 
+    def test_fresh_positive_power_keeps_session_active_even_when_binary_sources_are_off(self):
+        from custom_components.ev_charge_tracker.const import CONF_POWER_ENTITY
+        self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
+        self.states["sensor.power"] = SimpleNamespace(
+            state="1.2",
+            last_updated=self.now,
+            attributes={"unit_of_measurement": "kW"},
+        )
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._reconcile_charging_state()
+            self.coordinator._try_finalize()
+        self.assertIsNone(self.session["ended_at"])
+        self.assertEqual(self.session["status"], "charging")
+        self.assertEqual(self.coordinator.data["status"], "charging")
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("Potencia activa", self.coordinator.data["diagnostic"])
+
     def test_target_soc_sensor_has_priority_over_manual_value(self):
         self.states["sensor.target"] = SimpleNamespace(
             state="85", last_updated=self.now,
