@@ -192,23 +192,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             else:
                 self._clear_source_diagnostic(entity_id)
 
-        # Reconcile persisted state only when the charger reports a definitive state.
+        # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
-        charging_state = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
-        action = _session_recovery_action(
-            charging_state.state if charging_state is not None else None,
-            self.data.get("session"),
-        )
-        if action == "start":
-            self._start_session()
-            self.data["diagnostic"] = "Carga detectada al iniciar Home Assistant"
-        elif action == "resume":
-            self.data["session"]["status"] = "charging"
-            self.data["session"]["ended_at"] = None
-            self.data["status"] = "charging"
-            self.data["diagnostic"] = "Sesión recuperada tras reiniciar Home Assistant"
-        elif action == "stop":
-            self._stop_session()
+        self._reconcile_charging_state()
+        observations = self._charging_observations()
+        if "on" in observations:
+            self.data["diagnostic"] = (
+                "Sesión recuperada tras reiniciar Home Assistant"
+                if had_restored_session else "Carga detectada al iniciar Home Assistant"
+            )
+        elif observations and all(value == "off" for value in observations):
             self._try_finalize()
         self._refresh_source_diagnostic()
         if action != "preserve":
@@ -223,8 +216,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self):
         """Expose current state and retry eligible session finalization."""
         charging = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
-        if charging is None:
-            raise UpdateFailed("No se encuentra la entidad de estado de carga")
         previous_session = self.data.get("session")
         self._try_finalize()
         if previous_session is not None and self.data.get("session") is None:
