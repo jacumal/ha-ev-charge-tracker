@@ -31,6 +31,7 @@ from .const import (
     CONF_PRICE_ENTITY,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
+    CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_VEHICLE_NAME,
     DOMAIN,
@@ -123,6 +124,16 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Optional(CONF_SOC_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_SOC_TARGET_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_SOC_TARGET, default=90): All(Coerce(float), Range(min=0, max=100)),
+                vol.Optional(CONF_CHARGING_CONFIRM_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="binary_sensor")
+                ),
+                vol.Optional(CONF_CHARGE_COMPLETE_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="binary_sensor")
                 ),
                 vol.Optional(CONF_RANGE_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
@@ -255,6 +266,16 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             ),
             vol.Optional(CONF_SOC_ENTITY, default=current.get(CONF_SOC_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
+            ),
+            vol.Optional(CONF_SOC_TARGET_ENTITY, default=current.get(CONF_SOC_TARGET_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor")
+            ),
+            vol.Optional(CONF_SOC_TARGET, default=current.get(CONF_SOC_TARGET, 90)): All(Coerce(float), Range(min=0, max=100)),
+            vol.Optional(CONF_CHARGING_CONFIRM_ENTITY, default=current.get(CONF_CHARGING_CONFIRM_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor")
+            ),
+            vol.Optional(CONF_CHARGE_COMPLETE_ENTITY, default=current.get(CONF_CHARGE_COMPLETE_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor")
             ),
             vol.Optional(CONF_RANGE_ENTITY, default=current.get(CONF_RANGE_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
