@@ -858,9 +858,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["diagnostic"] = "Fin detectado; falta una lectura válida de energía"
             return
         if not self._energy_is_quiet(now):
-            self.data["diagnostic"] = (
-                "Fin detectado; esperando una lectura de energía reciente y 2 minutos de estabilidad"
-            )
+            power_state = self.hass.states.get(self.config.get(CONF_POWER_ENTITY)) if self.config.get(CONF_POWER_ENTITY) else None
+            live_power = self._read_power_kw() if _state_is_fresh(power_state, now, 180) else None
+            if live_power is not None and live_power > 0.05:
+                self.data["diagnostic"] = "La energía sigue cambiando; esperando que cese la potencia de carga"
+            else:
+                self.data["diagnostic"] = (
+                    "Fin detectado; esperando una lectura de energía reciente y 2 minutos de estabilidad"
+                )
             return
         self._finalize()
 
