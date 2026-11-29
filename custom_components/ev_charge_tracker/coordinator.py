@@ -779,7 +779,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["diagnostic"] = f"Fin detectado ({reason}); esperando lecturas finales ({max(0, int(60-elapsed))} s)"
             return
         if not session.get("energy_valid"):
-            self.data["diagnostic"] = "Fin detectado; esperando una lectura válida de energía"
+            self.data["diagnostic"] = "Fin detectado; falta una lectura válida de energía"
             return
         self._finalize()
 
@@ -791,6 +791,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # All finalization paths preserve the maximum valid SOC captured
         # during charging and the pending window, not a stale lower reading.
         soc_max = session.get("soc_max")
+        if soc_max is None:
+            # Backward compatibility for sessions persisted before Beta 13.
+            soc_last_at = session.get("soc_last_at")
+            ended_at = session.get("ended_at")
+            if soc_last_at and ended_at:
+                try:
+                    age = abs((datetime.fromisoformat(ended_at) - datetime.fromisoformat(soc_last_at)).total_seconds())
+                    if age <= 600:
+                        soc_max = session.get("soc_last")
+                except (TypeError, ValueError):
+                    pass
         session["soc_end"] = (
             soc_max if soc_max is not None and 0 < soc_max <= 100 else None
         )
