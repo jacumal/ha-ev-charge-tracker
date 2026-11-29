@@ -92,6 +92,32 @@ class SessionFinalizationTests(unittest.TestCase):
 
         self.assertEqual(coordinator.data["latest"]["soc_end"], 85.0)
 
+    def test_unchanged_soc_last_reported_is_captured_during_the_session(self):
+        from custom_components.ev_charge_tracker.const import CONF_SOC_ENTITY
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+
+        now = datetime(2026, 11, 19, 10, 30, tzinfo=timezone.utc)
+        session = {
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_last": None,
+            "soc_last_at": None,
+        }
+        coordinator = self.make_coordinator(session)
+        coordinator.config[CONF_SOC_ENTITY] = "sensor.soc"
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+            state="90",
+            last_updated=now - timedelta(minutes=20),
+            last_reported=now,
+            attributes={"unit_of_measurement": "%"},
+        )))
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
+            coordinator._capture_soc_observation()
+        self.assertEqual(session["soc_last"], 90.0)
+        self.assertEqual(session["soc_last_at"], now.isoformat())
+        self.assertEqual(session["soc_max_at"], now.isoformat())
+
     def test_start_soc_is_not_reused_as_end_soc_without_a_post_start_report(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
