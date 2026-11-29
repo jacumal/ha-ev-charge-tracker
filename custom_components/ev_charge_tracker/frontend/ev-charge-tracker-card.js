@@ -161,14 +161,17 @@ class EVChargeTrackerCard extends HTMLElement {
     const odometerAgeMinutes = sourceAgeMinutes(e.odometer);
     const rangeAgeMinutes = sourceAgeMinutes(e.range);
     const validSoc = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100 && socAgeMinutes !== null && socAgeMinutes <= 180;
-    const validOdometer = odometer !== null && odometer >= 0 && odometerAgeMinutes !== null && odometerAgeMinutes <= 180;
+    // Odometer values are event-driven and commonly remain unchanged while
+    // a parked vehicle sleeps. A valid stored reading must not become an error
+    // merely because last_updated is old.
+    const validOdometer = odometer !== null && odometer >= 0;
     const validRange = rangeValue !== null && rangeValue >= 0 && rangeAgeMinutes !== null && rangeAgeMinutes <= 180;
     const hasRangeSensor = Boolean(e.range);
-    const primaryAges = [e.current_soc ? socAgeMinutes : null, e.odometer ? odometerAgeMinutes : null].filter(age => age !== null);
+    const primaryAges = [e.current_soc ? socAgeMinutes : null].filter(age => age !== null);
     const telemetryAgeMinutes = primaryAges.length ? Math.max(...primaryAges) : null;
     const freshnessParts = [];
     if (e.current_soc) freshnessParts.push(validSoc ? (socAgeMinutes <= 15 ? "Batería actualizada" : "Batería antigua") : "Batería no disponible");
-    if (e.odometer) freshnessParts.push(validOdometer ? (odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo") : "Odómetro no disponible");
+    if (e.odometer) freshnessParts.push(validOdometer ? "Odómetro registrado" : "Odómetro no disponible");
     const telemetryFreshness = freshnessParts.join(" · ") || "Sin telemetría configurada";
     const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
