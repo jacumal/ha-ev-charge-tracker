@@ -208,7 +208,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("energía sigue cambiando", self.coordinator.data["diagnostic"])
+        self.assertIn("Potencia activa detectada", self.coordinator.data["diagnostic"])
 
 
 if __name__ == "__main__":
