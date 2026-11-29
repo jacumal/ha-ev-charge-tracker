@@ -109,7 +109,7 @@ class V2CWorkflowTests(unittest.TestCase):
             FINALIZE_ODOMETER,
         )
         stopped = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
-        charger = SimpleNamespace(state="off")
+        charger = SimpleNamespace(state="off", last_updated=stopped)
         odometer = SimpleNamespace(
             state="12000",
             last_updated=stopped.replace(minute=1),
@@ -146,7 +146,7 @@ class V2CWorkflowTests(unittest.TestCase):
             FINALIZE_ODOMETER,
         )
         stopped = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
-        charger = SimpleNamespace(state="off")
+        charger = SimpleNamespace(state="off", last_updated=stopped)
         odometer = SimpleNamespace(
             state="12001",
             last_updated=stopped.replace(minute=1),
