@@ -201,6 +201,7 @@ class FinalizationStrategyTests(unittest.TestCase):
                 "ended_at": self.stopped_at.isoformat(),
                 "energy_valid": True,
                 "odometer_start_km": 100.0,
+                "last_energy_sample_at": (self.stopped_at - timedelta(minutes=3)).isoformat(),
             },
             "diagnostic": "",
         }
