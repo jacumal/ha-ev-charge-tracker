@@ -246,7 +246,7 @@ class EVChargeTrackerCard extends HTMLElement {
         : fallbackMarkup) +
       '<svg class="cable-overlay" viewBox="0 0 320 110" aria-hidden="true">' +
         (cableConnected || charging
-          ? '<g class="wallbox"><rect x="220" y="12" width="24" height="31" rx="6"/><rect x="228" y="18" width="8" height="15" rx="3"/><path d="M232 43 V35"/></g>' +
+          ? '<g class="wallbox"><rect x="280" y="8" width="25" height="39" rx="7"/><rect x="288" y="15" width="9" height="17" rx="4"/><path d="M292 47 V35"/></g>' +
             '<path class="cable-shadow" d="' + cablePath + '"/>' +
             '<path class="cable-line" d="' + cablePath + '"/>' +
             '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
