@@ -171,7 +171,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("energía sigue cambiando", self.coordinator.data["diagnostic"])
+        self.assertIn("lectura de energía reciente", self.coordinator.data["diagnostic"])
 
     def test_live_power_delays_finalization_even_when_state_sensors_are_off(self):
         self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
