@@ -181,6 +181,21 @@ test("shows live battery SOC and odometer from the selected profile entities", (
   assert.doesNotMatch(html, /Datos complementarios del vehículo/);
 });
 
+test("keeps a valid parked-vehicle odometer reading without a stale telemetry warning", () => {
+  const html = createCard(
+    { entities: { odometer: "sensor.odometer" } },
+    { "sensor.odometer": {
+      state: "9490",
+      last_updated: "2026-11-20T08:00:00Z",
+      attributes: { unit_of_measurement: "km" },
+    } },
+  );
+  assert.match(html, /9\.490/);
+  assert.match(html, /Odómetro registrado/);
+  assert.doesNotMatch(html, /Odómetro antiguo/);
+  assert.doesNotMatch(html, /telemetry-freshness stale/);
+});
+
 test("renders the official transparent C10 image and cable state without a custom image", () => {
   const html = createCard(
     { name: "Leapmotor C10", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10", visual_color: "#AABBCC", visual_body_style: "suv" }, entities: { status: "sensor.status" } },
@@ -257,7 +272,7 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
   );
   assert.match(html, /cx="143" cy="33"/);
   assert.match(html, /M292 35 V65 C292 88 274 96 250 96 H161 C148 96 148 46 143 33/);
-  assert.match(html, /translate\(135 15\) rotate\(90\)/);
+  assert.match(html, /translate\(143 33\) rotate\(90\) translate\(-7\.5 -18\)/);
   assert.match(html, /143 33/);
 });
 
