@@ -93,6 +93,7 @@ class SessionFinalizationTests(unittest.TestCase):
         self.assertEqual(coordinator.data["latest"]["soc_end"], 85.0)
 
     def test_unchanged_soc_last_reported_is_captured_during_the_session(self):
+        from datetime import datetime, timezone
         from custom_components.ev_charge_tracker.const import CONF_SOC_ENTITY
         from custom_components.ev_charge_tracker import coordinator as coordinator_module
 
