@@ -21,7 +21,7 @@
           "price_mode": "Electricity price source",
           "price_per_kwh": "Manual price (€/kWh)",
           "price_entity": "Price sensor (€/kWh)",
-          "finalization": "When to finalize a charge",
+          "finalization": "Recommended automatic mode: ChargeTrack finalizes on the first reliable evidence among target SOC plus stopped charging, vehicle-reported completion, or increased odometer. unknown/unavailable are never treated as OFF. Odometer is optional when the other evidence paths are configured.",
           "power_entity": "Instantaneous charging power (W/kW, optional)",
           "plugged_entity": "Cable connected sensor (optional)"
         },
