@@ -119,19 +119,27 @@
           "odometer_unit": "Odometer unit",
           "finalization": "When to finalize a charge",
           "power_entity": "Instantaneous charging power (W/kW, optional)",
-          "plugged_entity": "Cable connected sensor (optional)"
+          "plugged_entity": "Cable connected sensor (optional)",
+          "soc_target_entity": "Battery charge limit / target sensor (optional)",
+          "soc_target": "Manual battery target (%)",
+          "charging_confirm_entity": "Second charging-state sensor (binary_sensor, optional)",
+          "charge_complete_entity": "Vehicle charge-complete signal (binary_sensor, optional)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
           "energy_entity": "Delivered energy sensor in Wh or kWh, not power.",
           "energy_mode": "Select whether the counter resets each charge or is cumulative.",
           "soc_entity": "Optional percentage sensor (0–100).",
-          "range_entity": "Optional range sensor reporting the vehicle estimate. Range is never calculated or inferred from SOC.",
+          "range_entity": "OPTIONAL · Select a numeric sensor entity reporting the range estimated by the vehicle itself, usually in km or mi. Examples: «Range», «Remaining range» or «Estimated range». It must represent estimated driving distance, not battery percentage, odometer or energy. It is display-only: ChargeTrack does not calculate or infer range from SOC or consumption.",
           "odometer_entity": "Required when odometer-based finalization is selected.",
           "odometer_unit": "Distance unit reported by the sensor.",
           "finalization": "Choose evidence-based automatic finalization, automatic finalization with a minimum 60-second delay and stable energy, or manual finalization.",
           "power_entity": "Optional instantaneous power sensor in W or kW. It improves tariff-period energy allocation; the energy counter remains authoritative for total delivered energy. If unavailable, time-based allocation is used and marked as an estimate.",
-          "plugged_entity": "Optional binary sensor that is ON while the connector is physically plugged in. It lets the card show a connected cable when the vehicle is not charging."
+          "plugged_entity": "Optional binary sensor that is ON while the connector is physically plugged in. It lets the card show a connected cable when the vehicle is not charging.",
+          "soc_target_entity": "OPTIONAL · Select a sensor entity reporting the vehicle's configured charge limit/target as a percentage (0–100%). Example: a «Charge limit» sensor reporting 80 or 90. When configured, it takes priority over the manual target. Do not select current battery SOC; that belongs in the Battery SOC field. Stale or unavailable readings do not automatically fall back to the manual value.",
+          "soc_target": "Manually entered charge target, from 0 to 100%. Used only when no battery target sensor is selected. Enter the percentage the vehicle should reach (for example, 90). This is not the current battery level; use the SOC sensor for that.",
+          "charging_confirm_entity": "OPTIONAL · Select a second binary_sensor independent from the main charging-state sensor. It must be ON while energy is actually being delivered and OFF when charging stops. Usually this is the EVSE/charger charging state or an equivalent independent vehicle signal. It is an additional cross-check: if either charging-state sensor remains ON, ChargeTrack will not infer that the session has stopped. Do not select the plugged-in/cable-connected sensor or a sensor that only reports that the car is connected. unknown/unavailable is not treated as OFF.",
+          "charge_complete_entity": "OPTIONAL · Select a vehicle binary_sensor that turns ON when the car reports that the target has been reached or charging is complete, and returns to OFF when a new charge begins. Do not select a generic «Charging» sensor; that belongs in the charging-state fields. This is supporting evidence checked against fresh SOC and energy readings; it does not force session closure on its own."
         }
       },
       "tariffs": {
