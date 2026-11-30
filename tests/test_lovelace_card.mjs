@@ -271,9 +271,9 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { "sensor.status": { state: "charging", attributes: {} } },
   );
   assert.match(html, /cx="176" cy="60"/);
-  assert.match(html, /M286 112 C286 132 270 145 248 145 H194 C181 145 181 78 176 60/);
-  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7\.5 -18\)/);
-  assert.match(html, /176 60/);
+  assert.match(html, /M286 112 C286 132 270 145 248 145 H284 C271 145 271 132 266 114/);
+  assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-7\.5 -18\)/);
+  assert.match(html, /266 114/);
 });
 
 
