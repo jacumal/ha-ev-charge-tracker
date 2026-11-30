@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.7.2";
+const CARD_VERSION = "0.7.4";
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
 const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
 class EVChargeTrackerCard extends HTMLElement {
@@ -227,27 +227,38 @@ class EVChargeTrackerCard extends HTMLElement {
     const defaultPortY = isLeapmotorC10 ? 57 : 44;
     const portXValue = vehicle.visual_port_x == null || vehicle.visual_port_x === "" ? defaultPortX : Number(vehicle.visual_port_x);
     const portYValue = vehicle.visual_port_y == null || vehicle.visual_port_y === "" ? defaultPortY : Number(vehicle.visual_port_y);
-    const portX = Math.round((Number.isFinite(portXValue) ? Math.min(100, Math.max(0, portXValue)) : 67) * 2.6);
-    const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 1.1);
+    const portX = Math.round((Number.isFinite(portXValue) ? Math.min(100, Math.max(0, portXValue)) : 67) * 3.2);
+    const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 2);
     // A smooth, gravity-led cable route from the wallbox outlet to the
     // vehicle-side plug. The endpoint remains anchored to the configured port.
-    const cablePath = "M292 51 V66 C292 89 274 96 250 96 H" +
-      Math.max(112, portX + 18) + " C" + Math.max(96, portX + 5) + " 96 " +
-      (portX + 5) + " " + (portY + 13) + " " + portX + " " + portY;
+    const plugDocked = hasPluggedReading && cableConnected;
+    const connectorX = plugDocked ? portX : 286;
+    const connectorY = plugDocked ? portY : 142;
+    const cablePath = plugDocked
+      ? "M286 112 C286 132 270 145 248 145 H" + Math.max(112, portX + 18) +
+        " C" + Math.max(96, portX + 5) + " 145 " + (portX + 5) + " " +
+        (portY + 18) + " " + portX + " " + portY
+      : "M286 112 C286 126 300 132 300 142 L286 142";
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
-    const visualState = statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
-      (hasPluggedReading && cableConnected ? "connected" :
+    const staleAttention = status === "needs_attention" ||
+      freshnessParts.some(part => /antigua|no disponible/.test(part)) ||
+      Object.values(this._attr(e.history, "configured_source_diagnostics", {}) || {}).some(item =>
+        item && typeof item === "object" && (item.status === "stale" || item.status === "unavailable_state"));
+    const visualState = inconsistentConnection ? "error" : charging ? "charging" :
+      (staleAttention ? "stale" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unknown")));
+      (hasPluggedReading && cableConnected ? "connected" :
+      (hasPluggedReading && cableDisconnected ? "disconnected" : "unknown"))));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
       unknown: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
       charging: "Cargando · Flujo de energía activo",
       completed: "Carga finalizada",
-      error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
+      error: "Señales contradictorias",
+      stale: "Atención · Datos antiguos",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
@@ -266,16 +277,17 @@ class EVChargeTrackerCard extends HTMLElement {
       (customImage
         ? '<img class="vehicle-image custom" src="' + this._escape(customImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">'
         : fallbackMarkup) +
-      '<svg class="cable-overlay" viewBox="0 0 320 110" aria-hidden="true">' +
-        (cableConnected || charging
-          ? '<defs><linearGradient id="ctWallboxBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".48" stop-color="#334155"/><stop offset="1" stop-color="#1e293b"/></linearGradient><linearGradient id="ctCableSheath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#263445"/><stop offset="1" stop-color="#111827"/></linearGradient></defs>' +
-            '<g class="wallbox" transform="translate(278 4)">' +
+      '<svg class="cable-overlay" viewBox="0 0 320 200" preserveAspectRatio="none" aria-hidden="true">' +
+        '<defs><linearGradient id="ctWallboxBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#94a3b8"/><stop offset=".22" stop-color="#475569"/><stop offset=".72" stop-color="#1e293b"/><stop offset="1" stop-color="#0f172a"/></linearGradient><linearGradient id="ctCableSheath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#263445"/><stop offset="1" stop-color="#111827"/></linearGradient></defs>' +
+            '<g class="wallbox" transform="translate(270 72)">' +
               '<path class="wallbox-shadow" d="M5 2 Q0 4 0 10 V39 Q0 47 8 48 H21 Q28 47 28 39 V9 Q28 2 21 1 Z"/>' +
               '<rect class="wallbox-shell" x="0" y="0" width="28" height="47" rx="8"/>' +
               '<rect class="wallbox-screen" x="5" y="6" width="18" height="13" rx="3"/>' +
               '<path class="wallbox-screen-mark" d="M9 12 H13 L15 9 L18 14 H20"/>' +
-              '<circle class="wallbox-led" cx="14" cy="25" r="2.2"/>' +
-              '<path class="wallbox-bolt" d="M15 29 L11 36 H14 L13 41 L18 33 H15 Z"/>' +
+              '<rect class="wallbox-led-bar" x="12" y="22" width="4" height="19" rx="2"/>' +
+              '<path class="wallbox-led-flow" d="M14 22 V41"/>' +
+              '<path class="wallbox-error-mark" d="M9 8 L19 18 M19 8 L9 18"/>' +
+              '<path class="wallbox-complete-mark" d="M9 13 L12 16 L19 9"/>' +
               '<circle class="wallbox-outlet" cx="14" cy="43" r="4.2"/>' +
             '</g>' +
             '<path class="cable-shadow" d="' + cablePath + '"/>' +
@@ -286,14 +298,13 @@ class EVChargeTrackerCard extends HTMLElement {
                 '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
                 '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
               : '') +
-            '<g class="connector connector-plug" transform="translate(' + portX + ' ' + portY + ') rotate(90) translate(-7.5 -18)">' +
+            '<g class="connector connector-plug" transform="translate(' + connectorX + ' ' + connectorY + ') rotate(' + (plugDocked ? 90 : 180) + ') translate(-7.5 -18)">' +
               '<path class="connector-strain" d="M7.5 18 V22"/>' +
               '<rect class="connector-handle" x="1" y="2" width="13" height="18" rx="5"/>' +
               '<rect class="connector-head" x="3" y="0" width="9" height="7" rx="2"/>' +
               '<path class="connector-pin" d="M5 1 V-3 M10 1 V-3"/>' +
               '<path class="connector-grip" d="M4 12 H11 M4 15 H11"/>' +
-            '</g>'
-          : '') +
+            '</g>' +
         '<circle class="charge-port" cx="' + portX + '" cy="' + portY + '" r="5"/>' +
       '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
       (imageCredit && (imageLicense || imagePage) ? '<div class="vehicle-image-credit">Imagen: ' + (imagePage ? '<a href="' + this._escape(imagePage) + '" target="_blank" rel="noopener noreferrer">' : '') + this._escape(imageCredit) + (imagePage ? '</a>' : '') + (imageLicense ? ' · ' : '') + (imageLicenseUrl ? '<a href="' + this._escape(imageLicenseUrl) + '" target="_blank" rel="noopener noreferrer">' + this._escape(imageLicense) + '</a>' : this._escape(imageLicense)) + '</div>' : '') +
@@ -379,10 +390,12 @@ class EVChargeTrackerCard extends HTMLElement {
         .vehicle-subtitle{margin-top:3px;color:var(--secondary-text-color);font-size:13px}
         .status { display:inline-flex; align-items:center; gap:7px; border-radius:30px; padding:7px 11px; background:var(--secondary-background-color); color:var(--secondary-text-color); font-size:12px; white-space:nowrap; }
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
-        .status.active .dot { background:var(--state-active-color,var(--primary-color)); }
+        .status .dot { background:var(--secondary-text-color); }
+        .status.active .dot { background:var(--success-color,#30a854); }
+        .status.waiting .dot { background:#0a84ff; }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
-        .vehicle-visual { display:grid; grid-template-columns:minmax(0,1fr) 108px; grid-template-areas:"stage state"; align-items:center; gap:10px; margin-top:8px; padding:0 4px; min-width:0; }
-        .vehicle-stage { grid-area:stage; position:relative; min-width:0; width:100%; height:clamp(180px,34vw,270px); }
+        .vehicle-visual { position:relative; display:block; margin-top:8px; padding:0 4px; min-width:0; }
+        .vehicle-stage { position:relative; min-width:0; width:100%; height:clamp(190px,42vw,280px); }
         .vehicle-image.fallback { display:grid; place-items:center; color:var(--secondary-text-color); font-size:12px; text-align:center; }
         .vehicle-image.fallback span { padding:12px 18px; border:1px dashed var(--divider-color); border-radius:14px; }
         .vehicle-image { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
@@ -398,7 +411,11 @@ class EVChargeTrackerCard extends HTMLElement {
         .wallbox-shell { fill:url(#ctWallboxBody); stroke:#94a3b8; stroke-width:1.1; }
         .wallbox-screen { fill:#0b1220; stroke:#94a3b8; stroke-opacity:.48; stroke-width:.7; }
         .wallbox-screen-mark { fill:none; stroke:#93c5fd; stroke-width:1.15; stroke-linecap:round; stroke-linejoin:round; }
-        .wallbox-led { fill:#94a3b8; stroke:#e2e8f0; stroke-width:.65; }
+        .wallbox-led-bar { fill:#94a3b8; stroke:#e2e8f0; stroke-width:.65; }
+        .wallbox-led-flow { fill:none; stroke:#e2e8f0; stroke-width:2; stroke-linecap:round; opacity:0; }
+        .wallbox-error-mark,.wallbox-complete-mark { display:none; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+        .wallbox-error-mark { stroke:#fff; }
+        .wallbox-complete-mark { stroke:#fff; }
         .wallbox-bolt { fill:#cbd5e1; opacity:.9; }
         .wallbox-outlet { fill:#111827; stroke:#94a3b8; stroke-width:1; }
         .connector-strain { fill:none; stroke:#334155; stroke-width:5; stroke-linecap:round; }
@@ -408,20 +425,36 @@ class EVChargeTrackerCard extends HTMLElement {
         .connector-grip { fill:none; stroke:#94a3b8; stroke-width:.8; stroke-linecap:round; opacity:.8; }
         .cable-shadow,.cable-line,.cable-highlight,.energy-line { transition:opacity .2s ease,stroke .2s ease; }
         .charge-port { fill:var(--secondary-background-color); stroke:var(--secondary-text-color); stroke-width:2.5; }
+        .state-disconnected .cable-line,.state-disconnected .cable-highlight { stroke:#9ca3af; opacity:.48; stroke-dasharray:4 5; }
+        .state-connected .cable-line,.state-connected .cable-highlight { stroke:#0a84ff; opacity:1; }
+        .state-disconnected .wallbox-led-bar { fill:#64748b; }
+        .state-connected .wallbox-led-bar { fill:#0a84ff; stroke:#dbeafe; }
+        .state-disconnected .connector-plug { opacity:.55; }
         .state-connected .cable-line,.state-connected .cable-highlight,.state-connected .connector-plug { opacity:1; }
-        .state-connected .wallbox-led { fill:#94a3b8; }
+        .state-connected .wallbox-led-bar { fill:#0a84ff; }
         .state-charging .energy-line { opacity:1; animation:energy-flow 1s linear infinite; }
         .state-charging .energy-particle { fill:var(--success-color,#42a66b); }
         .state-charging .cable-line { stroke:var(--success-color,#30a854); }
-        .state-charging .wallbox-led { fill:var(--success-color,#42a66b); stroke:#dcfce7; }
+        .state-charging .wallbox-led-bar { fill:#22c55e; stroke:#dcfce7; }
+        .state-charging .wallbox-led-flow { opacity:1; stroke:#dcfce7; stroke-dasharray:4 5; animation:wallbox-flow .8s linear infinite; }
         .state-completed .energy-line,.state-completed .energy-particle { opacity:0; }
+        .state-completed .wallbox-led-bar { fill:#22c55e; }
+        .state-completed .wallbox-complete-mark { display:block; stroke:#22c55e; }
         .state-completed .charge-port { fill:var(--success-color,#42a66b); }
-        .state-error .cable-line,.state-error .connector,.state-error .charge-port { stroke:var(--warning-color,#d69b32); }
-        .vehicle-state { grid-area:state; display:flex; align-items:center; gap:6px; max-width:108px; color:var(--secondary-text-color); font-size:11px; line-height:1.35; margin:0; padding:8px 9px; border-radius:18px; background:var(--secondary-background-color); white-space:normal; }
+        .state-error .wallbox-led-bar { fill:#ef4444; animation:wallbox-alert .8s steps(2,end) infinite; }
+        .state-error .wallbox-error-mark { display:block; stroke:#ef4444; }
+        .state-error .wallbox-screen-mark { display:none; }
+        .state-error .cable-line,.state-error .connector,.state-error .charge-port { stroke:#ef4444; }
+        .state-stale .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert 1.2s steps(2,end) infinite; }
+        .state-stale .cable-line,.state-stale .connector { stroke:#f59e0b; }
+        .state-stale .vehicle-state i { background:#f59e0b; }
+        .vehicle-state { position:absolute; z-index:2; top:8px; right:10px; display:flex; align-items:center; gap:6px; max-width:112px; color:var(--secondary-text-color); font-size:11px; line-height:1.35; margin:0; padding:8px 10px; border-radius:18px; background:var(--secondary-background-color); white-space:normal; box-shadow:0 2px 10px #00000012; }
         .vehicle-state i { width:6px; height:6px; flex:0 0 6px; border-radius:50%; background:var(--secondary-text-color); }
         .state-charging + .vehicle-state i { background:var(--success-color,#42a66b); }
         .state-error + .vehicle-state i { background:var(--warning-color,#d69b32); }
         @keyframes energy-flow { to { stroke-dashoffset:-26; } }
+        @keyframes wallbox-flow { to { stroke-dashoffset:-18; } }
+        @keyframes wallbox-alert { 50% { opacity:.25; } }
         @media(prefers-reduced-motion:reduce) { .state-charging .energy-line { animation:none; opacity:.8; }.state-charging .energy-particle{display:none} .connector,.battery-track span { transition:none!important; } }
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
@@ -533,7 +566,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(vehicleLabel)}</h2>${vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleDetails)}</div>` : ""}</div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : ""}">
+            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : status === "idle" ? "waiting" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
@@ -742,7 +775,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       .hint{font-size:12px;color:var(--secondary-text-color);margin:7px 0 12px;line-height:1.45}
       .profile{margin:12px 0 18px;padding:15px;border:1px solid var(--divider-color);border-radius:16px;background:var(--secondary-background-color)}
       .vehicle-preview{display:flex;align-items:center;gap:12px;margin:12px 0;padding:12px;border-radius:14px;background:var(--card-background-color);min-height:62px}
-      .preview-stage{position:relative;width:112px;height:58px;flex:0 0 112px}.preview-stage img{width:100%;height:100%;object-fit:contain}.vehicle-actions{display:flex;gap:8px;flex-wrap:wrap}.secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}.charge-port-settings{margin-top:16px;padding-top:12px;border-top:1px solid var(--divider-color)}.charge-port-settings h3{font-size:14px;margin:0 0 6px}.state-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}.state-legend-item{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 9px;border-radius:10px;background:var(--secondary-background-color);font-size:11px;color:var(--primary-text-color)}.state-legend-dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:var(--secondary-text-color)}.state-legend-dot.green{background:#30a854}.state-legend-dot.amber{background:#d69b32}.state-legend-dot.red{background:#d9534f}.state-legend-cable{width:18px;height:3px;border-radius:3px;background:var(--secondary-text-color)}.state-legend-cable.flow{background:repeating-linear-gradient(90deg,#30a854 0 4px,transparent 4px 7px)}.port-preview{position:relative;height:130px;max-width:260px;margin:12px auto;background:var(--secondary-background-color);border-radius:12px;overflow:hidden}.port-preview img{width:100%;height:100%;object-fit:contain}.charge-port-settings output{float:right;color:var(--secondary-text-color);font-size:12px}.vehicle-preview .preview-fallback{width:100%;height:100%;border-radius:12px;background:linear-gradient(145deg,var(--secondary-background-color),var(--divider-color));display:grid;place-items:center;font-size:25px}.preview-port{position:absolute;width:9px;height:9px;border:2px solid var(--primary-color);border-radius:50%;background:var(--card-background-color);transform:translate(-50%,-50%);pointer-events:none}
+      .preview-stage{position:relative;width:112px;height:58px;flex:0 0 112px}.preview-stage img{width:100%;height:100%;object-fit:contain}.vehicle-actions{display:flex;gap:8px;flex-wrap:wrap}.secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}.charge-port-settings{margin-top:16px;padding-top:12px;border-top:1px solid var(--divider-color)}.charge-port-settings h3{font-size:14px;margin:0 0 6px}.state-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}.state-legend-item{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;padding:9px;border-radius:10px;background:var(--secondary-background-color);font-size:11px;color:var(--primary-text-color)}.state-legend-scene{display:block;width:100%;height:58px;overflow:visible}.state-legend-scene .mini-wallbox{fill:url(#ctMiniWallbox);stroke:#94a3b8;stroke-width:1}.state-legend-scene .mini-screen{fill:#0f172a;stroke:#64748b;stroke-width:.7}.state-legend-scene .mini-led{fill:#9ca3af}.state-legend-scene .mini-cable{fill:none;stroke:#64748b;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.state-legend-scene .mini-cable-glow{fill:none;stroke:#cbd5e1;stroke-width:1.2;stroke-linecap:round;opacity:.8}.state-legend-scene .mini-plug{fill:#334155;stroke:#94a3b8;stroke-width:1}.state-legend-scene .mini-pulse{fill:none;stroke:#22c55e;stroke-width:2.2;stroke-linecap:round;stroke-dasharray:3 9;opacity:0}.state-legend-scene .mini-mark{display:none;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.legend-disconnected .mini-led{fill:#64748b}.legend-disconnected .mini-cable{stroke:#64748b}.legend-disconnected .mini-plug{transform:translate(-8px,7px) rotate(-25deg);transform-origin:76px 43px}.legend-connected .mini-led{fill:#0a84ff}.legend-connected .mini-cable{stroke:#0a84ff}.legend-charging .mini-led{fill:#22c55e}.legend-charging .mini-cable{stroke:#15803d}.legend-charging .mini-cable-glow{stroke:#bbf7d0}.legend-charging .mini-pulse{opacity:1;animation:legend-pulse 1.1s linear infinite}.legend-completed .mini-led{fill:#22c55e}.legend-completed .mini-mark.check{display:block;stroke:#22c55e}.legend-error .mini-led{fill:#ef4444;animation:legend-blink .75s steps(2,end) infinite}.legend-error .mini-cable{stroke:#ef4444}.legend-error .mini-mark.cross{display:block;stroke:#ef4444}.legend-stale .mini-led{fill:#f59e0b;animation:legend-blink 1s steps(2,end) infinite}.legend-stale .mini-cable{stroke:#d97706}.state-legend-label{font-weight:600;line-height:1.25}@keyframes legend-pulse{to{stroke-dashoffset:-24}}@keyframes legend-blink{50%{opacity:.2}}@media(prefers-reduced-motion:reduce){.state-legend-scene *{animation:none!important}}.port-preview{position:relative;height:130px;max-width:260px;margin:12px auto;background:var(--secondary-background-color);border-radius:12px;overflow:hidden}.port-preview img{width:100%;height:100%;object-fit:contain}.charge-port-settings output{float:right;color:var(--secondary-text-color);font-size:12px}.vehicle-preview .preview-fallback{width:100%;height:100%;border-radius:12px;background:linear-gradient(145deg,var(--secondary-background-color),var(--divider-color));display:grid;place-items:center;font-size:25px}.preview-port{position:absolute;width:9px;height:9px;border:2px solid var(--primary-color);border-radius:50%;background:var(--card-background-color);transform:translate(-50%,-50%);pointer-events:none}
       .vehicle-preview strong{display:block;font-size:13px}.vehicle-preview small{display:block;margin-top:4px;color:var(--secondary-text-color);font-size:11px}
       .hidden{display:none}
       .gallery{margin:14px 0;padding:12px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color)}
@@ -784,7 +817,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
             <label class="field">Posición vertical <output id="visual_port_y_value"></output><input id="visual_port_y" type="range" min="0" max="100" step="1"></label>
             <p class="hint">Los modelos del catálogo incluyen una posición inicial recomendada. Puedes afinarla viendo el punto en la previsualización.</p>
           </section>
-          <section class="charge-port-settings" aria-label="Leyenda de estados"><h3>Leyenda de iconos y estados</h3><div class="state-legend"><div class="state-legend-item"><i class="state-legend-dot green"></i>Cargando · energía activa</div><div class="state-legend-item"><i class="state-legend-dot"></i>Conectado · en espera</div><div class="state-legend-item"><i class="state-legend-dot"></i>Desconectado</div><div class="state-legend-item"><i class="state-legend-dot amber"></i>Atención · datos antiguos</div><div class="state-legend-item"><i class="state-legend-dot red"></i>Error · señales contradictorias</div><div class="state-legend-item"><i class="state-legend-cable flow"></i>Flujo hacia la batería</div></div></section>
+          <section class="charge-port-settings" aria-label="Leyenda de estados"><h3>Estados del wallbox y el cable</h3><p class="hint">Representación del cargador y su cable, sin el vehículo. Los colores y las animaciones indican el estado de la carga.</p><div class="state-legend"><div class="state-legend-item legend-disconnected"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Desconectado"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-cable-glow" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Desconectado</span></div><div class="state-legend-item legend-connected"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Conectado · En espera"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-cable-glow" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Conectado · En espera</span></div><div class="state-legend-item legend-charging"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Cargando · Energía fluyendo"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-cable-glow" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Cargando · Energía fluyendo</span></div><div class="state-legend-item legend-completed"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Carga finalizada"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-cable-glow" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Carga finalizada</span></div><div class="state-legend-item legend-error"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Error · Señales contradictorias"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-cable-glow" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Error · Señales contradictorias</span></div><div class="state-legend-item legend-stale"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Atención · Datos antiguos"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-cable-glow" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Atención · Datos antiguos</span></div></div></section>
         </details>
         <div id="editorFeedback" class="hint" role="status" aria-live="polite"></div>
         <button id="refreshProfiles" type="button">Actualizar perfiles</button>

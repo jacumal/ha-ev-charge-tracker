@@ -229,8 +229,8 @@ test("distinguishes connected idle and error vehicle states", () => {
   );
   assert.match(connected, /state-connected/);
   assert.match(connected, /Cable conectado/);
-  assert.match(error, /state-error/);
-  assert.match(error, /requiere atención/);
+  assert.match(error, /state-stale/);
+  assert.match(error, /Atención · Datos antiguos/);
 });
 
 
@@ -267,13 +267,13 @@ test("does not interpret an unavailable cable sensor as physically disconnected"
 
 test("positions cable and connector using the vehicle-specific port anchor", () => {
   const html = createCard(
-    { vehicle_visual: { visual_port_x: 55, visual_port_y: 30 }, entities: { status: "sensor.status" } },
-    { "sensor.status": { state: "charging", attributes: {} } },
+    { vehicle_visual: { visual_port_x: 55, visual_port_y: 30 }, entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    { "sensor.status": { state: "charging", attributes: {} }, "binary_sensor.plugged": { state: "on", attributes: {} } },
   );
-  assert.match(html, /cx="143" cy="33"/);
-  assert.match(html, /M292 51 V66 C292 89 274 96 250 96 H161 C148 96 148 46 143 33/);
-  assert.match(html, /translate\(143 33\) rotate\(90\) translate\(-7\.5 -18\)/);
-  assert.match(html, /143 33/);
+  assert.match(html, /cx="176" cy="60"/);
+  assert.match(html, /M286 112 C286 132 270 145 248 145 H194 C181 145 181 78 176 60/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7\.5 -18\)/);
+  assert.match(html, /176 60/);
 });
 
 
@@ -286,7 +286,7 @@ test("flags contradictory charging and unplugged signals as an attention state",
     },
   );
   assert.match(html, /state-error/);
-  assert.match(html, /Carga activa con cable desconectado/);
+  assert.match(html, /Señales contradictorias/);
   assert.match(html, /class="vehicle-stage state-error"/);
   assert.doesNotMatch(html, /class="vehicle-stage state-charging"/);
 });
@@ -582,7 +582,7 @@ test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
     vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
     entities: {},
   });
-  assert.match(html, /cx="216" cy="63"/);
+  assert.match(html, /cx="266" cy="114"/);
 });
 
 
@@ -756,7 +756,7 @@ test("keeps the vehicle image node between Home Assistant telemetry refreshes", 
   assert.match(source, /customVehicleImage\.replaceWith\(previousVehicleImage\)/);
 });
 
-test("renders no loose cable or wallbox while the vehicle is disconnected", () => {
+test("keeps wallbox and cable visible while the vehicle is disconnected", () => {
   const html = createCard(
     { vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: {
       status: "sensor.status", plugged: "binary_sensor.plugged",
@@ -769,11 +769,11 @@ test("renders no loose cable or wallbox while the vehicle is disconnected", () =
   assert.match(html, /state-disconnected/);
   assert.match(html, /Cable desconectado/);
   assert.match(html, /charge-port/);
-  assert.doesNotMatch(html, /class="wallbox"/);
-  assert.doesNotMatch(html, /class="cable-line"/);
+  assert.match(html, /class="wallbox"/);
+  assert.match(html, /class="cable-line"/);
 });
 
-test("renders a complete wallbox cable only while connected and animates it while charging", () => {
+test("renders the wallbox and cable in all states and animates energy only while charging", () => {
   const connected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
     {
@@ -800,4 +800,15 @@ test("renders a complete wallbox cable only while connected and animates it whil
   assert.match(connected, /class="wallbox-screen"/);
   assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
+});
+
+test("card legend shows six standalone wallbox and cable state illustrations", () => {
+  for (const state of ["legend-disconnected", "legend-connected", "legend-charging", "legend-completed", "legend-error", "legend-stale"]) {
+    assert.ok(source.includes(state), `missing legend state: ${state}`);
+  }
+  assert.match(source, /Estados del wallbox y el cable/);
+  assert.match(source, /mini-wallbox/);
+  assert.match(source, /mini-cable/);
+  assert.match(source, /legend-pulse/);
+  assert.match(source, /legend-blink/);
 });
