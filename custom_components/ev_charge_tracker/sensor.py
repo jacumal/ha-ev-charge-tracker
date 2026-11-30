@@ -14,6 +14,9 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import EVChargeConfigEntry
 from .const import (
     CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
+    CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
+    CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
+    CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_PLUGGED_ENTITY,
 )
 from .coordinator import EVChargeCoordinator
 from .units import convert_unit
@@ -234,6 +237,95 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
     def native_value(self):
         return len(self.coordinator.data.get("history", []))
 
+    def _configured_source_diagnostics(self):
+        """Describe every configured vehicle/EVSE source without exposing credentials."""
+        sources = (
+            (CONF_CHARGING_ENTITY, "charging_state", "binary"),
+            (CONF_CHARGING_CONFIRM_ENTITY, "vehicle_charging_state", "binary"),
+            (CONF_CHARGE_COMPLETE_ENTITY, "charge_complete", "binary"),
+            (CONF_SOC_ENTITY, "battery_soc", "soc"),
+            (CONF_SOC_TARGET_ENTITY, "target_soc", "target_soc"),
+            (CONF_ENERGY_ENTITY, "energy_counter", "energy"),
+            (CONF_POWER_ENTITY, "instantaneous_power", "power"),
+            (CONF_ODOMETER_ENTITY, "odometer", "odometer"),
+            (CONF_PRICE_ENTITY, "electricity_price", "price"),
+            (CONF_RANGE_ENTITY, "vehicle_range", "number"),
+            (CONF_PLUGGED_ENTITY, "plugged_state", "binary"),
+        )
+        now = dt_util.utcnow()
+        result = {}
+        for config_key, role, kind in sources:
+            entity_id = self.coordinator.config.get(config_key)
+            if not entity_id:
+                continue
+            state = self.coordinator.hass.states.get(entity_id)
+            if state is None:
+                status, raw, unit, age = "missing_entity", None, "", None
+            else:
+                raw = state.state
+                unit = str(state.attributes.get("unit_of_measurement") or "")
+                updated = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+                age = None if updated is None else max(0, int((now - updated).total_seconds()))
+                if raw in ("unknown", "unavailable", "none"):
+                    status = "unavailable_state"
+                elif kind == "binary":
+                    status = "valid" if raw in ("on", "off") else "invalid_state"
+                elif kind == "energy":
+                    try:
+                        convert_unit(float(raw), "energy", unit, "kWh")
+                        status = "valid" if float(raw) >= 0 else "invalid_value"
+                    except (TypeError, ValueError):
+                        status = "invalid_value_or_unit"
+                elif kind == "power":
+                    try:
+                        convert_unit(float(raw), "power", unit, "kW")
+                        status = "valid" if float(raw) >= 0 else "invalid_value"
+                    except (TypeError, ValueError):
+                        status = "invalid_value_or_unit"
+                elif kind in ("soc", "target_soc"):
+                    try:
+                        value = float(raw)
+                        accepted_units = ("%",) if kind == "soc" else ("", "%")
+                        status = "valid" if 0 <= value <= 100 and unit in accepted_units else "invalid_value_or_unit"
+                    except (TypeError, ValueError):
+                        status = "invalid_value"
+                elif kind == "odometer":
+                    try:
+                        status = "valid" if float(raw) >= 0 else "invalid_value"
+                    except (TypeError, ValueError):
+                        status = "invalid_value"
+                elif kind == "price":
+                    try:
+                        status = "valid" if float(raw) >= 0 else "invalid_value"
+                    except (TypeError, ValueError):
+                        status = "invalid_value"
+                else:
+                    try:
+                        status = "valid" if float(raw) >= 0 else "invalid_value"
+                    except (TypeError, ValueError):
+                        status = "invalid_value"
+                # Odometer values are event-driven and must not be flagged stale
+                # just because the parked vehicle has not changed its mileage.
+                max_age = {
+                    "binary": 300,
+                    "energy": 300,
+                    "power": 180,
+                    "target_soc": 300,
+                    "soc": 600,
+                    "price": 600,
+                    "number": 600,
+                }.get(kind, 600)
+                if status == "valid" and kind != "odometer" and age is not None and age > max_age:
+                    status = "stale"
+            result[entity_id] = {
+                "role": role,
+                "status": status,
+                "state": raw,
+                "unit": unit,
+                "age_seconds": age,
+            }
+        return result
+
     def _energy_source_diagnostic(self):
         """Expose safe source metadata to diagnose unavailable EVSE energy sensors."""
         entity_id = self.coordinator.config.get(CONF_ENERGY_ENTITY)
@@ -244,7 +336,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             return {"energy_source_entity": entity_id, "energy_source_status": "missing_entity"}
         raw = state.state
         unit = str(state.attributes.get("unit_of_measurement") or "")
-        updated = state.last_updated
+        updated = getattr(state, "last_reported", None) or state.last_updated
         age = None if updated is None else max(0, int((dt_util.utcnow() - updated).total_seconds()))
         if raw in ("unknown", "unavailable", "none"):
             reason = "unavailable_state"
@@ -280,5 +372,6 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "diagnostic": self.coordinator.data.get("diagnostic"),
             "tariff_breakdown": (current or latest or {}).get("tariff_breakdown", {}),
             "tariff_estimated": (current or latest or {}).get("tariff_estimated", False),
+            "configured_source_diagnostics": self._configured_source_diagnostics(),
             **self._energy_source_diagnostic(),
         }

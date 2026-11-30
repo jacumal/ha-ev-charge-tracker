@@ -181,6 +181,21 @@ test("shows live battery SOC and odometer from the selected profile entities", (
   assert.doesNotMatch(html, /Datos complementarios del vehículo/);
 });
 
+test("keeps a valid parked-vehicle odometer reading without a stale telemetry warning", () => {
+  const html = createCard(
+    { entities: { odometer: "sensor.odometer" } },
+    { "sensor.odometer": {
+      state: "9490",
+      last_updated: "2026-11-20T08:00:00Z",
+      attributes: { unit_of_measurement: "km" },
+    } },
+  );
+  assert.match(html, /Lectura del vehículo/);
+  assert.match(html, /Odómetro registrado/);
+  assert.doesNotMatch(html, /Odómetro antiguo/);
+  assert.doesNotMatch(html, /telemetry-freshness stale/);
+});
+
 test("renders the official transparent C10 image and cable state without a custom image", () => {
   const html = createCard(
     { name: "Leapmotor C10", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10", visual_color: "#AABBCC", visual_body_style: "suv" }, entities: { status: "sensor.status" } },
@@ -256,8 +271,8 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { "sensor.status": { state: "charging", attributes: {} } },
   );
   assert.match(html, /cx="143" cy="33"/);
-  assert.match(html, /M292 35 V65 C292 88 274 96 250 96 H161 C148 96 148 46 143 33/);
-  assert.match(html, /translate\(135 15\) rotate\(90\)/);
+  assert.match(html, /M292 51 V66 C292 89 274 96 250 96 H161 C148 96 148 46 143 33/);
+  assert.match(html, /translate\(143 33\) rotate\(90\) translate\(-7\.5 -18\)/);
   assert.match(html, /143 33/);
 });
 
@@ -322,7 +337,7 @@ test("promotes live SOC and odometer into the dashboard hero", () => {
 });
 
 
-test("hides stale SOC and odometer readings instead of presenting obsolete values", () => {
+test("hides stale SOC but retains a valid event-driven odometer reading", () => {
   const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
   const html = createCard(
     { entities: { current_soc: "sensor.soc", odometer: "sensor.odo" } },
@@ -332,9 +347,9 @@ test("hides stale SOC and odometer readings instead of presenting obsolete value
     },
   );
   assert.match(html, /Batería no disponible/);
-  assert.match(html, /Odómetro no disponible/);
+  assert.match(html, /Odómetro registrado/);
   assert.doesNotMatch(html, /87,4/);
-  assert.doesNotMatch(html, /12\.345/);
+  assert.match(html, /Lectura del vehículo/);
 });
 
 test("shows only an explicitly configured range sensor and does not estimate range", () => {
@@ -615,6 +630,72 @@ test("uses the same verified official transparent C10 image in card and editor",
   assert.match(html, /vehicle-image custom/);
 });
 
+test("does not animate energy when a configured power sensor reports zero", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "0", attributes: { unit_of_measurement: "kW" } },
+    },
+  );
+  assert.match(html, /state-connected/);
+  assert.doesNotMatch(html, /class="energy-line"/);
+  assert.doesNotMatch(html, /class="energy-particle/);
+});
+
+test("shows live energy flow when measured power is positive despite a stale completed status", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "850", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /state-charging/);
+  assert.match(html, /Potencia activa · Revisar sesión/);
+  assert.match(html, /class="energy-line"/);
+});
+
+test("does not animate energy from a stale positive power reading", () => {
+  const stale = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "850", last_reported: stale, attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /state-connected/);
+  assert.doesNotMatch(html, /class="energy-line"/);
+  assert.doesNotMatch(html, /class="energy-particle/);
+});
+
+test("surfaces unavailable and stale configured telemetry sources in card diagnostics", () => {
+  const html = createCard(
+    { display_mode: "complete", entities: { history: "sensor.history" } },
+    {
+      "sensor.history": {
+        state: "0",
+        attributes: {
+          sessions: [],
+          configured_source_diagnostics: {
+            "sensor.leapmotor_battery": { role: "battery_soc", status: "stale" },
+            "sensor.evse_energy": { role: "energy_counter", status: "unavailable_state" },
+          },
+        },
+      },
+    },
+  );
+  assert.match(html, /Fuentes a revisar \(2\)/);
+  assert.match(html, /sensor\.leapmotor_battery/);
+  assert.match(html, /Sin actualización reciente/);
+  assert.match(html, /sensor\.evse_energy/);
+  assert.match(html, /No disponible/);
+});
+
 test("uses the approved vehicle-first layout and neutral image fallback", () => {
   assert.match(source, /grid-template-areas:"stage state"/);
   assert.match(source, /vehicle-subtitle/);
@@ -658,7 +739,7 @@ test("beta 9 selector is limited to bundled images plus generic and personal opt
   assert.ok(source.includes('id="restoreVehicleImage"'));
   assert.ok(source.includes("_restoreCatalogVehicleImage"));
   assert.ok(source.includes("Configuración del punto de carga"));
-  assert.ok(source.includes("ChargeTrack conectará visualmente el cable en ese punto"));
+  assert.ok(source.includes("el punto exacto donde debe terminar el cable en el vehículo"));
   assert.ok(source.includes("portPreview"));
   assert.ok(source.includes("1200"));
   assert.ok(source.includes("675"));
@@ -708,9 +789,15 @@ test("renders a complete wallbox cable only while connected and animates it whil
     },
   );
   assert.match(connected, /class="wallbox"/);
+  assert.match(connected, /class="wallbox-shell"/);
   assert.match(connected, /class="cable-line"/);
   assert.match(connected, /class="connector connector-plug"/);
+  assert.doesNotMatch(connected, /class="energy-line"/);
+  assert.doesNotMatch(connected, /class="energy-particle/);
   assert.match(charging, /state-charging/);
   assert.match(charging, /class="energy-line"/);
+  assert.match(charging, /class="energy-particle"/);
+  assert.match(connected, /class="wallbox-screen"/);
+  assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
 });

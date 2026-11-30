@@ -5,7 +5,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 from aiohttp import web
 
 from custom_components.ev_charge_tracker.vehicle_images import (
@@ -48,6 +48,16 @@ class FakeImage:
         return FakeAlpha(self.valid_alpha)
 
 
+class FakeChunkedBody:
+    def __init__(self, payload):
+        self.payload = payload
+
+    async def iter_chunked(self, size):
+        # Deliberately yield short chunks to reproduce partial StreamReader reads.
+        for offset in range(0, len(self.payload), 7):
+            yield self.payload[offset:offset + 7]
+
+
 class VehicleImageUploadTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -80,7 +90,7 @@ class VehicleImageUploadTests(unittest.IsolatedAsyncioTestCase):
         return types.SimpleNamespace(
             content_type=content_type,
             content_length=len(payload) if content_length is None else content_length,
-            content=types.SimpleNamespace(read=AsyncMock(return_value=payload)),
+            content=FakeChunkedBody(payload),
         )
 
     async def test_valid_normalized_transparent_png_is_saved_locally(self):
