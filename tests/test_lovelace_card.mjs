@@ -284,7 +284,7 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { "sensor.status": { state: "charging", attributes: {} }, "binary_sensor.plugged": { state: "on", attributes: {} } },
   );
   assert.match(html, /M286 111 C286 132 292 142 206 142 C176 142 182 94 190 80 Q184 68 176 60/);
-  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7 -14\)/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-10 -18\)/);
   assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /wallbox-holster/);
   assert.match(html, /translate\(270 64\)/);
@@ -603,7 +603,7 @@ test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
       "binary_sensor.plugged": { state: "on", attributes: {} },
     },
   );
-  assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-7 -14\)/);
+  assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-10 -18\)/);
 });
 
 
@@ -833,7 +833,7 @@ test("renders the wallbox and cable in all states and animates energy only while
   assert.doesNotMatch(connected, /class="energy-particle/);
   assert.match(charging, /state-charging/);
   assert.match(charging, /class="energy-line"/);
-  assert.match(charging, /class="energy-particle"/);
+  assert.doesNotMatch(charging, /class="energy-particle"/);
   assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
   assert.match(source, /stroke:#86efac; stroke-width:2\.6; stroke-dasharray:5 7/);
@@ -867,12 +867,13 @@ test("all six visual states preserve the physical dark cable and connector finis
   assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b; animation:wallbox-alert/);
 });
 
-test("Beta 16 Type 2 connector uses a clean compact handle, collar and connector head", () => {
+test("Beta 18 Type 2 connector has a larger seven-contact face and ergonomic grip", () => {
   const html = createCard({ entities: {} });
   for (const detail of [
     "connector-strain", "connector-grip", "connector-grip-detail", "connector-collar",
     "connector-head", "connector-face", "connector-contact",
   ]) assert.ok(html.includes(detail), `missing Type 2 connector detail: ${detail}`);
+  assert.equal((html.match(/class="connector-contact"/g) || []).length, 7);
 });
 
 test("card legend shows six standalone wallbox and cable state illustrations", () => {
@@ -931,8 +932,15 @@ test("keeps wallbox fixed while changing only the user-defined vehicle port anch
     },
   );
   assert.match(html, /translate\(270 64\)/);
-  assert.match(html, /translate\(134 136\) rotate\(90\) translate\(-7 -14\)/);
+  assert.match(html, /translate\(134 136\) rotate\(90\) translate\(-10 -18\)/);
   assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /M286 111 C286 132 292 184 164 184/);
   assert.match(html, /energy-flow/);
+});
+
+
+test("Beta 18 avoids SVG SMIL motion paths for Home Assistant WebView stability", () => {
+  assert.doesNotMatch(source, /animateMotion|mpath href/);
+  assert.match(source, /\.state-charging \.energy-line \{ opacity:1; animation:energy-flow/);
+  assert.match(source, /@keyframes energy-flow/);
 });
