@@ -650,12 +650,27 @@ test("shows live energy flow when measured power is positive despite a stale com
     {
       "sensor.status": { state: "completed", attributes: {} },
       "binary_sensor.plugged": { state: "on", attributes: {} },
-      "sensor.power": { state: "850", attributes: { unit_of_measurement: "W" } },
+      "sensor.power": { state: "850", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "W" } },
     },
   );
   assert.match(html, /state-charging/);
   assert.match(html, /Potencia activa · Revisar sesión/);
   assert.match(html, /class="energy-line"/);
+});
+
+test("does not animate energy from a stale positive power reading", () => {
+  const stale = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "850", last_reported: stale, attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /state-connected/);
+  assert.doesNotMatch(html, /class="energy-line"/);
+  assert.doesNotMatch(html, /class="energy-particle/);
 });
 
 test("surfaces unavailable and stale configured telemetry sources in card diagnostics", () => {
