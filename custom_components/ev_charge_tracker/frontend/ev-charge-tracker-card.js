@@ -482,31 +482,30 @@ class EVChargeTrackerCard extends HTMLElement {
         .connector-grip { fill:none; stroke:#a9bacd; stroke-width:.75; stroke-linecap:round; opacity:.95; }
         .state-disconnected .wallbox-holster { fill:#1e293b; stroke:#94a3b8; }
         .state-disconnected .connector-plug { opacity:1; }
-        .state-disconnected .cable-line { stroke:#334155; opacity:1; }
-        .state-disconnected .cable-highlight { stroke:#94a3b8; opacity:.8; }
+        .state-disconnected .cable-line,.state-connected .cable-line,.state-charging .cable-line,.state-completed .cable-line,.state-error .cable-line,.state-stale .cable-line { stroke:url(#ctCableSheath); opacity:1; }
+        .state-disconnected .cable-highlight,.state-connected .cable-highlight,.state-charging .cable-highlight,.state-completed .cable-highlight,.state-error .cable-highlight,.state-stale .cable-highlight { stroke:#cbd5e1; opacity:.58; }
         .cable-shadow,.cable-line,.cable-highlight,.energy-line { transition:opacity .2s ease,stroke .2s ease; }
         .charge-port { fill:var(--secondary-background-color); stroke:var(--secondary-text-color); stroke-width:2.5; }
-        .state-disconnected .cable-line,.state-disconnected .cable-highlight { stroke-dasharray:none; }
-        .state-connected .cable-line,.state-connected .cable-highlight { stroke:#0a84ff; opacity:1; }
         .state-disconnected .wallbox-led-bar { fill:#64748b; }
         .state-connected .wallbox-led-bar { fill:#0a84ff; stroke:#dbeafe; }
-        .state-connected .cable-line,.state-connected .cable-highlight,.state-connected .connector-plug { opacity:1; }
-        .state-connected .wallbox-led-bar { fill:#0a84ff; }
+        .state-connected .wallbox-led-halo { fill:#0a84ff; opacity:.34; }
+        .state-connected .connector-plug { opacity:1; }
         .state-charging .energy-line { opacity:1; animation:energy-flow 1s linear infinite; }
-        .state-charging .energy-particle { fill:var(--success-color,#42a66b); }
-        .state-charging .cable-line { stroke:var(--success-color,#30a854); }
+        .state-charging .energy-particle { fill:var(--success-color,#42a66b); filter:url(#ctGlow); }
         .state-charging .wallbox-led-bar { fill:#22c55e; stroke:#dcfce7; }
+        .state-charging .wallbox-led-halo { fill:#22c55e; opacity:.48; }
         .state-charging .wallbox-led-flow { opacity:1; stroke:#dcfce7; stroke-dasharray:4 5; animation:wallbox-flow .8s linear infinite; }
         .state-completed .energy-line,.state-completed .energy-particle { opacity:0; }
         .state-completed .wallbox-led-bar { fill:#22c55e; }
+        .state-completed .wallbox-led-halo { fill:#22c55e; opacity:.3; }
         .state-completed .wallbox-complete-mark { display:block; stroke:#22c55e; }
         .state-completed .charge-port { fill:var(--success-color,#42a66b); }
         .state-error .wallbox-led-bar { fill:#ef4444; animation:wallbox-alert .8s steps(2,end) infinite; }
+        .state-error .wallbox-led-halo { fill:#ef4444; opacity:.42; }
         .state-error .wallbox-error-mark { display:block; stroke:#ef4444; }
         .state-error .wallbox-screen-mark { display:none; }
-        .state-error .cable-line,.state-error .connector,.state-error .charge-port { stroke:#ef4444; }
         .state-stale .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert 1.2s steps(2,end) infinite; }
-        .state-stale .cable-line,.state-stale .connector { stroke:#f59e0b; }
+        .state-stale .wallbox-led-halo { fill:#f59e0b; opacity:.4; }
         .state-stale .vehicle-state i { background:#f59e0b; }
         .vehicle-state { position:absolute; z-index:2; top:8px; right:10px; display:flex; align-items:center; gap:6px; max-width:112px; color:var(--secondary-text-color); font-size:11px; line-height:1.35; margin:0; padding:8px 10px; border-radius:18px; background:var(--secondary-background-color); white-space:normal; box-shadow:0 2px 10px #00000012; }
         .vehicle-state i { width:6px; height:6px; flex:0 0 6px; border-radius:50%; background:var(--secondary-text-color); }
