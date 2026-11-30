@@ -41,7 +41,7 @@ ChargeTrack brings your electric vehicle's charging sessions, energy, battery st
 Add the Lovelace resource as a **JavaScript Module**:
 
 ```text
-/ev_charge_tracker/ev-charge-tracker-card.js?v=0.1.0-beta.14
+/ev_charge_tracker/ev-charge-tracker-card.js?v=0.1.0-beta.14.1
 ```
 
 The version query is a cache-busting value; update it when installing a newer beta so the browser requests the new card file.
