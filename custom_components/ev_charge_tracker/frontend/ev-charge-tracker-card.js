@@ -207,7 +207,7 @@ class EVChargeTrackerCard extends HTMLElement {
       (reportedCharging && hasPowerEntity && powerKw === null ? "Potencia no disponible" :
       (reportedCharging && hasPowerEntity && !powerFresh ? "Potencia sin actualizar · Revisar sensor" :
       (reportedCharging && hasPowerEntity && powerKw <= 0.05 ? "Sin potencia · En espera" :
-      (statusLabels[status] || status))));
+      (statusLabels[status] || status)))));
     const vehicle = this.config.vehicle_visual || {};
     const visualColor = /^#[0-9a-f]{6}$/i.test(vehicle.visual_color || "") ? vehicle.visual_color : "#71869A";
     const bodyStyle = ["suv", "sedan", "hatchback", "van", "pickup"].includes(vehicle.visual_body_style) ? vehicle.visual_body_style : "suv";
