@@ -284,7 +284,7 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { "sensor.status": { state: "charging", attributes: {} }, "binary_sensor.plugged": { state: "on", attributes: {} } },
   );
   assert.match(html, /M286 111 C286 132 292 142 206 142 C176 142 182 94 190 80 Q184 68 176 60/);
-  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7 -14\)/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-10 -18\)/);
   assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /wallbox-holster/);
   assert.match(html, /translate\(270 64\)/);
@@ -603,7 +603,7 @@ test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
       "binary_sensor.plugged": { state: "on", attributes: {} },
     },
   );
-  assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-7 -14\)/);
+  assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-10 -18\)/);
 });
 
 
@@ -932,7 +932,7 @@ test("keeps wallbox fixed while changing only the user-defined vehicle port anch
     },
   );
   assert.match(html, /translate\(270 64\)/);
-  assert.match(html, /translate\(134 136\) rotate\(90\) translate\(-7 -14\)/);
+  assert.match(html, /translate\(134 136\) rotate\(90\) translate\(-10 -18\)/);
   assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /M286 111 C286 132 292 184 164 184/);
   assert.match(html, /energy-flow/);
