@@ -239,8 +239,8 @@ class EVChargeTrackerCard extends HTMLElement {
     );
     const visualState = statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
       (hasPluggedReading && cableConnected ? "connected" :
-      ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unknown")));
+      (hasPluggedReading && cableDisconnected ? "disconnected" :
+      ((status === "completed" || lastChargeCompleted) ? "completed" : "unknown")));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
       unknown: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
@@ -267,8 +267,7 @@ class EVChargeTrackerCard extends HTMLElement {
         ? '<img class="vehicle-image custom" src="' + this._escape(customImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">'
         : fallbackMarkup) +
       '<svg class="cable-overlay" viewBox="0 0 320 200" preserveAspectRatio="none" aria-hidden="true">' +
-        (true
-          ? '<defs><linearGradient id="ctWallboxBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#94a3b8"/><stop offset=".22" stop-color="#475569"/><stop offset=".72" stop-color="#1e293b"/><stop offset="1" stop-color="#0f172a"/></linearGradient><linearGradient id="ctCableSheath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#263445"/><stop offset="1" stop-color="#111827"/></linearGradient></defs>' +
+        '<defs><linearGradient id="ctWallboxBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#94a3b8"/><stop offset=".22" stop-color="#475569"/><stop offset=".72" stop-color="#1e293b"/><stop offset="1" stop-color="#0f172a"/></linearGradient><linearGradient id="ctCableSheath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#263445"/><stop offset="1" stop-color="#111827"/></linearGradient></defs>' +
             '<g class="wallbox" transform="translate(270 72)">' +
               '<path class="wallbox-shadow" d="M5 2 Q0 4 0 10 V39 Q0 47 8 48 H21 Q28 47 28 39 V9 Q28 2 21 1 Z"/>' +
               '<rect class="wallbox-shell" x="0" y="0" width="28" height="47" rx="8"/>' +
@@ -292,8 +291,7 @@ class EVChargeTrackerCard extends HTMLElement {
               '<rect class="connector-head" x="3" y="0" width="9" height="7" rx="2"/>' +
               '<path class="connector-pin" d="M5 1 V-3 M10 1 V-3"/>' +
               '<path class="connector-grip" d="M4 12 H11 M4 15 H11"/>' +
-            '</g>'
-          : '') +
+            '</g>' +
         '<circle class="charge-port" cx="' + portX + '" cy="' + portY + '" r="5"/>' +
       '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
       (imageCredit && (imageLicense || imagePage) ? '<div class="vehicle-image-credit">Imagen: ' + (imagePage ? '<a href="' + this._escape(imagePage) + '" target="_blank" rel="noopener noreferrer">' : '') + this._escape(imageCredit) + (imagePage ? '</a>' : '') + (imageLicense ? ' · ' : '') + (imageLicenseUrl ? '<a href="' + this._escape(imageLicenseUrl) + '" target="_blank" rel="noopener noreferrer">' + this._escape(imageLicense) + '</a>' : this._escape(imageLicense)) + '</div>' : '') +
