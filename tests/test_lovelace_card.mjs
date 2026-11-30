@@ -770,7 +770,7 @@ test("keeps wallbox and cable visible while the vehicle is disconnected", () => 
   );
   assert.match(html, /state-disconnected/);
   assert.match(html, /Cable desconectado/);
-  assert.match(html, /charge-port/);
+  assert.doesNotMatch(html, /charge-port/);
   assert.match(html, /class="wallbox"/);
   assert.match(html, /class="cable-line"/);
 });
@@ -801,6 +801,8 @@ test("renders the wallbox and cable in all states and animates energy only while
   assert.match(charging, /class="energy-particle"/);
   assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
+  assert.match(source, /stroke:#86efac; stroke-width:2\.6; stroke-dasharray:5 7/);
+  assert.match(source, /wallbox-ready-pulse/);
 });
 
 test("Beta 16 wallbox uses a compact minimalist enclosure with a single vertical status LED", () => {
@@ -814,6 +816,10 @@ test("Beta 16 wallbox uses a compact minimalist enclosure with a single vertical
 test("all six visual states preserve the physical dark cable and connector finish", () => {
   assert.match(source, /state-connected \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
   assert.match(source, /state-charging \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
+  assert.match(source, /\.cable-line \.?\{ stroke:url\(#ctCableSheath\); stroke-width:5\.2/);
+  assert.doesNotMatch(source, /class="cable-shadow"/);
+  assert.doesNotMatch(source, /class="cable-highlight"/);
+  assert.doesNotMatch(source, /class="charge-port"/);
   assert.doesNotMatch(source, /state-charging \.cable-line\s*\{\s*stroke:var\(--success-color/);
   assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b/);
   assert.match(source, /state-error \.wallbox-led-halo \{ fill:#f59e0b/);
@@ -823,13 +829,15 @@ test("all six visual states preserve the physical dark cable and connector finis
   assert.doesNotMatch(source, /state-stale \.cable-line[^}]*stroke:#f59e0b/);
   assert.match(source, /state-charging \.wallbox-led-halo \{ fill:#22c55e/);
   assert.match(source, /state-connected \.wallbox-led-halo \{ fill:#0a84ff/);
+  assert.match(source, /state-connected \.wallbox-led-bar \{ fill:#0a84ff; animation:wallbox-ready-pulse/);
+  assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b; animation:wallbox-alert/);
 });
 
 test("Beta 16 Type 2 connector uses a clean compact handle, collar and connector head", () => {
   const html = createCard({ entities: {} });
   for (const detail of [
     "connector-strain", "connector-handle", "connector-collar",
-    "connector-head", "connector-pin",
+    "connector-head", "connector-face", "connector-contact", "connector-grip",
   ]) assert.ok(html.includes(detail), `missing Type 2 connector detail: ${detail}`);
 });
 
