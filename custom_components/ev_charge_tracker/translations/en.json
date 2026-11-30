@@ -119,7 +119,11 @@
           "odometer_unit": "Odometer unit",
           "finalization": "When to finalize a charge",
           "power_entity": "Instantaneous charging power (W/kW, optional)",
-          "plugged_entity": "Cable connected sensor (optional)"
+          "plugged_entity": "Cable connected sensor (optional)",
+          "soc_target_entity": "Target battery sensor (optional)",
+          "soc_target": "Manual target battery (%)",
+          "charging_confirm_entity": "Secondary charging state (vehicle or EVSE)",
+          "charge_complete_entity": "Vehicle charge-complete sensor"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
@@ -131,7 +135,11 @@
           "odometer_unit": "Distance unit reported by the sensor.",
           "finalization": "Choose evidence-based automatic finalization, automatic finalization with a minimum 60-second delay and stable energy, or manual finalization.",
           "power_entity": "Optional instantaneous power sensor in W or kW. It improves tariff-period energy allocation; the energy counter remains authoritative for total delivered energy. If unavailable, time-based allocation is used and marked as an estimate.",
-          "plugged_entity": "Optional binary sensor that is ON while the connector is physically plugged in. It lets the card show a connected cable when the vehicle is not charging."
+          "plugged_entity": "Optional binary sensor that is ON while the connector is physically plugged in. It lets the card show a connected cable when the vehicle is not charging.",
+          "soc_target_entity": "OPTIONAL · Target battery sensor in %. When configured, it takes precedence over the manual value. It must be current; stale readings are not silently replaced by the manual value.",
+          "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
+          "charging_confirm_entity": "OPTIONAL · Independent secondary binary_sensor for charging state, for example from the EVSE. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
+          "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings."
         }
       },
       "tariffs": {
