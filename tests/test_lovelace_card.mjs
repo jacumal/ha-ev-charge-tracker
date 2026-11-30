@@ -812,3 +812,22 @@ test("card legend shows six standalone wallbox and cable state illustrations", (
   assert.match(source, /legend-pulse/);
   assert.match(source, /legend-blink/);
 });
+
+
+test("beta 14.3 keeps connected standby blue when parked telemetry is old", () => {
+  const html = createCard(
+    { vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: {
+      status: "sensor.status", plugged: "binary_sensor.plugged", current_soc: "sensor.soc",
+    } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.soc": { state: "80.3", last_updated: new Date(Date.now() - 20 * 60000).toISOString(), attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(html, /state-connected/);
+  assert.doesNotMatch(html, /state-stale/);
+  assert.match(source, /\.vehicle-image\.custom \{ width:82%; right:auto; object-position:left center; \}/);
+  assert.match(source, /class="wallbox-face"/);
+  assert.match(source, /class="connector-collar"/);
+});
