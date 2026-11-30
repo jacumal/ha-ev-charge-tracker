@@ -274,7 +274,7 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
   assert.match(html, /M277 118 C280 138 300 132 194 132 S188 78 176 60/);
   assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-8 -20\)/);
   assert.match(html, /wallbox-holster/);
-  assert.match(html, /translate\(256 54\)/);
+  assert.match(html, /translate\(270 64\)/);
   assert.match(html, /176 60/);
 });
 
@@ -799,18 +799,15 @@ test("renders the wallbox and cable in all states and animates energy only while
   assert.match(charging, /state-charging/);
   assert.match(charging, /class="energy-line"/);
   assert.match(charging, /class="energy-particle"/);
-  assert.match(connected, /class="wallbox-screen"/);
   assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
 });
 
-test("Beta 15 wallbox uses the premium graphite enclosure, glass display and illuminated details from Proposal B", () => {
+test("Beta 16 wallbox uses a compact minimalist enclosure with a single vertical status LED", () => {
   const html = createCard({ entities: {} });
   for (const detail of [
-    "wallbox-bezel", "wallbox-face-glint", "wallbox-screen-frame",
-    "wallbox-screen-reflection", "wallbox-screen-kicker", "wallbox-led-halo",
-    "wallbox-outlet-ring", "wallbox-holster-highlight", "ctWallboxFace",
-    "ctGlass", "ctDepth", "ctGlow",
+    "wallbox-shell", "wallbox-face", "wallbox-led-halo",
+    "wallbox-led-bar", "wallbox-holster", "translate(270 64)", "ctCableSheath", "ctGlow",
   ]) assert.ok(html.includes(detail), `missing premium wallbox detail: ${detail}`);
 });
 
@@ -824,12 +821,11 @@ test("all six visual states preserve the physical dark cable and connector finis
   assert.match(source, /state-connected \.wallbox-led-halo \{ fill:#0a84ff/);
 });
 
-test("Beta 15 Type 2 connector has a ribbed strain relief, contoured grip and metallic nose", () => {
+test("Beta 16 Type 2 connector uses a clean compact handle, collar and connector head", () => {
   const html = createCard({ entities: {} });
   for (const detail of [
-    "connector-strain-rib", "connector-handle-shadow", "connector-handle-inset",
-    "connector-collar-band", "connector-head-face", "connector-latch",
-    "ctConnector", "ctMetal",
+    "connector-strain", "connector-handle", "connector-collar",
+    "connector-head", "connector-pin",
   ]) assert.ok(html.includes(detail), `missing Type 2 connector detail: ${detail}`);
 });
 
@@ -874,8 +870,8 @@ test("keeps the Type 2 connector docked in the fixed wallbox holster while unplu
   );
   assert.match(html, /state-disconnected/);
   assert.match(html, /wallbox-holster/);
-  assert.match(html, /M277 118 C280 135 300 143 305 130 C310 119 306 111 303 103/);
-  assert.match(html, /translate\(303 103\) rotate\(180\)/);
+  assert.match(html, /M286 111 C286 130 292 148 280 151/);
+  assert.match(html, /translate\(278 108\) rotate\(180\)/);
   assert.doesNotMatch(html, /<circle class="energy-particle/);
   assert.doesNotMatch(html, /<path id="chargeCablePath"/);
 });
@@ -890,6 +886,6 @@ test("keeps wallbox fixed while changing only the user-defined vehicle port anch
   );
   assert.match(html, /translate\(256 54\)/);
   assert.match(html, /cx="134" cy="136"/);
-  assert.match(html, /M277 118 C280 138 300 174 152 174 S146 154 134 136/);
+  assert.match(html, /M286 111 C286 132 292 184 164 184/);
   assert.match(html, /energy-flow/);
 });
