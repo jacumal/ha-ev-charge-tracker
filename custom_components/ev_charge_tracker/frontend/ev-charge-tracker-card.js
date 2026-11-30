@@ -231,23 +231,34 @@ class EVChargeTrackerCard extends HTMLElement {
     const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 2);
     // A smooth, gravity-led cable route from the wallbox outlet to the
     // vehicle-side plug. The endpoint remains anchored to the configured port.
-    const cablePath = "M286 112 C286 132 270 145 248 145 H" +
-      Math.max(112, portX + 18) + " C" + Math.max(96, portX + 5) + " 145 " +
-      (portX + 5) + " " + (portY + 18) + " " + portX + " " + portY;
+    const plugDocked = hasPluggedReading && cableConnected;
+    const connectorX = plugDocked ? portX : 286;
+    const connectorY = plugDocked ? portY : 142;
+    const cablePath = plugDocked
+      ? "M286 112 C286 132 270 145 248 145 H" + Math.max(112, portX + 18) +
+        " C" + Math.max(96, portX + 5) + " 145 " + (portX + 5) + " " +
+        (portY + 18) + " " + portX + " " + portY
+      : "M286 112 C286 126 300 132 300 142 L286 142";
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
-    const visualState = statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
+    const staleAttention = status === "needs_attention" ||
+      freshnessParts.some(part => /antigua|no disponible/.test(part)) ||
+      Object.values(this._attr(e.history, "configured_source_diagnostics", {}) || {}).some(item =>
+        item && typeof item === "object" && (item.status === "stale" || item.status === "unavailable_state"));
+    const visualState = inconsistentConnection ? "error" : charging ? "charging" :
+      (staleAttention ? "stale" :
       (hasPluggedReading && cableConnected ? "connected" :
       (hasPluggedReading && cableDisconnected ? "disconnected" :
-      ((status === "completed" || lastChargeCompleted) ? "completed" : "unknown")));
+      ((status === "completed" || lastChargeCompleted) ? "completed" : "unknown"))));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
       unknown: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
       charging: "Cargando · Flujo de energía activo",
       completed: "Carga finalizada",
-      error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
+      error: "Señales contradictorias",
+      stale: "Atención · Datos antiguos",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
@@ -273,8 +284,10 @@ class EVChargeTrackerCard extends HTMLElement {
               '<rect class="wallbox-shell" x="0" y="0" width="28" height="47" rx="8"/>' +
               '<rect class="wallbox-screen" x="5" y="6" width="18" height="13" rx="3"/>' +
               '<path class="wallbox-screen-mark" d="M9 12 H13 L15 9 L18 14 H20"/>' +
-              '<circle class="wallbox-led" cx="14" cy="25" r="2.2"/>' +
-              '<path class="wallbox-bolt" d="M15 29 L11 36 H14 L13 41 L18 33 H15 Z"/>' +
+              '<rect class="wallbox-led-bar" x="12" y="22" width="4" height="19" rx="2"/>' +
+              '<path class="wallbox-led-flow" d="M14 22 V41"/>' +
+              '<path class="wallbox-error-mark" d="M9 8 L19 18 M19 8 L9 18"/>' +
+              '<path class="wallbox-complete-mark" d="M9 13 L12 16 L19 9"/>' +
               '<circle class="wallbox-outlet" cx="14" cy="43" r="4.2"/>' +
             '</g>' +
             '<path class="cable-shadow" d="' + cablePath + '"/>' +
@@ -285,7 +298,7 @@ class EVChargeTrackerCard extends HTMLElement {
                 '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
                 '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
               : '') +
-            '<g class="connector connector-plug" transform="translate(' + portX + ' ' + portY + ') rotate(90) translate(-7.5 -18)">' +
+            '<g class="connector connector-plug" transform="translate(' + connectorX + ' ' + connectorY + ') rotate(' + (plugDocked ? 90 : 180) + ') translate(-7.5 -18)">' +
               '<path class="connector-strain" d="M7.5 18 V22"/>' +
               '<rect class="connector-handle" x="1" y="2" width="13" height="18" rx="5"/>' +
               '<rect class="connector-head" x="3" y="0" width="9" height="7" rx="2"/>' +
@@ -398,7 +411,11 @@ class EVChargeTrackerCard extends HTMLElement {
         .wallbox-shell { fill:url(#ctWallboxBody); stroke:#94a3b8; stroke-width:1.1; }
         .wallbox-screen { fill:#0b1220; stroke:#94a3b8; stroke-opacity:.48; stroke-width:.7; }
         .wallbox-screen-mark { fill:none; stroke:#93c5fd; stroke-width:1.15; stroke-linecap:round; stroke-linejoin:round; }
-        .wallbox-led { fill:#94a3b8; stroke:#e2e8f0; stroke-width:.65; }
+        .wallbox-led-bar { fill:#94a3b8; stroke:#e2e8f0; stroke-width:.65; }
+        .wallbox-led-flow { fill:none; stroke:#e2e8f0; stroke-width:2; stroke-linecap:round; opacity:0; }
+        .wallbox-error-mark,.wallbox-complete-mark { display:none; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+        .wallbox-error-mark { stroke:#fff; }
+        .wallbox-complete-mark { stroke:#fff; }
         .wallbox-bolt { fill:#cbd5e1; opacity:.9; }
         .wallbox-outlet { fill:#111827; stroke:#94a3b8; stroke-width:1; }
         .connector-strain { fill:none; stroke:#334155; stroke-width:5; stroke-linecap:round; }
@@ -410,23 +427,34 @@ class EVChargeTrackerCard extends HTMLElement {
         .charge-port { fill:var(--secondary-background-color); stroke:var(--secondary-text-color); stroke-width:2.5; }
         .state-disconnected .cable-line,.state-disconnected .cable-highlight { stroke:#9ca3af; opacity:.48; stroke-dasharray:4 5; }
         .state-connected .cable-line,.state-connected .cable-highlight { stroke:#0a84ff; opacity:1; }
-        .state-disconnected .wallbox-led { fill:#9ca3af; }
-        .state-connected .wallbox-led { fill:#0a84ff; stroke:#dbeafe; }
+        .state-disconnected .wallbox-led-bar { fill:#64748b; }
+        .state-connected .wallbox-led-bar { fill:#0a84ff; stroke:#dbeafe; }
         .state-disconnected .connector-plug { opacity:.55; }
         .state-connected .cable-line,.state-connected .cable-highlight,.state-connected .connector-plug { opacity:1; }
-        .state-connected .wallbox-led { fill:#94a3b8; }
+        .state-connected .wallbox-led-bar { fill:#0a84ff; }
         .state-charging .energy-line { opacity:1; animation:energy-flow 1s linear infinite; }
         .state-charging .energy-particle { fill:var(--success-color,#42a66b); }
         .state-charging .cable-line { stroke:var(--success-color,#30a854); }
-        .state-charging .wallbox-led { fill:var(--success-color,#42a66b); stroke:#dcfce7; }
+        .state-charging .wallbox-led-bar { fill:#22c55e; stroke:#dcfce7; }
+        .state-charging .wallbox-led-flow { opacity:1; stroke:#dcfce7; stroke-dasharray:4 5; animation:wallbox-flow .8s linear infinite; }
         .state-completed .energy-line,.state-completed .energy-particle { opacity:0; }
+        .state-completed .wallbox-led-bar { fill:#22c55e; }
+        .state-completed .wallbox-complete-mark { display:block; stroke:#22c55e; }
         .state-completed .charge-port { fill:var(--success-color,#42a66b); }
-        .state-error .cable-line,.state-error .connector,.state-error .charge-port { stroke:var(--warning-color,#d69b32); }
+        .state-error .wallbox-led-bar { fill:#ef4444; animation:wallbox-alert .8s steps(2,end) infinite; }
+        .state-error .wallbox-error-mark { display:block; stroke:#ef4444; }
+        .state-error .wallbox-screen-mark { display:none; }
+        .state-error .cable-line,.state-error .connector,.state-error .charge-port { stroke:#ef4444; }
+        .state-stale .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert 1.2s steps(2,end) infinite; }
+        .state-stale .cable-line,.state-stale .connector { stroke:#f59e0b; }
+        .state-stale .vehicle-state i { background:#f59e0b; }
         .vehicle-state { position:absolute; z-index:2; top:8px; right:10px; display:flex; align-items:center; gap:6px; max-width:112px; color:var(--secondary-text-color); font-size:11px; line-height:1.35; margin:0; padding:8px 10px; border-radius:18px; background:var(--secondary-background-color); white-space:normal; box-shadow:0 2px 10px #00000012; }
         .vehicle-state i { width:6px; height:6px; flex:0 0 6px; border-radius:50%; background:var(--secondary-text-color); }
         .state-charging + .vehicle-state i { background:var(--success-color,#42a66b); }
         .state-error + .vehicle-state i { background:var(--warning-color,#d69b32); }
         @keyframes energy-flow { to { stroke-dashoffset:-26; } }
+        @keyframes wallbox-flow { to { stroke-dashoffset:-18; } }
+        @keyframes wallbox-alert { 50% { opacity:.25; } }
         @media(prefers-reduced-motion:reduce) { .state-charging .energy-line { animation:none; opacity:.8; }.state-charging .energy-particle{display:none} .connector,.battery-track span { transition:none!important; } }
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
