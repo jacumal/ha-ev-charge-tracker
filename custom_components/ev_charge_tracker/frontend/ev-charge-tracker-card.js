@@ -454,9 +454,11 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-completed .wallbox-led-halo { fill:#22c55e; opacity:.3; }
         .state-completed .wallbox-complete-mark { display:none; }
         .state-completed .charge-port { fill:var(--success-color,#42a66b); }
-        .state-error .wallbox-led-bar { fill:#ef4444; animation:wallbox-alert .8s steps(2,end) infinite; }
-        .state-error .wallbox-led-halo { fill:#ef4444; opacity:.42; }
-        .state-error .wallbox-error-mark { display:block; stroke:#ef4444; }
+        .state-error .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert .8s steps(2,end) infinite; }
+        .state-error .wallbox-led-halo { fill:#f59e0b; opacity:.42; }
+        .state-error .wallbox-error-mark { display:block; stroke:#fff; }
+        .state-error .cable-line { stroke:#f59e0b; }
+        .state-error .cable-highlight { stroke:#ffedd5; opacity:.8; }
         .state-error .wallbox-screen-mark { display:none; }
         .state-stale .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert 1.2s steps(2,end) infinite; }
         .state-stale .wallbox-led-halo { fill:#f59e0b; opacity:.4; }
