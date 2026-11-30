@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.7.5";
+const CARD_VERSION = "0.8.0";
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
 const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
 class EVChargeTrackerCard extends HTMLElement {
@@ -229,16 +229,24 @@ class EVChargeTrackerCard extends HTMLElement {
     const portYValue = vehicle.visual_port_y == null || vehicle.visual_port_y === "" ? defaultPortY : Number(vehicle.visual_port_y);
     const portX = Math.round((Number.isFinite(portXValue) ? Math.min(100, Math.max(0, portXValue)) : 67) * 3.2);
     const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 2);
-    // A smooth, gravity-led cable route from the wallbox outlet to the
-    // vehicle-side plug. The endpoint remains anchored to the configured port.
+    // Wallbox position is fixed to the right of every normalized vehicle image.
+    // Only the user-adjustable vehicle port anchor changes; a cubic route adapts
+    // the cable length and curvature to that endpoint.
     const plugDocked = hasPluggedReading && cableConnected;
-    const connectorX = plugDocked ? portX : 286;
-    const connectorY = plugDocked ? portY : 142;
+    const holsterX = 303;
+    const holsterY = 103;
+    const connectorX = plugDocked ? portX : holsterX;
+    const connectorY = plugDocked ? portY : holsterY;
     const cablePath = plugDocked
-      ? "M286 112 C286 132 270 145 248 145 H" + Math.max(112, portX + 18) +
-        " C" + Math.max(96, portX + 5) + " 145 " + (portX + 5) + " " +
-        (portY + 18) + " " + portX + " " + portY
-      : "M286 112 C286 126 300 132 300 142 L286 142";
+      ? (() => {
+          const endX = portX;
+          const endY = portY;
+          const lowerY = Math.min(184, Math.max(132, endY + 38));
+          const approachX = Math.min(252, Math.max(endX + 18, 116));
+          return "M277 118 C280 138 300 " + lowerY + " " + approachX + " " + lowerY +
+            " S" + (endX + 12) + " " + (endY + 18) + " " + endX + " " + endY;
+        })()
+      : "M277 118 C280 135 300 143 305 130 C310 119 306 111 303 103";
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
@@ -279,20 +287,23 @@ class EVChargeTrackerCard extends HTMLElement {
         : fallbackMarkup) +
       '<svg class="cable-overlay" viewBox="0 0 320 200" preserveAspectRatio="none" aria-hidden="true">' +
         '<defs><linearGradient id="ctWallboxBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#94a3b8"/><stop offset=".22" stop-color="#475569"/><stop offset=".72" stop-color="#1e293b"/><stop offset="1" stop-color="#0f172a"/></linearGradient><linearGradient id="ctCableSheath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#263445"/><stop offset="1" stop-color="#111827"/></linearGradient></defs>' +
-            '<g class="wallbox" transform="translate(264 61)">' +
-              '<path class="wallbox-shadow" d="M7 1 Q1 3 1 11 V48 Q1 57 10 58 H27 Q35 57 35 48 V10 Q35 2 27 1 Z"/>' +
-              '<path class="wallbox-side" d="M29 3 Q34 4 34 11 V48 Q34 55 27 57 L30 51 V9 Z"/>' +
-              '<rect class="wallbox-shell" x="0" y="0" width="34" height="57" rx="9"/>' +
-              '<path class="wallbox-face" d="M5 4 H26 Q30 4 30 9 V47 Q30 53 24 53 H8 Q4 53 4 48 V10 Q4 5 5 4Z"/>' +
-              '<rect class="wallbox-screen" x="6" y="7" width="22" height="15" rx="3.5"/>' +
-              '<path class="wallbox-screen-mark" d="M10 15 H14 L17 11 L20 17 L24 13"/>' +
-              '<rect class="wallbox-led-bar" x="15" y="27" width="4.5" height="22" rx="2.2"/>' +
-              '<path class="wallbox-led-flow" d="M17.2 27 V49"/>' +
-              '<path class="wallbox-error-mark" d="M10 9 L24 21 M24 9 L10 21"/>' +
-              '<path class="wallbox-complete-mark" d="M10 15 L14 19 L24 10"/>' +
-              '<circle class="wallbox-outlet" cx="17" cy="54" r="4.5"/>' +
+            '<g class="wallbox" transform="translate(256 54)">' +
+              '<path class="wallbox-shadow" d="M9 1 Q1 3 1 13 V57 Q1 67 11 68 H35 Q44 67 44 57 V12 Q44 2 34 1 Z"/>' +
+              '<path class="wallbox-side" d="M36 4 Q42 5 42 13 V56 Q42 63 34 65 L37 57 V12 Z"/>' +
+              '<rect class="wallbox-shell" x="0" y="0" width="42" height="66" rx="10"/>' +
+              '<path class="wallbox-face" d="M6 4 H32 Q37 4 37 10 V55 Q37 61 31 61 H10 Q5 61 5 55 V11 Q5 5 6 4Z"/>' +
+              '<rect class="wallbox-screen" x="8" y="8" width="26" height="20" rx="4"/>' +
+              '<path class="wallbox-screen-mark" d="M13 19 H17 L21 13 L25 22 L30 16"/>' +
+              '<rect class="wallbox-led-bar" x="18" y="34" width="6" height="23" rx="3"/>' +
+              '<path class="wallbox-led-flow" d="M21 34 V57"/>' +
+              '<path class="wallbox-error-mark" d="M13 12 L29 24 M29 12 L13 24"/>' +
+              '<path class="wallbox-complete-mark" d="M13 18 L18 23 L29 13"/>' +
+              '<circle class="wallbox-outlet" cx="21" cy="64" r="4.5"/>' +
+              '<path class="wallbox-holster-shadow" d="M40 23 Q47 23 47 30 V49 Q47 54 42 54 H39"/>' +
+              '<path class="wallbox-holster" d="M39 24 H44 Q48 24 48 29 V48 Q48 52 44 52 H39"/>' +
+              '<path class="wallbox-holster-lip" d="M40 28 H44 V48 H40"/>' +
             '</g>' +
-            '<path class="cable-shadow" d="' + cablePath + '"/>' +
+                        '<path class="cable-shadow" d="' + cablePath + '"/>' +
             '<path class="cable-line" d="' + cablePath + '"/>' +
             '<path class="cable-highlight" d="' + cablePath + '"/>' +
             (charging
@@ -300,13 +311,13 @@ class EVChargeTrackerCard extends HTMLElement {
                 '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
                 '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
               : '') +
-            '<g class="connector connector-plug" transform="translate(' + connectorX + ' ' + connectorY + ') rotate(' + (plugDocked ? 90 : 180) + ') translate(-7.5 -18)">' +
-              '<path class="connector-strain" d="M7.5 18 V23"/>' +
-              '<rect class="connector-handle" x="1" y="4" width="13" height="17" rx="5"/>' +
-              '<rect class="connector-collar" x="2" y="1" width="11" height="5" rx="1.8"/>' +
-              '<rect class="connector-head" x="3" y="-3" width="9" height="6" rx="2"/>' +
-              '<path class="connector-pin" d="M5 0 V-4 M10 0 V-4"/>' +
-              '<path class="connector-grip" d="M4 12 H11 M4 15 H11"/>' +
+            '<g class="connector connector-plug" transform="translate(' + connectorX + ' ' + connectorY + ') rotate(' + (plugDocked ? 90 : 180) + ') translate(-8 -20)">' +
+              '<path class="connector-strain" d="M8 19 V25"/>' +
+              '<path class="connector-handle" d="M2 7 Q2 3 6 3 H10 Q14 3 14 7 V18 Q14 22 10 22 H6 Q2 22 2 18 Z"/>' +
+              '<rect class="connector-collar" x="1" y="0" width="14" height="6" rx="2.5"/>' +
+              '<path class="connector-head" d="M4 -1 V-7 Q4 -10 8 -10 Q12 -10 12 -7 V-1 Z"/>' +
+              '<path class="connector-pin" d="M6 -7 V-10 M10 -7 V-10"/>' +
+              '<path class="connector-grip" d="M4 10 H12 M4 14 H12 M4 18 H12"/>' +
             '</g>' +
         '<circle class="charge-port" cx="' + portX + '" cy="' + portY + '" r="5"/>' +
       '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
