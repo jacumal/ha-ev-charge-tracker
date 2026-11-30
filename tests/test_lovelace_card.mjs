@@ -825,8 +825,8 @@ test("beta 14.3 keeps connected standby blue when parked telemetry is old", () =
       "sensor.soc": { state: "80.3", last_updated: new Date(Date.now() - 20 * 60000).toISOString(), attributes: { unit_of_measurement: "%" } },
     },
   );
-  assert.match(html, /state-connected/);
-  assert.doesNotMatch(html, /state-stale/);
+  assert.match(html, /class="vehicle-stage state-connected"/);
+  assert.doesNotMatch(html, /class="vehicle-stage state-stale"/);
   assert.match(source, /\.vehicle-image\.custom \{ width:82%; right:auto; object-position:left center; \}/);
   assert.match(source, /class="wallbox-face"/);
   assert.match(source, /class="connector-collar"/);
