@@ -307,20 +307,18 @@ class EVChargeTrackerCard extends HTMLElement {
             '</g>' +
                         '<path class="cable-line" d="' + cablePath + '"/>' +
             (charging
-              ? '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
-                '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-                '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
+              ? '<path class="energy-line" d="' + cablePath + '"/>'
               : '') +
-            '<g class="connector connector-plug" transform="translate(' + connectorX + ' ' + connectorY + ') rotate(' + (plugDocked ? 90 : 180) + ') translate(-7 -14)">' +
-              '<path class="connector-strain" d="M7 17 V23"/>' +
-              '<path class="connector-grip" d="M2 8 Q2 5 5 5 H9 Q12 5 12 8 V16 Q12 19 9 19 H5 Q2 19 2 16Z"/>' +
-              '<path class="connector-grip-detail" d="M4 9 V15 M10 9 V15"/>' +
-              '<rect class="connector-collar" x="1" y="2" width="12" height="5" rx="2"/>' +
-              '<path class="connector-head" d="M2 2 V-7 Q2 -11 7 -11 Q12 -11 12 -7 V2Z"/>' +
-              '<path class="connector-face" d="M3 -7 Q3 -9.5 7 -9.5 Q11 -9.5 11 -7 V1 H3Z"/>' +
-              '<circle class="connector-contact" cx="5" cy="-5" r="1"/>' +
-              '<circle class="connector-contact" cx="9" cy="-5" r="1"/>' +
-              '<path class="connector-contact" d="M5 -1 H9"/>' +
+            '<g class="connector connector-plug" transform="translate(' + connectorX + ' ' + connectorY + ') rotate(' + (plugDocked ? 90 : 180) + ') translate(-10 -18)">' +
+              '<path class="connector-strain" d="M10 28 V36"/>' +
+              '<path class="connector-grip" d="M3 12 Q3 8 7 8 H13 Q17 8 17 12 V23 Q17 27 13 27 H7 Q3 27 3 23Z"/>' +
+              '<path class="connector-grip-detail" d="M6 13 V22 M14 13 V22"/>' +
+              '<rect class="connector-collar" x="1.5" y="5" width="17" height="7" rx="2.8"/>' +
+              '<path class="connector-head" d="M2.5 5 V-8 Q2.5 -14 10 -14 Q17.5 -14 17.5 -8 V5Z"/>' +
+              '<rect class="connector-face" x="4" y="-11" width="12" height="14" rx="4"/>' +
+              '<circle class="connector-contact" cx="7" cy="-7" r="1.15"/><circle class="connector-contact" cx="13" cy="-7" r="1.15"/>' +
+              '<circle class="connector-contact" cx="10" cy="-3.5" r="1.15"/><circle class="connector-contact" cx="6.5" cy="0" r="1.05"/>' +
+              '<circle class="connector-contact" cx="13.5" cy="0" r="1.05"/><circle class="connector-contact" cx="8" cy="2.5" r=".9"/><circle class="connector-contact" cx="12" cy="2.5" r=".9"/>' +
             '</g>' +
       '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
       (imageCredit && (imageLicense || imagePage) ? '<div class="vehicle-image-credit">Imagen: ' + (imagePage ? '<a href="' + this._escape(imagePage) + '" target="_blank" rel="noopener noreferrer">' : '') + this._escape(imageCredit) + (imagePage ? '</a>' : '') + (imageLicense ? ' · ' : '') + (imageLicenseUrl ? '<a href="' + this._escape(imageLicenseUrl) + '" target="_blank" rel="noopener noreferrer">' + this._escape(imageLicense) + '</a>' : this._escape(imageLicense)) + '</div>' : '') +
@@ -433,13 +431,13 @@ class EVChargeTrackerCard extends HTMLElement {
         .wallbox-error-mark { stroke:#fff; }
         .wallbox-complete-mark { stroke:#fff; }
         .wallbox-bolt { fill:#cbd5e1; opacity:.9; }
-        .connector-strain { fill:none; stroke:#101820; stroke-width:5; stroke-linecap:round; }
-        .connector-grip { fill:url(#ctCableSheath); stroke:#83909e; stroke-width:.9; }
-        .connector-grip-detail { fill:none; stroke:#647180; stroke-width:.7; stroke-linecap:round; opacity:.8; }
-        .connector-head { fill:#111923; stroke:#aeb9c5; stroke-width:1; }
-        .connector-face { fill:#263342; stroke:#c5ced8; stroke-width:.65; }
+        .connector-strain { fill:none; stroke:#101820; stroke-width:6; stroke-linecap:round; }
+        .connector-grip { fill:url(#ctCableSheath); stroke:#aeb9c5; stroke-width:1.15; }
+        .connector-grip-detail { fill:none; stroke:#8795a5; stroke-width:1; stroke-linecap:round; opacity:.9; }
+        .connector-head { fill:#111923; stroke:#d0d8e1; stroke-width:1.2; }
+        .connector-face { fill:#263342; stroke:#e2e8f0; stroke-width:.8; }
         .connector-collar { fill:#667586; stroke:#d2dae2; stroke-width:.65; }
-        .connector-contact { fill:#e5e7eb; stroke:#64748b; stroke-width:.35; }
+        .connector-contact { fill:#f8fafc; stroke:#64748b; stroke-width:.4; }
         .state-disconnected .wallbox-holster { stroke:#64748b; }
         .state-disconnected .connector-plug { opacity:1; }
         .cable-line,.energy-line { transition:opacity .2s ease,stroke .2s ease; }
