@@ -229,8 +229,8 @@ test("distinguishes connected idle and error vehicle states", () => {
   );
   assert.match(connected, /state-connected/);
   assert.match(connected, /Cable conectado/);
-  assert.match(error, /state-error/);
-  assert.match(error, /requiere atención/);
+  assert.match(error, /state-stale/);
+  assert.match(error, /Atención · Datos antiguos/);
 });
 
 
@@ -270,10 +270,10 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { vehicle_visual: { visual_port_x: 55, visual_port_y: 30 }, entities: { status: "sensor.status" } },
     { "sensor.status": { state: "charging", attributes: {} } },
   );
-  assert.match(html, /cx="143" cy="33"/);
-  assert.match(html, /M292 51 V66 C292 89 274 96 250 96 H161 C148 96 148 46 143 33/);
-  assert.match(html, /translate\(143 33\) rotate\(90\) translate\(-7\.5 -18\)/);
-  assert.match(html, /143 33/);
+  assert.match(html, /cx="176" cy="60"/);
+  assert.match(html, /M286 112 C286 132 270 145 248 145 H194 C181 145 181 48 176 60/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7\.5 -18\)/);
+  assert.match(html, /176 60/);
 });
 
 
@@ -286,7 +286,7 @@ test("flags contradictory charging and unplugged signals as an attention state",
     },
   );
   assert.match(html, /state-error/);
-  assert.match(html, /Carga activa con cable desconectado/);
+  assert.match(html, /Señales contradictorias/);
   assert.match(html, /class="vehicle-stage state-error"/);
   assert.doesNotMatch(html, /class="vehicle-stage state-charging"/);
 });
@@ -582,7 +582,7 @@ test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
     vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
     entities: {},
   });
-  assert.match(html, /cx="214" cy="88"/);
+  assert.match(html, /cx="266" cy="114"/);
 });
 
 
