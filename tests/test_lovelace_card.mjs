@@ -815,6 +815,10 @@ test("all six visual states preserve the physical dark cable and connector finis
   assert.match(source, /state-connected \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
   assert.match(source, /state-charging \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
   assert.doesNotMatch(source, /state-charging \.cable-line\s*\{\s*stroke:var\(--success-color/);
+  assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b/);
+  assert.match(source, /state-error \.wallbox-led-halo \{ fill:#f59e0b/);
+  assert.match(source, /state-error \.cable-line \{ stroke:#f59e0b/);
+  assert.match(source, /state-error \.cable-highlight \{ stroke:#ffedd5/);
   assert.doesNotMatch(source, /state-error \.cable-line[^}]*stroke:#ef4444/);
   assert.doesNotMatch(source, /state-stale \.cable-line[^}]*stroke:#f59e0b/);
   assert.match(source, /state-charging \.wallbox-led-halo \{ fill:#22c55e/);
