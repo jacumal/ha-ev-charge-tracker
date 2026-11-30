@@ -804,6 +804,25 @@ test("renders the wallbox and cable in all states and animates energy only while
   assert.match(source, /animation:energy-flow 1s linear infinite/);
 });
 
+test("Beta 15 wallbox uses the premium graphite enclosure, glass display and illuminated details from Proposal B", () => {
+  const html = createCard({ entities: {} });
+  for (const detail of [
+    "wallbox-bezel", "wallbox-face-glint", "wallbox-screen-frame",
+    "wallbox-screen-reflection", "wallbox-screen-kicker", "wallbox-led-halo",
+    "wallbox-outlet-ring", "wallbox-holster-highlight", "ctWallboxFace",
+    "ctGlass", "ctDepth", "ctGlow",
+  ]) assert.ok(html.includes(detail), `missing premium wallbox detail: ${detail}`);
+});
+
+test("Beta 15 Type 2 connector has a ribbed strain relief, contoured grip and metallic nose", () => {
+  const html = createCard({ entities: {} });
+  for (const detail of [
+    "connector-strain-rib", "connector-handle-shadow", "connector-handle-inset",
+    "connector-collar-band", "connector-head-face", "connector-latch",
+    "ctConnector", "ctMetal",
+  ]) assert.ok(html.includes(detail), `missing Type 2 connector detail: ${detail}`);
+});
+
 test("card legend shows six standalone wallbox and cable state illustrations", () => {
   for (const state of ["legend-disconnected", "legend-connected", "legend-charging", "legend-completed", "legend-error", "legend-stale"]) {
     assert.ok(source.includes(state), `missing legend state: ${state}`);
