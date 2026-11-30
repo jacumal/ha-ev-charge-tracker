@@ -660,6 +660,21 @@ test("shows live energy flow when measured power is positive despite a stale com
   assert.match(html, /class="energy-line"/);
 });
 
+test("falls back to the explicit charging state when configured power telemetry is stale", () => {
+  const stale = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "850", last_reported: stale, attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /state-charging/);
+  assert.match(html, /class="energy-line"/);
+  assert.match(html, /class="energy-particle"/);
+});
+
 test("does not animate energy from a stale positive power reading", () => {
   const stale = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const html = createCard(
