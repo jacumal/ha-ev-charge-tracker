@@ -456,7 +456,6 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-connected .cable-line,.state-connected .cable-highlight { stroke:#0a84ff; opacity:1; }
         .state-disconnected .wallbox-led-bar { fill:#64748b; }
         .state-connected .wallbox-led-bar { fill:#0a84ff; stroke:#dbeafe; }
-        .state-disconnected .connector-plug { opacity:.55; }
         .state-connected .cable-line,.state-connected .cable-highlight,.state-connected .connector-plug { opacity:1; }
         .state-connected .wallbox-led-bar { fill:#0a84ff; }
         .state-charging .energy-line { opacity:1; animation:energy-flow 1s linear infinite; }
