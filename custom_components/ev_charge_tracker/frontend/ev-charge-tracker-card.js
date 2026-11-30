@@ -150,7 +150,8 @@ class EVChargeTrackerCard extends HTMLElement {
     // A fresh positive power reading confirms charging. If a configured
     // power sensor is temporarily stale/unavailable, fall back to the explicit
     // charging status; a fresh zero reading still suppresses energy animation.
-    const charging = powerActive || (reportedCharging &&
+    const powerExplicitlyZero = hasPowerEntity && powerKw !== null && powerKw <= 0.05;
+    const charging = powerActive || (reportedCharging && !powerExplicitlyZero &&
       (!hasPowerEntity || !powerFresh || powerKw === null));
     const statusWarning = ["pending_finalization", "needs_attention", "not_configured", "unavailable"].includes(status);
     const energy = this._number(e.energy);
@@ -460,7 +461,6 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-error .wallbox-led-halo { fill:#f59e0b; opacity:.42; }
         .state-error .wallbox-error-mark { display:block; stroke:#fff; }
         .state-error .cable-line { stroke:#f59e0b; }
-        .state-error .cable-highlight { stroke:#ffedd5; opacity:.8; }
         .state-error .wallbox-screen-mark { display:none; }
         .state-stale .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert 1.2s steps(2,end) infinite; }
         .state-stale .wallbox-led-halo { fill:#f59e0b; opacity:.4; }
