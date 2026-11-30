@@ -5,13 +5,13 @@ on:
     branches:
       - feature/beta-10-centered-rounded-brand-icons
     paths:
-      - "custom_components/ev_charge_tracker/brand/*.svg"
+      - "custom_components/ev_charge_tracker/frontend/brand-assets/*.svg"
       - "custom_components/ev_charge_tracker/brand/*.png"
       - "scripts/render_brand_icons.py"
       - ".github/workflows/render-brand-icons.yml"
   pull_request:
     paths:
-      - "custom_components/ev_charge_tracker/brand/*.svg"
+      - "custom_components/ev_charge_tracker/frontend/brand-assets/*.svg"
       - "custom_components/ev_charge_tracker/brand/*.png"
       - "scripts/render_brand_icons.py"
       - ".github/workflows/render-brand-icons.yml"
@@ -24,8 +24,8 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install image tools
@@ -48,8 +48,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install image tools
