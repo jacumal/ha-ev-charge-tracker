@@ -271,8 +271,10 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { "sensor.status": { state: "charging", attributes: {} }, "binary_sensor.plugged": { state: "on", attributes: {} } },
   );
   assert.match(html, /cx="176" cy="60"/);
-  assert.match(html, /M286 112 C286 132 270 145 248 145 H194 C181 145 181 78 176 60/);
-  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7\.5 -18\)/);
+  assert.match(html, /M277 118 C280 138 300 132 194 132 S188 78 176 60/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-8 -20\)/);
+  assert.match(html, /wallbox-holster/);
+  assert.match(html, /translate\(256 54\)/);
   assert.match(html, /176 60/);
 });
 
@@ -830,4 +832,34 @@ test("beta 14.3 keeps connected standby blue when parked telemetry is old", () =
   assert.match(source, /\.vehicle-image\.custom \{ width:82%; right:auto; object-position:left center; \}/);
   assert.match(source, /class="wallbox-face"/);
   assert.match(source, /class="connector-collar"/);
+});
+
+
+test("keeps the Type 2 connector docked in the fixed wallbox holster while unplugged", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+    },
+  );
+  assert.match(html, /state-disconnected/);
+  assert.match(html, /wallbox-holster/);
+  assert.match(html, /M277 118 C280 135 300 143 305 130 C310 119 306 111 303 103/);
+  assert.match(html, /translate\(303 103\) rotate\(180\)/);
+  assert.doesNotMatch(html, /energy-particle/);
+});
+
+test("keeps wallbox fixed while changing only the user-defined vehicle port anchor", () => {
+  const html = createCard(
+    { vehicle_visual: { visual_port_x: 42, visual_port_y: 68 }, entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+    },
+  );
+  assert.match(html, /translate\(256 54\)/);
+  assert.match(html, /cx="134" cy="136"/);
+  assert.match(html, /M277 118 C280 138 300 174 152 174 S146 154 134 136/);
+  assert.match(html, /energy-flow/);
 });
