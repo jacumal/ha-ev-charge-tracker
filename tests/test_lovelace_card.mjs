@@ -847,7 +847,8 @@ test("keeps the Type 2 connector docked in the fixed wallbox holster while unplu
   assert.match(html, /wallbox-holster/);
   assert.match(html, /M277 118 C280 135 300 143 305 130 C310 119 306 111 303 103/);
   assert.match(html, /translate\(303 103\) rotate\(180\)/);
-  assert.doesNotMatch(html, /energy-particle/);
+  assert.doesNotMatch(html, /<circle class="energy-particle/);
+  assert.doesNotMatch(html, /<path id="chargeCablePath"/);
 });
 
 test("keeps wallbox fixed while changing only the user-defined vehicle port anchor", () => {
