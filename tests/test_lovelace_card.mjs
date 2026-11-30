@@ -814,6 +814,16 @@ test("Beta 15 wallbox uses the premium graphite enclosure, glass display and ill
   ]) assert.ok(html.includes(detail), `missing premium wallbox detail: ${detail}`);
 });
 
+test("all six visual states preserve the physical dark cable and connector finish", () => {
+  assert.match(source, /state-connected \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
+  assert.match(source, /state-charging \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
+  assert.doesNotMatch(source, /state-charging \.cable-line\s*\{\s*stroke:var\(--success-color/);
+  assert.doesNotMatch(source, /state-error \.cable-line[^}]*stroke:#ef4444/);
+  assert.doesNotMatch(source, /state-stale \.cable-line[^}]*stroke:#f59e0b/);
+  assert.match(source, /state-charging \.wallbox-led-halo \{ fill:#22c55e/);
+  assert.match(source, /state-connected \.wallbox-led-halo \{ fill:#0a84ff/);
+});
+
 test("Beta 15 Type 2 connector has a ribbed strain relief, contoured grip and metallic nose", () => {
   const html = createCard({ entities: {} });
   for (const detail of [
