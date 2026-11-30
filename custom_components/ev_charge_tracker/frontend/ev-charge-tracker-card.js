@@ -134,15 +134,19 @@ class EVChargeTrackerCard extends HTMLElement {
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
     };
+    const powerState = this._state(e.power);
     const powerValue = this._number(e.power);
     const powerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
     const powerKw = powerValue === null ? null :
       (powerUnit === "w" ? powerValue / 1000 : powerUnit === "kw" ? powerValue : null);
     const hasPowerEntity = Boolean(e.power);
-    const powerActive = hasPowerEntity && powerKw !== null && powerKw > 0.05;
+    const powerReportedAt = Date.parse(powerState?.last_reported || powerState?.last_updated || "");
+    const powerAgeMs = Date.now() - powerReportedAt;
+    const powerFresh = Number.isFinite(powerReportedAt) && powerAgeMs >= 0 && powerAgeMs <= 180000;
+    const powerActive = hasPowerEntity && powerFresh && powerKw !== null && powerKw > 0.05;
     const reportedCharging = status === "charging";
-    // Fresh positive power wins over a delayed status entity; a configured
-    // zero/unavailable power reading suppresses the green energy animation.
+    // Fresh positive power wins over a delayed status entity; stale, zero or
+    // unavailable configured power must never animate energy flow.
     const charging = powerActive || (reportedCharging && !hasPowerEntity);
     const statusWarning = ["pending_finalization", "needs_attention", "not_configured", "unavailable"].includes(status);
     const energy = this._number(e.energy);
@@ -201,6 +205,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const statusLabel = inconsistentConnection ? "Señales contradictorias" :
       (powerActive && status !== "charging" ? "Potencia activa · Revisar sesión" :
       (reportedCharging && hasPowerEntity && powerKw === null ? "Potencia no disponible" :
+      (reportedCharging && hasPowerEntity && !powerFresh ? "Potencia sin actualizar · Revisar sensor" :
       (reportedCharging && hasPowerEntity && powerKw <= 0.05 ? "Sin potencia · En espera" :
       (statusLabels[status] || status))));
     const vehicle = this.config.vehicle_visual || {};
