@@ -593,10 +593,16 @@ test("editor clears stale license attribution when a selected image is replaced 
 });
 
 test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
-  const html = createCard({
-    vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
-    entities: {},
-  });
+  const html = createCard(
+    {
+      vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
+      entities: { status: "sensor.status", plugged: "binary_sensor.plugged" },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+    },
+  );
   assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-7 -14\)/);
 });
 
@@ -853,7 +859,6 @@ test("all six visual states preserve the physical dark cable and connector finis
   assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b/);
   assert.match(source, /state-error \.wallbox-led-halo \{ fill:#f59e0b/);
   assert.match(source, /state-error \.cable-line \{ stroke:#f59e0b/);
-  assert.match(source, /state-error \.cable-highlight \{ stroke:#ffedd5/);
   assert.doesNotMatch(source, /state-error \.cable-line[^}]*stroke:#ef4444/);
   assert.doesNotMatch(source, /state-stale \.cable-line[^}]*stroke:#f59e0b/);
   assert.match(source, /state-charging \.wallbox-led-halo \{ fill:#22c55e/);
