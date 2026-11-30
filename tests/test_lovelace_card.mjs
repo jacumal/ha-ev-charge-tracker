@@ -582,7 +582,7 @@ test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
     vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
     entities: {},
   });
-  assert.match(html, /cx="216" cy="63"/);
+  assert.match(html, /cx="214" cy="88"/);
 });
 
 
@@ -756,7 +756,7 @@ test("keeps the vehicle image node between Home Assistant telemetry refreshes", 
   assert.match(source, /customVehicleImage\.replaceWith\(previousVehicleImage\)/);
 });
 
-test("renders no loose cable or wallbox while the vehicle is disconnected", () => {
+test("keeps wallbox and cable visible while the vehicle is disconnected", () => {
   const html = createCard(
     { vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: {
       status: "sensor.status", plugged: "binary_sensor.plugged",
@@ -769,11 +769,11 @@ test("renders no loose cable or wallbox while the vehicle is disconnected", () =
   assert.match(html, /state-disconnected/);
   assert.match(html, /Cable desconectado/);
   assert.match(html, /charge-port/);
-  assert.doesNotMatch(html, /class="wallbox"/);
-  assert.doesNotMatch(html, /class="cable-line"/);
+  assert.match(html, /class="wallbox"/);
+  assert.match(html, /class="cable-line"/);
 });
 
-test("renders a complete wallbox cable only while connected and animates it while charging", () => {
+test("renders the wallbox and cable in all states and animates energy only while charging", () => {
   const connected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
     {
@@ -800,4 +800,15 @@ test("renders a complete wallbox cable only while connected and animates it whil
   assert.match(connected, /class="wallbox-screen"/);
   assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
+});
+
+test("card legend shows six standalone wallbox and cable state illustrations", () => {
+  for (const state of ["legend-disconnected", "legend-connected", "legend-charging", "legend-completed", "legend-error", "legend-stale"]) {
+    assert.ok(source.includes(state), `missing legend state: ${state}`);
+  }
+  assert.match(source, /Estados del wallbox y el cable/);
+  assert.match(source, /mini-wallbox/);
+  assert.match(source, /mini-cable/);
+  assert.match(source, /legend-pulse/);
+  assert.match(source, /legend-blink/);
 });
