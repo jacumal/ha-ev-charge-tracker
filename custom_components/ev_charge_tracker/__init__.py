@@ -7,6 +7,7 @@ from pathlib import Path
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, PLATFORMS
 from .coordinator import EVChargeCoordinator
@@ -15,6 +16,7 @@ from .websocket import async_register as async_register_websocket
 
 EVChargeConfigEntry = ConfigEntry[EVChargeCoordinator]
 REGISTRY_DATA_KEY = "_profile_registry"
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CARD_URL = "/ev_charge_tracker/ev-charge-tracker-card.js"
 VEHICLE_IMAGES_URL = "/ev_charge_tracker/vehicle-images"
 VEHICLE_CATALOG_URL = "/ev_charge_tracker/vehicle-catalog.json"
