@@ -44,6 +44,19 @@ function createCard(config, states = {}) {
 }
 
 
+test("configuration legend mirrors the real Lovelace wallbox, cable and energy states", () => {
+  assert.match(source, /legend-connected \.mini-led\{fill:#0a84ff;animation:legend-blue-pulse/);
+  assert.match(source, /legend-connected \.mini-cable\{stroke:#64748b\}/);
+  assert.match(source, /legend-charging \.mini-cable\{stroke:#64748b\}/);
+  assert.match(source, /legend-charging \.mini-pulse\{opacity:1;animation:legend-pulse/);
+  assert.match(source, /legend-error \.mini-led\{fill:#f59e0b;animation:legend-blink/);
+  assert.match(source, /legend-error \.mini-cable\{stroke:#f59e0b\}/);
+  assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b; animation:wallbox-alert/);
+  assert.doesNotMatch(source, /legend-error \.mini-led\{fill:#ef4444/);
+  assert.doesNotMatch(source, /class="mini-cable-glow"/);
+  assert.match(source, /state-charging \.energy-line \{ opacity:1; animation:energy-flow/);
+});
+ 
 test("editor exposes simplified vehicle selection, personal image and explained charge-port controls", () => {
   assert.match(source, /id="visual_brand"/);
   assert.match(source, /id="visual_model"/);
