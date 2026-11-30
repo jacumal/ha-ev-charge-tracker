@@ -147,7 +147,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const reportedCharging = status === "charging";
     // Fresh positive power wins over a delayed status entity; stale, zero or
     // unavailable configured power must never animate energy flow.
-    const charging = powerActive || (reportedCharging && !hasPowerEntity);
+    // A fresh positive power reading confirms charging. If a configured
+    // power sensor is temporarily stale/unavailable, fall back to the explicit
+    // charging status; a fresh zero reading still suppresses energy animation.
+    const charging = powerActive || (reportedCharging &&
+      (!hasPowerEntity || !powerFresh || powerKw === null));
     const statusWarning = ["pending_finalization", "needs_attention", "not_configured", "unavailable"].includes(status);
     const energy = this._number(e.energy);
     const cost = this._number(e.cost);
