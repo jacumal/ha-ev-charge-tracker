@@ -283,9 +283,9 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { vehicle_visual: { visual_port_x: 55, visual_port_y: 30 }, entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
     { "sensor.status": { state: "charging", attributes: {} }, "binary_sensor.plugged": { state: "on", attributes: {} } },
   );
-  assert.match(html, /cx="176" cy="60"/);
   assert.match(html, /M286 111 C286 132 292 142 206 142 C176 142 182 94 190 80 Q184 68 176 60/);
-  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-5 -13\)/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7 -14\)/);
+  assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /wallbox-holster/);
   assert.match(html, /translate\(270 64\)/);
   assert.match(html, /176 60/);
@@ -597,7 +597,7 @@ test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
     vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
     entities: {},
   });
-  assert.match(html, /cx="266" cy="114"/);
+  assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-7 -14\)/);
 });
 
 
@@ -657,6 +657,7 @@ test("does not animate energy when a configured power sensor reports zero", () =
   assert.match(html, /state-connected/);
   assert.doesNotMatch(html, /class="energy-line"/);
   assert.doesNotMatch(html, /class="energy-particle/);
+  assert.match(html, /class="vehicle-stage state-connected"/);
 });
 
 test("shows live energy flow when measured power is positive despite a stale completed status", () => {
@@ -864,8 +865,8 @@ test("all six visual states preserve the physical dark cable and connector finis
 test("Beta 16 Type 2 connector uses a clean compact handle, collar and connector head", () => {
   const html = createCard({ entities: {} });
   for (const detail of [
-    "connector-strain", "connector-handle", "connector-collar",
-    "connector-head", "connector-face", "connector-contact", "connector-grip",
+    "connector-strain", "connector-grip", "connector-grip-detail", "connector-collar",
+    "connector-head", "connector-face", "connector-contact",
   ]) assert.ok(html.includes(detail), `missing Type 2 connector detail: ${detail}`);
 });
 
@@ -925,7 +926,8 @@ test("keeps wallbox fixed while changing only the user-defined vehicle port anch
     },
   );
   assert.match(html, /translate\(270 64\)/);
-  assert.match(html, /cx="134" cy="136"/);
+  assert.match(html, /translate\(134 136\) rotate\(90\) translate\(-7 -14\)/);
+  assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /M286 111 C286 132 292 184 164 184/);
   assert.match(html, /energy-flow/);
 });
