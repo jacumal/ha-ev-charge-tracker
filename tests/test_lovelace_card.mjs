@@ -44,6 +44,19 @@ function createCard(config, states = {}) {
 }
 
 
+test("configuration legend mirrors the real Lovelace wallbox, cable and energy states", () => {
+  assert.match(source, /legend-connected \.mini-led\{fill:#0a84ff;animation:legend-blue-pulse/);
+  assert.match(source, /legend-connected \.mini-cable\{stroke:#64748b\}/);
+  assert.match(source, /legend-charging \.mini-cable\{stroke:#64748b\}/);
+  assert.match(source, /legend-charging \.mini-pulse\{opacity:1;animation:legend-pulse/);
+  assert.match(source, /legend-error \.mini-led\{fill:#f59e0b;animation:legend-blink/);
+  assert.match(source, /legend-error \.mini-cable\{stroke:#f59e0b\}/);
+  assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b; animation:wallbox-alert/);
+  assert.doesNotMatch(source, /legend-error \.mini-led\{fill:#ef4444/);
+  assert.doesNotMatch(source, /class="mini-cable-glow"/);
+  assert.match(source, /state-charging \.energy-line \{ opacity:1; animation:energy-flow/);
+});
+ 
 test("editor exposes simplified vehicle selection, personal image and explained charge-port controls", () => {
   assert.match(source, /id="visual_brand"/);
   assert.match(source, /id="visual_model"/);
@@ -270,9 +283,9 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
     { vehicle_visual: { visual_port_x: 55, visual_port_y: 30 }, entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
     { "sensor.status": { state: "charging", attributes: {} }, "binary_sensor.plugged": { state: "on", attributes: {} } },
   );
-  assert.match(html, /cx="176" cy="60"/);
   assert.match(html, /M286 111 C286 132 292 142 206 142 C176 142 182 94 190 80 Q184 68 176 60/);
-  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-5 -13\)/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-7 -14\)/);
+  assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /wallbox-holster/);
   assert.match(html, /translate\(270 64\)/);
   assert.match(html, /176 60/);
@@ -580,11 +593,17 @@ test("editor clears stale license attribution when a selected image is replaced 
 });
 
 test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
-  const html = createCard({
-    vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
-    entities: {},
-  });
-  assert.match(html, /cx="266" cy="114"/);
+  const html = createCard(
+    {
+      vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
+      entities: { status: "sensor.status", plugged: "binary_sensor.plugged" },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+    },
+  );
+  assert.match(html, /translate\(266 114\) rotate\(90\) translate\(-7 -14\)/);
 });
 
 
@@ -644,6 +663,7 @@ test("does not animate energy when a configured power sensor reports zero", () =
   assert.match(html, /state-connected/);
   assert.doesNotMatch(html, /class="energy-line"/);
   assert.doesNotMatch(html, /class="energy-particle/);
+  assert.match(html, /class="vehicle-stage state-connected"/);
 });
 
 test("shows live energy flow when measured power is positive despite a stale completed status", () => {
@@ -658,6 +678,21 @@ test("shows live energy flow when measured power is positive despite a stale com
   assert.match(html, /state-charging/);
   assert.match(html, /Potencia activa · Revisar sesión/);
   assert.match(html, /class="energy-line"/);
+});
+
+test("falls back to the explicit charging state when configured power telemetry is stale", () => {
+  const stale = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", power: "sensor.power" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.power": { state: "850", last_reported: stale, attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /state-charging/);
+  assert.match(html, /class="energy-line"/);
+  assert.match(html, /class="energy-particle"/);
 });
 
 test("does not animate energy from a stale positive power reading", () => {
@@ -770,7 +805,7 @@ test("keeps wallbox and cable visible while the vehicle is disconnected", () => 
   );
   assert.match(html, /state-disconnected/);
   assert.match(html, /Cable desconectado/);
-  assert.match(html, /charge-port/);
+  assert.doesNotMatch(html, /charge-port/);
   assert.match(html, /class="wallbox"/);
   assert.match(html, /class="cable-line"/);
 });
@@ -801,6 +836,8 @@ test("renders the wallbox and cable in all states and animates energy only while
   assert.match(charging, /class="energy-particle"/);
   assert.match(connected, /class="connector-head"/);
   assert.match(source, /animation:energy-flow 1s linear infinite/);
+  assert.match(source, /stroke:#86efac; stroke-width:2\.6; stroke-dasharray:5 7/);
+  assert.match(source, /wallbox-ready-pulse/);
 });
 
 test("Beta 16 wallbox uses a compact minimalist enclosure with a single vertical status LED", () => {
@@ -814,22 +851,27 @@ test("Beta 16 wallbox uses a compact minimalist enclosure with a single vertical
 test("all six visual states preserve the physical dark cable and connector finish", () => {
   assert.match(source, /state-connected \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
   assert.match(source, /state-charging \.cable-line[^}]*stroke:url\(#ctCableSheath\)/);
+  assert.match(source, /\.cable-line \.?\{ stroke:url\(#ctCableSheath\); stroke-width:5\.2/);
+  assert.doesNotMatch(source, /class="cable-shadow"/);
+  assert.doesNotMatch(source, /class="cable-highlight"/);
+  assert.doesNotMatch(source, /class="charge-port"/);
   assert.doesNotMatch(source, /state-charging \.cable-line\s*\{\s*stroke:var\(--success-color/);
   assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b/);
   assert.match(source, /state-error \.wallbox-led-halo \{ fill:#f59e0b/);
   assert.match(source, /state-error \.cable-line \{ stroke:#f59e0b/);
-  assert.match(source, /state-error \.cable-highlight \{ stroke:#ffedd5/);
   assert.doesNotMatch(source, /state-error \.cable-line[^}]*stroke:#ef4444/);
   assert.doesNotMatch(source, /state-stale \.cable-line[^}]*stroke:#f59e0b/);
   assert.match(source, /state-charging \.wallbox-led-halo \{ fill:#22c55e/);
   assert.match(source, /state-connected \.wallbox-led-halo \{ fill:#0a84ff/);
+  assert.match(source, /state-connected \.wallbox-led-bar \{ fill:#0a84ff; animation:wallbox-ready-pulse/);
+  assert.match(source, /state-error \.wallbox-led-bar \{ fill:#f59e0b; animation:wallbox-alert/);
 });
 
 test("Beta 16 Type 2 connector uses a clean compact handle, collar and connector head", () => {
   const html = createCard({ entities: {} });
   for (const detail of [
-    "connector-strain", "connector-handle", "connector-collar",
-    "connector-head", "connector-pin",
+    "connector-strain", "connector-grip", "connector-grip-detail", "connector-collar",
+    "connector-head", "connector-face", "connector-contact",
   ]) assert.ok(html.includes(detail), `missing Type 2 connector detail: ${detail}`);
 });
 
@@ -889,7 +931,8 @@ test("keeps wallbox fixed while changing only the user-defined vehicle port anch
     },
   );
   assert.match(html, /translate\(270 64\)/);
-  assert.match(html, /cx="134" cy="136"/);
+  assert.match(html, /translate\(134 136\) rotate\(90\) translate\(-7 -14\)/);
+  assert.doesNotMatch(html, /class="charge-port"/);
   assert.match(html, /M286 111 C286 132 292 184 164 184/);
   assert.match(html, /energy-flow/);
 });
