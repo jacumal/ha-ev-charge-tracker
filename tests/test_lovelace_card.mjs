@@ -272,7 +272,7 @@ test("positions cable and connector using the vehicle-specific port anchor", () 
   );
   assert.match(html, /cx="176" cy="60"/);
   assert.match(html, /M286 111 C286 132 292 142 206 142 C176 142 182 94 190 80 Q184 68 176 60/);
-  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-8 -20\)/);
+  assert.match(html, /translate\(176 60\) rotate\(90\) translate\(-5 -13\)/);
   assert.match(html, /wallbox-holster/);
   assert.match(html, /translate\(270 64\)/);
   assert.match(html, /176 60/);
