@@ -245,11 +245,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if not isinstance(record, dict) or id(record) in seen:
                 continue
             seen.add(id(record))
-            for key, limit in (("power_samples", 2000), ("price_samples", 5000)):
-                samples = record.get(key)
-                if isinstance(samples, list) and len(samples) > limit:
-                    del samples[:-limit]
-                    changed = True
+            if record is not self.data.get("session"):
+                # Raw samples are allocation inputs only while a session is
+                # active. Completed records keep their compact tariff totals.
+                for key in ("power_samples", "price_samples"):
+                    if key in record:
+                        record.pop(key, None)
+                        changed = True
+            else:
+                for key, limit in (("power_samples", 2000), ("price_samples", 5000)):
+                    samples = record.get(key)
+                    if isinstance(samples, list) and len(samples) > limit:
+                        del samples[:-limit]
+                        changed = True
 
             breakdown = record.get("tariff_breakdown")
             if not isinstance(breakdown, dict):
