@@ -40,9 +40,9 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         await integration.async_setup(self.hass, {})
         self.hass.http.async_register_static_paths.assert_awaited_once()
         configs = self.hass.http.async_register_static_paths.await_args.args[0]
-        urls = {item.url for item in configs}
+        urls = {item.url_path for item in configs}
         self.assertIn("/ev_charge_tracker/state-gifs", urls)
-        gif_config = next(item for item in configs if item.url == "/ev_charge_tracker/state-gifs")
+        gif_config = next(item for item in configs if item.url_path == "/ev_charge_tracker/state-gifs")
         self.assertFalse(gif_config.cache_headers)
         assets = Path(integration.__file__).parent / "frontend" / "state-gifs"
         expected = {"disconnected.gif", "connected.gif", "charging.gif", "completed.gif", "error.gif", "unavailable.gif"}
@@ -368,6 +368,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         coordinator.async_set_updated_data = Mock()
         coordinator._async_save = AsyncMock()
+        coordinator.store = SimpleNamespace(async_delay_save=Mock())
         coordinator._capture_measurements = Mock(
             side_effect=lambda entity_id, value: coordinator.data["session"].update({
                 "energy_kwh": 2.5, "energy_valid": True,
@@ -387,7 +388,8 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._capture_measurements.assert_called_once_with("sensor.energy", "22.5")
         coordinator._try_finalize.assert_called_once()
         coordinator.async_set_updated_data.assert_called_once()
-        self.assertEqual(coordinator._async_save.await_count, 1)
+        coordinator.store.async_delay_save.assert_called_once()
+        coordinator._async_save.assert_not_awaited()
         self.assertEqual(coordinator.data["session"]["energy_kwh"], 2.5)
         self.assertTrue(coordinator.data["session"]["energy_valid"])
 
@@ -400,7 +402,12 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._unsub = [already_removed, remaining_listener]
         coordinator._async_save = AsyncMock()
 
-        await coordinator.async_shutdown()
+        with patch.object(
+            coordinator_module.DataUpdateCoordinator,
+            "async_shutdown",
+            new_callable=AsyncMock,
+        ):
+            await coordinator.async_shutdown()
 
         already_removed.assert_called_once()
         remaining_listener.assert_called_once()
@@ -415,8 +422,13 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._unsub = [unsubscribe]
         coordinator._async_save = AsyncMock()
 
-        await coordinator.async_shutdown()
-        await coordinator.async_shutdown()
+        with patch.object(
+            coordinator_module.DataUpdateCoordinator,
+            "async_shutdown",
+            new_callable=AsyncMock,
+        ):
+            await coordinator.async_shutdown()
+            await coordinator.async_shutdown()
 
         unsubscribe.assert_called_once()
         self.assertEqual(coordinator._unsub, [])
