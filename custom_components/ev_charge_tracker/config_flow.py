@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 
 import voluptuous as vol
 from voluptuous import All, Coerce, Range
