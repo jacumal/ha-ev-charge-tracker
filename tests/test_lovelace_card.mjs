@@ -207,7 +207,7 @@ test("clamps the history display to at most 50 records", () => {
 
 test("preserves profile synchronization without the old visual editor or image upload", () => {
   assert.match(source, /_syncSelectedProfile/);
-  assert.match(source, /profile_manual_override/);
+  assert.match(source, /profile_manual_override: false/);
   assert.match(source, /vehicle_visual = profile\.vehicle_visual/);
   assert.doesNotMatch(source, /api\/ev_charge_tracker\/vehicle-image|vehicle-image-credit|visual_image_license/);
 });
@@ -217,7 +217,7 @@ test("preserves profile synchronization without the old visual editor or image u
 test("existing cards refresh their selected profile while retaining manual entity overrides", () => {
   assert.match(source, /_syncSelectedProfile/);
   assert.match(source, /window\.setInterval/);
-  assert.match(source, /profile_manual_override/);
+  assert.match(source, /profile_manual_override: false/);
   assert.match(source, /vehicle_visual = profile\.vehicle_visual/);
 });
 
