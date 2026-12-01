@@ -610,11 +610,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             entity_id = period.get("price_entity")
             if entity_id:
-                session.setdefault("price_samples", []).append({
+                samples = session.setdefault("price_samples", [])
+                samples.append({
                     "at": timestamp,
                     "period": str(period["name"]),
                     "price": self._read_tariff_price(entity_id),
                 })
+                if len(samples) > 5000:
+                    session["price_samples"] = samples[-5000:]
 
     def _append_tariff_price_sample(self, entity_id: str, value=None) -> None:
         """Persist a timestamped price change for the matching tariff period."""
