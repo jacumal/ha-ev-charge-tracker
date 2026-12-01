@@ -281,7 +281,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._append_tariff_price_sample(entity_id, None)
             self._set_source_diagnostic(entity_id)
             self.async_set_updated_data(self.data)
-            self.hass.async_create_task(self._async_save())
+            self._schedule_save()
             return
 
         self._clear_source_diagnostic(entity_id)
@@ -297,7 +297,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._try_finalize()
         self._refresh_source_diagnostic()
         self.async_set_updated_data(self.data)
-        self.hass.async_create_task(self._async_save())
+        self._schedule_save()
 
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
@@ -1065,8 +1065,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self._async_save()
         return True
 
+    def _schedule_save(self) -> None:
+        """Coalesce bursts of state changes into one delayed Store write."""
+        self.store.async_delay_save(lambda: self.data, 1.0)
+
     async def _async_save(self) -> None:
-        """Persist state and history."""
+        """Persist state and history immediately."""
         await self.store.async_save(self.data)
 
     async def async_shutdown(self) -> None:
