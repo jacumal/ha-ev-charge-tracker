@@ -11,6 +11,7 @@ from custom_components.ev_charge_tracker.const import (
     CONF_SOC_ENTITY,
 )
 from custom_components.ev_charge_tracker.sensor import EVChargeHistorySensor
+from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 
 
 class ConfiguredSourceDiagnosticsTests(unittest.TestCase):
@@ -57,6 +58,26 @@ class ConfiguredSourceDiagnosticsTests(unittest.TestCase):
         # Odometer is event-driven and must not be labelled unavailable/stale
         # solely because the parked vehicle has not changed its mileage.
         self.assertEqual(result["sensor.odometer"]["status"], "valid")
+
+    def test_prunes_diagnostics_for_entities_removed_from_the_profile(self):
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.data = {
+            "diagnostic": "Aviso antiguo",
+            "diagnostic_before_source": "Telemetría recuperada",
+            "source_diagnostics": {
+                "sensor.removed": "Lectura no disponible: sensor.removed",
+                "sensor.current": "Lectura no disponible: sensor.current",
+            },
+        }
+        coordinator._configured_source_entities = {"sensor.current"}
+        coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: (
+                SimpleNamespace(state="unavailable") if entity_id == "sensor.current" else None
+            ))
+        )
+        coordinator._reconcile_source_diagnostics()
+        self.assertNotIn("sensor.removed", coordinator.data["source_diagnostics"])
+        self.assertIn("sensor.current", coordinator.data["source_diagnostics"])
 
     def test_distinguishes_a_configured_but_missing_entity(self):
         sensor = object.__new__(EVChargeHistorySensor)
