@@ -39,6 +39,7 @@ async def websocket_get_profiles(hass, connection, msg):
         entities["range"] = profile.get("range_entity")
         entities["odometer"] = profile.get("odometer_entity")
         entities["plugged"] = profile.get("plugged_entity")
+        entities["power"] = profile.get("power_entity")
         profiles.append(
             {
                 "entry_id": entry_id,
