@@ -117,7 +117,7 @@ class SessionFinalizationTests(unittest.TestCase):
             coordinator._capture_soc_observation()
         self.assertEqual(session["soc_last"], 90.0)
         self.assertEqual(session["soc_last_at"], now.isoformat())
-        self.assertIsNone(session.get("soc_max_at"))
+        self.assertEqual(session["soc_max_at"], now.isoformat())
 
     def test_unchanged_soc_report_does_not_mutate_session_or_request_persistence(self):
         from datetime import datetime, timezone
