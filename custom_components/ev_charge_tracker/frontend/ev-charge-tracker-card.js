@@ -649,9 +649,14 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   }
 
   _applyProfile(profile) {
-    const next = { ...this._config, profile_entry_id: profile.entry_id };
-    if (!next.profile_manual_override) next.entities = { ...(profile.entities || {}) };
-    next.vehicle_visual = { ...(profile.vehicle_visual || {}) };
+    const next = {
+      ...this._config,
+      profile_entry_id: profile.entry_id,
+      profile_manual_override: false,
+      vehicle_visual_override: false,
+      entities: { ...(profile.entities || {}) },
+      vehicle_visual: { ...(profile.vehicle_visual || {}) },
+    };
     this._config = next;
     this._syncControls();
     this._fireConfigChanged();
