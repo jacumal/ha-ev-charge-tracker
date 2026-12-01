@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from custom_components.ev_charge_tracker import DOMAIN
 import custom_components.ev_charge_tracker as integration
+from custom_components.ev_charge_tracker import coordinator as coordinator_module
+from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 
 
 class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -45,6 +47,28 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({path.name for path in assets.glob("*.gif")}, expected)
         for name in expected:
             self.assertTrue((assets / name).read_bytes().startswith((b"GIF87a", b"GIF89a")))
+
+    async def test_coordinator_shutdown_cancels_parent_refresh_and_is_idempotent(self):
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator._charge_tracker_shutdown = False
+        first_unsub = Mock()
+        second_unsub = Mock()
+        coordinator._unsub = [first_unsub, second_unsub]
+        coordinator._async_save = AsyncMock()
+
+        with patch.object(
+            coordinator_module.DataUpdateCoordinator,
+            "async_shutdown",
+            new_callable=AsyncMock,
+        ) as parent_shutdown:
+            await coordinator.async_shutdown()
+            await coordinator.async_shutdown()
+
+        parent_shutdown.assert_awaited_once_with(coordinator)
+        first_unsub.assert_called_once()
+        second_unsub.assert_called_once()
+        coordinator._async_save.assert_awaited_once()
+        self.assertEqual(coordinator._unsub, [])
 
     async def test_first_refresh_failure_shuts_down_coordinator(self):
         self.coordinator.async_config_entry_first_refresh.side_effect = RuntimeError(
