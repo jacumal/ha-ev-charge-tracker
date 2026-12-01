@@ -48,6 +48,20 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for name in expected:
             self.assertTrue((assets / name).read_bytes().startswith((b"GIF87a", b"GIF89a")))
 
+    async def test_state_change_saves_are_scheduled_through_store_debounce(self):
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.data = {"status": "charging"}
+        coordinator.store = SimpleNamespace(async_delay_save=Mock())
+
+        coordinator._schedule_save()
+        coordinator._schedule_save()
+
+        self.assertEqual(coordinator.store.async_delay_save.call_count, 2)
+        for call in coordinator.store.async_delay_save.call_args_list:
+            data_func, delay = call.args
+            self.assertIs(data_func(), coordinator.data)
+            self.assertEqual(delay, 1.0)
+
     async def test_coordinator_shutdown_cancels_parent_refresh_and_is_idempotent(self):
         coordinator = object.__new__(EVChargeCoordinator)
         coordinator._charge_tracker_shutdown = False
