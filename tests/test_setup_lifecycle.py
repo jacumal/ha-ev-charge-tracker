@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -20,7 +21,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.hass = SimpleNamespace(
             data={},
-            http=SimpleNamespace(register_view=Mock()),
+            http=SimpleNamespace(register_view=Mock(), async_register_static_paths=AsyncMock()),
             config_entries=SimpleNamespace(
                 async_entries=Mock(return_value=[]),
                 async_forward_entry_setups=AsyncMock(),
@@ -32,6 +33,18 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.async_setup = AsyncMock()
         self.coordinator.async_config_entry_first_refresh = AsyncMock()
         self.coordinator.async_shutdown = AsyncMock()
+
+    async def test_setup_serves_the_six_bundled_state_gifs(self):
+        await integration.async_setup(self.hass, {})
+        self.hass.http.async_register_static_paths.assert_awaited_once()
+        configs = self.hass.http.async_register_static_paths.await_args.args[0]
+        urls = {item.url for item in configs}
+        self.assertIn("/ev_charge_tracker/state-gifs", urls)
+        assets = Path(integration.__file__).parent / "frontend" / "state-gifs"
+        expected = {"disconnected.gif", "connected.gif", "charging.gif", "completed.gif", "error.gif", "unavailable.gif"}
+        self.assertEqual({path.name for path in assets.glob("*.gif")}, expected)
+        for name in expected:
+            self.assertTrue((assets / name).read_bytes().startswith((b"GIF87a", b"GIF89a")))
 
     async def test_first_refresh_failure_shuts_down_coordinator(self):
         self.coordinator.async_config_entry_first_refresh.side_effect = RuntimeError(
