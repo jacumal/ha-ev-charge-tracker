@@ -73,7 +73,7 @@ test("uses a bundled C10 image and a fixed state GIF instead of a drawn vehicle"
     { "sensor.status": { state: "idle", attributes: {} } },
   );
   assert.match(html, /Leapmotor-C10\.png/);
-  assert.match(html, /state-gifs\/disconnected\.gif/);
+  assert.match(html, /state-gifs\/unavailable\.gif/);
   assert.doesNotMatch(html, /vehicle-body|<svg|cable-line|wallbox/);
 });
 
