@@ -1013,7 +1013,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     age = (dt_util.utcnow() - observed_at).total_seconds()
                     value = _number(state.state)
                     if (
-                        start_at <= observed_at <= end_at
+                        observed_at >= start_at
+                        and abs((end_at - observed_at).total_seconds()) <= 600
                         and 0 <= age <= 600
                         and value is not None
                         and 0 < value <= 100
