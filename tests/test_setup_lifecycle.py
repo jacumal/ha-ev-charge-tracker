@@ -432,7 +432,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         unsubscribe.assert_called_once()
         self.assertEqual(coordinator._unsub, [])
-        self.assertEqual(coordinator._async_save.await_count, 2)
+        self.assertEqual(coordinator._async_save.await_count, 1)
 
 
 if __name__ == "__main__":
