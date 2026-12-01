@@ -531,9 +531,48 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             bucket["unpriced_energy_kwh"] = round(
                 bucket.get("unpriced_energy_kwh", 0.0) + item["unpriced_energy_kwh"], 6
             )
+            segments = bucket.setdefault("price_segments", [])
             for segment in item.get("price_segments", []):
-                bucket.setdefault("price_segments", []).append(segment)
-            prices = {segment["price_per_kwh"] for segment in bucket["price_segments"]}
+                price = segment.get("price_per_kwh")
+                energy = float(segment.get("energy_kwh", 0.0))
+                cost = float(segment.get("cost", 0.0))
+                if segments and segments[-1].get("price_per_kwh") == price:
+                    # Consecutive energy-counter updates at an unchanged tariff
+                    # must extend one aggregate instead of growing the session
+                    # payload once per meter report.
+                    segments[-1]["energy_kwh"] = round(
+                        float(segments[-1].get("energy_kwh", 0.0)) + energy, 6
+                    )
+                    segments[-1]["cost"] = round(
+                        float(segments[-1].get("cost", 0.0)) + cost, 6
+                    )
+                else:
+                    segments.append({
+                        "price_per_kwh": price,
+                        "energy_kwh": round(energy, 6),
+                        "cost": round(cost, 6),
+                    })
+            if len(segments) > 5000:
+                # A session can contain no more distinct price observations
+                # than the separately bounded price sample history. Collapse
+                # old repeats by price as a defensive upper bound.
+                compact = {}
+                for segment in segments:
+                    price = segment.get("price_per_kwh")
+                    aggregate = compact.setdefault(price, {
+                        "price_per_kwh": price, "energy_kwh": 0.0, "cost": 0.0,
+                    })
+                    aggregate["energy_kwh"] += float(segment.get("energy_kwh", 0.0))
+                    aggregate["cost"] += float(segment.get("cost", 0.0))
+                segments[:] = [
+                    {
+                        **segment,
+                        "energy_kwh": round(segment["energy_kwh"], 6),
+                        "cost": round(segment["cost"], 6),
+                    }
+                    for segment in compact.values()
+                ]
+            prices = {segment["price_per_kwh"] for segment in segments}
             bucket["price_per_kwh"] = next(iter(prices)) if len(prices) == 1 else None
 
     def _is_tariff_price_entity(self, entity_id: str) -> bool:
