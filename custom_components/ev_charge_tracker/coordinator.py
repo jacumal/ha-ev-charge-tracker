@@ -300,7 +300,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     bucket["price_segments"] = compacted
                     changed = True
                 prices = {segment["price_per_kwh"] for segment in compacted}
-                bucket["price_per_kwh"] = next(iter(prices)) if len(prices) == 1 else None
+                compact_price = next(iter(prices)) if len(prices) == 1 else None
+                if bucket.get("price_per_kwh") != compact_price:
+                    bucket["price_per_kwh"] = compact_price
+                    changed = True
 
         return changed
 
