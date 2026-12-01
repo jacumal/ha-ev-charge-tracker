@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -40,6 +41,32 @@ class CoordinatorMemoryTests(unittest.TestCase):
                 }],
             }],
         }
+
+    def test_stale_initial_power_reading_is_not_timestamped_as_a_fresh_sample(self):
+        self.coordinator.config = {
+            CONF_ENERGY_ENTITY: "sensor.energy",
+            CONF_ENERGY_MODE: "session",
+            CONF_POWER_ENTITY: "sensor.power",
+        }
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+                state="3500", last_updated=datetime(2026, 11, 1, tzinfo=timezone.utc),
+                last_reported=datetime(2026, 11, 1, tzinfo=timezone.utc),
+                attributes={"unit_of_measurement": "W"},
+            ))
+        )
+        self.coordinator.data = {"status": "idle", "session": None}
+        with (
+            patch.object(self.coordinator, "_read_soc", return_value=None),
+            patch.object(self.coordinator, "_read_odometer", return_value=None),
+            patch.object(self.coordinator, "_read_energy_kwh", return_value=None),
+            patch.object(self.coordinator, "_read_session_price", return_value=None),
+            patch.object(self.coordinator, "_currency_code", return_value="EUR"),
+            patch.object(self.coordinator, "_read_power_kw", return_value=3.5),
+        ):
+            self.coordinator._start_session()
+
+        self.assertEqual(self.coordinator.data["session"]["power_samples"], [])
 
     def test_restart_price_snapshots_remain_bounded(self):
         self.coordinator.config["tariff_periods"] = [
