@@ -352,7 +352,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._capture_initial_tariff_prices(self.data["session"], now)
         self.data["status"] = "charging"
         self.data["diagnostic"] = "Sesión iniciada"
-        initial_power = self._read_power_kw()
+        power_entity = self.config.get(CONF_POWER_ENTITY)
+        power_state = self.hass.states.get(power_entity) if power_entity else None
+        initial_power = (
+            self._read_power_kw()
+            if _state_is_fresh(power_state, dt_util.utcnow(), 180)
+            else None
+        )
         if initial_power is not None:
             self.data["session"]["power_samples"].append({"at": now, "power_kw": initial_power})
         if (
