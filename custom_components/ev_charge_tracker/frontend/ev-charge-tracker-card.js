@@ -53,15 +53,9 @@ class EVChargeTrackerCard extends HTMLElement {
   getCardSize() { return 5; }
 
   _validVehicleImage(value) {
-    if (typeof value !== "string" || value.includes("..")) return false;
-    if (/^\/local\/ev-charge-tracker\/(?:custom\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|webp)$/i.test(value)) return true;
-    if (/^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value)) return true;
-    try {
-      const url = new URL(value);
-      const commonsImage = url.protocol === "https:" && url.hostname === "upload.wikimedia.org" &&
-        /^\/wikipedia\/commons\/(?:thumb\/)?[A-Za-z0-9_./%()-]+\.(?:png|webp|jpe?g)(?:\/[^?#]+)?$/i.test(url.pathname);
-      return commonsImage;
-    } catch { return false; }
+    return typeof value === "string" &&
+      !value.includes("..") &&
+      /^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value);
   }
 
   _state(entityId) {
@@ -188,75 +182,36 @@ class EVChargeTrackerCard extends HTMLElement {
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
     const statusLabel = inconsistentConnection ? "Señales contradictorias" : (statusLabels[status] || status);
     const vehicle = this.config.vehicle_visual || {};
-    const visualColor = /^#[0-9a-f]{6}$/i.test(vehicle.visual_color || "") ? vehicle.visual_color : "#71869A";
-    const bodyStyle = ["suv", "sedan", "hatchback", "van", "pickup"].includes(vehicle.visual_body_style) ? vehicle.visual_body_style : "suv";
-    const vehicleIdentityText = [
-      vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name,
-      this.config.vehicle, this.config.name,
-    ].filter(Boolean).join(" ");
+    const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
-    const usingDefaultC10Image = isLeapmotorC10 && !this._validVehicleImage(vehicle.visual_image);
-    const customImage = this._validVehicleImage(vehicle.visual_image) ? vehicle.visual_image : (isLeapmotorC10 ? DEFAULT_C10_IMAGE_URL : DEFAULT_GENERIC_IMAGE_URL);
-    const imageCredit = vehicle.visual_image_credit || (usingDefaultC10Image ? "Leapmotor" : "");
-    const imageLicense = vehicle.visual_image_license || "";
-    const imageLicenseUrl = typeof vehicle.visual_image_license_url === "string" && /^https:\/\/creativecommons\.org\/(?:licenses|publicdomain)\//i.test(vehicle.visual_image_license_url) ? vehicle.visual_image_license_url : "";
-    const imagePage = typeof vehicle.visual_image_page === "string" && /^https:\/\/commons\.wikimedia\.org\/wiki\//i.test(vehicle.visual_image_page) ? vehicle.visual_image_page : (usingDefaultC10Image ? "https://www.leapmotor.net/en-ie/other-products/offers/other-products-offers-offers-for-private-customers/c10---design---hybrid-ev-28_4kwh" : "");
-    const defaultPortX = isLeapmotorC10 ? 83 : 67;
-    const defaultPortY = isLeapmotorC10 ? 57 : 44;
-    const portXValue = vehicle.visual_port_x == null || vehicle.visual_port_x === "" ? defaultPortX : Number(vehicle.visual_port_x);
-    const portYValue = vehicle.visual_port_y == null || vehicle.visual_port_y === "" ? defaultPortY : Number(vehicle.visual_port_y);
-    const portX = Math.round((Number.isFinite(portXValue) ? Math.min(100, Math.max(0, portXValue)) : 67) * 2.6);
-    const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 1.1);
-    // Route a physical cable from the wallbox to the vehicle charge port.
-    const cablePath = "M292 35 V65 C292 88 274 96 250 96 H" +
-      Math.max(112, portX + 18) + " C" + Math.max(96, portX + 5) + " 96 " +
-      (portX + 5) + " " + (portY + 13) + " " + portX + " " + portY;
+    const selectedImage = this._validVehicleImage(vehicle.visual_image) ? vehicle.visual_image :
+      (isLeapmotorC10 ? DEFAULT_C10_IMAGE_URL : DEFAULT_GENERIC_IMAGE_URL);
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
     const visualState = statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
       (hasPluggedReading && cableConnected ? "connected" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unknown")));
+      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable")));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
-      unknown: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
+      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
       charging: "Cargando · Flujo de energía activo",
       completed: "Carga finalizada",
-      error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
+      error: inconsistentConnection ? "Señales contradictorias" : "Estado que requiere atención",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
-    const bodyPaths = {
-      suv: "M24 65 L32 45 Q36 39 48 37 L66 22 Q72 17 88 17 L151 17 Q163 17 171 27 L190 43 Q204 47 211 56 L216 70 L209 78 L24 78 Z",
-      sedan: "M22 65 L31 49 Q36 43 52 41 L76 25 Q83 20 99 20 L151 22 Q165 23 174 35 L194 45 Q207 49 214 61 L214 77 L22 77 Z",
-      hatchback: "M25 65 L34 45 Q40 39 56 37 L73 22 Q80 17 97 17 L147 18 Q160 19 169 32 L190 43 Q207 49 213 62 L213 77 L25 77 Z",
-      van: "M23 64 L31 34 Q34 27 45 25 L174 25 Q188 25 196 39 L212 54 L215 77 L23 77 Z",
-      pickup: "M22 62 L32 43 Q37 36 53 35 L72 21 L132 21 L145 37 L187 37 L208 54 L214 77 L22 77 Z",
-    };
     const fallbackMarkup = '<div class="vehicle-image fallback" role="img" aria-label="' +
-      this._escape(vehicleLabel) + '"><span>Vehículo genérico</span></div>';
+      this._escape(vehicleLabel) + '"><span>Imagen no disponible</span></div>';
     const vehicleMarkup = '<div class="vehicle-visual">' +
-      '<div class="vehicle-stage state-' + visualState + '" style="--vehicle-color:' + visualColor + '">' +
-      (customImage
-        ? '<img class="vehicle-image custom" src="' + this._escape(customImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">'
-        : fallbackMarkup) +
-      '<svg class="cable-overlay" viewBox="0 0 320 110" aria-hidden="true">' +
-        (cableConnected || charging
-          ? '<g class="wallbox"><rect x="280" y="8" width="25" height="39" rx="7"/><rect x="288" y="15" width="9" height="17" rx="4"/><path d="M292 47 V35"/></g>' +
-            '<path class="cable-shadow" d="' + cablePath + '"/>' +
-            '<path class="cable-line" d="' + cablePath + '"/>' +
-            '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
-            '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-            '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-            '<g class="connector connector-plug" transform="translate(' + (portX - 8) + ' ' + (portY - 18) + ') rotate(90)"><rect x="0" y="0" width="15" height="18" rx="4"/><path d="M5 0 V-5 M10 0 V-5"/></g>'
-          : '') +
-        '<circle class="charge-port" cx="' + portX + '" cy="' + portY + '" r="5"/>' +
-      '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
-      (imageCredit && (imageLicense || imagePage) ? '<div class="vehicle-image-credit">Imagen: ' + (imagePage ? '<a href="' + this._escape(imagePage) + '" target="_blank" rel="noopener noreferrer">' : '') + this._escape(imageCredit) + (imagePage ? '</a>' : '') + (imageLicense ? ' · ' : '') + (imageLicenseUrl ? '<a href="' + this._escape(imageLicenseUrl) + '" target="_blank" rel="noopener noreferrer">' + this._escape(imageLicense) + '</a>' : this._escape(imageLicense)) + '</div>' : '') +
+      '<div class="vehicle-stage state-' + visualState + '">' +
+      '<img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">' +
+      '<img class="vehicle-state-gif" src="/ev_charge_tracker/state-gifs/' + visualState + '.gif" alt="" aria-hidden="true">' +
+      '</div><div class="vehicle-state state-label-' + visualState + '">' + this._escape(visualStateLabels[visualState]) + '</div>' +
       '</div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -324,37 +279,15 @@ class EVChargeTrackerCard extends HTMLElement {
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
         .status.active .dot { background:var(--state-active-color,var(--primary-color)); }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
-        .vehicle-visual { display:grid; grid-template-columns:minmax(0,1fr) 108px; grid-template-areas:"stage state"; align-items:center; gap:10px; margin-top:8px; padding:0 4px; min-width:0; }
-        .vehicle-stage { grid-area:stage; position:relative; min-width:0; width:100%; height:clamp(180px,34vw,270px); }
-        .vehicle-image.fallback { display:grid; place-items:center; color:var(--secondary-text-color); font-size:12px; text-align:center; }
-        .vehicle-image.fallback span { padding:12px 18px; border:1px dashed var(--divider-color); border-radius:14px; }
-        .vehicle-image { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
-        .vehicle-image-credit{margin-top:3px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
-        .vehicle-image-credit a{color:inherit;text-decoration:underline}
-        .cable-overlay { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-        .cable-shadow,.cable-line,.energy-line { fill:none; stroke-linecap:round; }
-        .cable-shadow { stroke:var(--primary-text-color); stroke-width:5; opacity:.16; }
-        .cable-line { stroke:var(--secondary-text-color); stroke-width:3; }
-        .energy-line { stroke:var(--success-color,#42a66b); stroke-width:3; stroke-dasharray:5 8; opacity:0; }
-        .wallbox rect:first-child { fill:var(--secondary-background-color); stroke:var(--secondary-text-color); stroke-width:1.5; }
-        .wallbox rect:nth-child(2) { fill:var(--success-color,#30a854); }
-        .wallbox path { stroke:var(--secondary-text-color); stroke-width:2; fill:none; }
-        .cable-shadow,.cable-line,.energy-line { transition:opacity .2s ease; }
-        .connector rect { fill:var(--secondary-text-color); stroke:var(--card-background-color); stroke-width:1.5; }
-        .connector path { stroke:var(--secondary-text-color); stroke-width:2; }
-        .charge-port { fill:var(--secondary-background-color); stroke:var(--secondary-text-color); stroke-width:2.5; }
-        .state-connected .cable-line,.state-connected .connector-plug { opacity:1; }
-        .state-charging .energy-line { opacity:1; animation:energy-flow 1s linear infinite; }
-        .state-charging .cable-line { stroke:var(--success-color,#30a854); }
-        .state-completed .energy-line { opacity:0; }
-        .state-completed .charge-port { fill:var(--success-color,#42a66b); }
-        .state-error .cable-line,.state-error .connector,.state-error .charge-port { stroke:var(--warning-color,#d69b32); }
-        .vehicle-state { grid-area:state; display:flex; align-items:center; gap:6px; max-width:108px; color:var(--secondary-text-color); font-size:11px; line-height:1.35; margin:0; padding:8px 9px; border-radius:18px; background:var(--secondary-background-color); white-space:normal; }
-        .vehicle-state i { width:6px; height:6px; flex:0 0 6px; border-radius:50%; background:var(--secondary-text-color); }
-        .state-charging + .vehicle-state i { background:var(--success-color,#42a66b); }
-        .state-error + .vehicle-state i { background:var(--warning-color,#d69b32); }
-        @keyframes energy-flow { to { stroke-dashoffset:-26; } }
-        @media(prefers-reduced-motion:reduce) { .state-charging .energy-line { animation:none; opacity:.8; }.state-charging .energy-particle{display:none} .connector,.battery-track span { transition:none!important; } }
+        .vehicle-visual{display:flex;flex-direction:column;gap:8px;margin-top:8px;min-width:0}
+        .vehicle-stage{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;width:100%;height:clamp(170px,35vw,230px);overflow:hidden}
+        .vehicle-image{display:block;width:100%;height:100%;object-fit:contain}
+        .vehicle-image.fallback{display:grid;place-items:center;color:var(--secondary-text-color);font-size:12px;text-align:center}
+        .vehicle-image.fallback span{padding:12px 18px;border:1px dashed var(--divider-color);border-radius:14px}
+        .vehicle-state-gif{position:absolute;right:4%;bottom:5%;width:52px;height:52px;object-fit:contain}
+        .vehicle-state{display:flex;align-items:center;justify-content:flex-end;min-height:18px;color:var(--secondary-text-color);font-size:11px;line-height:1.35}
+        .state-label-charging{color:var(--success-color,#30a854)}
+        .state-label-error{color:var(--warning-color,#d69b32)}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -578,34 +511,14 @@ class EVChargeTrackerCard extends HTMLElement {
 }
 
 class EVChargeTrackerCardEditor extends HTMLElement {
-  _validVehicleImage(value) {
-    if (typeof value !== "string" || value.includes("..")) return false;
-    if (/^\/local\/ev-charge-tracker\/(?:custom\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|webp)$/i.test(value)) return true;
-    if (/^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value)) return true;
-    try {
-      const url = new URL(value);
-      const commonsImage = url.protocol === "https:" && url.hostname === "upload.wikimedia.org" &&
-        /^\/wikipedia\/commons\/(?:thumb\/)?[A-Za-z0-9_./%()-]+\.(?:png|webp|jpe?g)(?:\/[^?#]+)?$/i.test(url.pathname);
-      return commonsImage;
-    } catch { return false; }
-  }
-
   constructor() {
     super();
     this._config = {};
     this._hass = null;
     this._profiles = [];
-    this._profilesLoaded = false;
-    this._profileRequest = false;
+    this._catalog = [];
     this._built = false;
     this._manualMode = false;
-    this._galleryResults = [];
-    this._gallerySequence = 0;
-    this._galleryQueryEdited = false;
-    this._vehicleCatalog = [];
-    this._vehicleCatalogLoaded = false;
-    this._vehicleCatalogLoading = false;
-    this._vehicleCatalogAttempted = false;
   }
 
   setConfig(config) {
@@ -616,579 +529,212 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
-    this._ensureDom();
-    this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
-      picker.hass = hass;
-    });
+    this._build();
+    this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => { picker.hass = hass; });
     this._loadProfiles();
-    this._loadVehicleCatalog();
+    this._loadCatalog();
   }
 
-  async _loadVehicleCatalog() {
-    if (this._vehicleCatalogLoaded || this._vehicleCatalogLoading || this._vehicleCatalogAttempted || !this._hass) return;
-    this._vehicleCatalogAttempted = true;
-    this._vehicleCatalogLoading = true;
-    try {
-      const path = "/ev_charge_tracker/vehicle-catalog.json";
-      const url = typeof this._hass.hassUrl === "function" ? this._hass.hassUrl(path) : path;
-      const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const payload = await response.json();
-      if (!Array.isArray(payload.vehicles)) throw new Error("La galería local no tiene un formato válido");
-      this._vehicleCatalog = payload.vehicles.filter(item =>
-        item && typeof item.id === "string" && typeof item.brand === "string" &&
-        typeof item.model === "string" && this._validVehicleImage(item.image) &&
-        item.image.startsWith("/ev_charge_tracker/vehicle-images/")
-      );
-      this._vehicleCatalogLoaded = true;
-      this._syncControls();
-    } catch (error) {
-      console.warn("ChargeTrack: no se pudo cargar la galería local de imágenes.", error);
-      this._vehicleCatalog = [];
-      this._syncControls();
-    } finally {
-      this._vehicleCatalogLoading = false;
-    }
-  }
-
-  _ensureDom() {
+  _build() {
     if (this._built) return;
     const fields = [
-      ["status","Estado de carga"],["energy","Energía de la carga"],["cost","Coste de la carga"],
-      ["soc_start","Batería al inicio"],["soc_end","Batería al final"],["soc_increase","Aumento de batería"],
-      ["current_soc","Batería actual"],["odometer","Odómetro"],["range","Autonomía (sensor opcional)"],["plugged","Cable conectado"],
-      ["duration","Duración"],["history","Histórico de cargas"],
+      ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
+      ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
+      ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],
+      ["odometer","Odómetro"],["range","Autonomía"],["plugged","Cable conectado"],
+      ["duration","Duración"],["history","Histórico"],
     ];
-    this.shadowRoot.innerHTML = `<style>
-      :host{display:block;color:var(--primary-text-color)}
-      .field{display:block;margin:15px 0} label{display:block;margin-bottom:7px;font-size:13px;font-weight:600}
-      input,select{box-sizing:border-box;width:100%;padding:11px 12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color);color:var(--primary-text-color)}
-      ha-entity-picker{display:block;width:100%}
-      .hint{font-size:12px;color:var(--secondary-text-color);margin:7px 0 12px;line-height:1.45}
-      .profile{margin:12px 0 18px;padding:15px;border:1px solid var(--divider-color);border-radius:16px;background:var(--secondary-background-color)}
-      .vehicle-preview{display:flex;align-items:center;gap:12px;margin:12px 0;padding:12px;border-radius:14px;background:var(--card-background-color);min-height:62px}
-      .preview-stage{position:relative;width:112px;height:58px;flex:0 0 112px}.preview-stage img{width:100%;height:100%;object-fit:contain}.vehicle-actions{display:flex;gap:8px;flex-wrap:wrap}.secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}.charge-port-settings{margin-top:16px;padding-top:12px;border-top:1px solid var(--divider-color)}.charge-port-settings h3{font-size:14px;margin:0 0 6px}.state-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}.state-legend-item{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 9px;border-radius:10px;background:var(--secondary-background-color);font-size:11px;color:var(--primary-text-color)}.state-legend-dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:var(--secondary-text-color)}.state-legend-dot.green{background:#30a854}.state-legend-dot.amber{background:#d69b32}.state-legend-dot.red{background:#d9534f}.state-legend-cable{width:18px;height:3px;border-radius:3px;background:var(--secondary-text-color)}.state-legend-cable.flow{background:repeating-linear-gradient(90deg,#30a854 0 4px,transparent 4px 7px)}.port-preview{position:relative;height:130px;max-width:260px;margin:12px auto;background:var(--secondary-background-color);border-radius:12px;overflow:hidden}.port-preview img{width:100%;height:100%;object-fit:contain}.charge-port-settings output{float:right;color:var(--secondary-text-color);font-size:12px}.vehicle-preview .preview-fallback{width:100%;height:100%;border-radius:12px;background:linear-gradient(145deg,var(--secondary-background-color),var(--divider-color));display:grid;place-items:center;font-size:25px}.preview-port{position:absolute;width:9px;height:9px;border:2px solid var(--primary-color);border-radius:50%;background:var(--card-background-color);transform:translate(-50%,-50%);pointer-events:none}
-      .vehicle-preview strong{display:block;font-size:13px}.vehicle-preview small{display:block;margin-top:4px;color:var(--secondary-text-color);font-size:11px}
-      .hidden{display:none}
-      .gallery{margin:14px 0;padding:12px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color)}
-      .gallery-search{display:flex;gap:8px;align-items:center}.gallery-search input{min-width:0;flex:1}.gallery-search button{margin:0}
-      .gallery-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
-      .gallery-item{display:block;width:100%;padding:7px!important;text-align:left;background:var(--secondary-background-color)!important;color:var(--primary-text-color)!important;border:1px solid var(--divider-color)!important}
-      .gallery-item img{display:block;width:100%;height:92px;object-fit:contain;background:#f5f5f5;border-radius:8px}
-      .gallery-item strong,.gallery-item small{display:block;margin-top:5px;font-size:11px;line-height:1.3}.gallery-item small{color:var(--secondary-text-color);font-size:10px}
-      button{margin-top:10px;padding:9px 14px;border:0;border-radius:12px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-weight:600;cursor:pointer}
-      #entityFields{padding:4px 0 8px}
-      #entityFields:not(.hidden){border-top:1px solid var(--divider-color);margin-top:12px}
-      #max_history{max-width:140px}
-      details{margin:12px 0;padding:12px;border:1px solid var(--divider-color);border-radius:12px}
-      summary{cursor:pointer;font-size:13px;font-weight:650}
-      details .field{margin:10px 0}
-      #editorFeedback{min-height:18px;margin-top:8px}
-      button:disabled{opacity:.55;cursor:wait}
-      input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-    </style><div>
-      <div id="profileBox" class="profile hidden">
-        <label for="profileSelect">Perfil de carga</label>
-        <select id="profileSelect"></select>
-        <div id="profileHint" class="hint"></div>
-        <div id="vehiclePreview" class="vehicle-preview" aria-live="polite"></div>
-        <details id="vehicleEditor"><summary>Identidad visual y punto de carga</summary>
-          <p class="hint">Selecciona tu modelo para aplicar su imagen y la posición recomendada del puerto. También puedes utilizar una fotografía propia.</p>
-          <label class="field">Modelo del vehículo<select id="visual_catalog"><option value="">Selecciona un vehículo…</option></select></label>
-          <button id="choosePersonalVehicleImage" type="button">Usar imagen propia</button>
-          <button id="restoreVehicleImage" type="button" class="secondary">Usar imagen del catálogo</button>
-          <input id="personalVehicleImage" type="file" accept="image/png,image/webp" hidden>
-          <p class="hint">Imagen PNG o WebP con fondo transparente, máximo 8 MB. Se guarda únicamente en este Home Assistant.</p>
-          <div id="vehicleImageFeedback" class="hint" role="status" aria-live="polite"></div>
-          <input id="visual_brand" type="hidden"><input id="visual_model" type="hidden"><input id="visual_generation" type="hidden"><input id="visual_year" type="hidden"><input id="visual_trim" type="hidden"><input id="visual_color" type="hidden" value="#71869A"><input id="visual_body_style" type="hidden" value="suv"><input id="visual_image" type="hidden">
-          <section class="charge-port-settings">
-            <h3>Configuración del punto de carga</h3>
-            <p class="hint">Ajusta dónde está el puerto de carga en la imagen del vehículo. ChargeTrack conectará visualmente el cable en ese punto. No afecta a la carga eléctrica ni al cargador.</p>
-            <div id="portPreview" class="port-preview"></div>
-            <label class="field">Posición horizontal <output id="visual_port_x_value"></output><input id="visual_port_x" type="range" min="0" max="100" step="1"></label>
-            <label class="field">Posición vertical <output id="visual_port_y_value"></output><input id="visual_port_y" type="range" min="0" max="100" step="1"></label>
-            <p class="hint">Los modelos del catálogo incluyen una posición inicial recomendada. Puedes afinarla viendo el punto en la previsualización.</p>
-          </section>
-          <section class="charge-port-settings" aria-label="Leyenda de estados"><h3>Leyenda de iconos y estados</h3><div class="state-legend"><div class="state-legend-item"><i class="state-legend-dot green"></i>Cargando · energía activa</div><div class="state-legend-item"><i class="state-legend-dot"></i>Conectado · en espera</div><div class="state-legend-item"><i class="state-legend-dot"></i>Desconectado</div><div class="state-legend-item"><i class="state-legend-dot amber"></i>Atención · datos antiguos</div><div class="state-legend-item"><i class="state-legend-dot red"></i>Error · señales contradictorias</div><div class="state-legend-item"><i class="state-legend-cable flow"></i>Flujo hacia la batería</div></div></section>
-        </details>
-        <div id="editorFeedback" class="hint" role="status" aria-live="polite"></div>
-        <button id="refreshProfiles" type="button">Actualizar perfiles</button>
-        <button id="manualToggle" type="button">Editar entidades manualmente</button>
-      </div>
-      <label class="field">Nombre visible<input id="name" placeholder="Mi vehículo"></label>
-      <label class="field">Densidad de información<select id="display_mode"><option value="compact">Compacto · esencial</option><option value="balanced">Equilibrado · gráficos y resumen</option><option value="complete">Completo · todo el histórico</option></select></label>\n      <label class="field">Apariencia<select id="theme_mode"><option value="auto">Automática · seguir Home Assistant</option><option value="light">Clara</option><option value="dark">Oscura</option></select></label>
-      <div id="entityFields" class="hidden">
-        ${fields.map(([key,label]) => `<label class="field">${label}<ha-entity-picker data-key="${key}" allow-custom-entity></ha-entity-picker></label>`).join("")}
-      </div>
-      <label class="field">Máximo de cargas históricas<input id="max_history" type="number" min="1" max="50"></label>
-    </div>`;
-    this.shadowRoot.getElementById("name").addEventListener("change", () => this._updateConfig());
-    this.shadowRoot.getElementById("max_history").addEventListener("change", () => this._updateConfig());
-    this.shadowRoot.getElementById("display_mode").addEventListener("change", () => this._updateConfig());
-    this.shadowRoot.getElementById("theme_mode").addEventListener("change", () => this._updateConfig());
-    ["brand","model","generation","year","trim","color","body_style","image","port_x","port_y"].forEach(key => {
-      const field = this.shadowRoot.getElementById("visual_" + key);
-      if (field) field.addEventListener(key === "color" || key === "body_style" ? "change" : "input", () => this._updateConfig());
-    });
+    this.shadowRoot.innerHTML = [
+      "<style>",
+      ":host{display:block;color:var(--primary-text-color)}",
+      ".field{display:block;margin:14px 0}label{display:block;margin-bottom:7px;font-size:13px;font-weight:600}",
+      "input,select{box-sizing:border-box;width:100%;padding:11px 12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color);color:var(--primary-text-color)}",
+      "ha-entity-picker{display:block;width:100%}.hint{font-size:12px;color:var(--secondary-text-color);line-height:1.45;margin:7px 0 12px}",
+      ".profile{padding:14px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color);margin:10px 0 16px}",
+      ".preview{display:flex;align-items:center;gap:12px;padding:10px;background:var(--card-background-color);border-radius:12px;margin:10px 0}",
+      ".preview img{width:120px;height:64px;object-fit:contain}.preview small{display:block;color:var(--secondary-text-color);margin-top:4px}",
+      "button{margin:8px 8px 0 0;padding:9px 13px;border:0;border-radius:10px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-weight:600;cursor:pointer}",
+      ".secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}",
+      ".hidden{display:none!important}#entityFields{border-top:1px solid var(--divider-color);padding-top:8px;margin-top:12px}",
+      "</style>",
+      "<div>",
+      "<div class='profile'>",
+      "<label for='profileSelect'>Perfil del vehículo y cargador</label>",
+      "<select id='profileSelect'><option value=''>Selecciona un perfil…</option></select>",
+      "<p id='profileHint' class='hint'>El perfil conecta ChargeTrack con las entidades de tu vehículo y cargador.</p>",
+      "<label for='vehicleSelect'>Imagen del vehículo</label>",
+      "<select id='vehicleSelect'><option value='__generic__'>Vehículo genérico</option></select>",
+      "<div id='vehiclePreview' class='preview'><img id='previewImage' src='/ev_charge_tracker/vehicle-images/vehicle-generic.png' alt='Vehículo'><div><strong id='previewName'>Vehículo genérico</strong><small>Imagen incluida en ChargeTrack</small></div></div>",
+      "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
+      "</div>",
+      "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
+      "<label class='field'>Densidad de información<select id='display_mode'><option value='compact'>Compacto · esencial</option><option value='balanced'>Equilibrado · resumen</option><option value='complete'>Completo · histórico</option></select></label>",
+      "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
+      "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
+      "<div id='entityFields' class='hidden'>",
+      fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "' allow-custom-entity></ha-entity-picker></label>").join(""),
+      "</div>",
+      "<label class='field'>Máximo de cargas históricas<input id='max_history' type='number' min='1' max='50'></label>",
+      "<p id='editorFeedback' class='hint' role='status' aria-live='polite'></p>",
+      "</div>",
+    ].join("");
     this.shadowRoot.getElementById("profileSelect").addEventListener("change", event => {
-      const selected = this._profiles.find(profile => profile.entry_id === event.target.value);
-      if (selected) this._applyProfile(selected);
+      const profile = this._profiles.find(item => item.entry_id === event.target.value);
+      if (profile) this._applyProfile(profile);
     });
+    this.shadowRoot.getElementById("vehicleSelect").addEventListener("change", event => this._selectVehicle(event.target.value));
     this.shadowRoot.getElementById("refreshProfiles").addEventListener("click", () => this._loadProfiles(true));
-    this.shadowRoot.getElementById("visual_catalog").addEventListener("change", event => this._selectCatalogVehicle(event.target.value));
-    this.shadowRoot.getElementById("choosePersonalVehicleImage").addEventListener("click", () => this.shadowRoot.getElementById("personalVehicleImage").click());
-    this.shadowRoot.getElementById("personalVehicleImage").addEventListener("change", event => this._uploadPersonalVehicleImage(event.target.files?.[0]));
-    this.shadowRoot.getElementById("restoreVehicleImage").addEventListener("click", () => this._restoreCatalogVehicleImage());
-    ["visual_port_x","visual_port_y"].forEach(id => this.shadowRoot.getElementById(id).addEventListener("input", () => this._updateConfig()));
     this.shadowRoot.getElementById("manualToggle").addEventListener("click", () => {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
+    ["name","display_mode","theme_mode","max_history"].forEach(id => {
+      this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
+    });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.addEventListener("value-changed", event => {
         if (event.detail?.value !== picker.value) return;
-        this._updateConfig(picker.dataset.key, event.detail.value);
+        this._updateEntity(picker.dataset.key, event.detail.value);
       });
     });
     this._built = true;
     this._syncControls();
   }
 
-  _selectCatalogVehicle(id) {
-    if (id === "__generic__") {
-      const next = { ...this._config, vehicle_visual: { ...(this._config.vehicle_visual || {}) } };
-      Object.assign(next.vehicle_visual, { visual_brand: "Genérico", visual_model: "Vehículo", visual_image: "/ev_charge_tracker/vehicle-images/vehicle-generic.png" });
-      for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-      next.vehicle_visual_override = true;
-      this._config = next;
-      this._syncControls();
-      this._updateConfig();
-      return;
-    }
-    if (id === "__personal__") {
-      const picker = this.shadowRoot.getElementById("personalVehicleImage");
-      if (picker) picker.click();
-      const visual = this._config.vehicle_visual || {};
-      const selected = this._vehicleCatalog.find(item => item.brand.toLowerCase() === String(visual.visual_brand || "").toLowerCase() && item.model.toLowerCase() === String(visual.visual_model || "").toLowerCase());
-      this.shadowRoot.getElementById("visual_catalog").value = selected?.id || "";
-      return;
-    }
-    const item = this._vehicleCatalog.find(vehicle => vehicle.id === id);
-    if (!item) return;
-    const next = { ...this._config, vehicle_visual: { ...(this._config.vehicle_visual || {}) } };
-    Object.assign(next.vehicle_visual, { visual_brand: item.brand, visual_model: item.model, visual_body_style: item.body, visual_image: item.image || "", visual_port_x: item.port_x ?? 67, visual_port_y: item.port_y ?? 44 });
-    for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-    next.vehicle_visual_override = true;
-    this._config = next;
-    this._syncControls();
-    this._updateConfig();
-    const feedback = this.shadowRoot.getElementById("editorFeedback");
-    if (feedback) feedback.textContent = item.image
-      ? "Modelo seleccionado. Se ha aplicado su imagen predeterminada."
-      : "Modelo seleccionado. Todavía no hay un render del catálogo con licencia y formato verificados; puedes añadir tu imagen personal.";
-  }
-
-  _restoreCatalogVehicleImage() {
-    const visual = this._config.vehicle_visual || {};
-    const isGeneric = String(visual.visual_brand || "").toLowerCase() === "genérico" ||
-      String(visual.visual_model || "").toLowerCase() === "vehículo";
-    const item = this._vehicleCatalog.find(vehicle =>
-      vehicle.brand.toLowerCase() === String(visual.visual_brand || "").toLowerCase() &&
-      vehicle.model.toLowerCase() === String(visual.visual_model || "").toLowerCase()
-    );
-    const defaultImage = isGeneric ? DEFAULT_GENERIC_IMAGE_URL : (item?.image || "");
-    const next = { ...this._config, vehicle_visual: { ...visual, visual_image: defaultImage } };
-    for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-    next.vehicle_visual_override = true;
-    this._config = next;
-    this._syncControls();
-    this._updateConfig();
-    const feedback = this.shadowRoot.getElementById("editorFeedback");
-    if (feedback) feedback.textContent = isGeneric
-      ? "Imagen genérica restaurada."
-      : item?.image
-        ? "Imagen del catálogo aplicada."
-        : "No hay imagen de catálogo para este modelo.";
-  }
-
-  async _uploadPersonalVehicleImage(file) {
-    const feedback = this.shadowRoot.getElementById("vehicleImageFeedback") ||
-      this.shadowRoot.getElementById("editorFeedback");
-    const input = this.shadowRoot.getElementById("personalVehicleImage");
-    if (!file) return;
-    if (!["image/png","image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
-      if (feedback) feedback.textContent = "Selecciona un PNG o WebP de hasta 8 MB.";
-      if (input) input.value = "";
-      return;
-    }
-    try {
-      const bitmap = await createImageBitmap(file);
-      if (bitmap.width > 6000 || bitmap.height > 6000 || bitmap.width * bitmap.height > 25000000) {
-        bitmap.close?.();
-        throw new Error("La imagen supera las dimensiones máximas admitidas.");
-      }
-      const source = document.createElement("canvas");
-      source.width = bitmap.width;
-      source.height = bitmap.height;
-      const sourceContext = source.getContext("2d", { willReadFrequently: true });
-      sourceContext.drawImage(bitmap, 0, 0);
-      bitmap.close?.();
-      const pixels = sourceContext.getImageData(0, 0, source.width, source.height).data;
-      let transparent = 0, opaque = 0, samples = 0;
-      let minX = source.width, minY = source.height, maxX = -1, maxY = -1;
-      const stride = Math.max(4, Math.floor((source.width * source.height) / 200000) * 4);
-      for (let i = 3; i < pixels.length; i += stride) {
-        samples++;
-        const alpha = pixels[i];
-        if (alpha < 24) transparent++;
-        if (alpha > 24) {
-          opaque++;
-          const pixel = (i - 3) / 4;
-          const x = pixel % source.width, y = Math.floor(pixel / source.width);
-          minX = Math.min(minX, x); minY = Math.min(minY, y);
-          maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-        }
-      }
-      if (transparent / Math.max(1,samples) < 0.12 || opaque / Math.max(1,samples) < 0.08 || maxX < minX || maxY < minY) {
-        throw new Error("La imagen debe tener un vehículo visible y una zona de fondo realmente transparente.");
-      }
-      const cropWidth = maxX - minX + 1, cropHeight = maxY - minY + 1;
-      const canvas = document.createElement("canvas");
-      canvas.width = 1200;
-      canvas.height = 675;
-      const context = canvas.getContext("2d");
-      const scale = Math.min(1080 / cropWidth, 595 / cropHeight);
-      const width = cropWidth * scale, height = cropHeight * scale;
-      context.drawImage(source, minX, minY, cropWidth, cropHeight, (1200 - width) / 2, (675 - height) / 2, width, height);
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-      if (!blob) throw new Error("No se pudo preparar la imagen.");
-      if (blob.size > 8 * 1024 * 1024) throw new Error("La imagen normalizada supera el límite de 8 MB. Usa un archivo de menor resolución.");
-      if (feedback) feedback.textContent = "Normalizando imagen y guardándola en Home Assistant…";
-      const token = this._hass?.auth?.data?.access_token;
-      if (!token) throw new Error("No se ha podido obtener la sesión autenticada de Home Assistant.");
-      const uploadUrl = typeof this._hass.hassUrl === "function"
-        ? this._hass.hassUrl("/api/ev_charge_tracker/vehicle-image")
-        : "/api/ev_charge_tracker/vehicle-image";
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token, "Content-Type": "image/png" },
-        body: blob,
-        credentials: "same-origin",
-      });
-      if (!response.ok) {
-        const detail = (await response.text()).trim();
-        if (response.status === 404) {
-          throw new Error("Home Assistant no encuentra el servicio de subida de ChargeTrack (404). Comprueba que Beta 12 está instalada y reinicia Home Assistant.");
-        }
-        if (response.status === 401 || response.status === 403) {
-          throw new Error("La sesión de Home Assistant ha caducado o no tiene permisos. Recarga la página e inténtalo de nuevo.");
-        }
-        throw new Error(detail || ("No se pudo subir la imagen (HTTP " + response.status + ")."));
-      }
-      const result = await response.json();
-      if (!/^\/local\/ev-charge-tracker\/custom\/[a-f0-9]{64}\.png$/.test(result.path || "")) {
-        throw new Error("Home Assistant devolvió una ruta de imagen no válida.");
-      }
-      const imageField = this.shadowRoot.getElementById("visual_image");
-      if (imageField) imageField.value = result.path;
-      const next = { ...this._config, vehicle_visual: { ...(this._config.vehicle_visual || {}), visual_image: result.path } };
-      for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-      next.vehicle_visual_override = true;
-      this._config = next;
-      this._updateConfig();
-      if (feedback) feedback.textContent = "✓ Imagen guardada y aplicada. Pulsa Guardar en el editor del panel para conservar el cambio.";
-    } catch (error) {
-      if (feedback) feedback.textContent = error?.message || "No se pudo guardar la imagen.";
-    } finally {
-      if (input) input.value = "";
-    }
-  }
-
-  async _searchVehicleGallery() {
-    const query = (this.shadowRoot?.getElementById("galleryQuery")?.value || "").trim();
-    const status = this.shadowRoot?.getElementById("galleryStatus");
-    const results = this.shadowRoot?.getElementById("galleryResults");
-    if (!query) { if (status) status.textContent = "Escribe una marca y un modelo."; return; }
-    const sequence = ++this._gallerySequence;
-    if (status) status.textContent = "Buscando imágenes y comprobando licencias…";
-    if (results) results.innerHTML = "";
-    const params = new URLSearchParams({action:"query",format:"json",origin:"*",generator:"search",gsrsearch:"filetype:bitmap "+query,gsrnamespace:"6",gsrlimit:"24",prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"900",iiextmetadatalanguage:"es"});
-    try {
-      const response = await fetch("https://commons.wikimedia.org/w/api.php?"+params.toString(),{headers:{Accept:"application/json"}});
-      if (!response.ok) throw new Error("HTTP "+response.status);
-      const data = await response.json();
-      if (sequence !== this._gallerySequence) return;
-      const clean = value => String(value||"").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/\s+/g," ").trim();
-      const allowed = /^(CC0(?: 1\.0)?|Public domain|CC BY 4\.0|CC BY-SA 4\.0|CC BY 3\.0|CC BY-SA 3\.0|CC BY 2\.0|CC BY-SA 2\.0)$/i;
-      this._galleryResults = Object.values(data?.query?.pages||{}).map(page => {
-        const info=page.imageinfo?.[0], meta=info?.extmetadata||{}, license=clean(meta.LicenseShortName?.value), image=info?.thumburl||info?.url;
-        if (!image || !/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//i.test(image) || !allowed.test(license)) return null;
-        return {title:page.title||"Imagen",image,page:info.descriptionurl||"",author:clean(meta.Artist?.value||meta.Credit?.value||"Autor no indicado"),license,licenseUrl:clean(meta.LicenseUrl?.value||"")};
-      }).filter(Boolean).slice(0,12);
-      if (!this._galleryResults.length) { if(status) status.textContent="No hay resultados con licencia libre reconocida. Prueba otra búsqueda."; return; }
-      if(status) status.textContent=this._galleryResults.length+" imágenes libres verificadas. Selecciona una.";
-      results.innerHTML=this._galleryResults.map((item,index)=>'<button type="button" class="gallery-item" data-gallery-index="'+index+'"><img loading="lazy" src="'+this._esc(item.image)+'" alt="'+this._esc(item.title)+'"><strong>'+this._esc(item.title.replace(/^File:/,""))+'</strong><small>'+this._esc(item.license)+' · '+this._esc(item.author)+'</small></button>').join("");
-    } catch(error) { if(sequence===this._gallerySequence && status) status.textContent="No se pudo consultar Wikimedia Commons. Comprueba la conexión e inténtalo de nuevo."; }
-  }
-
-  _selectGalleryImage(item) {
-    if(!item) return;
-    const next={...this._config,vehicle_visual:{...(this._config.vehicle_visual||{})}};
-    Object.assign(next.vehicle_visual,{visual_image:item.image,visual_image_credit:item.author,visual_image_license:item.license,visual_image_license_url:item.licenseUrl,visual_image_page:item.page,visual_image_source:"Wikimedia Commons"});
-    next.vehicle_visual_override = true;
-    this._config=next;
-    const input=this.shadowRoot.getElementById("visual_image"); if(input) input.value=item.image;
-    this._updateConfig();
-    const status=this.shadowRoot.getElementById("galleryStatus"); if(status) status.textContent="Imagen seleccionada con autoría y licencia. Guarda los cambios de la tarjeta.";
-  }
-
   async _loadProfiles(force = false) {
-    if (!this._hass || (!force && this._profilesLoaded) || this._profileRequest || typeof this._hass.callWS !== "function") return;
-    this._profileRequest = true;
-    const refreshButton = this.shadowRoot?.getElementById("refreshProfiles");
-    if (refreshButton) { refreshButton.disabled = true; refreshButton.textContent = "Actualizando…"; }
+    if (!this._hass || typeof this._hass.callWS !== "function" || this._profilesLoading) return;
+    if (this._profilesLoaded && !force) return;
+    this._profilesLoading = true;
     try {
       const result = await this._hass.callWS({ type: "ev_charge_tracker/profiles" });
       this._profiles = Array.isArray(result?.profiles) ? result.profiles : [];
-      this._profilesLoaded = true;
-      const selectedId = this._config.profile_entry_id;
-      if (selectedId) {
-        const selected = this._profiles.find(profile => profile.entry_id === selectedId);
-        if (selected && !this._config.profile_manual_override) this._applyProfile(selected, false);
-      } else if (this._profiles.length === 1) {
-        this._applyProfile(this._profiles[0], false);
-      } else if (this._profiles.length > 1) {
-        this._manualMode = false;
-      } else {
-        this._manualMode = true;
+      const select = this.shadowRoot?.getElementById("profileSelect");
+      if (select) {
+        const selected = this._config.profile_entry_id || "";
+        select.innerHTML = "<option value=''>Selecciona un perfil…</option>" +
+          this._profiles.map(p => "<option value='" + this._esc(p.entry_id) + "'>" +
+            this._esc((p.vehicle_name || "Vehículo") + " · " + (p.charger_name || "Cargador")) + "</option>").join("");
+        select.value = selected;
       }
-      this._syncControls();
-      const refresh = this.shadowRoot?.getElementById("refreshProfiles");
-      if (refresh) refresh.textContent = "Perfiles actualizados ✓";
-      const feedback = this.shadowRoot?.getElementById("editorFeedback");
-      if (feedback) feedback.textContent = "Perfiles cargados correctamente."; 
-    } catch (error) {
-      // Keep manual configuration available if the backend profile API is unavailable.
       this._profilesLoaded = true;
-      this._manualMode = true;
       this._syncControls();
-      const refresh = this.shadowRoot?.getElementById("refreshProfiles");
-      if (refresh) refresh.textContent = "Error al actualizar · Reintentar";
-      const feedback = this.shadowRoot?.getElementById("editorFeedback");
-      if (feedback) feedback.textContent = "No se pudieron cargar los perfiles. Puedes reintentar o configurar entidades manualmente.";
+    } catch (_) {
+      const hint = this.shadowRoot?.getElementById("profileHint");
+      if (hint) hint.textContent = "No se han podido cargar los perfiles; puedes seguir usando la configuración guardada.";
     } finally {
-      this._profileRequest = false;
-      const refresh = this.shadowRoot?.getElementById("refreshProfiles");
-      if (refresh) refresh.disabled = false;
+      this._profilesLoading = false;
     }
   }
 
-  _profileVisualKey(profile) {
-    const visual = profile?.vehicle_visual || {};
-    const identity = [visual.visual_brand, visual.visual_model].filter(Boolean).join(" ") ||
-      profile?.vehicle_name || profile?.entry_id || "manual";
-    return String(identity).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-      .toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "manual";
+  async _loadCatalog() {
+    if (!this._hass || this._catalogLoading || this._catalogLoaded) return;
+    this._catalogLoading = true;
+    try {
+      const path = "/ev_charge_tracker/vehicle-catalog.json";
+      const url = typeof this._hass.hassUrl === "function" ? this._hass.hassUrl(path) : path;
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const payload = await response.json();
+      this._catalog = (Array.isArray(payload?.vehicles) ? payload.vehicles : []).filter(item =>
+        item && typeof item.id === "string" && typeof item.brand === "string" &&
+        typeof item.model === "string" && this._validBundledImage(item.image)
+      );
+      this._catalogLoaded = true;
+      this._syncControls();
+    } catch (_) {
+      const hint = this.shadowRoot?.getElementById("profileHint");
+      if (hint) hint.textContent = "No se pudo cargar el catálogo. Se mantendrá el vehículo genérico o la imagen ya seleccionada.";
+    } finally {
+      this._catalogLoading = false;
+    }
   }
 
-  _applyProfile(profile, emit = true) {
-    const visualKey = this._profileVisualKey(profile);
-    const savedVisual = this._config.vehicle_visuals?.[visualKey];
-    const isSameProfile = this._config.profile_entry_id === profile.entry_id;
-    const legacyVisual = isSameProfile && this._config.vehicle_visual_override
-      ? this._config.vehicle_visual : null;
-    const vehicleVisual = savedVisual || legacyVisual || profile.vehicle_visual || {};
-    const next = {
-      ...this._config,
-      name: profile.vehicle_name || this._config.name || "ChargeTrack",
-      profile_entry_id: profile.entry_id,
-      entities: { ...(this._config.entities || {}), ...(profile.entities || {}) },
-      vehicle_visual: { ...vehicleVisual },
-      vehicle_visual_override: Boolean(savedVisual || legacyVisual),
-    };
-    for (const key of Object.keys(next.entities)) {
-      if (!profile.entities?.[key]) delete next.entities[key];
-    }
+  _validBundledImage(value) {
+    return typeof value === "string" && !value.includes("..") &&
+      /^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value);
+  }
+
+  _applyProfile(profile) {
+    const next = { ...this._config, profile_entry_id: profile.entry_id };
+    if (!next.profile_manual_override) next.entities = { ...(profile.entities || {}) };
+    next.vehicle_visual = { ...(profile.vehicle_visual || {}) };
     this._config = next;
-    this._manualMode = false;
-    this._galleryQueryEdited = false;
     this._syncControls();
-    if (emit) this._fireConfigChanged();
+    this._fireConfigChanged();
+  }
+
+  _selectVehicle(id) {
+    const selected = this._catalog.find(item => item.id === id);
+    const visual = selected ? {
+      visual_brand: selected.brand,
+      visual_model: selected.model,
+      visual_generation: "",
+      visual_year: "",
+      visual_trim: "",
+      visual_body_style: selected.body || "suv",
+      visual_image: selected.image,
+    } : {
+      visual_brand: "Genérico",
+      visual_model: "Vehículo",
+      visual_body_style: "suv",
+      visual_image: "/ev_charge_tracker/vehicle-images/vehicle-generic.png",
+    };
+    this._config = { ...this._config, vehicle_visual: visual, vehicle_visual_override: true };
+    this._syncControls();
+    this._fireConfigChanged();
   }
 
   _syncControls() {
     if (!this.shadowRoot || !this._built) return;
-    const name = this.shadowRoot.getElementById("name");
-    const maxHistory = this.shadowRoot.getElementById("max_history");
-    const displayMode = this.shadowRoot.getElementById("display_mode");
-    const themeMode = this.shadowRoot.getElementById("theme_mode");
-    if (name && name !== this.shadowRoot.activeElement) name.value = this._config.name || "";
-    if (maxHistory && maxHistory !== this.shadowRoot.activeElement) maxHistory.value = this._config.max_history || 8;
-    if (displayMode && displayMode !== this.shadowRoot.activeElement) displayMode.value = this._config.display_mode || "balanced";
-    if (themeMode && themeMode !== this.shadowRoot.activeElement) themeMode.value = this._config.theme_mode || "auto";
+    const get = id => this.shadowRoot.getElementById(id);
+    get("name").value = this._config.name || "";
+    get("display_mode").value = this._config.display_mode || "balanced";
+    get("theme_mode").value = this._config.theme_mode || "auto";
+    get("max_history").value = this._config.max_history || 8;
+    const profileSelect = get("profileSelect");
+    if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
     const visual = this._config.vehicle_visual || {};
-    const profile = this._profiles.find(item => item.entry_id === this._config.profile_entry_id);
-    const catalog = this.shadowRoot.getElementById("visual_catalog");
-    if (catalog && catalog.dataset.catalogVersion !== "beta11-images-only-v3-" + this._vehicleCatalog.length) {
-      const available = this._vehicleCatalog
-        .filter(item => Boolean(item.image))
-        .sort((a, b) => a.brand.localeCompare(b.brand, "es") || a.model.localeCompare(b.model, "es"));
-      const brands = [...new Set(available.map(item => item.brand))];
-      const options = brands.map(brand => {
-        const items = available.filter(item => item.brand === brand);
-        return '<optgroup label="' + this._esc(brand) + '">' + items.map(item =>
-          '<option value="' + this._esc(item.id) + '" title="' + this._esc((item.aliases || []).join(" · ")) + '">' +
-          this._esc([item.brand, item.model].filter(Boolean).join(" ")) + '</option>'
-        ).join("") + '</optgroup>';
-      }).join("");
-      catalog.innerHTML = '<option value="" disabled selected>Selecciona un vehículo…</option>' + options +
-        '<option value="__generic__">Vehículo genérico</option>' +
-        '';
-      catalog.dataset.catalogVersion = "beta11-images-only-v3-" + this._vehicleCatalog.length;
-    }
-    const matchingCatalog = this._vehicleCatalog.find(item =>
-      item.brand.toLowerCase() === String(visual.visual_brand || "").toLowerCase() &&
-      item.model.toLowerCase() === String(visual.visual_model || "").toLowerCase()
+    const chosen = this._catalog.find(item =>
+      item.image === visual.visual_image ||
+      (item.brand === visual.visual_brand && item.model === visual.visual_model)
     );
-    const isGenericVisual = String(visual.visual_brand || "").toLowerCase() === "genérico" ||
-      String(visual.visual_model || "").toLowerCase() === "vehículo";
-    if (catalog && this.shadowRoot.activeElement !== catalog) {
-      catalog.value = isGenericVisual ? "__generic__" : (matchingCatalog?.id || "");
+    const vehicleSelect = get("vehicleSelect");
+    if (vehicleSelect) {
+      const options = ["<option value='__generic__'>Vehículo genérico</option>"].concat(
+        this._catalog.map(item => "<option value='" + this._esc(item.id) + "'>" +
+          this._esc(item.label || (item.brand + " " + item.model)) + "</option>")
+      );
+      vehicleSelect.innerHTML = options.join("");
+      vehicleSelect.value = chosen?.id || "__generic__";
     }
-    ["brand","model","generation","year","trim","color","body_style","image","port_x","port_y"].forEach(key => {
-      const field = this.shadowRoot.getElementById("visual_" + key);
-      if (field && field !== this.shadowRoot.activeElement) {
-        const activeProfile = this._profiles.find(item => item.entry_id === this._config.profile_entry_id);
-      const identityText = [visual.visual_brand, visual.visual_model, activeProfile?.vehicle_name, this._config.name].filter(Boolean).join(" ");
-      const isLeapmotorC10 = /c10/i.test(identityText) && (!visual.visual_brand || /leapmotor/i.test(visual.visual_brand) || /leapmotor/i.test(identityText));
-        const defaults = { color: "#71869A", body_style: "suv", port_x: isLeapmotorC10 ? 83 : 67, port_y: isLeapmotorC10 ? 57 : 44 };
-        field.value = visual["visual_" + key] ?? (defaults[key] ?? "");
-      }
-    });
-
-    const profileBox = this.shadowRoot.getElementById("profileBox");
-    const profileSelect = this.shadowRoot.getElementById("profileSelect");
-    const profileHint = this.shadowRoot.getElementById("profileHint");
-    const hasProfiles = this._profiles.length > 0;
-    profileBox.classList.toggle("hidden", !hasProfiles);
-    if (hasProfiles) {
-      const selectedId = this._config.profile_entry_id || (this._profiles.length === 1 ? this._profiles[0].entry_id : "");
-      if (profileSelect.options.length !== this._profiles.length) {
-        profileSelect.innerHTML = `<option value="">Selecciona un perfil…</option>` + this._profiles.map(profile =>
-          `<option value="${this._esc(profile.entry_id)}">${this._esc(profile.vehicle_name)} · ${this._esc(profile.charger_name)}</option>`
-        ).join("");
-      }
-      if (selectedId && profileSelect.value !== selectedId) profileSelect.value = selectedId;
-      profileSelect.classList.toggle("hidden", this._profiles.length === 1);
-      const activeProfile = this._profiles.find(profile => profile.entry_id === selectedId);
-      profileHint.textContent = activeProfile
-        ? "Perfil activo: " + activeProfile.vehicle_name + " · " + activeProfile.charger_name
-        : "Selecciona el vehículo y cargador que utilizará esta tarjeta.";
-    }
-    const preview = this.shadowRoot.getElementById("vehiclePreview");
-    if (preview) {
-      const visual = this._config.vehicle_visual || {};
-      const label = [visual.visual_brand, visual.visual_model].filter(Boolean).join(" ") || this._config.name || "Vehículo";
-      const details = [visual.visual_generation, visual.visual_year, visual.visual_trim].filter(Boolean).join(" · ");
-      const activeProfile = this._profiles.find(item => item.entry_id === this._config.profile_entry_id);
-      const identityText = [visual.visual_brand, visual.visual_model, activeProfile?.vehicle_name, this._config.name].filter(Boolean).join(" ");
-      const isLeapmotorC10 = /c10/i.test(identityText) && (!visual.visual_brand || /leapmotor/i.test(visual.visual_brand) || /leapmotor/i.test(identityText));
-      const image = this._validVehicleImage(visual.visual_image) ? visual.visual_image : (isLeapmotorC10 ? DEFAULT_C10_IMAGE_URL : DEFAULT_GENERIC_IMAGE_URL);
-      const defaultPortX = isLeapmotorC10 ? 83 : 67;
-      const defaultPortY = isLeapmotorC10 ? 57 : 44;
-      const rawPortX = Number(visual.visual_port_x ?? defaultPortX);
-      const rawPortY = Number(visual.visual_port_y ?? defaultPortY);
-      const portX = Number.isFinite(rawPortX) ? Math.min(100, Math.max(0, rawPortX)) : defaultPortX;
-      const portY = Number.isFinite(rawPortY) ? Math.min(100, Math.max(0, rawPortY)) : defaultPortY;
-      const imageOrFallback = image
-        ? '<img src="' + this._esc(image) + '" alt="' + this._esc(label) + '">'
-        : '<div class="preview-fallback" role="img" aria-label="Vehículo genérico">Vehículo genérico</div>';
-      preview.innerHTML = '<div class="preview-stage">' + imageOrFallback +
-        '<i class="preview-port" style="left:' + portX + '%;top:' + portY + '%"></i></div>' +
-        '<div><strong>' + this._esc(label) + '</strong><small>' + this._esc(details || "Vista previa de identidad del vehículo") + '</small></div>';
-      if (visual.visual_image_credit && visual.visual_image_license) {
-        const credit = document.createElement("small");
-        credit.textContent = "Imagen: " + visual.visual_image_credit + " · " + visual.visual_image_license;
-        preview.lastElementChild.appendChild(credit);
-      }
-      const imageNode = preview.querySelector("img");
-      const portPreview = this.shadowRoot.getElementById("portPreview");
-      if (portPreview) portPreview.innerHTML = image ? '<img src="' + this._esc(image) + '" alt="' + this._esc(label) + '"><i class="preview-port" style="left:' + portX + '%;top:' + portY + '%"></i>' : '<div class="preview-fallback">Selecciona un vehículo</div>';
-      ["visual_port_x","visual_port_y"].forEach(id => {
-        const field = this.shadowRoot.getElementById(id);
-        const output = this.shadowRoot.getElementById(id + "_value");
-        const value = id.endsWith("_x") ? portX : portY;
-        if (field && field !== this.shadowRoot.activeElement) field.value = String(value);
-        if (output) output.textContent = value + " %";
-      });
-      if (imageNode) imageNode.addEventListener("error", () => {
-        const fallback = document.createElement("div");
-        fallback.className = "preview-fallback";
-        fallback.textContent = "Imagen no disponible";
-        imageNode.replaceWith(fallback);
-      }, { once: true });
-    }
-    const entityFields = this.shadowRoot.getElementById("entityFields");
-    entityFields.classList.toggle("hidden", !this._manualMode);
-    this.shadowRoot.getElementById("manualToggle").textContent =
-      this._manualMode ? "Ocultar edición manual" : "Editar entidades manualmente";
+    const previewImage = get("previewImage");
+    const previewName = get("previewName");
+    if (previewImage) previewImage.src = chosen?.image || "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
+    if (previewName) previewName.textContent = chosen?.label || "Vehículo genérico";
+    get("entityFields").classList.toggle("hidden", !this._manualMode);
+    get("manualToggle").textContent = this._manualMode ? "Ocultar entidades manuales" : "Editar entidades manualmente";
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
+      picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
-      const value = this._config.entities?.[picker.dataset.key] || "";
-      if (picker.value !== value) picker.value = value;
     });
   }
 
-  _updateConfig(changedKey, changedValue) {
-    const name = this.shadowRoot.getElementById("name").value.trim() || "ChargeTrack";
-    const maxHistory = Math.min(50, Math.max(1, Number(this.shadowRoot.getElementById("max_history").value || 8)));
-    const displayMode = this.shadowRoot.getElementById("display_mode").value || "balanced";
-    const themeMode = this.shadowRoot.getElementById("theme_mode").value || "auto";
-    const previousImage = this._config.vehicle_visual?.visual_image || "";
-    const next = { ...this._config, name, max_history: maxHistory, display_mode: displayMode, theme_mode: themeMode, entities: { ...(this._config.entities || {}) }, vehicle_visual: { ...(this._config.vehicle_visual || {}) } };
-    let imagePathError = false;
-    ["brand","model","generation","year","trim","color","body_style","image","port_x","port_y"].forEach(key => {
-      const field = this.shadowRoot.getElementById("visual_" + key);
-      if (!field) return;
-      const configKey = "visual_" + key;
-      let value = field.value.trim();
-      if (key === "image") {
-        const validPath = new RegExp("^/local/ev-charge-tracker/(?:custom/)?[A-Za-z0-9_-][A-Za-z0-9._-]*[.](png|webp)$", "i").test(value) && !value.includes("..");
-        const validBundled = /^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value) && !value.includes("..");
-        const validCommons = this._validVehicleImage(value);
-        if (value && !validPath && !validBundled && !validCommons) { field.setCustomValidity("Usa una imagen del catálogo, una ruta local o una imagen seleccionada de Wikimedia Commons."); imagePathError = true; value = ""; }
-        else field.setCustomValidity("");
-      }
-      if (key === "color" && !new RegExp("^#[0-9a-f]{6}$", "i").test(value)) value = "#71869A";
-      if (key === "port_x" || key === "port_y") {
-        const number = Number(value);
-        value = String(Number.isFinite(number) ? Math.min(100, Math.max(0, number)) : (key === "port_x" ? 67 : 44));
-      }
-      if (value) next.vehicle_visual[configKey] = value; else delete next.vehicle_visual[configKey];
+  _updateSimpleConfig() {
+    const next = { ...this._config };
+    ["name","display_mode","theme_mode","max_history"].forEach(id => {
+      const value = this.shadowRoot.getElementById(id).value;
+      if (value === "") delete next[id];
+      else next[id] = id === "max_history" ? Math.min(50, Math.max(1, Number(value) || 8)) : value;
     });
-    if ((next.vehicle_visual.visual_image || "") !== previousImage) {
-      delete next.vehicle_visual.visual_image_credit;
-      delete next.vehicle_visual.visual_image_license;
-      delete next.vehicle_visual.visual_image_license_url;
-      delete next.vehicle_visual.visual_image_page;
-      delete next.vehicle_visual.visual_image_source;
-    }
-    if (this.shadowRoot.activeElement?.id?.startsWith("visual_")) next.vehicle_visual_override = true;
-    const activeProfile = this._profiles.find(profile => profile.entry_id === next.profile_entry_id);
-    const visualKey = activeProfile ? this._profileVisualKey(activeProfile) : "manual";
-    next.vehicle_visuals = { ...(next.vehicle_visuals || {}), [visualKey]: { ...next.vehicle_visual } };
-    if (changedKey) {
-      if (changedValue) next.entities[changedKey] = changedValue;
-      else delete next.entities[changedKey];
-      // A manual override is intentional; do not silently reapply profile defaults.
-      next.profile_manual_override = true;
-    }
     this._config = next;
-    const feedback = this.shadowRoot.getElementById("editorFeedback");
-    if (feedback) feedback.textContent = imagePathError
-      ? "La imagen no es válida. Usa una ruta local PNG/WebP o selecciona una imagen de la galería gratuita."
-      : "Cambios enviados a Lovelace, pero aún pendientes de guardar. Pulsa Guardar en el editor del panel. Home Assistant no ofrece a esta tarjeta una confirmación fiable de que el guardado haya terminado.";
-    this._syncControls();
+    this._fireConfigChanged();
+  }
+
+  _updateEntity(key, value) {
+    const entities = { ...(this._config.entities || {}) };
+    if (value) entities[key] = value;
+    else delete entities[key];
+    this._config = { ...this._config, entities, profile_manual_override: true };
     this._fireConfigChanged();
   }
 
