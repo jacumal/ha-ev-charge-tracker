@@ -1070,7 +1070,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self.store.async_save(self.data)
 
     async def async_shutdown(self) -> None:
-        """Remove listeners and persist final state."""
+        """Stop Home Assistant refreshes, remove listeners and persist final state."""
+        if getattr(self, "_charge_tracker_shutdown", False):
+            return
+        self._charge_tracker_shutdown = True
+
+        # The parent owns the periodic refresh handle and debouncer. Skipping
+        # this call leaves scheduled work alive after a config entry unload.
+        await super().async_shutdown()
+
         unsubscribers, self._unsub = self._unsub, []
         for unsub in unsubscribers:
             try:
