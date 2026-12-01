@@ -667,15 +667,10 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     const visual = selected ? {
       visual_brand: selected.brand,
       visual_model: selected.model,
-      visual_generation: "",
-      visual_year: "",
-      visual_trim: "",
-      visual_body_style: selected.body || "suv",
       visual_image: selected.image,
     } : {
       visual_brand: "Genérico",
       visual_model: "Vehículo",
-      visual_body_style: "suv",
       visual_image: "/ev_charge_tracker/vehicle-images/vehicle-generic.png",
     };
     this._config = { ...this._config, vehicle_visual: visual, vehicle_visual_override: true };
