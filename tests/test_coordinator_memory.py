@@ -62,6 +62,25 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertAlmostEqual(bucket["energy_kwh"], 0.2)
         self.assertAlmostEqual(bucket["cost"], 0.022)
 
+    def test_dynamic_price_breakdown_is_capped_without_losing_energy_or_cost(self):
+        start = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+        with patch(
+            "custom_components.ev_charge_tracker.coordinator.allocate_energy_by_dynamic_price"
+        ) as allocate:
+            allocate.side_effect = [self._allocation(0.01 * (index + 1)) for index in range(150)]
+            for index in range(150):
+                self.coordinator._allocate_tariff_delta(
+                    self.coordinator.data["session"],
+                    start + timedelta(minutes=index),
+                    start + timedelta(minutes=index + 1),
+                    0.1,
+                )
+
+        bucket = self.coordinator.data["session"]["tariff_breakdown"]["Único"]
+        self.assertLessEqual(len(bucket["price_segments"]), 100)
+        self.assertAlmostEqual(bucket["energy_kwh"], 15.0)
+        self.assertAlmostEqual(bucket["cost"], sum(0.1 * (0.01 * (index + 1)) for index in range(150)), places=5)
+
     def test_price_change_creates_a_second_aggregate_not_one_per_sample(self):
         start = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
         with patch(
