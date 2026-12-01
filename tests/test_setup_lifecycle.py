@@ -62,6 +62,16 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(data_func(), coordinator.data)
             self.assertEqual(delay, 1.0)
 
+    async def test_shutdown_blocks_late_state_save_scheduling(self):
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator._charge_tracker_shutdown = True
+        coordinator.store = SimpleNamespace(async_delay_save=Mock())
+        coordinator.data = {"status": "idle"}
+
+        coordinator._schedule_save()
+
+        coordinator.store.async_delay_save.assert_not_called()
+
     async def test_coordinator_shutdown_cancels_parent_refresh_and_is_idempotent(self):
         coordinator = object.__new__(EVChargeCoordinator)
         coordinator._charge_tracker_shutdown = False
