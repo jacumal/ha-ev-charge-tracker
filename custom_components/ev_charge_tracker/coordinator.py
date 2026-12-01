@@ -224,16 +224,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # explicit charging observation. Unknown/unavailable telemetry alone
         # must not rewrite a restored active session on every HA restart.
         session_changed = self.data.get("session") != restored_session_before
-        if observations or session_changed:
+        if observations or session_changed or diagnostics_changed:
             await self._async_save()
 
     async def _async_update_data(self):
         """Expose current state and retry eligible session finalization."""
         previous_session = self.data.get("session")
-        self._reconcile_source_diagnostics()
+        diagnostics_changed = self._reconcile_source_diagnostics()
         soc_updated = self._capture_soc_observation()
         self._try_finalize()
-        if soc_updated or (previous_session is not None and self.data.get("session") is None):
+        if diagnostics_changed or soc_updated or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -252,9 +252,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         diagnostics.pop(entity_id, None)
         self._refresh_source_diagnostic()
 
-    def _reconcile_source_diagnostics(self) -> None:
-        """Clear persisted unavailable warnings when their HA entities recover."""
+    def _reconcile_source_diagnostics(self) -> bool:
+        """Clear stale warnings and report whether persistent diagnostics changed."""
         diagnostics = self.data.setdefault("source_diagnostics", {})
+        previous = dict(diagnostics)
+        previous_message = self.data.get("diagnostic")
         configured = getattr(self, "_configured_source_entities", None)
         for entity_id in list(diagnostics):
             state = self.hass.states.get(entity_id)
@@ -263,6 +265,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             elif state is not None and state.state not in ("unknown", "unavailable"):
                 diagnostics.pop(entity_id, None)
         self._refresh_source_diagnostic()
+        return previous != diagnostics or previous_message != self.data.get("diagnostic")
 
     def _refresh_source_diagnostic(self) -> None:
         """Expose active source warnings, otherwise restore the operational diagnostic."""
