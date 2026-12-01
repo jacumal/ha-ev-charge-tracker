@@ -375,19 +375,12 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
         /* Beta 8: vehicle-led composition from the approved ChargeTrack reference. */
-        .vehicle-visual{grid-template-columns:minmax(0,1fr) 90px;grid-template-areas:"stage state";gap:8px;margin-top:8px;padding:0 4px;align-items:center}
-        .vehicle-stage{height:clamp(175px,36vw,250px);min-height:160px}
-        .vehicle-state{max-width:90px;font-size:10px;padding:7px 8px}
-        .vehicle-image-credit{grid-column:1/-1;grid-area:auto;text-align:right;font-size:9px}
-        .vehicle-image{object-fit:contain;object-position:center}
         .latest{margin-top:12px}
         .metrics{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
         .metric{padding:12px 9px;border-radius:16px}
         .metric strong{font-size:clamp(14px,2.4vw,19px)}
         .metric span{font-size:10px;line-height:1.35}
         .charts{margin-top:14px}
-        @media(max-width:600px){.vehicle-visual{grid-template-columns:minmax(0,1fr) 82px}.vehicle-stage{height:190px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric:last-child{grid-column:span 2}.live-hero{padding:15px;gap:12px}.vehicle-state{max-width:82px;font-size:9px;padding:7px 6px}}
-        @media(max-width:390px){.vehicle-stage{height:165px}.live-reading{font-size:30px}}
       </style>
       <ha-card>
         <div class="wrap" data-theme="${themeMode}">
