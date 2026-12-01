@@ -41,6 +41,18 @@ class CoordinatorMemoryTests(unittest.TestCase):
             }],
         }
 
+    def test_restart_price_snapshots_remain_bounded(self):
+        self.coordinator.config["tariff_periods"] = [
+            {"name": "Único", "price_entity": "sensor.price"}
+        ]
+        session = {"price_samples": []}
+        with patch.object(self.coordinator, "_read_tariff_price", return_value=0.11):
+            for index in range(6000):
+                self.coordinator._capture_initial_tariff_prices(
+                    session, datetime(2026, 12, 1, tzinfo=timezone.utc).isoformat()
+                )
+        self.assertEqual(len(session["price_samples"]), 5000)
+
     def test_repeated_energy_samples_at_same_price_merge_into_one_segment(self):
         start = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
         with patch(
