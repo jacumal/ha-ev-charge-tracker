@@ -13,7 +13,7 @@ class CoordinatorMemoryTests(unittest.TestCase):
     def setUp(self):
         self.coordinator = object.__new__(EVChargeCoordinator)
         self.coordinator.config = {
-            "tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}],
+            "tariff_periods": [{"name": "Único", "start": "00:00", "end": "24:00", "days": list(range(7)), "price": 0.11, "price_entity": "sensor.price"}],
         }
         self.coordinator.data = {"diagnostic": "", "session": {
             "tariff_breakdown": {},
