@@ -190,10 +190,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
-    const visualState = statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
+    const visualState = ["unavailable", "not_configured"].includes(status) ? "unavailable" :
+      (statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
       (hasPluggedReading && cableConnected ? "connected" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable")));
+      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable"))));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
