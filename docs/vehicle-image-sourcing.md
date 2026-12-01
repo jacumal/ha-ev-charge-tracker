@@ -1,32 +1,46 @@
-# ChargeTrack — requisitos de imágenes y procedencia
+# ChargeTrack — imágenes de vehículos y estados
 
 ## Galería incluida
-El selector de ChargeTrack no contiene un catálogo general de marcas y modelos. Solo muestra los vehículos para los que existe un render local dentro de la carpeta brand/vehicle-images. La galería actual contiene 16 modelos y una imagen genérica.
+
+El selector de ChargeTrack muestra únicamente los modelos que tienen un render integrado en `custom_components/ev_charge_tracker/brand/vehicle-images`, además de la opción **Vehículo genérico**. El catálogo se mantiene en `vehicle_catalog.json` y debe apuntar a archivos locales incluidos en la integración.
 
 Para añadir otro modelo:
-1. Incorporar un PNG del vehículo en esta carpeta.
-2. Normalizarlo al estándar visual descrito abajo.
-3. Añadir una entrada a vehicle_catalog.json con marca, modelo, carrocería y ruta local exacta.
-4. Verificar que el archivo existe, tiene canal alfa y se carga correctamente en la tarjeta.
+
+1. Incorporar el render del vehículo en la carpeta de imágenes.
+2. Mantener el estándar visual de tamaño, orientación y transparencia.
+3. Añadir una entrada al catálogo con marca, modelo, carrocería y ruta local exacta.
+4. Verificar que el archivo existe y se puede decodificar.
 5. Documentar autor, fuente y licencia o autorización de redistribución.
 
-No añadir al selector modelos que no tengan imagen incluida.
+No se admiten rutas externas, URLs de Wikimedia ni imágenes personales cargadas por el usuario.
 
 ## Estándar visual
-- Vista exterior frontal tres cuartos, frontal y un lateral visibles.
+
+- Render exterior frontal tres cuartos, con frontal y un lateral visibles.
 - Morro orientado hacia la derecha.
 - Vehículo completo, sin recortes y centrado.
 - Fondo transparente real (canal alfa).
 - PNG con lienzo de 1200 × 675 px.
 - Vehículo ocupando aproximadamente el 80–90 % del ancho, con altura de ruedas y escala comparables entre modelos.
-- Puerto de carga visible si es posible.
 - Sin fondos fotográficos, dameros dibujados, marcas de agua ni textos.
 
-## Imágenes personales
-El editor acepta PNG/WebP transparentes de hasta 8 MB. La tarjeta elimina el margen transparente sobrante, centra el vehículo y lo guarda como PNG de 1200 × 675 en el Home Assistant del usuario. No se utiliza ningún servicio externo. La detección automática no puede determinar con fiabilidad si el modelo, el ángulo o la orientación son correctos; el usuario debe seguir la guía visual.
+## Estados animados
+
+Los indicadores de conexión y carga son GIFs locales e independientes del render fijo del vehículo. Se sirven desde `/ev_charge_tracker/state-gifs/` y cubren:
+
+- `disconnected.gif`: cable desconectado.
+- `connected.gif`: conectado, sin transferencia activa.
+- `charging.gif`: carga en curso.
+- `completed.gif`: carga finalizada.
+- `error.gif`: estado que requiere atención o señales contradictorias.
+- `unavailable.gif`: sensor ausente, desconocido o no disponible.
+
+Los GIFs no sustituyen los sensores de Home Assistant: solo representan el estado que calcula la integración.
 
 ## Procedencia y derechos
+
 Para cada render incluido, conservar:
+
 - modelo y ruta del archivo;
 - autor/creador;
 - URL de origen o evidencia de creación propia;
