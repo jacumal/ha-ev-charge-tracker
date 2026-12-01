@@ -682,15 +682,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         value_changed = previous_value != value
         max_changed = previous_max is None or value > previous_max
 
-        # Keep the latest observation timestamp in memory even when the SOC
-        # percentage is unchanged. Persist only meaningful numeric changes;
-        # EV integrations may re-report the same SOC on every coordinator poll.
+        # Do not mutate coordinator data on every poll when an EV integration
+        # re-reports an unchanged SOC. The finalizer re-reads last_reported so
+        # it can still use a fresh end-of-session observation.
+        if not value_changed and not max_changed:
+            return False
         session["soc_last"] = value
         session["soc_last_at"] = observed_at.isoformat()
         if previous_max is None or value >= previous_max:
             session["soc_max"] = value
             session["soc_max_at"] = observed_at.isoformat()
-        return value_changed or max_changed
+        return True
 
     def _currency_code(self) -> str:
         """Return the profile's three-letter currency code."""
@@ -990,6 +992,40 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # maximum is a safe fallback. Never reuse the start baseline by itself.
         started_at = session.get("started_at")
         ended_at = session.get("ended_at")
+
+        # Capture the latest fresh post-start SOC directly at finalization.
+        # This avoids mutating coordinator data on every poll just to refresh
+        # a timestamp while still allowing an unchanged SOC to be the end value.
+        entity_id = self.config.get(CONF_SOC_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id and getattr(self, "hass", None) else None
+        if state is not None and (state.attributes.get("unit_of_measurement") or "").strip() == "%":
+            observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+            try:
+                start_at = datetime.fromisoformat(started_at or "")
+                end_at = datetime.fromisoformat(ended_at or "")
+                if observed_at is not None:
+                    if observed_at.tzinfo is None and start_at.tzinfo is not None:
+                        observed_at = observed_at.replace(tzinfo=start_at.tzinfo)
+                    elif observed_at.tzinfo is not None and start_at.tzinfo is None:
+                        start_at = start_at.replace(tzinfo=observed_at.tzinfo)
+                    if end_at.tzinfo is None and observed_at.tzinfo is not None:
+                        end_at = end_at.replace(tzinfo=observed_at.tzinfo)
+                    age = (dt_util.utcnow() - observed_at).total_seconds()
+                    value = _number(state.state)
+                    if (
+                        start_at <= observed_at <= end_at
+                        and 0 <= age <= 600
+                        and value is not None
+                        and 0 < value <= 100
+                    ):
+                        session["soc_last"] = value
+                        session["soc_last_at"] = observed_at.isoformat()
+                        if session.get("soc_max") is None or value >= session["soc_max"]:
+                            session["soc_max"] = value
+                            session["soc_max_at"] = observed_at.isoformat()
+            except (TypeError, ValueError):
+                pass
+
         soc_end = None
         for candidate_key, timestamp_key in (
             ("soc_last", "soc_last_at"),
