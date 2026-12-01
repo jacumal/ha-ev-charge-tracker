@@ -157,6 +157,26 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
   assert.doesNotMatch(html, />Medido</);
 });
 
+test("renders the actual cost from each tariff breakdown bucket", () => {
+  const html = createCard(
+    { entities: { cost: "sensor.cost" } },
+    {
+      "sensor.cost": {
+        state: "1.23",
+        attributes: {
+          cost_status: "complete",
+          known_cost: 1.23,
+          currency: "EUR",
+          tariff_breakdown: {
+            Valle: { energy_kwh: 10, cost: 1.23, price_per_kwh: 0.123 },
+          },
+        },
+      },
+    },
+  );
+  assert.match(html, /Desglose de tarifa: Valle 1,23 EUR/);
+});
+
 test("shows estimated tariff allocation and missing tariff data distinctly", () => {
   const estimated = createCard(
     { entities: { cost: "sensor.cost" } },
