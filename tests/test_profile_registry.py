@@ -73,7 +73,8 @@ class ProfileRegistryTests(unittest.TestCase):
         garage = registry["profiles"]["entry_garage"]["vehicle_visual"]
         work = registry["profiles"]["entry_work"]["vehicle_visual"]
         self.assertEqual(garage["visual_model"], "C10")
-        self.assertEqual(work["visual_color"], "#AABBCC")
+        self.assertNotIn("visual_color", work)
+        self.assertNotIn("visual_body_style", work)
         self.assertNotIn("visual_port_x", work)
         self.assertNotIn("visual_port_y", work)
         self.assertEqual(registry["vehicles"]["leapmotor_c10"]["visual"]["visual_brand"], "Leapmotor")
