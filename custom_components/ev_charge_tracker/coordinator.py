@@ -143,6 +143,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.config = {**entry.data, **entry.options}
         self.store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}")
         self._unsub = []
+        self._configured_source_entities = set()
         self.data = {
             "status": "idle",
             "session": None,
@@ -180,9 +181,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
-        for key in (CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY):
+        for key in (CONF_SOC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY):
             if self.config.get(key):
                 entities.append(self.config[key])
+        # A tariff price sensor can also be the primary price sensor. Subscribe
+        # only once per entity to avoid duplicate state callbacks and Store work.
+        entities = list(dict.fromkeys(entity_id for entity_id in entities if entity_id))
+        self._configured_source_entities = set(entities)
         self._unsub.append(
             async_track_state_change_event(self.hass, entities, self._handle_state_change)
         )
@@ -222,7 +227,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         """Expose current state and retry eligible session finalization."""
-        charging = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
         previous_session = self.data.get("session")
         self._reconcile_source_diagnostics()
         soc_updated = self._capture_soc_observation()
@@ -249,9 +253,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _reconcile_source_diagnostics(self) -> None:
         """Clear persisted unavailable warnings when their HA entities recover."""
         diagnostics = self.data.setdefault("source_diagnostics", {})
+        configured = getattr(self, "_configured_source_entities", None)
         for entity_id in list(diagnostics):
             state = self.hass.states.get(entity_id)
-            if state is not None and state.state not in ("unknown", "unavailable"):
+            if configured is not None and entity_id not in configured:
+                diagnostics.pop(entity_id, None)
+            elif state is not None and state.state not in ("unknown", "unavailable"):
                 diagnostics.pop(entity_id, None)
         self._refresh_source_diagnostic()
 
