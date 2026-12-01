@@ -14,6 +14,7 @@ from custom_components.ev_charge_tracker.const import (
     CONF_ENERGY_ENTITY,
     CONF_FINALIZATION,
     CONF_ODOMETER_ENTITY,
+    CONF_POWER_ENTITY,
     CONF_SOC_ENTITY,
     CONF_SOC_TARGET,
     CONF_SOC_TARGET_ENTITY,
@@ -35,6 +36,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             "soc_max": 90.0,
             "soc_last": 90.0,
             "odometer_start_km": 9500.0,
+            "last_energy_sample_at": (self.now - timedelta(minutes=3)).isoformat(),
         }
         self.coordinator = object.__new__(EVChargeCoordinator)
         self.coordinator.config = {
@@ -62,7 +64,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._read_odometer = Mock(return_value=None)
         self.coordinator._finalize = Mock()
         for entity in ("binary_sensor.vehicle_charging", "binary_sensor.evse_charging"):
-            self.states[entity] = SimpleNamespace(state="off")
+            self.states[entity] = SimpleNamespace(state="off", last_updated=self.now)
         self.states["sensor.soc"] = SimpleNamespace(
             state="90", last_updated=self.now,
             attributes={"unit_of_measurement": "%"},
@@ -71,6 +73,32 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             state="25", last_updated=self.now,
             attributes={"unit_of_measurement": "kWh"},
         )
+
+    def test_fresh_positive_power_keeps_session_active_even_when_binary_sources_are_off(self):
+        from custom_components.ev_charge_tracker.const import CONF_POWER_ENTITY
+        self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
+        self.states["sensor.power"] = SimpleNamespace(
+            state="1.2",
+            last_updated=self.now,
+            attributes={"unit_of_measurement": "kW"},
+        )
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._reconcile_charging_state()
+            self.coordinator._try_finalize()
+        self.assertIsNone(self.session["ended_at"])
+        self.assertEqual(self.session["status"], "charging")
+        self.assertEqual(self.coordinator.data["status"], "charging")
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("Potencia activa", self.coordinator.data["diagnostic"])
+
+    def test_stale_off_sources_do_not_confirm_that_charging_has_stopped(self):
+        stale = self.now - timedelta(minutes=10)
+        for entity in ("binary_sensor.vehicle_charging", "binary_sensor.evse_charging"):
+            self.states[entity] = SimpleNamespace(state="off", last_updated=stale)
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("Estado de carga desconocido", self.coordinator.data["diagnostic"])
 
     def test_target_soc_sensor_has_priority_over_manual_value(self):
         self.states["sensor.target"] = SimpleNamespace(
@@ -113,6 +141,13 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._finalize.assert_called_once()
         self.assertEqual(self.session["finalization_reason"], "target_soc")
 
+    def test_target_soc_does_not_finalize_when_energy_source_is_stale(self):
+        self.states["sensor.energy"].last_updated = self.now - timedelta(minutes=10)
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("lectura de energía reciente", self.coordinator.data["diagnostic"])
+
     def test_vehicle_complete_does_not_finalize_with_stale_energy(self):
         self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
             state="on", last_updated=self.now,
@@ -124,29 +159,29 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._finalize.assert_not_called()
 
     def test_any_explicit_on_source_vetoes_target_soc_finalization(self):
-        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on")
+        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on", last_updated=self.now)
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
         self.assertNotIn("finalization_reason", self.session)
 
     def test_unavailable_source_is_not_treated_as_off(self):
-        self.states["binary_sensor.vehicle_charging"] = SimpleNamespace(state="unavailable")
-        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="unavailable")
+        self.states["binary_sensor.vehicle_charging"] = SimpleNamespace(state="unavailable", last_updated=self.now)
+        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="unavailable", last_updated=self.now)
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
 
     def test_one_off_and_one_unavailable_source_is_not_confirmed_stopped(self):
-        self.states["binary_sensor.vehicle_charging"] = SimpleNamespace(state="off")
+        self.states["binary_sensor.vehicle_charging"] = SimpleNamespace(state="off", last_updated=self.now)
         self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="unavailable")
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
         self.assertNotIn("finalization_reason", self.session)
 
-    def test_odometer_increase_is_decisive_even_if_charging_state_is_stuck_on(self):
-        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on")
+    def test_odometer_increase_never_overrides_an_explicit_charging_on(self):
+        self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on", last_updated=self.now)
         self.states["sensor.odometer"] = SimpleNamespace(
             state="9501", last_updated=self.now,
             attributes={"unit_of_measurement": "km"},
@@ -154,9 +189,26 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._read_odometer.return_value = 9501.0
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_called_once()
-        self.assertEqual(self.session["finalization_reason"], "odometer_advanced")
-        self.assertEqual(self.session["soc_end_candidate"], 90.0)
+        self.coordinator._finalize.assert_not_called()
+        self.assertNotIn("finalization_reason", self.session)
+
+    def test_recent_energy_counter_update_delays_finalization(self):
+        self.session["last_energy_sample_at"] = (self.now - timedelta(seconds=30)).isoformat()
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("lectura de energía reciente", self.coordinator.data["diagnostic"])
+
+    def test_live_power_delays_finalization_even_when_state_sensors_are_off(self):
+        self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
+        self.states["sensor.power"] = SimpleNamespace(
+            state="1.2", last_updated=self.now,
+            attributes={"unit_of_measurement": "kW"},
+        )
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_not_called()
+        self.assertIn("Potencia activa detectada", self.coordinator.data["diagnostic"])
 
 
 if __name__ == "__main__":
