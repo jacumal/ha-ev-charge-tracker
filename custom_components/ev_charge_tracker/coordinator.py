@@ -35,6 +35,7 @@ from .const import (
     FINALIZE_ODOMETER,
     FINALIZE_MANUAL,
     MAX_HISTORY,
+    MAX_PRICE_SEGMENTS,
     PRICE_MODE_SENSOR,
     CONF_CURRENCY,
     STORAGE_VERSION,
@@ -532,46 +533,49 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 bucket.get("unpriced_energy_kwh", 0.0) + item["unpriced_energy_kwh"], 6
             )
             segments = bucket.setdefault("price_segments", [])
+            overflow = next(
+                (segment for segment in segments if segment.get("price_per_kwh") is None),
+                None,
+            )
             for segment in item.get("price_segments", []):
                 price = segment.get("price_per_kwh")
                 energy = float(segment.get("energy_kwh", 0.0))
                 cost = float(segment.get("cost", 0.0))
-                if segments and segments[-1].get("price_per_kwh") == price:
-                    # Consecutive energy-counter updates at an unchanged tariff
-                    # must extend one aggregate instead of growing the session
-                    # payload once per meter report.
-                    segments[-1]["energy_kwh"] = round(
-                        float(segments[-1].get("energy_kwh", 0.0)) + energy, 6
+                # Aggregate all observations at the same price, even when a
+                # dynamic tariff later returns to an earlier value.
+                existing = next(
+                    (saved for saved in segments if saved.get("price_per_kwh") == price),
+                    None,
+                )
+                if existing is not None:
+                    existing["energy_kwh"] = round(
+                        float(existing.get("energy_kwh", 0.0)) + energy, 6
                     )
-                    segments[-1]["cost"] = round(
-                        float(segments[-1].get("cost", 0.0)) + cost, 6
+                    existing["cost"] = round(
+                        float(existing.get("cost", 0.0)) + cost, 6
                     )
-                else:
+                    continue
+                if len(segments) < MAX_PRICE_SEGMENTS:
                     segments.append({
                         "price_per_kwh": price,
                         "energy_kwh": round(energy, 6),
                         "cost": round(cost, 6),
                     })
-            if len(segments) > 5000:
-                # A session can contain no more distinct price observations
-                # than the separately bounded price sample history. Collapse
-                # old repeats by price as a defensive upper bound.
-                compact = {}
-                for segment in segments:
-                    price = segment.get("price_per_kwh")
-                    aggregate = compact.setdefault(price, {
-                        "price_per_kwh": price, "energy_kwh": 0.0, "cost": 0.0,
-                    })
-                    aggregate["energy_kwh"] += float(segment.get("energy_kwh", 0.0))
-                    aggregate["cost"] += float(segment.get("cost", 0.0))
-                segments[:] = [
-                    {
-                        **segment,
-                        "energy_kwh": round(segment["energy_kwh"], 6),
-                        "cost": round(segment["cost"], 6),
-                    }
-                    for segment in compact.values()
-                ]
+                    continue
+                # Retain exact aggregate energy/cost while bounding the detail
+                # list. Overflow is deliberately marked as mixed-price.
+                if overflow is None:
+                    overflow = segments.pop()
+                    overflow["price_per_kwh"] = None
+                    overflow["energy_kwh"] = float(overflow.get("energy_kwh", 0.0))
+                    overflow["cost"] = float(overflow.get("cost", 0.0))
+                    segments.append(overflow)
+                overflow["energy_kwh"] = round(
+                    float(overflow.get("energy_kwh", 0.0)) + energy, 6
+                )
+                overflow["cost"] = round(
+                    float(overflow.get("cost", 0.0)) + cost, 6
+                )
             prices = {segment["price_per_kwh"] for segment in segments}
             bucket["price_per_kwh"] = next(iter(prices)) if len(prices) == 1 else None
 
