@@ -22,7 +22,15 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install homeassistant pytest
+          pip install "homeassistant==2026.11.3" pytest
+      - name: Confirm Home Assistant Core version
+        run: |
+          python - <<'PY'
+          from importlib.metadata import version
+          installed = version("homeassistant")
+          print(f"Testing against Home Assistant Core {installed}")
+          assert installed == "2026.11.3", f"Expected Core 2026.11.3, got {installed}"
+          PY
       - name: Compile Python files
         run: python -m compileall -q custom_components tests
       - name: Validate Lovelace card JavaScript syntax
