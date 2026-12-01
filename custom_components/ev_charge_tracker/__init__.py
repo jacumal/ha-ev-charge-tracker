@@ -42,7 +42,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             StaticPathConfig(CARD_URL, str(card_path), cache_headers=False),
             StaticPathConfig(VEHICLE_IMAGES_URL, str(vehicle_images_path), cache_headers=False),
             StaticPathConfig(VEHICLE_CATALOG_URL, str(vehicle_catalog_path), cache_headers=False),
-            StaticPathConfig(STATE_GIFS_URL, str(state_gifs_path), cache_headers=True),
+            StaticPathConfig(STATE_GIFS_URL, str(state_gifs_path), cache_headers=False),
         ]
     )
     return True
