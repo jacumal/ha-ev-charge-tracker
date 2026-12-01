@@ -10,6 +10,10 @@ class UnitConversionTests(unittest.TestCase):
         self.assertEqual(convert_unit(1, "energy", "MWh", "kWh"), 1000)
         self.assertAlmostEqual(convert_unit(3_600_000, "energy", "J", "kWh"), 1)
 
+    def test_unit_aliases_ignore_internal_whitespace(self):
+        self.assertAlmostEqual(convert_unit(2, "energy", "kW h", "kWh"), 2)
+        self.assertAlmostEqual(convert_unit(1000, "energy", "W h", "kWh"), 1)
+
     def test_power_and_electrical_units(self):
         self.assertEqual(convert_unit(1500, "power", "W", "kW"), 1.5)
         self.assertEqual(convert_unit(230, "voltage", "V", "mV"), 230000)
