@@ -116,8 +116,8 @@ class SessionFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
             coordinator._capture_soc_observation()
         self.assertEqual(session["soc_last"], 90.0)
-        self.assertEqual(session["soc_last_at"], old.isoformat())
-        self.assertEqual(session["soc_max_at"], old.isoformat())
+        self.assertEqual(session["soc_last_at"], now.isoformat())
+        self.assertIsNone(session.get("soc_max_at"))
 
     def test_unchanged_soc_report_does_not_mutate_session_or_request_persistence(self):
         from datetime import datetime, timezone
@@ -146,8 +146,8 @@ class SessionFinalizationTests(unittest.TestCase):
             persisted_change = coordinator._capture_soc_observation()
 
         self.assertFalse(persisted_change)
-        self.assertEqual(session["soc_last_at"], now.isoformat())
-        self.assertEqual(session["soc_max_at"], now.isoformat())
+        self.assertEqual(session["soc_last_at"], old.isoformat())
+        self.assertEqual(session["soc_max_at"], old.isoformat())
 
     def test_finalize_uses_fresh_unchanged_soc_report_as_end_soc(self):
         from datetime import datetime, timezone
