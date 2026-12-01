@@ -90,7 +90,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await coordinator.async_shutdown()
             await coordinator.async_shutdown()
 
-        parent_shutdown.assert_awaited_once_with()
+        parent_shutdown.assert_awaited_once()
         first_unsub.assert_called_once()
         second_unsub.assert_called_once()
         coordinator._async_save.assert_awaited_once()
