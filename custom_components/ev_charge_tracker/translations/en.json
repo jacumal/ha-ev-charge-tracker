@@ -184,34 +184,6 @@
           "price": "Enter a non-negative numeric price in the profile currency per kWh, including VAT and all applicable taxes. The integration does not add taxes.",
           "price_entity": "Select a numeric sensor reporting the final price per kWh in the profile currency (for example EUR/kWh). If unavailable or invalid, affected energy remains unpriced; the manual value is never used as a fallback."
         }
-      },
-      "vehicle_visual": {
-        "title": "Vehicle appearance",
-        "description": "Personalize the vehicle identity and thumbnail. Use a transparent PNG or WebP stored locally in www/ev-charge-tracker/.",
-        "data": {
-          "visual_brand": "Brand",
-          "visual_model": "Model",
-          "visual_generation": "Generation",
-          "visual_year": "Year / version",
-          "visual_trim": "Trim",
-          "visual_color": "Body color (HEX)",
-          "visual_body_style": "Body style",
-          "visual_image": "Custom image (path /local/…)",
-          "visual_port_x": "Charge port horizontal position (%)",
-          "visual_port_y": "Charge port vertical position (%)"
-        },
-        "data_description": {
-          "visual_brand": "Vehicle manufacturer.",
-          "visual_model": "Commercial model name.",
-          "visual_generation": "Generation or platform code.",
-          "visual_year": "Model year or production range.",
-          "visual_trim": "Trim, battery or edition.",
-          "visual_color": "Hexadecimal body color used by the fallback silhouette.",
-          "visual_body_style": "Selects the fallback silhouette when no custom image is provided.",
-          "visual_image": "Local path, for example /local/ev-charge-tracker/leapmotor-c10.webp. First place the file in the www/ev-charge-tracker folder.",
-          "visual_port_x": "Horizontal coordinate of the port center on the image (0–100%). Adjust this so the cable meets the actual port location.",
-          "visual_port_y": "Vertical coordinate of the port center on the image (0–100%). Adjust this for custom images with a different perspective."
-        }
       }
     },
     "error": {
