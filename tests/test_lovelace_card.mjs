@@ -126,7 +126,7 @@ test("shows live battery SOC, odometer and range from configured profile entitie
   );
   assert.match(html, /Batería actual/);
   assert.match(html, /Odómetro/);
-  assert.match(html, /Autonomía/);
+  assert.match(html, /AUTONOMÍA/);
   assert.match(html, /84/);
   assert.match(html, /9500/);
   assert.match(html, /420/);
