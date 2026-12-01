@@ -159,6 +159,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         saved = await self.store.async_load()
         if isinstance(saved, dict):
             self.data.update(saved)
+        persisted_state_changed = self._bound_persisted_data()
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
@@ -225,8 +226,83 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # explicit charging observation. Unknown/unavailable telemetry alone
         # must not rewrite a restored active session on every HA restart.
         session_changed = self.data.get("session") != restored_session_before
-        if observations or session_changed or diagnostics_changed:
+        if observations or session_changed or diagnostics_changed or persisted_state_changed:
             await self._async_save()
+
+    def _bound_persisted_data(self) -> bool:
+        """Trim legacy telemetry and compact old tariff detail before exposing it."""
+        changed = False
+        history = self.data.get("history")
+        if isinstance(history, list) and len(history) > MAX_HISTORY:
+            del history[MAX_HISTORY:]
+            changed = True
+        records = [self.data.get("session"), self.data.get("latest")]
+        if isinstance(history, list):
+            records.extend(history)
+
+        seen = set()
+        for record in records:
+            if not isinstance(record, dict) or id(record) in seen:
+                continue
+            seen.add(id(record))
+            for key, limit in (("power_samples", 2000), ("price_samples", 5000)):
+                samples = record.get(key)
+                if isinstance(samples, list) and len(samples) > limit:
+                    del samples[:-limit]
+                    changed = True
+
+            breakdown = record.get("tariff_breakdown")
+            if not isinstance(breakdown, dict):
+                continue
+            for bucket in breakdown.values():
+                if not isinstance(bucket, dict):
+                    continue
+                segments = bucket.get("price_segments")
+                if not isinstance(segments, list) or not segments:
+                    continue
+
+                compact = {}
+                for segment in segments:
+                    if not isinstance(segment, dict):
+                        continue
+                    price = _number(segment.get("price_per_kwh"))
+                    energy = _number(segment.get("energy_kwh")) or 0.0
+                    cost = _number(segment.get("cost")) or 0.0
+                    target = compact.get(price)
+                    if target is None and (price is None or len(compact) >= MAX_PRICE_SEGMENTS):
+                        if None not in compact and len(compact) >= MAX_PRICE_SEGMENTS:
+                            # Collapse the last detailed price into the mixed-price
+                            # bucket, preserving its energy and cost totals.
+                            last_key = next(reversed(compact))
+                            target = compact.pop(last_key)
+                            target["price_per_kwh"] = None
+                            compact[None] = target
+                        target = compact.get(None)
+                    if target is None:
+                        target = {
+                            "price_per_kwh": price,
+                            "energy_kwh": 0.0,
+                            "cost": 0.0,
+                        }
+                        compact[price] = target
+                    target["energy_kwh"] += energy
+                    target["cost"] += cost
+
+                compacted = [
+                    {
+                        **segment,
+                        "energy_kwh": round(segment["energy_kwh"], 6),
+                        "cost": round(segment["cost"], 6),
+                    }
+                    for segment in compact.values()
+                ]
+                if compacted != segments:
+                    bucket["price_segments"] = compacted
+                    changed = True
+                prices = {segment["price_per_kwh"] for segment in compacted}
+                bucket["price_per_kwh"] = next(iter(prices)) if len(prices) == 1 else None
+
+        return changed
 
     async def _async_update_data(self):
         """Expose current state and retry eligible session finalization."""
