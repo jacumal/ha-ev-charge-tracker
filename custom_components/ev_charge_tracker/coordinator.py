@@ -201,6 +201,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._set_source_diagnostic(entity_id)
             else:
                 self._clear_source_diagnostic(entity_id)
+        diagnostics_changed = self._reconcile_source_diagnostics()
 
         # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
