@@ -43,12 +43,13 @@ def test_catalog_contains_only_models_with_bundled_vehicle_images():
     generic = assets / "vehicle-generic.png"
     assert generic.is_file()
     card = CARD.read_text(encoding="utf-8")
-    assert 'id="visual_catalog"' in card
-    assert 'option value="__generic__">Vehículo genérico' in card
-    assert 'id="choosePersonalVehicleImage"' in card
-    assert 'option value="__personal__"' not in card
+    assert "id='vehicleSelect'" in card
+    assert "value='__generic__'" in card
+    assert "vehicle-catalog.json" in card
     assert "DEFAULT_VEHICLE_CATALOG" not in card
     assert "full-401" not in card
+    assert "choosePersonalVehicleImage" not in card
+    assert "visual_port_x" not in card and "visual_port_y" not in card
 
 
 def test_c10_default_is_served_from_the_integration_not_a_remote_host():
@@ -66,29 +67,24 @@ def test_c10_default_is_served_from_the_integration_not_a_remote_host():
     assert "www.leapmotor.net/_next/image" not in source
 
 
-def test_personal_upload_is_authenticated_local_and_normalized():
+def test_personal_image_upload_and_external_gallery_are_retired():
     source = CARD.read_text(encoding="utf-8")
-    endpoint = (PACKAGE / "vehicle_images.py").read_text(encoding="utf-8")
     init = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
-    assert 'Authorization: "Bearer " + token' in source
-    assert 'url = "/api/ev_charge_tracker/vehicle-image"' in endpoint
-    assert "requires_auth = True" in endpoint
-    assert "MAX_IMAGE_BYTES = 8 * 1024 * 1024" in endpoint
-    assert "CANVAS_SIZE = (1200, 675)" in endpoint
-    assert 'Path("www") / "ev-charge-tracker" / "custom"' in endpoint
-    assert "async_register_vehicle_image(hass)" in init
-    assert "createImageBitmap(file)" in source
-    assert "context.drawImage(source" in source
-    assert 'canvas.toBlob(resolve, "image/png")' in source
+    assert not (PACKAGE / "vehicle_images.py").exists()
+    assert 'Authorization: "Bearer " + token' not in source
+    assert "/api/ev_charge_tracker/vehicle-image" not in init
+    assert "wikimedia" not in source.lower()
+    assert "gallery-search" not in source.lower()
+    assert "uploadPersonalVehicleImage" not in source
+    assert "visual_port_x" not in source and "visual_port_y" not in source
 
 
-def test_upload_endpoint_requires_transparency_and_png_canvas():
-    endpoint = (PACKAGE / "vehicle_images.py").read_text(encoding="utf-8")
-    assert 'request.content_type != "image/png"' in endpoint
-    assert 'if "A" not in image.getbands()' in endpoint
-    assert "alpha_min == 255" in endpoint
-    assert "transparent_pixels < total_pixels * 0.12" in endpoint
-    assert "image.size != CANVAS_SIZE" in endpoint
+def test_card_accepts_only_bundled_vehicle_images():
+    source = CARD.read_text(encoding="utf-8")
+    assert "vehicle-images" in source
+    assert "/local/ev-charge-tracker" not in source
+    assert "upload.wikimedia.org" not in source
+    assert "personalVehicleImage" not in source
 
 
 def test_card_resource_uses_stable_url_and_local_asset_route():
@@ -98,6 +94,8 @@ def test_card_resource_uses_stable_url_and_local_asset_route():
     assert "StaticPathConfig(VEHICLE_IMAGES_URL" in init
     assert 'VEHICLE_CATALOG_URL = "/ev_charge_tracker/vehicle-catalog.json"' in init
     assert "StaticPathConfig(VEHICLE_CATALOG_URL" in init
+    assert 'STATE_GIFS_URL = "/ev_charge_tracker/state-gifs"' in init
+    assert "StaticPathConfig(STATE_GIFS_URL" in init
     assert len(json.loads((PACKAGE / "vehicle_catalog.json").read_text(encoding="utf-8"))["vehicles"]) == 26
 
 
