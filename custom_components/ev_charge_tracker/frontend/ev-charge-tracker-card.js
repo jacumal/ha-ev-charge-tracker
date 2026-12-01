@@ -374,7 +374,6 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar{width:min(100%,24px);border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,var(--primary-color),color-mix(in srgb,var(--primary-color) 58%,var(--secondary-background-color)));box-shadow:0 2px 8px color-mix(in srgb,var(--primary-color) 15%,transparent)}
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
-        /* Beta 8: vehicle-led composition from the approved ChargeTrack reference. */
         .latest{margin-top:12px}
         .metrics{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
         .metric{padding:12px 9px;border-radius:16px}
