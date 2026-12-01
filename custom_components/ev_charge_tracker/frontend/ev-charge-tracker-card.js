@@ -180,7 +180,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = inconsistentConnection ? "Señales contradictorias" : (statusLabels[status] || status);
+    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (statusLabels[status] || status);
     const vehicle = this.config.vehicle_visual || {};
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
@@ -201,7 +201,7 @@ class EVChargeTrackerCard extends HTMLElement {
       connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
       charging: "Cargando · Flujo de energía activo",
       completed: "Carga finalizada",
-      error: inconsistentConnection ? "Señales contradictorias" : "Estado que requiere atención",
+      error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
