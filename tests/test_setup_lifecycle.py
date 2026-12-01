@@ -144,7 +144,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             CONF_FINALIZATION: FINALIZE_IMMEDIATE,
         }
         coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="on")))
+            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="on", last_updated=coordinator_module.dt_util.utcnow())))
         )
         coordinator._unsub = []
         coordinator._async_save = AsyncMock()
@@ -243,7 +243,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             CONF_FINALIZATION: FINALIZE_IMMEDIATE,
         }
         coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="off")))
+            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="off", last_updated=coordinator_module.dt_util.utcnow())))
         )
         coordinator._unsub = []
         coordinator._async_save = AsyncMock()
@@ -300,7 +300,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             attributes={"unit_of_measurement": "kWh"},
             last_updated=datetime.now(timezone.utc),
         )
-        charger_state = SimpleNamespace(state="off")
+        charger_state = SimpleNamespace(state="off", last_updated=datetime.now(timezone.utc))
         coordinator.hass = SimpleNamespace(
             states=SimpleNamespace(get=lambda entity_id: (
                 charger_state if entity_id == "binary_sensor.charger" else energy_state
