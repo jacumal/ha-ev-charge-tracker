@@ -58,7 +58,10 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.coordinator.data = {
             "session": session,
             "latest": None,
-            "history": [{"session_id": str(index)} for index in range(MAX_HISTORY + 5)],
+            "history": [
+                {"session_id": str(index), "power_samples": [1], "price_samples": [1]}
+                for index in range(MAX_HISTORY + 5)
+            ],
         }
 
         changed = self.coordinator._bound_persisted_data()
@@ -68,6 +71,8 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertEqual(len(self.coordinator.data["history"]), MAX_HISTORY)
         self.assertEqual(len(session["power_samples"]), 2000)
         self.assertEqual(len(session["price_samples"]), 5000)
+        self.assertNotIn("power_samples", self.coordinator.data["history"][0])
+        self.assertNotIn("price_samples", self.coordinator.data["history"][0])
         self.assertLessEqual(len(bucket["price_segments"]), MAX_PRICE_SEGMENTS)
         self.assertAlmostEqual(sum(item["energy_kwh"] for item in bucket["price_segments"]), 25.0)
         self.assertAlmostEqual(sum(item["cost"] for item in bucket["price_segments"]), 31.375)
