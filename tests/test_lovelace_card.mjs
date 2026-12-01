@@ -103,6 +103,19 @@ test("maps each physical charging state to its dedicated GIF", () => {
   }
 });
 
+test("shows pending finalization as stopped and awaiting confirmation, not as an error", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+    },
+  );
+  assert.match(html, /state-gifs\/completed\.gif/);
+  assert.match(html, /Carga detenida · Confirmando fin/);
+  assert.doesNotMatch(html, /state-gifs\/error\.gif/);
+});
+
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
   const html = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
