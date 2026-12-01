@@ -124,12 +124,12 @@ class EVChargeTrackerCard extends HTMLElement {
         : statusState.state);
     const statusLabels = {
       idle: "En espera", charging: "Cargando", finishing: "Finalizando",
-      pending_finalization: "Pendiente de confirmar", completed: "Completada",
+      pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
     };
     const charging = status === "charging";
-    const statusWarning = ["pending_finalization", "needs_attention", "not_configured", "unavailable"].includes(status);
+    const statusWarning = status === "needs_attention";
     const energy = this._number(e.energy);
     const cost = this._number(e.cost);
     const rawKnownCost = this._attr(e.cost, "known_cost", null);
@@ -192,15 +192,16 @@ class EVChargeTrackerCard extends HTMLElement {
     );
     const visualState = ["unavailable", "not_configured"].includes(status) ? "unavailable" :
       (statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
+      (status === "pending_finalization" ? "completed" :
       (hasPluggedReading && cableConnected ? "connected" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable"))));
+      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable")))));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
       charging: "Cargando · Flujo de energía activo",
-      completed: "Carga finalizada",
+      completed: status === "pending_finalization" ? "Carga detenida · Confirmando fin" : "Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
