@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, MAX_HISTORY, MAX_PRICE_SEGMENTS
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -41,6 +41,36 @@ class CoordinatorMemoryTests(unittest.TestCase):
                 }],
             }],
         }
+
+    def test_legacy_persisted_history_and_telemetry_are_compacted_on_startup(self):
+        segments = [
+            {"price_per_kwh": 0.01 * (index + 1), "energy_kwh": 0.1, "cost": 0.001 * (index + 1)}
+            for index in range(250)
+        ]
+        session = {
+            "power_samples": [{"at": str(index), "power_kw": 1.0} for index in range(2500)],
+            "price_samples": [{"at": str(index), "period": "Único", "price": 0.1} for index in range(6000)],
+            "tariff_breakdown": {"Único": {
+                "energy_kwh": 25.0, "cost": 31.375,
+                "price_segments": segments,
+            }},
+        }
+        self.coordinator.data = {
+            "session": session,
+            "latest": None,
+            "history": [{"session_id": str(index)} for index in range(MAX_HISTORY + 5)],
+        }
+
+        changed = self.coordinator._bound_persisted_data()
+
+        bucket = session["tariff_breakdown"]["Único"]
+        self.assertTrue(changed)
+        self.assertEqual(len(self.coordinator.data["history"]), MAX_HISTORY)
+        self.assertEqual(len(session["power_samples"]), 2000)
+        self.assertEqual(len(session["price_samples"]), 5000)
+        self.assertLessEqual(len(bucket["price_segments"]), MAX_PRICE_SEGMENTS)
+        self.assertAlmostEqual(sum(item["energy_kwh"] for item in bucket["price_segments"]), 25.0)
+        self.assertAlmostEqual(sum(item["cost"] for item in bucket["price_segments"]), 31.375)
 
     def test_stale_initial_power_reading_is_not_timestamped_as_a_fresh_sample(self):
         self.coordinator.config = {
