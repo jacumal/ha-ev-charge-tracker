@@ -184,34 +184,6 @@
           "price": "Introduce un precio numérico no negativo en la moneda del perfil por kWh, con IVA y demás impuestos incluidos. La integración no añade impuestos.",
           "price_entity": "Selecciona un sensor numérico que publique el precio final por kWh en la moneda del perfil (por ejemplo EUR/kWh). Si queda unavailable o publica un valor/unidad no válido, la energía afectada queda sin precio; no se utiliza el precio manual como fallback."
         }
-      },
-      "vehicle_visual": {
-        "title": "Identidad visual del vehículo",
-        "description": "Personaliza la identidad y miniatura del vehículo. La imagen debe ser PNG o WebP con fondo transparente y estar guardada localmente en www/ev-charge-tracker/.",
-        "data": {
-          "visual_brand": "Marca",
-          "visual_model": "Modelo",
-          "visual_generation": "Generación",
-          "visual_year": "Año / versión",
-          "visual_trim": "Acabado",
-          "visual_color": "Color de carrocería (HEX)",
-          "visual_body_style": "Tipo de carrocería",
-          "visual_image": "Imagen propia (ruta /local/…)",
-          "visual_port_x": "Posición horizontal del puerto (%)",
-          "visual_port_y": "Posición vertical del puerto (%)"
-        },
-        "data_description": {
-          "visual_brand": "Fabricante del vehículo.",
-          "visual_model": "Modelo comercial.",
-          "visual_generation": "Generación o código de plataforma.",
-          "visual_year": "Año-modelo o intervalo de producción.",
-          "visual_trim": "Acabado, batería o versión.",
-          "visual_color": "Color hexadecimal de la carrocería para la silueta de respaldo.",
-          "visual_body_style": "Define la silueta de respaldo cuando no se aporta una imagen propia.",
-          "visual_image": "Ruta local, por ejemplo /local/ev-charge-tracker/leapmotor-c10.webp. Guarda primero el archivo en la carpeta www/ev-charge-tracker.",
-          "visual_port_x": "Coordenada horizontal del centro de la toma sobre la imagen (0–100 %). Ajusta este punto para que el cable coincida con la ubicación real del puerto.",
-          "visual_port_y": "Coordenada vertical del centro de la toma sobre la imagen (0–100 %). Ajusta este punto para imágenes propias con otra perspectiva."
-        }
       }
     },
     "error": {
