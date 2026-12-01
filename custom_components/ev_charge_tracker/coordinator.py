@@ -669,13 +669,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     return False
             except (TypeError, ValueError):
                 pass
+        previous_value = session.get("soc_last")
+        previous_max = session.get("soc_max")
+        value_changed = previous_value != value
+        max_changed = previous_max is None or value > previous_max
+
+        # Keep the latest observation timestamp in memory even when the SOC
+        # percentage is unchanged. Persist only meaningful numeric changes;
+        # EV integrations may re-report the same SOC on every coordinator poll.
         session["soc_last"] = value
         session["soc_last_at"] = observed_at.isoformat()
-        previous_max = session.get("soc_max")
         if previous_max is None or value >= previous_max:
             session["soc_max"] = value
             session["soc_max_at"] = observed_at.isoformat()
-        return True
+        return value_changed or max_changed
 
     def _currency_code(self) -> str:
         """Return the profile's three-letter currency code."""
