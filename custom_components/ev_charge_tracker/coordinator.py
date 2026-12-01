@@ -1004,11 +1004,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 start_at = datetime.fromisoformat(started_at or "")
                 end_at = datetime.fromisoformat(ended_at or "")
                 if observed_at is not None:
-                    if observed_at.tzinfo is None and start_at.tzinfo is not None:
-                        observed_at = observed_at.replace(tzinfo=start_at.tzinfo)
-                    elif observed_at.tzinfo is not None and start_at.tzinfo is None:
+                    if observed_at.tzinfo is None:
+                        observed_at = observed_at.replace(tzinfo=start_at.tzinfo or timezone.utc)
+                    if start_at.tzinfo is None:
                         start_at = start_at.replace(tzinfo=observed_at.tzinfo)
-                    if end_at.tzinfo is None and observed_at.tzinfo is not None:
+                    if end_at.tzinfo is None:
                         end_at = end_at.replace(tzinfo=observed_at.tzinfo)
                     age = (dt_util.utcnow() - observed_at).total_seconds()
                     value = _number(state.state)
