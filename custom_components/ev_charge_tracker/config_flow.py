@@ -179,7 +179,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "energy_help": "sensor en kWh o Wh. Debe representar la energía entregada en la sesión actual.",
                 "soc_help": "sensor en %. Es opcional; si falta, los datos de batería quedarán pendientes.",
                 "odometer_help": "sensor en km o mi. Necesario para finalizar usando el criterio de aumento del odómetro.",
-                "price_help": "Elige un precio manual fijo o configura periodos con sensores de precio en €/kWh. Los cambios de precio durante la sesión se registran; las lecturas no válidas dejan esa energía sin precio.",
+                "price_help": "El precio manual o el sensor único se fija al inicio de cada carga. Para tarifas variables, configura periodos y sus sensores en Tarifas eléctricas; las lecturas no válidas dejan esa energía sin precio.",
             },
         )
 
