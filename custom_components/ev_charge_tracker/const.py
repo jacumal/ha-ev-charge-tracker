@@ -41,6 +41,7 @@ UPDATE_INTERVAL = timedelta(seconds=15)
 
 DEFAULT_PRICE = 0.0
 MAX_HISTORY = 500
+MAX_PRICE_SEGMENTS = 100
 
 # User-selected display units. Internal calculations remain canonical.
 CONF_UNIT_ENERGY = "unit_energy"
