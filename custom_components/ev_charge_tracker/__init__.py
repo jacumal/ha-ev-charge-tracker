@@ -49,12 +49,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EVChargeConfigEntry) -> 
     """Set up a configured vehicle/charger profile."""
     coordinator = EVChargeCoordinator(hass, entry)
     hass.data.setdefault(DOMAIN, {})
-    # Register the authenticated upload route when the config entry is active.
-    # This also makes setup order explicit for installations with multiple profiles.
-    if not hass.data[DOMAIN].get("_vehicle_image_view_registered"):
-        from .vehicle_images import async_register as async_register_vehicle_image
-        async_register_vehicle_image(hass)
-        hass.data[DOMAIN]["_vehicle_image_view_registered"] = True
     platform_setup_started = False
     try:
         await coordinator.async_setup()
