@@ -280,6 +280,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     @callback
     def _handle_state_change(self, event) -> None:
         """Process source changes without treating unavailable as off."""
+        if getattr(self, "_charge_tracker_shutdown", False):
+            return
         entity_id = event.data["entity_id"]
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable"):
@@ -1155,6 +1157,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
     def _schedule_save(self) -> None:
         """Coalesce bursts of state changes into one delayed Store write."""
+        if getattr(self, "_charge_tracker_shutdown", False):
+            return
         self.store.async_delay_save(lambda: self.data, 1.0)
 
     async def _async_save(self) -> None:
