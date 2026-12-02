@@ -294,7 +294,9 @@ class EVChargeTrackerCard extends HTMLElement {
         .cable-shadow{fill:none;stroke:rgba(0,0,0,.42);stroke-width:17;stroke-linecap:round;stroke-linejoin:round}
         .cable-base{fill:none;stroke:#252b32;stroke-width:10;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
         .cable-flow{fill:none;stroke:transparent;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:2 17}
-        .state-charging .cable-flow,.state-finishing .cable-flow{stroke:#39f078;filter:drop-shadow(0 0 4px #20ed65);animation:cable-energy-flow 1.1s linear infinite}
+        .state-charging .cable-flow{stroke:#39f078;filter:drop-shadow(0 0 4px #20ed65);animation:cable-energy-flow 1.1s linear infinite}
+        .state-finishing .cable-flow{stroke:transparent;animation:none}
+        @media(prefers-reduced-motion:reduce){.state-charging .cable-flow{animation:none;stroke-dasharray:3 10}}
         .state-connected .cable-base,.state-pending_finalization .cable-base{stroke:#34302a}
         .state-completed .cable-base{stroke:#303b48}
         .state-error .cable-base{stroke:#4a2929}
