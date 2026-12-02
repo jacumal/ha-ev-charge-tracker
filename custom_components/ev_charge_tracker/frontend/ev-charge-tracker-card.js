@@ -300,7 +300,9 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-connected .cable-base,.state-pending_finalization .cable-base{stroke:#34302a}
         .state-completed .cable-base{stroke:#303b48}
         .state-error .cable-base{stroke:#4a2929}
-        .state-unavailable .cable-base,.state-not_configured .cable-base,.state-disconnected .cable-base{stroke:#41464d;stroke-dasharray:5 8}
+        .state-unavailable .cable-base,.state-not_configured .cable-base{stroke:#f59e0b;stroke-dasharray:3 7;opacity:.72}
+        .state-disconnected .cable-base{stroke:#41464d;stroke-dasharray:5 8}
+        .state-unavailable .wallbox-led,.state-not_configured .wallbox-led{background:#f59e0b;color:#f59e0b}
         @keyframes cable-energy-flow{to{stroke-dashoffset:-38}}
         .vehicle-art{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;min-width:0;height:100%;min-height:0}
         .vehicle-image{display:block;width:100%;height:100%;max-height:178px;object-fit:contain}
