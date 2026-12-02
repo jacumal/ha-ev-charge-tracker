@@ -211,10 +211,9 @@ class EVChargeTrackerCard extends HTMLElement {
       this._escape(vehicleLabel) + '"><span>Imagen no disponible</span></div>';
     const vehicleMarkup = '<div class="vehicle-visual">' +
       '<div class="vehicle-stage state-' + visualState + '">' +
-      '<img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">' +
-      '<img class="vehicle-state-gif" src="/ev_charge_tracker/state-gifs/' + visualState + '.gif" alt="" aria-hidden="true">' +
-      '</div><div class="vehicle-state state-label-' + visualState + '">' + this._escape(visualStateLabels[visualState]) + '</div>' +
-      '</div>';
+      '<div class="vehicle-art"><img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy"></div>' +
+      '<div class="charger-art"><img class="vehicle-state-gif" src="/ev_charge_tracker/state-gifs/' + visualState + '.gif" alt="" aria-hidden="true"><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div>' +
+      '</div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
@@ -226,7 +225,7 @@ class EVChargeTrackerCard extends HTMLElement {
       (cost !== null || hasKnownCost || (tariffBreakdown && Object.keys(tariffBreakdown).length))
     );
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
-    const title = this.config.name || this.config.vehicle || "ChargeTrack";
+    const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
     const end = this._date(record.ended_at || record.completed_at);
     const maxHistory = Math.min(50, Math.max(1, Math.trunc(Number(this.config.max_history) || 8)));
@@ -281,15 +280,18 @@ class EVChargeTrackerCard extends HTMLElement {
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
         .status.active .dot { background:var(--state-active-color,var(--primary-color)); }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
-        .vehicle-visual{display:flex;flex-direction:column;gap:8px;margin-top:8px;min-width:0}
-        .vehicle-stage{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;width:100%;height:clamp(170px,35vw,230px);overflow:hidden}
-        .vehicle-image{display:block;width:100%;height:100%;object-fit:contain}
+        .vehicle-visual{margin-top:8px;min-width:0}
+        .vehicle-stage{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(112px,.85fr);align-items:center;gap:12px;min-width:0;width:100%;min-height:clamp(128px,22vw,178px);overflow:hidden}
+        .vehicle-art{display:flex;align-items:center;justify-content:center;min-width:0;height:100%;min-height:0}
+        .vehicle-image{display:block;width:100%;height:100%;max-height:178px;object-fit:contain}
         .vehicle-image.fallback{display:grid;place-items:center;color:var(--secondary-text-color);font-size:12px;text-align:center}
         .vehicle-image.fallback span{padding:12px 18px;border:1px dashed var(--divider-color);border-radius:14px}
-        .vehicle-state-gif{position:absolute;right:4%;bottom:5%;width:52px;height:52px;object-fit:contain}
-        .vehicle-state{display:flex;align-items:center;justify-content:flex-end;min-height:18px;color:var(--secondary-text-color);font-size:11px;line-height:1.35}
-        .state-label-charging{color:var(--success-color,#30a854)}
-        .state-label-error{color:var(--warning-color,#d69b32)}
+        .charger-art{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:116px;padding:10px;border:1px solid var(--divider-color);border-radius:18px;background:var(--secondary-background-color)}
+        .vehicle-state-gif{display:block;width:min(100%,108px);height:84px;object-fit:contain}
+        .charger-caption{color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center}
+        .state-charging .charger-caption{color:var(--success-color,#30a854)}
+        .state-error .charger-caption{color:var(--warning-color,#d69b32)}
+        @media(max-width:520px){.vehicle-stage{grid-template-columns:minmax(0,1.45fr) minmax(94px,.85fr);gap:7px;min-height:112px}.charger-art{min-height:96px;padding:6px}.vehicle-state-gif{height:68px}.charger-caption{font-size:9px}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -385,7 +387,7 @@ class EVChargeTrackerCard extends HTMLElement {
       <ha-card>
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
-            <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(vehicleLabel)}</h2>${vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleDetails)}</div>` : ""}</div>
+            <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2><div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div></div>
             <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
