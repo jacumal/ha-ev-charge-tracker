@@ -297,14 +297,15 @@ class EVChargeTrackerCard extends HTMLElement {
         .charging-effects-layer{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible}
         .cable-energy-flow,.cable-finishing-flow{fill:none;stroke-linecap:round;stroke-width:7;stroke-dasharray:2 23;opacity:0}
         .state-charging .cable-energy-flow{stroke:#39f078;opacity:.95;filter:drop-shadow(0 0 5px #20ed65);animation:cable-energy-flow 1.05s linear infinite}
-        .state-pending_finalization .cable-energy-flow{stroke:#ffb23f;opacity:.65;stroke-dasharray:2 30;animation:cable-energy-flow 2.4s linear infinite}
+        .state-finishing .cable-finishing-flow{stroke:#55d9e8;opacity:.9;filter:drop-shadow(0 0 5px #55d9e8);stroke-dasharray:2 14;animation:finishing-pulse 1.8s ease-in-out infinite}
+        .state-pending_finalization .wallbox-led-effect{background:#ffad32;box-shadow:0 0 10px 4px rgba(255,173,50,.72);animation:led-pulse 1.4s ease-in-out infinite}
         .state-unavailable .charger-image-layer{opacity:.42;filter:grayscale(1)}
         .state-not_configured .charger-image-layer{filter:grayscale(.85);opacity:.72}
         .wallbox-led-effect{position:absolute;z-index:3;right:22.5%;top:23%;width:7px;height:17%;min-height:18px;max-height:34px;border-radius:8px;background:transparent;pointer-events:none}
-        .state-pending_finalization .wallbox-led-effect{background:#ffad32;box-shadow:0 0 10px 4px rgba(255,173,50,.72);animation:led-pulse 1.4s ease-in-out infinite}
         .state-error .wallbox-led-effect{background:#ff3b30;box-shadow:0 0 10px 4px rgba(255,59,48,.75);animation:led-pulse .8s ease-in-out infinite}
         .state-not_configured .wallbox-led-effect{background:#9ca3af;opacity:.5}
         @keyframes cable-energy-flow{to{stroke-dashoffset:-50}}
+        @keyframes finishing-pulse{0%,100%{opacity:.35;stroke-width:4}50%{opacity:1;stroke-width:8}}
         @keyframes led-pulse{0%,100%{opacity:.25}50%{opacity:1}}
         .vehicle-art{position:absolute;left:0;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-start;width:69%;height:100%;min-width:0;pointer-events:none}
         .vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}
@@ -314,7 +315,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-error .charger-caption{color:var(--warning-color,#d69b32)}
         .state-completed .charger-caption{color:var(--primary-color,#0a84ff)}
-        @media(prefers-reduced-motion:reduce){.state-charging .cable-energy-flow,.state-pending_finalization .cable-energy-flow,.state-pending_finalization .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none}}
+        @media(prefers-reduced-motion:reduce){.state-charging .cable-energy-flow,.state-finishing .cable-finishing-flow,.state-pending_finalization .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none}}
         @media(max-width:520px){.vehicle-stage{height:clamp(132px,38vw,180px)}.vehicle-art{width:70%}.charger-caption{font-size:9px;max-width:30%}.wallbox-led-effect{right:22.5%;top:23%;width:5px}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
