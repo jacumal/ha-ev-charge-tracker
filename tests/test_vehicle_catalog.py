@@ -30,7 +30,7 @@ class VehicleCatalogTests(unittest.TestCase):
         generic = catalogue["generic_image"]
         self.assertTrue(generic.startswith("/ev_charge_tracker/vehicle-images/"))
         filename = generic.rsplit("/", 1)[-1]
-        self.assertTrue((INTEGRATION / "brand" / "vehicle-images" / filename).is_file())
+        self.assertTrue((INTEGRATION / "frontend" / "vehicle-images" / filename).is_file())
 
 
 if __name__ == "__main__":
