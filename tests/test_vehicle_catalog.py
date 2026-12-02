@@ -21,7 +21,7 @@ class VehicleCatalogTests(unittest.TestCase):
             self.assertTrue(image.startswith("/ev_charge_tracker/vehicle-images/"))
             self.assertNotIn("..", image)
             filename = image.rsplit("/", 1)[-1]
-            self.assertTrue((INTEGRATION / "brand" / "vehicle-images" / filename).is_file())
+            self.assertTrue((INTEGRATION / "frontend" / "vehicle-images" / filename).is_file())
             self.assertNotIn("port_x", vehicle)
             self.assertNotIn("port_y", vehicle)
 

@@ -36,7 +36,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     _refresh_profile_registry(hass)
     async_register_websocket(hass)
     card_path = Path(__file__).parent / "frontend" / "ev-charge-tracker-card.js"
-    vehicle_images_path = Path(__file__).parent / "brand" / "vehicle-images"
+    vehicle_images_path = Path(__file__).parent / "frontend" / "vehicle-images"
     vehicle_catalog_path = Path(__file__).parent / "vehicle_catalog.json"
     state_gifs_path = Path(__file__).parent / "frontend" / "state-gifs"
     await hass.http.async_register_static_paths(
