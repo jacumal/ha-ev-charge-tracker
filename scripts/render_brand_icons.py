@@ -12,13 +12,14 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 BRAND = ROOT / "custom_components" / "ev_charge_tracker" / "brand"
+BRAND_MASTERS = ROOT / "custom_components" / "ev_charge_tracker" / "frontend" / "branding-assets"
 SIZES = (("", 256), ("@2x", 512))
 
 
 def render_icons(check: bool = False) -> None:
     failed = []
     for stem in ("icon", "dark_icon"):
-        source = BRAND / f"{stem}.svg"
+        source = BRAND_MASTERS / f"{stem}.svg"
         svg = source.read_bytes()
         for suffix, size in SIZES:
             png_path = BRAND / f"{stem}{suffix}.png"
