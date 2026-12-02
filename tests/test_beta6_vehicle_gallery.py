@@ -28,7 +28,7 @@ def test_catalog_contains_only_models_with_bundled_vehicle_images():
         "Mercedes-Benz EQA", "BMW iX1", "Audi Q4 e-tron", "Skoda Enyaq", "Cupra Born",
         "Volkswagen ID.3", "Renault 4 E-Tech", "Renault 5 E-Tech",
     }
-    assets = PACKAGE / "brand" / "vehicle-images"
+    assets = PACKAGE / "frontend" / "vehicle-images"
     from PIL import Image
     for vehicle in vehicles:
         filename = vehicle["image"].rsplit("/", 1)[-1]
@@ -57,7 +57,7 @@ def test_c10_default_is_served_from_the_integration_not_a_remote_host():
     init = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
     assert 'DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"' in source
     assert 'VEHICLE_IMAGES_URL = "/ev_charge_tracker/vehicle-images"' in init
-    asset = PACKAGE / "brand" / "vehicle-images" / "Leapmotor-C10.png"
+    asset = PACKAGE / "frontend" / "vehicle-images" / "Leapmotor-C10.png"
     assert asset.is_file()
     from PIL import Image
     with Image.open(asset) as image:
@@ -104,9 +104,9 @@ def test_brand_assets_keep_marketplace_ready_dimensions():
 
     brand = PACKAGE / "brand"
     icon = (brand / "icon.png").read_bytes()
-    logo = (brand / "logo.png").read_bytes()
+    logo = (PACKAGE / "frontend" / "branding-assets" / "logo.png").read_bytes()
     dark_icon = (brand / "dark_icon.png").read_bytes()
-    dark_logo = (brand / "dark_logo.png").read_bytes()
+    dark_logo = (PACKAGE / "frontend" / "branding-assets" / "dark_logo.png").read_bytes()
     for image in (icon, logo, dark_icon, dark_logo):
         assert image[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", icon[16:24]) == (256, 256)
@@ -126,7 +126,7 @@ def test_brand_icon_masters_use_rounded_centered_geometry_and_hidpi_assets():
     backgrounds = {"icon": (249, 251, 254), "dark_icon": (6, 27, 43)}
 
     for stem in ("icon", "dark_icon"):
-        svg_path = brand / f"{stem}.svg"
+        svg_path = PACKAGE / "frontend" / "branding-assets" / f"{stem}.svg"
         root = ET.parse(svg_path).getroot()
         assert root.attrib["viewBox"] == "0 0 256 256"
         assert root.attrib["width"] == root.attrib["height"] == "256"
