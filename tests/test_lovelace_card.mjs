@@ -48,7 +48,7 @@ test("renders a reusable cable behind the vehicle and a separate wallbox", () =>
   assert.match(source, /vehicle-art[^}]*z-index:2/);
   assert.match(source, /wallbox/);
   assert.match(source, /cable-flow/);
-  assert.match(source, /visual_port_[xy]/) === false;
+  assert.doesNotMatch(source, /visual_port_[xy]/);
   assert.match(source, /state-disconnected \.charging-cable-layer\{opacity:0\}/);
   assert.match(source, /state-charging \.cable-flow/);
   assert.match(source, /prefers-reduced-motion:reduce/);
@@ -82,7 +82,7 @@ test("uses a bundled vehicle image with a separate layered cable and wallbox", (
   assert.match(html, /Leapmotor-C10\.png/);
   assert.match(html, /charging-cable-layer/);
   assert.match(html, /class="wallbox"/);
-  assert.match(html, /Cable conectado · En espera/);
+  assert.match(html, /class="charger-art"/);
 });
 
 test("renders the generic bundled image for vehicles without a selected catalogue model", () => {
