@@ -43,14 +43,15 @@ test("editor offers only bundled vehicle models and a generic fallback", () => {
 });
 
 test("renders a reusable cable behind the vehicle and a separate wallbox", () => {
-  assert.match(source, /charging-cable-layer/);
+  assert.match(source, /charger-image-layer/);
+  assert.match(source, /charging-effects-layer/);
   assert.match(source, /z-index:1/);
-  assert.match(source, /vehicle-art[^}]*z-index:2/);
-  assert.match(source, /wallbox/);
-  assert.match(source, /cable-flow/);
+  assert.match(source, /vehicle-art[^}]*z-index:4/);
+  assert.match(source, /wallbox-led-effect/);
+  assert.match(source, /cable-energy-flow/);
   assert.doesNotMatch(source, /visual_port_[xy]/);
-  assert.match(source, /state-disconnected \.charging-cable-layer\{opacity:0\}/);
-  assert.match(source, /state-charging \.cable-flow/);
+  assert.match(source, /CHARGER_IMAGES =/);
+  assert.match(source, /state-charging \.cable-energy-flow/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
 
@@ -80,9 +81,10 @@ test("uses a bundled vehicle image with a separate layered cable and wallbox", (
     { "sensor.status": { state: "idle", attributes: {} } },
   );
   assert.match(html, /Leapmotor-C10\.png/);
-  assert.match(html, /charging-cable-layer/);
-  assert.match(html, /class="wallbox"/);
-  assert.match(html, /class="charger-art"/);
+  assert.match(html, /charger-image-layer/);
+  assert.match(html, /charging-effects-layer/);
+  assert.match(html, /wallbox-led-effect/);
+  assert.match(html, /charger-image-layer/);
 });
 
 test("renders the generic bundled image for vehicles without a selected catalogue model", () => {
