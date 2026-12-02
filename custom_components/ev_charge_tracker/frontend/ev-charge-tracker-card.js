@@ -290,6 +290,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .vehicle-visual{margin-top:8px;min-width:0}
         .vehicle-stage{position:relative;display:grid;grid-template-columns:minmax(0,1.65fr) minmax(104px,.55fr);align-items:center;gap:8px;min-width:0;width:100%;min-height:clamp(128px,22vw,178px);overflow:hidden;isolation:isolate}
         .charging-cable-layer{position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:visible;pointer-events:none}
+        .state-disconnected .charging-cable-layer{opacity:0}
         .cable-shadow{fill:none;stroke:rgba(0,0,0,.42);stroke-width:17;stroke-linecap:round;stroke-linejoin:round}
         .cable-base{fill:none;stroke:#252b32;stroke-width:10;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
         .cable-flow{fill:none;stroke:transparent;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:2 17}
