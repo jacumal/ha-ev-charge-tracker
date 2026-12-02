@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.18";
+const CARD_VERSION = "0.1.0-beta.19";
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
 const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
 class EVChargeTrackerCard extends HTMLElement {
@@ -190,19 +190,25 @@ class EVChargeTrackerCard extends HTMLElement {
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
-    const visualState = ["unavailable", "not_configured"].includes(status) ? "unavailable" :
-      (statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
-      (status === "pending_finalization" ? "completed" :
+    const visualState = status === "not_configured" ? "not_configured" :
+      status === "unavailable" ? "unavailable" :
+      (statusWarning || inconsistentConnection ? "error" :
+      charging ? "charging" :
+      status === "finishing" ? "finishing" :
+      status === "pending_finalization" ? "pending_finalization" :
       (hasPluggedReading && cableConnected ? "connected" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable")))));
+      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable"))));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
-      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
-      connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
+      connected: "Cable conectado · En espera",
       charging: "Cargando · Flujo de energía activo",
-      completed: status === "pending_finalization" ? "Carga detenida · Confirmando fin" : "Carga finalizada",
+      finishing: "Finalizando · Cerrando sesión",
+      pending_finalization: "Pendiente de confirmar · Validando fin",
+      completed: "Carga finalizada · Cable conectado",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
+      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
+      not_configured: "Sin configurar · Faltan sensores",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
@@ -212,7 +218,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleMarkup = '<div class="vehicle-visual">' +
       '<div class="vehicle-stage state-' + visualState + '">' +
       '<div class="vehicle-art"><img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy"></div>' +
-      '<div class="charger-art"><img class="vehicle-state-gif" src="/ev_charge_tracker/state-gifs/' + visualState + '.gif" alt="" aria-hidden="true"><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div>' +
+      '<div class="charger-art"><img class="vehicle-state-gif" src="/ev_charge_tracker/state-gifs/' + ({finishing:"charging",pending_finalization:"completed",not_configured:"unavailable"}[visualState] || visualState) + '.gif" alt="" aria-hidden="true"><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div>' +
       '</div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -562,7 +568,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label for='vehicleSelect'>Imagen del vehículo</label>",
       "<select id='vehicleSelect'><option value='__generic__'>Vehículo genérico</option></select>",
       "<div id='vehiclePreview' class='preview'><img id='previewImage' src='/ev_charge_tracker/vehicle-images/vehicle-generic.png' alt='Vehículo'><div><strong id='previewName'>Vehículo genérico</strong><small>Imagen incluida en ChargeTrack</small></div></div>",
-      "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador</strong><div class='state-legend-grid'><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/disconnected.gif' alt=''><span>Desconectado</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/connected.gif' alt=''><span>Conectado</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/charging.gif' alt=''><span>Cargando</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/completed.gif' alt=''><span>Completada</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/error.gif' alt=''><span>Error</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/unavailable.gif' alt=''><span>No disponible</span></div></div></div>",
+      "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (9)</strong><div class='state-legend-grid'><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/disconnected.gif' alt=''><span>Desconectado</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/connected.gif' alt=''><span>En espera · Conectado</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/charging.gif' alt=''><span>Cargando</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/charging.gif' alt=''><span>Finalizando</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/completed.gif' alt=''><span>Pendiente de confirmar</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/completed.gif' alt=''><span>Completada</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/error.gif' alt=''><span>Revisar datos</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/unavailable.gif' alt=''><span>No disponible</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/state-gifs/unavailable.gif' alt=''><span>Sin configurar</span></div></div></div>",
       "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
       "</div>",
       "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
