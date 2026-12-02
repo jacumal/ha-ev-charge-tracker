@@ -196,8 +196,8 @@ class EVChargeTrackerCard extends HTMLElement {
       charging ? "charging" :
       status === "finishing" ? "finishing" :
       status === "pending_finalization" ? "pending_finalization" :
-      (hasPluggedReading && cableConnected ? "connected" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
+      (hasPluggedReading && cableConnected ? "connected" :
       (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable"))));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
@@ -295,8 +295,9 @@ class EVChargeTrackerCard extends HTMLElement {
         .charger-art{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:116px;padding:10px;border:1px solid var(--divider-color);border-radius:18px;background:var(--secondary-background-color)}
         .vehicle-state-gif{display:block;width:min(100%,108px);height:84px;object-fit:contain}
         .charger-caption{color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center}
-        .state-charging .charger-caption{color:var(--success-color,#30a854)}
-        .state-error .charger-caption{color:var(--warning-color,#d69b32)}
+        .state-charging .charger-caption,.state-finishing .charger-caption{color:var(--success-color,#30a854)}
+        .state-pending_finalization .charger-caption,.state-error .charger-caption{color:var(--warning-color,#d69b32)}
+        .state-completed .charger-caption{color:var(--primary-color,#0a84ff)}
         @media(max-width:520px){.vehicle-stage{grid-template-columns:minmax(0,1.45fr) minmax(94px,.85fr);gap:7px;min-height:112px}.charger-art{min-height:96px;padding:6px}.vehicle-state-gif{height:68px}.charger-caption{font-size:9px}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
