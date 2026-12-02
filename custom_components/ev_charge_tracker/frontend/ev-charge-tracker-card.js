@@ -217,7 +217,7 @@ class EVChargeTrackerCard extends HTMLElement {
       this._escape(vehicleLabel) + '"><span>Imagen no disponible</span></div>';
     const vehicleMarkup = '<div class="vehicle-visual">' +
       '<div class="vehicle-stage state-' + visualState + '">' +
-      '<svg class="charging-cable-layer" viewBox="0 0 1000 260" preserveAspectRatio="none" aria-hidden="true"><path class="cable-shadow" d="M470 150 C560 150 570 238 700 238 C835 238 835 145 890 120"/><path class="cable-base" d="M470 150 C560 150 570 238 700 238 C835 238 835 145 890 120"/><path class="cable-flow" d="M470 150 C560 150 570 238 700 238 C835 238 835 145 890 120"/></svg>' +
+      '<svg class="charging-cable-layer" viewBox="0 0 1000 260" preserveAspectRatio="none" aria-hidden="true"><path class="cable-shadow" d="M420 148 C500 148 525 188 650 188 C780 188 810 130 890 120"/><path class="cable-base" d="M420 148 C500 148 525 188 650 188 C780 188 810 130 890 120"/><path class="cable-flow" d="M420 148 C500 148 525 188 650 188 C780 188 810 130 890 120"/></svg>' +
       '<div class="vehicle-art"><img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy"></div>' +
       '<div class="charger-art"><div class="wallbox"><span class="wallbox-screen"></span><span class="wallbox-led"></span></div><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div>' +
       '</div></div>';
