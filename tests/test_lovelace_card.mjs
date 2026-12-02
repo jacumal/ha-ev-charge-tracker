@@ -57,7 +57,7 @@ test("renders a reusable cable behind the vehicle and a separate wallbox", () =>
 test("does not present an unconfigured status sensor as idle", () => {
   const html = createCard({ entities: {} });
   assert.match(html, /Estado sin configurar/);
-  assert.match(html, /state-gifs\/unavailable\.gif/);
+  assert.match(html, /state-not_configured/);
   assert.doesNotMatch(html, />En espera</);
 });
 
@@ -70,7 +70,7 @@ test("distinguishes unavailable status from a real idle state", () => {
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(unavailable, /state-gifs\/unavailable\.gif/);
+  assert.match(unavailable, /state-unavailable/);
   assert.match(idle, /En espera/);
 });
 
@@ -132,7 +132,7 @@ test("does not interpret an unavailable cable sensor as physically disconnected"
       "binary_sensor.plugged": { state: "unavailable", attributes: {} },
     },
   );
-  assert.match(html, /state-gifs\/unavailable\.gif/);
+  assert.match(html, /state-unavailable/);
   assert.match(html, /Conexión no disponible/);
 });
 
