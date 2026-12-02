@@ -48,13 +48,13 @@ class SessionFinalizationTests(unittest.TestCase):
         self.assertEqual(len(coordinator.data["history"]), 1)
         self.assertEqual(coordinator.data["latest"]["energy_kwh"], 12.5)
         self.assertEqual(coordinator.data["latest"]["cost"], 2.5)
-        self.assertEqual(coordinator.data["latest"]["soc_end"], 80.0)
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 77.0)
         self.assertEqual(
             coordinator.data["latest"]["session_id"],
             "2026-11-19T10:00:00+00:00",
         )
 
-    def test_odometer_workflow_uses_maximum_soc_not_last_stale_sample(self):
+    def test_odometer_workflow_uses_recent_maximum_when_latest_soc_is_stale(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
             "ended_at": "2026-11-19T11:00:00+00:00",
@@ -64,6 +64,7 @@ class SessionFinalizationTests(unittest.TestCase):
             "cost_complete": True,
             "tariff_breakdown": {},
             "soc_max": 91.5,
+            "soc_max_at": "2026-11-19T10:59:00+00:00",
             "soc_last": 84.0,
             "soc_last_at": "2026-11-19T10:20:00+00:00",
         })
@@ -90,6 +91,119 @@ class SessionFinalizationTests(unittest.TestCase):
         coordinator._finalize()
 
         self.assertEqual(coordinator.data["latest"]["soc_end"], 85.0)
+
+    def test_unchanged_soc_last_reported_is_captured_during_the_session(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.const import CONF_SOC_ENTITY
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+
+        now = datetime(2026, 11, 19, 10, 30, tzinfo=timezone.utc)
+        session = {
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_last": None,
+            "soc_last_at": None,
+        }
+        coordinator = self.make_coordinator(session)
+        coordinator.config[CONF_SOC_ENTITY] = "sensor.soc"
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+            state="90",
+            last_updated=now - timedelta(minutes=20),
+            last_reported=now,
+            attributes={"unit_of_measurement": "%"},
+        )))
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
+            coordinator._capture_soc_observation()
+        self.assertEqual(session["soc_last"], 90.0)
+        self.assertEqual(session["soc_last_at"], now.isoformat())
+        self.assertEqual(session["soc_max_at"], now.isoformat())
+
+    def test_unchanged_soc_report_does_not_mutate_session_or_request_persistence(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.const import CONF_SOC_ENTITY
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+
+        now = datetime(2026, 11, 19, 10, 30, tzinfo=timezone.utc)
+        old = now - timedelta(minutes=2)
+        session = {
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_max_at": old.isoformat(),
+            "soc_last": 90.0,
+            "soc_last_at": old.isoformat(),
+        }
+        coordinator = self.make_coordinator(session)
+        coordinator.config[CONF_SOC_ENTITY] = "sensor.soc"
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+            state="90",
+            last_updated=old,
+            last_reported=now,
+            attributes={"unit_of_measurement": "%"},
+        )))
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
+            persisted_change = coordinator._capture_soc_observation()
+
+        self.assertFalse(persisted_change)
+        self.assertEqual(session["soc_last_at"], old.isoformat())
+        self.assertEqual(session["soc_max_at"], old.isoformat())
+
+    def test_finalize_uses_fresh_unchanged_soc_report_as_end_soc(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.const import CONF_SOC_ENTITY
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+
+        started = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
+        observed = datetime(2026, 11, 19, 10, 59, tzinfo=timezone.utc)
+        ended = datetime(2026, 11, 19, 11, 0, tzinfo=timezone.utc)
+        session = {
+            "started_at": started.isoformat(),
+            "ended_at": ended.isoformat(),
+            "energy_kwh": 12.5,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_max_at": (started + timedelta(minutes=1)).isoformat(),
+            "soc_last": 90.0,
+            "soc_last_at": (started + timedelta(minutes=1)).isoformat(),
+        }
+        coordinator = self.make_coordinator(session)
+        coordinator.config[CONF_SOC_ENTITY] = "sensor.soc"
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+            state="90",
+            last_updated=started + timedelta(minutes=1),
+            last_reported=observed,
+            attributes={"unit_of_measurement": "%"},
+        )))
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=ended):
+            coordinator._finalize()
+
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 90.0)
+        self.assertEqual(coordinator.data["latest"]["soc_last_at"], observed.isoformat())
+
+    def test_start_soc_is_not_reused_as_end_soc_without_a_post_start_report(self):
+        coordinator = self.make_coordinator({
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "energy_kwh": 32.5,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_last": None,
+            "soc_last_at": None,
+        })
+
+        coordinator._finalize()
+
+        self.assertEqual(coordinator.data["latest"]["soc_start"], 90.0)
+        self.assertIsNone(coordinator.data["latest"]["soc_end"])
 
     def test_stale_final_soc_is_not_saved(self):
         coordinator = self.make_coordinator({
@@ -186,7 +300,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         )
         self.module = coordinator_module
         self.Mock = Mock
-        self.now = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+        self.now = coordinator_module.dt_util.utcnow()
         self.stopped_at = self.now - timedelta(minutes=2)
         self.config_keys = (CONF_CHARGING_ENTITY, CONF_FINALIZATION, CONF_ODOMETER_ENTITY)
         self.strategies = (FINALIZE_IMMEDIATE, FINALIZE_MANUAL, FINALIZE_ODOMETER)
@@ -201,14 +315,20 @@ class FinalizationStrategyTests(unittest.TestCase):
                 "ended_at": self.stopped_at.isoformat(),
                 "energy_valid": True,
                 "odometer_start_km": 100.0,
+                "last_energy_sample_at": (self.stopped_at - timedelta(minutes=3)).isoformat(),
             },
             "diagnostic": "",
         }
         self.coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(state="off"))
+            states=SimpleNamespace(get=lambda entity_id: (
+                SimpleNamespace(state="off", last_updated=self.stopped_at)
+                if entity_id == "binary_sensor.charger"
+                else SimpleNamespace(state="off")
+            ))
         )
         self.coordinator._finalize = Mock()
         self.coordinator._read_odometer = Mock(return_value=101.0)
+        self.coordinator._energy_is_fresh = Mock(return_value=True)
 
     def test_immediate_strategy_waits_for_post_stop_grace_period(self):
         from datetime import timedelta
@@ -234,7 +354,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         old_state = SimpleNamespace(last_updated=self.stopped_at - timedelta(seconds=1))
-        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off") if entity_id == "binary_sensor.charger" else old_state)
+        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else old_state)
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
 
@@ -243,7 +363,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
-        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off") if entity_id == "binary_sensor.charger" else fresh_state)
+        self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else fresh_state)
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
 
@@ -254,7 +374,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         self.coordinator.data["session"]["energy_valid"] = False
         fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
         self.coordinator.hass.states.get = lambda entity_id: (
-            SimpleNamespace(state="off")
+            SimpleNamespace(state="off", last_updated=self.now)
             if entity_id == "binary_sensor.charger"
             else fresh_state
         )

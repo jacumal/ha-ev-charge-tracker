@@ -8,22 +8,7 @@ const source = readFileSync(
   "utf8",
 );
 
-function createEditorInstance(config = {}) {
-  const registry = new Map();
-  class HTMLElement {}
-  runInNewContext(source, {
-    HTMLElement,
-    customElements: { define: (name, constructor) => registry.set(name, constructor) },
-    window: {},
-    URL,
-  });
-  const Editor = registry.get("ev-charge-tracker-card-editor");
-  const editor = new Editor();
-  editor.setConfig(config);
-  return editor;
-}
-
-function createCard(config, states = {}) {
+function createCard(config = {}, states = {}) {
   const registry = new Map();
   class HTMLElement {
     attachShadow() {
@@ -43,40 +28,217 @@ function createCard(config, states = {}) {
   return card.shadowRoot.innerHTML;
 }
 
-
-test("editor exposes simplified vehicle selection, personal image and explained charge-port controls", () => {
-  assert.match(source, /id="visual_brand"/);
-  assert.match(source, /id="visual_model"/);
-  assert.match(source, /id="visual_image"/);
-  assert.match(source, /id="visual_port_x"/);
-  assert.match(source, /id="visual_port_y"/);
-  assert.match(source, /setCustomValidity/);
+test("registers the ChargeTrack Lovelace card and its configuration editor", () => {
+  assert.match(source, /customElements\.define\("ev-charge-tracker-card"/);
+  assert.match(source, /customElements\.define\("ev-charge-tracker-card-editor"/);
 });
 
-test("existing cards refresh their selected profile while retaining manual entity overrides", () => {
-  assert.match(source, /_syncSelectedProfile/);
-  assert.match(source, /window\.setInterval/);
-  assert.match(source, /profile_manual_override/);
-  assert.match(source, /vehicle_visual = profile\.vehicle_visual/);
+test("editor offers only bundled vehicle models and a generic fallback", () => {
+  assert.match(source, /id='vehicleSelect'/);
+  assert.match(source, /value='__generic__'/);
+  assert.match(source, /vehicle-catalog\.json/);
+  assert.match(source, /vehicle-images\/vehicle-generic\.png/);
+  assert.doesNotMatch(source, /personalVehicleImage|uploadPersonalVehicleImage|wikimedia|gallery-search/);
+  assert.doesNotMatch(source, /visual_port_[xy]|charge-port-settings|portPreview/);
+});
+
+test("old wallbox, cable SVG and CSS animation graphics are fully retired", () => {
+  assert.doesNotMatch(source, /<svg|animateMotion|energy-particle|cable-overlay|wallbox|connector-plug/);
+  assert.doesNotMatch(source, /@keyframes|animation:energy-flow|visual_port_[xy]/);
 });
 
 test("does not present an unconfigured status sensor as idle", () => {
   const html = createCard({ entities: {} });
   assert.match(html, /Estado sin configurar/);
+  assert.match(html, /state-gifs\/unavailable\.gif/);
   assert.doesNotMatch(html, />En espera</);
 });
 
 test("distinguishes unavailable status from a real idle state", () => {
   const unavailable = createCard(
-    { entities: { status: "sensor.charge_status" } },
-    { "sensor.charge_status": { state: "unavailable", attributes: {} } },
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "unavailable", attributes: {} } },
   );
   const idle = createCard(
-    { entities: { status: "sensor.charge_status" } },
-    { "sensor.charge_status": { state: "idle", attributes: {} } },
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(unavailable, /Estado no disponible/);
+  assert.match(unavailable, /state-gifs\/unavailable\.gif/);
   assert.match(idle, /En espera/);
+});
+
+test("uses a bundled C10 image and a fixed state GIF instead of a drawn vehicle", () => {
+  const html = createCard(
+    { name: "Leapmotor C10", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "idle", attributes: {} } },
+  );
+  assert.match(html, /Leapmotor-C10\.png/);
+  assert.match(html, /state-gifs\/unavailable\.gif/);
+  assert.doesNotMatch(html, /vehicle-body|<svg|cable-line|wallbox/);
+});
+
+test("renders the generic bundled image for vehicles without a selected catalogue model", () => {
+  const html = createCard({ entities: {} });
+  assert.match(html, /vehicle-generic\.png/);
+});
+
+test("maps each physical charging state to its dedicated GIF", () => {
+  const cases = [
+    ["charging", { status: "charging" }, "charging.gif"],
+    ["connected", { status: "idle", plugged: "on" }, "connected.gif"],
+    ["disconnected", { status: "idle", plugged: "off" }, "disconnected.gif"],
+    ["completed", { status: "completed" }, "completed.gif"],
+    ["error", { status: "needs_attention" }, "error.gif"],
+    ["unavailable", { status: "unavailable" }, "unavailable.gif"],
+  ];
+  for (const [name, values, gif] of cases) {
+    const entities = { status: "sensor.status" };
+    const states = { "sensor.status": { state: values.status, attributes: {} } };
+    if (values.plugged) {
+      entities.plugged = "binary_sensor.plugged";
+      states["binary_sensor.plugged"] = { state: values.plugged, attributes: {} };
+    }
+    const html = createCard({ entities }, states);
+    assert.ok(html.includes("/state-gifs/" + gif), name + " state should use " + gif);
+  }
+});
+
+test("shows pending finalization as stopped and awaiting confirmation, not as an error", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+    },
+  );
+  assert.match(html, /state-gifs\/completed\.gif/);
+  assert.match(html, /Carga detenida · Confirmando fin/);
+  assert.doesNotMatch(html, /state-gifs\/error\.gif/);
+});
+
+test("does not interpret an unavailable cable sensor as physically disconnected", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "unavailable", attributes: {} },
+    },
+  );
+  assert.match(html, /state-gifs\/unavailable\.gif/);
+  assert.match(html, /Conexión no disponible/);
+});
+
+test("shows live battery SOC, odometer and range from configured profile entities", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", odometer: "sensor.odo", range: "sensor.range" } },
+    {
+      "sensor.soc": { state: "84", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.odo": { state: "9500", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "km" } },
+      "sensor.range": { state: "420", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "km" } },
+    },
+  );
+  assert.match(html, /Batería actual/);
+  assert.match(html, /Odómetro/);
+  assert.match(html, /AUTONOMÍA/);
+  assert.match(html, /84/);
+  assert.match(html, /9500/);
+  assert.match(html, /420/);
+});
+
+test("labels a calculated fixed-price cost as applied, not measured", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", cost: "sensor.cost" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.cost": { state: "3.25", attributes: { cost_status: "complete", known_cost: 3.25, tariff_estimated: false } },
+    },
+  );
+  assert.match(html, /Precio aplicado/);
+  assert.doesNotMatch(html, />Medido</);
+});
+
+test("renders the actual cost from each tariff breakdown bucket", () => {
+  const html = createCard(
+    { entities: { cost: "sensor.cost" } },
+    {
+      "sensor.cost": {
+        state: "1.23",
+        attributes: {
+          cost_status: "complete",
+          known_cost: 1.23,
+          currency: "EUR",
+          tariff_breakdown: {
+            Valle: { energy_kwh: 10, cost: 1.23, price_per_kwh: 0.123 },
+          },
+        },
+      },
+    },
+  );
+  assert.match(html, /Desglose de tarifa: Valle 1,23 EUR/);
+});
+
+test("shows estimated tariff allocation and missing tariff data distinctly", () => {
+  const estimated = createCard(
+    { entities: { cost: "sensor.cost" } },
+    { "sensor.cost": { state: "2.5", attributes: { tariff_estimated: true } } },
+  );
+  const missing = createCard({ entities: {} });
+  assert.match(estimated, /Estimado/);
+  assert.match(missing, /Sin datos/);
+});
+
+test("renders energy and cost history charts from stored sessions", () => {
+  const html = createCard(
+    { entities: { history: "sensor.history" } },
+    { "sensor.history": { state: "2", attributes: { sessions: [
+      { started_at: "2026-11-20T10:00:00Z", energy_kwh: 12, cost: 2.4, cost_status: "complete" },
+      { started_at: "2026-11-21T10:00:00Z", energy_kwh: 18, known_cost: 1.8, cost: null, cost_status: "partial" },
+    ] } } },
+  );
+  assert.match(html, /Energía por carga/);
+  assert.match(html, /Coste por carga/);
+  assert.match(html, /parcial/);
+});
+
+test("does not plot null energy or unknown cost as zero", () => {
+  const html = createCard(
+    { entities: { history: "sensor.history" } },
+    { "sensor.history": { state: "1", attributes: { sessions: [
+      { started_at: "2026-11-21T10:00:00Z", energy_kwh: null, cost: null, known_cost: null },
+    ] } } },
+  );
+  assert.match(html, /Aún no hay datos de energía suficientes/);
+  assert.match(html, /Sin costes calculables todavía/);
+});
+
+test("clamps the history display to at most 50 records", () => {
+  const sessions = Array.from({ length: 60 }, (_, index) => ({
+    started_at: `2026-01-${String((index % 28) + 1).padStart(2, "0")}T10:00:00Z`,
+    energy_kwh: 10,
+    cost: 2,
+    cost_status: "complete",
+  }));
+  const html = createCard(
+    { max_history: 1000, display_mode: "complete", entities: { history: "sensor.history" } },
+    { "sensor.history": { state: "60", attributes: { sessions } } },
+  );
+  assert.match(html, /50 registros/);
+});
+
+test("preserves profile synchronization without the old visual editor or image upload", () => {
+  assert.match(source, /_syncSelectedProfile/);
+  assert.match(source, /profile_manual_override: false/);
+  assert.match(source, /vehicle_visual: \{ \.\.\.\(profile\.vehicle_visual/);
+  assert.doesNotMatch(source, /api\/ev_charge_tracker\/vehicle-image|vehicle-image-credit|visual_image_license/);
+});
+
+
+// Retained Beta 13 regression coverage for telemetry, cost, history and display modes.
+test("existing cards refresh their selected profile while retaining manual entity overrides", () => {
+  assert.match(source, /_syncSelectedProfile/);
+  assert.match(source, /window\.setInterval/);
+  assert.match(source, /profile_manual_override: false/);
+  assert.match(source, /vehicle_visual: \{ \.\.\.\(profile\.vehicle_visual/);
 });
 
 test("labels a calculated fixed-price cost as applied, not measured", () => {
@@ -181,87 +343,6 @@ test("shows live battery SOC and odometer from the selected profile entities", (
   assert.doesNotMatch(html, /Datos complementarios del vehículo/);
 });
 
-test("renders the official transparent C10 image and cable state without a custom image", () => {
-  const html = createCard(
-    { name: "Leapmotor C10", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10", visual_color: "#AABBCC", visual_body_style: "suv" }, entities: { status: "sensor.status" } },
-    { "sensor.status": { state: "idle", attributes: {} } },
-  );
-  assert.match(html, /vehicle-visual/);
-  assert.match(html, /Leapmotor C10/);
-  assert.ok(html.includes("/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"));
-  assert.match(html, /state-unknown/);
-  assert.match(html, /Conexión sin monitorizar/);
-});
-
-test("animates energy flow only while charging and supports local transparent images", () => {
-  const html = createCard(
-    { vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10", visual_image: "/local/ev-charge-tracker/c10.webp" }, entities: { status: "sensor.status" } },
-    { "sensor.status": { state: "charging", attributes: {} } },
-  );
-  assert.ok(html.includes("c10.webp"));
-  assert.match(html, /state-charging/);
-  assert.match(html, /energy-flow/);
-});
-
-test("distinguishes connected idle and error vehicle states", () => {
-  const connected = createCard(
-    { vehicle_visual: {}, entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
-    { "sensor.status": { state: "idle", attributes: {} }, "binary_sensor.plugged": { state: "on", attributes: {} } },
-  );
-  const error = createCard(
-    { entities: { status: "sensor.status" } },
-    { "sensor.status": { state: "needs_attention", attributes: {} } },
-  );
-  assert.match(connected, /state-connected/);
-  assert.match(connected, /Cable conectado/);
-  assert.match(error, /state-error/);
-  assert.match(error, /requiere atención/);
-});
-
-
-test("keeps the vehicle in completed state after the live charging sensor returns to idle", () => {
-  const html = createCard(
-    { entities: { status: "sensor.status", history: "sensor.history" } },
-    {
-      "sensor.status": { state: "idle", attributes: {} },
-      "sensor.history": { state: "1", attributes: {
-        current_session: null,
-        latest_session: { status: "completed", completed_at: "2026-11-23T07:00:00Z" },
-        sessions: [],
-      } },
-    },
-  );
-  assert.match(html, /state-completed/);
-  assert.match(html, /Carga finalizada/);
-});
-
-
-test("does not interpret an unavailable cable sensor as physically disconnected", () => {
-  const html = createCard(
-    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
-    {
-      "sensor.status": { state: "idle", attributes: {} },
-      "binary_sensor.plugged": { state: "unavailable", attributes: {} },
-    },
-  );
-  assert.match(html, /state-unknown/);
-  assert.match(html, /Conexión no disponible/);
-  assert.doesNotMatch(html, /Cable desconectado/);
-});
-
-
-test("positions cable and connector using the vehicle-specific port anchor", () => {
-  const html = createCard(
-    { vehicle_visual: { visual_port_x: 55, visual_port_y: 30 }, entities: { status: "sensor.status" } },
-    { "sensor.status": { state: "charging", attributes: {} } },
-  );
-  assert.match(html, /cx="143" cy="33"/);
-  assert.match(html, /M292 35 V65 C292 88 274 96 250 96 H161 C148 96 148 46 143 33/);
-  assert.match(html, /translate\(135 15\) rotate\(90\)/);
-  assert.match(html, /143 33/);
-});
-
-
 test("flags contradictory charging and unplugged signals as an attention state", () => {
   const html = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
@@ -276,8 +357,6 @@ test("flags contradictory charging and unplugged signals as an attention state",
   assert.doesNotMatch(html, /class="vehicle-stage state-charging"/);
 });
 
-
-
 test("supports compact, balanced and complete information density in Lovelace config", () => {
   const compact = createCard({ display_mode: "compact", entities: { status: "sensor.status" } }, { "sensor.status": { state: "idle", attributes: {} } });
   const complete = createCard({ display_mode: "complete", entities: { status: "sensor.status" } }, { "sensor.status": { state: "idle", attributes: {} } });
@@ -286,7 +365,6 @@ test("supports compact, balanced and complete information density in Lovelace co
   assert.match(complete, /Energía por carga/);
   assert.match(complete, /Histórico de cargas/);
 });
-
 
 test("supports automatic, light and dark card appearance independently of information density", () => {
   const automatic = createCard({ theme_mode: "auto", display_mode: "compact", entities: {} });
@@ -321,7 +399,6 @@ test("promotes live SOC and odometer into the dashboard hero", () => {
   assert.match(html, /12\.345/);
 });
 
-
 test("hides stale SOC and odometer readings instead of presenting obsolete values", () => {
   const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
   const html = createCard(
@@ -348,8 +425,6 @@ test("shows only an explicitly configured range sensor and does not estimate ran
   assert.match(configured, /410/);
   assert.doesNotMatch(absent, /AUTONOMÍA/);
 });
-
-
 
 test("rejects implausibly future-dated vehicle telemetry", () => {
   const futureAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -388,7 +463,6 @@ test("does not fabricate invalid live telemetry values", () => {
   assert.doesNotMatch(html, /-1 km/);
 });
 
-
 test("redesigned latest charge summary highlights delivered energy and SOC progression", () => {
   const html = createCard(
     { entities: { status: "sensor.status", energy: "sensor.energy", history: "sensor.history", cost: "sensor.cost", duration: "sensor.duration", soc_start: "sensor.start", soc_end: "sensor.end", soc_increase: "sensor.increase" } },
@@ -424,121 +498,6 @@ test("redesigned history distinguishes partial cost and never plots invalid valu
   assert.match(html, /row-main/);
 });
 
-test("editor forwards config changes to Lovelace and never claims persistence before native save", () => {
-  const registry = new Map();
-  class HTMLElement {
-    dispatchEvent(event) { this.lastEvent = event; return true; }
-  }
-  class CustomEvent {
-    constructor(type, options) { this.type = type; Object.assign(this, options); }
-  }
-  runInNewContext(source, {
-    HTMLElement,
-    CustomEvent,
-    customElements: { define: (name, constructor) => registry.set(name, constructor) },
-    window: {},
-  });
-  const Editor = registry.get("ev-charge-tracker-card-editor");
-  const editor = new Editor();
-  editor._config = { name: "Mi C10", entities: { status: "sensor.status" } };
-  editor._fireConfigChanged();
-  assert.equal(editor.lastEvent.type, "config-changed");
-  assert.equal(editor.lastEvent.bubbles, true);
-  assert.equal(editor.lastEvent.composed, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(editor.lastEvent.detail.config)), editor._config);
-  assert.match(source, /Cambios enviados a Lovelace, pero aún pendientes de guardar/);
-  assert.match(source, /no ofrece a esta tarjeta una confirmación fiable/);
-});
-
-function createCardInstance() {
-  const registry = new Map();
-  class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
-  }
-  runInNewContext(source, {
-    HTMLElement,
-    URL,
-    customElements: { define: (name, constructor) => registry.set(name, constructor) },
-    window: {},
-  });
-  const Card = registry.get("ev-charge-tracker-card");
-  return new Card();
-}
-
-test("gallery choices are stored per vehicle and shared by that vehicle's charger profiles", () => {
-  const editor = createEditorInstance({
-    vehicle_visuals: {
-      "leapmotor-c10": { visual_image: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/C10.jpg/900px-C10.jpg" },
-      "tesla-model-y": { visual_image: "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/ModelY.jpg/900px-ModelY.jpg" },
-    },
-  });
-  const c10Home = { entry_id: "c10-home", vehicle_name: "C10 casa", charger_name: "Wallbox", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: {} };
-  const c10Work = { entry_id: "c10-work", vehicle_name: "C10 trabajo", charger_name: "AC", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: {} };
-  const tesla = { entry_id: "tesla-home", vehicle_name: "Tesla Model Y", charger_name: "Wallbox", vehicle_visual: { visual_brand: "Tesla", visual_model: "Model Y" }, entities: {} };
-
-  editor._applyProfile(c10Home, false);
-  assert.equal(editor._config.vehicle_visual.visual_image, editor._config.vehicle_visuals["leapmotor-c10"].visual_image);
-  editor._applyProfile(c10Work, false);
-  assert.equal(editor._config.vehicle_visual.visual_image, editor._config.vehicle_visuals["leapmotor-c10"].visual_image);
-  editor._applyProfile(tesla, false);
-  assert.equal(editor._config.vehicle_visual.visual_image, editor._config.vehicle_visuals["tesla-model-y"].visual_image);
-  assert.notEqual(editor._profileVisualKey(c10Home), editor._profileVisualKey(tesla));
-});
-
-test("editor selector tracks the catalog model while keeping image choice per vehicle", () => {
-  assert.match(source, /const matchingCatalog = this\._vehicleCatalog\.find/);
-  assert.match(source, /next\.vehicle_visuals = \{ \.\.\.\(next\.vehicle_visuals \|\| \{\}\), \[visualKey\]: \{ \.\.\.next\.vehicle_visual \} \}/);
-});
-
-test("beta 11 keeps personal image upload outside the vehicle selector", () => {
-  assert.doesNotMatch(source, /Galería gratuita de vehículos/);
-  assert.match(source, /this\._vehicleCatalog/);
-  assert.doesNotMatch(source, /value="__personal__"/);
-  assert.match(source, /id="choosePersonalVehicleImage"/);
-  assert.match(source, /id="personalVehicleImage"/);
-  assert.match(source, /https:\/\/commons\.wikimedia\.org\/w\/api\.php/);
-  assert.match(source, /LicenseShortName/);
-});
-
-
-test("personal image upload gives visible local feedback and actionable HTTP errors", () => {
-  assert.match(source, /id="vehicleImageFeedback"/);
-  assert.match(source, /getElementById\("vehicleImageFeedback"\)/);
-  assert.match(source, /Home Assistant no encuentra el servicio de subida de ChargeTrack \(404\)/);
-  assert.match(source, /La sesión de Home Assistant ha caducado o no tiene permisos/);
-  assert.match(source, /credentials: "same-origin"/);
-});
-
-test("only local images or HTTPS Wikimedia Commons uploads are accepted", () => {
-  const card = createCardInstance();
-  assert.equal(card._validVehicleImage("/local/ev-charge-tracker/c10.webp"), true);
-  assert.equal(card._validVehicleImage("/local/ev-charge-tracker/custom/" + "b".repeat(64) + ".png"), true);
-  assert.equal(card._validVehicleImage("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/C10.jpg/900px-C10.jpg"), true);
-  assert.equal(card._validVehicleImage("http://upload.wikimedia.org/wikipedia/commons/a/a1/C10.jpg"), false);
-  assert.equal(card._validVehicleImage("https://example.com/c10.jpg"), false);
-  assert.equal(card._validVehicleImage("https://upload.wikimedia.org.evil.example/c10.jpg"), false);
-  assert.equal(card._validVehicleImage("/local/ev-charge-tracker/../secret.png"), false);
-});
-
-test("bundled vehicle gallery images are accepted by card and editor validators", () => {
-  const card = createCardInstance();
-  const editor = createEditorInstance();
-  const image = "/ev_charge_tracker/vehicle-images/BYD-Seal.png";
-  assert.equal(card._validVehicleImage(image), true);
-  assert.equal(editor._validVehicleImage(image), true);
-  assert.equal(card._validVehicleImage("/ev_charge_tracker/vehicle-images/../secret.png"), false);
-});
-
-test("selected Commons images retain creator, license and source-page attribution", () => {
-  assert.match(source, /visual_image_credit/);
-  assert.match(source, /visual_image_license/);
-  assert.match(source, /visual_image_license_url/);
-  assert.match(source, /visual_image_page/);
-  assert.match(source, /visual_image_source/);
-  assert.match(source, /vehicle-image-credit/);
-  assert.match(source, /noopener noreferrer/);
-});
-
 test("autonomy gets its own telemetry column only when explicitly mapped", () => {
   const configured = createCard(
     { entities: { range: "sensor.range" } },
@@ -551,90 +510,6 @@ test("autonomy gets its own telemetry column only when explicitly mapped", () =>
   assert.doesNotMatch(absent, /AUTONOMÍA/);
 });
 
-test("card links both image source and reusable license when attribution is available", () => {
-  assert.match(source, /visual_image_license_url/);
-  assert.match(source, /creativecommons/);
-  assert.match(source, /noopener noreferrer/);
-});
-
-test("editor clears stale license attribution when a selected image is replaced manually", () => {
-  assert.match(source, /delete next\.vehicle_visual\.visual_image_license_url/);
-  assert.match(source, /const previousImage/);
-});
-
-test("Leapmotor C10 default cable anchor is on the rear-left quarter", () => {
-  const html = createCard({
-    vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" },
-    entities: {},
-  });
-  assert.match(html, /cx="216" cy="63"/);
-});
-
-
-test("editor image validation is available independently from the card class", () => {
-  const editor = createEditorInstance();
-  assert.equal(editor._validVehicleImage("/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"), true);
-  assert.equal(editor._validVehicleImage("/local/ev-charge-tracker/c10.webp"), true);
-  assert.equal(editor._validVehicleImage("/local/ev-charge-tracker/custom/" + "a".repeat(64) + ".png"), true);
-  assert.equal(editor._validVehicleImage("https://upload.wikimedia.org/wikipedia/commons/a/a1/C10.jpg"), true);
-  assert.equal(editor._validVehicleImage("https://example.com/c10.jpg"), false);
-  assert.equal(editor._validVehicleImage("https://www.leapmotor.net/_next/image?q=90"), false);
-});
-
-test("card uses the bundled C10 image when the selected vehicle identity names C10", () => {
-  const html = createCard(
-    { name: "Leapmotor C10", entities: {} },
-    {},
-  );
-  assert.ok(html.includes("/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"));
-});
-
-test("card does not render the generic cartoon car when no vehicle image is configured", () => {
-  const html = createCard({ name: "Mi vehículo", entities: {} }, {});
-  assert.match(html, /vehicle-generic\.png/);
-  assert.doesNotMatch(html, /vehicle-body/);
-});
-
-
-test("editor preview derives the C10 default image from the selected profile identity", () => {
-  assert.match(source, /const activeProfile = this\._profiles\.find\(item => item\.entry_id === this\._config\.profile_entry_id\)/);
-  assert.match(source, /const identityText = \[visual\.visual_brand, visual\.visual_model, activeProfile\?\.vehicle_name, this\._config\.name\]/);
-  assert.match(source, /const image = this\._validVehicleImage\(visual\.visual_image\) \? visual\.visual_image : \(isLeapmotorC10 \? DEFAULT_C10_IMAGE_URL/);
-  assert.match(source, /preview\.innerHTML = '<div class="preview-stage">' \+ imageOrFallback/);
-});
-
-
-test("uses the same verified official transparent C10 image in card and editor", () => {
-  assert.match(source, /DEFAULT_C10_IMAGE_URL/);
-  assert.ok(source.includes("/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"));
-  assert.doesNotMatch(source, /officialC10Image/);
-  const html = createCard(
-    { name: "Leap C10", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: {} },
-  );
-  assert.ok(html.includes("/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"));
-  assert.match(html, /vehicle-image custom/);
-});
-
-test("uses the approved vehicle-first layout and neutral image fallback", () => {
-  assert.match(source, /grid-template-areas:"stage state"/);
-  assert.match(source, /vehicle-subtitle/);
-  assert.match(source, /history-summary/);
-  assert.match(source, /DEFAULT_GENERIC_IMAGE_URL/);
-});
-
-
-test("migrates beta 7 legacy C10 image setting to the official default", () => {
-  const html = createCard(
-    { name: "Leapmotor C10", vehicle_visual: {
-      visual_brand: "Leapmotor", visual_model: "C10",
-      visual_image: "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png",
-    }, entities: {} },
-  );
-  assert.ok(html.includes("/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"));
-  assert.ok(html.includes("/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"));
-});
-
-
 test("deduplicates vehicle generation and model year in the hero subtitle", () => {
   const html = createCard(
     { name: "Leap C10", vehicle_visual: {
@@ -644,73 +519,4 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
   );
   assert.ok(html.includes("Design · 2026"));
   assert.doesNotMatch(html, /2026 · 2026/);
-});
-
-
-test("beta 9 selector is limited to bundled images plus generic and personal options", () => {
-  assert.ok(source.includes('id="visual_catalog"'));
-  assert.ok(source.includes("payload.vehicles.filter"));
-  assert.ok(source.includes('item.image.startsWith("/ev_charge_tracker/vehicle-images/")'));
-  assert.ok(source.includes('value="__generic__">Vehículo genérico'));
-  assert.ok(source.includes('id="choosePersonalVehicleImage"'));
-  assert.ok(!source.includes('value="__personal__"'));
-  assert.ok(source.includes('id="personalVehicleImage"'));
-  assert.ok(source.includes('id="restoreVehicleImage"'));
-  assert.ok(source.includes("_restoreCatalogVehicleImage"));
-  assert.ok(source.includes("Configuración del punto de carga"));
-  assert.ok(source.includes("ChargeTrack conectará visualmente el cable en ese punto"));
-  assert.ok(source.includes("portPreview"));
-  assert.ok(source.includes("1200"));
-  assert.ok(source.includes("675"));
-  assert.ok(source.includes("api/ev_charge_tracker/vehicle-image"));
-  assert.ok(source.includes('Authorization: "Bearer " + token'));
-  assert.ok(!source.includes("DEFAULT_VEHICLE_CATALOG"));
-  assert.ok(!source.includes("full-401"));
-});
-
-
-test("keeps the vehicle image node between Home Assistant telemetry refreshes", () => {
-  assert.match(source, /previousVehicleImage/);
-  assert.match(source, /previousVehicleImageSrc/);
-  assert.match(source, /customVehicleImage\.replaceWith\(previousVehicleImage\)/);
-});
-
-test("renders no loose cable or wallbox while the vehicle is disconnected", () => {
-  const html = createCard(
-    { vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: {
-      status: "sensor.status", plugged: "binary_sensor.plugged",
-    } },
-    {
-      "sensor.status": { state: "idle", attributes: {} },
-      "binary_sensor.plugged": { state: "off", attributes: {} },
-    },
-  );
-  assert.match(html, /state-disconnected/);
-  assert.match(html, /Cable desconectado/);
-  assert.match(html, /charge-port/);
-  assert.doesNotMatch(html, /class="wallbox"/);
-  assert.doesNotMatch(html, /class="cable-line"/);
-});
-
-test("renders a complete wallbox cable only while connected and animates it while charging", () => {
-  const connected = createCard(
-    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
-    {
-      "sensor.status": { state: "idle", attributes: {} },
-      "binary_sensor.plugged": { state: "on", attributes: {} },
-    },
-  );
-  const charging = createCard(
-    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
-    {
-      "sensor.status": { state: "charging", attributes: {} },
-      "binary_sensor.plugged": { state: "on", attributes: {} },
-    },
-  );
-  assert.match(connected, /class="wallbox"/);
-  assert.match(connected, /class="cable-line"/);
-  assert.match(connected, /class="connector connector-plug"/);
-  assert.match(charging, /state-charging/);
-  assert.match(charging, /class="energy-line"/);
-  assert.match(source, /animation:energy-flow 1s linear infinite/);
 });

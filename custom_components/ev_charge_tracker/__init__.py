@@ -7,6 +7,7 @@ from pathlib import Path
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, PLATFORMS
 from .coordinator import EVChargeCoordinator
@@ -14,10 +15,12 @@ from .profile_registry import build_profile_registry
 from .websocket import async_register as async_register_websocket
 
 EVChargeConfigEntry = ConfigEntry[EVChargeCoordinator]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 REGISTRY_DATA_KEY = "_profile_registry"
 CARD_URL = "/ev_charge_tracker/ev-charge-tracker-card.js"
 VEHICLE_IMAGES_URL = "/ev_charge_tracker/vehicle-images"
 VEHICLE_CATALOG_URL = "/ev_charge_tracker/vehicle-catalog.json"
+STATE_GIFS_URL = "/ev_charge_tracker/state-gifs"
 
 
 def _refresh_profile_registry(hass: HomeAssistant) -> None:
@@ -33,13 +36,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     _refresh_profile_registry(hass)
     async_register_websocket(hass)
     card_path = Path(__file__).parent / "frontend" / "ev-charge-tracker-card.js"
-    vehicle_images_path = Path(__file__).parent / "brand" / "vehicle-images"
+    vehicle_images_path = Path(__file__).parent / "frontend" / "vehicle-images"
     vehicle_catalog_path = Path(__file__).parent / "vehicle_catalog.json"
+    state_gifs_path = Path(__file__).parent / "frontend" / "state-gifs"
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(CARD_URL, str(card_path), cache_headers=False),
             StaticPathConfig(VEHICLE_IMAGES_URL, str(vehicle_images_path), cache_headers=False),
             StaticPathConfig(VEHICLE_CATALOG_URL, str(vehicle_catalog_path), cache_headers=False),
+            StaticPathConfig(STATE_GIFS_URL, str(state_gifs_path), cache_headers=False),
         ]
     )
     return True
@@ -49,12 +54,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EVChargeConfigEntry) -> 
     """Set up a configured vehicle/charger profile."""
     coordinator = EVChargeCoordinator(hass, entry)
     hass.data.setdefault(DOMAIN, {})
-    # Register the authenticated upload route when the config entry is active.
-    # This also makes setup order explicit for installations with multiple profiles.
-    if not hass.data[DOMAIN].get("_vehicle_image_view_registered"):
-        from .vehicle_images import async_register as async_register_vehicle_image
-        async_register_vehicle_image(hass)
-        hass.data[DOMAIN]["_vehicle_image_view_registered"] = True
     platform_setup_started = False
     try:
         await coordinator.async_setup()

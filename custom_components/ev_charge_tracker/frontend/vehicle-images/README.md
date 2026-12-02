@@ -15,9 +15,7 @@ Esta carpeta contiene exclusivamente los renders que pueden seleccionarse en la 
 ## Selector de la tarjeta
 El selector se genera únicamente a partir de las entradas de vehicle_catalog.json que apuntan a un archivo local válido. No se mantiene una lista general de marcas/modelos. Los modelos sin imagen no aparecen.
 
-Al final del selector se muestran dos opciones fijas:
-1. Vehículo genérico.
-2. Añadir una foto personal.
+Al final del selector se muestra la opción fija **Vehículo genérico**.
 
 ## Incorporar un nuevo render
 1. Añadir el PNG a esta carpeta.
@@ -27,4 +25,4 @@ Al final del selector se muestran dos opciones fijas:
 5. Ejecutar todas las pruebas y revisar la imagen en Home Assistant antes de publicar.
 
 ## Licencias y procedencia
-No declarar validada la redistribución de un render sin autor, fuente y licencia o autorización verificables. Los derechos sobre el archivo 3D y los derechos sobre marcas/diseños del vehículo pueden ser distintos.
+Los renders incluidos en el catálogo actual son recreaciones generadas mediante Google Gemini a partir de instrucciones del proyecto. No se presentan como imágenes oficiales ni se afirma que estén autorizadas por los fabricantes. La generación mediante IA no elimina posibles derechos sobre marcas, diseños industriales o elementos distintivos representados. No declarar una licencia de terceros ni asumir que la redistribución está libre de reclamaciones. Los derechos sobre el contenido generado y los derechos sobre el vehículo representado son cuestiones distintas.

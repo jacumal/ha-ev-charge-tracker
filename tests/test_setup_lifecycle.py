@@ -2,11 +2,14 @@
 
 import asyncio
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from custom_components.ev_charge_tracker import DOMAIN
 import custom_components.ev_charge_tracker as integration
+from custom_components.ev_charge_tracker import coordinator as coordinator_module
+from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 
 
 class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -20,7 +23,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.hass = SimpleNamespace(
             data={},
-            http=SimpleNamespace(register_view=Mock()),
+            http=SimpleNamespace(register_view=Mock(), async_register_static_paths=AsyncMock()),
             config_entries=SimpleNamespace(
                 async_entries=Mock(return_value=[]),
                 async_forward_entry_setups=AsyncMock(),
@@ -32,6 +35,66 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.async_setup = AsyncMock()
         self.coordinator.async_config_entry_first_refresh = AsyncMock()
         self.coordinator.async_shutdown = AsyncMock()
+
+    async def test_setup_serves_the_six_bundled_state_gifs(self):
+        await integration.async_setup(self.hass, {})
+        self.hass.http.async_register_static_paths.assert_awaited_once()
+        configs = self.hass.http.async_register_static_paths.await_args.args[0]
+        urls = {item.url_path for item in configs}
+        self.assertIn("/ev_charge_tracker/state-gifs", urls)
+        gif_config = next(item for item in configs if item.url_path == "/ev_charge_tracker/state-gifs")
+        self.assertFalse(gif_config.cache_headers)
+        assets = Path(integration.__file__).parent / "frontend" / "state-gifs"
+        expected = {"disconnected.gif", "connected.gif", "charging.gif", "completed.gif", "error.gif", "unavailable.gif"}
+        self.assertEqual({path.name for path in assets.glob("*.gif")}, expected)
+        for name in expected:
+            self.assertTrue((assets / name).read_bytes().startswith((b"GIF87a", b"GIF89a")))
+
+    async def test_state_change_saves_are_scheduled_through_store_debounce(self):
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.data = {"status": "charging"}
+        coordinator.store = SimpleNamespace(async_delay_save=Mock())
+
+        coordinator._schedule_save()
+        coordinator._schedule_save()
+
+        self.assertEqual(coordinator.store.async_delay_save.call_count, 2)
+        for call in coordinator.store.async_delay_save.call_args_list:
+            data_func, delay = call.args
+            self.assertIs(data_func(), coordinator.data)
+            self.assertEqual(delay, 1.0)
+
+    async def test_shutdown_blocks_late_state_save_scheduling(self):
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator._charge_tracker_shutdown = True
+        coordinator.store = SimpleNamespace(async_delay_save=Mock())
+        coordinator.data = {"status": "idle"}
+
+        coordinator._schedule_save()
+
+        coordinator.store.async_delay_save.assert_not_called()
+
+    async def test_coordinator_shutdown_cancels_parent_refresh_and_is_idempotent(self):
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator._charge_tracker_shutdown = False
+        first_unsub = Mock()
+        second_unsub = Mock()
+        coordinator._unsub = [first_unsub, second_unsub]
+        coordinator._async_save = AsyncMock()
+
+        with patch.object(
+            coordinator_module.DataUpdateCoordinator,
+            "async_shutdown",
+            new_callable=AsyncMock,
+        ) as parent_shutdown:
+            await coordinator.async_shutdown()
+            await coordinator.async_shutdown()
+
+        parent_shutdown.assert_awaited_once()
+        first_unsub.assert_called_once()
+        second_unsub.assert_called_once()
+        coordinator._async_save.assert_awaited_once()
+        self.assertEqual(coordinator._unsub, [])
 
     async def test_first_refresh_failure_shuts_down_coordinator(self):
         self.coordinator.async_config_entry_first_refresh.side_effect = RuntimeError(
@@ -81,11 +144,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(result)
         self.assertIs(self.hass.data[DOMAIN][self.entry.entry_id], self.coordinator)
-        self.hass.http.register_view.assert_called_once()
-        view = self.hass.http.register_view.call_args.args[0]
-        self.assertEqual(view.url, "/api/ev_charge_tracker/vehicle-image")
-        self.assertTrue(view.requires_auth)
-        self.assertTrue(self.hass.data[DOMAIN]["_vehicle_image_view_registered"])
+        self.hass.http.register_view.assert_not_called()
         self.coordinator.async_shutdown.assert_not_awaited()
         self.entry.async_on_unload.assert_called_once()
 
@@ -144,7 +203,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             CONF_FINALIZATION: FINALIZE_IMMEDIATE,
         }
         coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="on")))
+            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="on", last_updated=coordinator_module.dt_util.utcnow())))
         )
         coordinator._unsub = []
         coordinator._async_save = AsyncMock()
@@ -243,7 +302,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             CONF_FINALIZATION: FINALIZE_IMMEDIATE,
         }
         coordinator.hass = SimpleNamespace(
-            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="off")))
+            states=SimpleNamespace(get=Mock(return_value=SimpleNamespace(state="off", last_updated=coordinator_module.dt_util.utcnow())))
         )
         coordinator._unsub = []
         coordinator._async_save = AsyncMock()
@@ -300,7 +359,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             attributes={"unit_of_measurement": "kWh"},
             last_updated=datetime.now(timezone.utc),
         )
-        charger_state = SimpleNamespace(state="off")
+        charger_state = SimpleNamespace(state="off", last_updated=datetime.now(timezone.utc))
         coordinator.hass = SimpleNamespace(
             states=SimpleNamespace(get=lambda entity_id: (
                 charger_state if entity_id == "binary_sensor.charger" else energy_state
@@ -309,6 +368,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         coordinator.async_set_updated_data = Mock()
         coordinator._async_save = AsyncMock()
+        coordinator.store = SimpleNamespace(async_delay_save=Mock())
         coordinator._capture_measurements = Mock(
             side_effect=lambda entity_id, value: coordinator.data["session"].update({
                 "energy_kwh": 2.5, "energy_valid": True,
@@ -328,7 +388,8 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._capture_measurements.assert_called_once_with("sensor.energy", "22.5")
         coordinator._try_finalize.assert_called_once()
         coordinator.async_set_updated_data.assert_called_once()
-        self.assertEqual(coordinator._async_save.await_count, 1)
+        coordinator.store.async_delay_save.assert_called_once()
+        coordinator._async_save.assert_not_awaited()
         self.assertEqual(coordinator.data["session"]["energy_kwh"], 2.5)
         self.assertTrue(coordinator.data["session"]["energy_valid"])
 
@@ -341,7 +402,12 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._unsub = [already_removed, remaining_listener]
         coordinator._async_save = AsyncMock()
 
-        await coordinator.async_shutdown()
+        with patch.object(
+            coordinator_module.DataUpdateCoordinator,
+            "async_shutdown",
+            new_callable=AsyncMock,
+        ):
+            await coordinator.async_shutdown()
 
         already_removed.assert_called_once()
         remaining_listener.assert_called_once()
@@ -356,12 +422,17 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._unsub = [unsubscribe]
         coordinator._async_save = AsyncMock()
 
-        await coordinator.async_shutdown()
-        await coordinator.async_shutdown()
+        with patch.object(
+            coordinator_module.DataUpdateCoordinator,
+            "async_shutdown",
+            new_callable=AsyncMock,
+        ):
+            await coordinator.async_shutdown()
+            await coordinator.async_shutdown()
 
         unsubscribe.assert_called_once()
         self.assertEqual(coordinator._unsub, [])
-        self.assertEqual(coordinator._async_save.await_count, 2)
+        self.assertEqual(coordinator._async_save.await_count, 1)
 
 
 if __name__ == "__main__":

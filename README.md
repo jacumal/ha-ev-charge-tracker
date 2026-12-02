@@ -4,7 +4,7 @@
 
 ChargeTrack brings your electric vehicle's charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history together in one platform. It is designed to work with existing Home Assistant entities, independently of vehicle and charger brands.
 
-**Project status:** beta `0.1.0-beta.9` in development. This beta keeps the vehicle selector intentionally small: only models with bundled images are listed, followed by a generic vehicle option and a private local personal-image upload flow. The former 400-model list is removed from the product. Automated and live Home Assistant validation are still required. It is not considered release-ready until CI passes and the installed Home Assistant frontend is verified.
+**Project status:** Beta 18 is being rebuilt from the exact published Beta 13 release. The functional changes are under review, and the dashboard is moving to a simpler presentation based on bundled vehicle renders and small animated GIFs for connection and charging states. No beta is considered safe to install until CI, regression tests and Home Assistant compatibility checks pass.
 
 ## ChargeTrack identity
 
@@ -12,7 +12,7 @@ ChargeTrack brings your electric vehicle's charging sessions, energy, battery st
 - Tagline: **EV Management Platform**.
 - Visual identity: minimalist open circular arc and lightning bolt.
 - Brand colors: Apple-inspired blue, green, white and neutral grays.
-- Dark and light icon variants and the current ChargeTrack logo asset are included in `custom_components/ev_charge_tracker/brand/`.
+- Dark and light Home Assistant icon variants are included in `custom_components/ev_charge_tracker/brand/`; auxiliary logo artwork is stored in `custom_components/ev_charge_tracker/frontend/branding-assets/`.
 - The internal Home Assistant domain remains `ev_charge_tracker` to preserve existing installations, config entries, entity IDs and stored history.
 
 ## Design principles
@@ -31,8 +31,6 @@ ChargeTrack brings your electric vehicle's charging sessions, energy, battery st
 - [Lovelace dashboard design](docs/dashboard-design.md)
 - [Implementation roadmap and status](docs/roadmap.md)
 - [Beta validation checklist](docs/beta-checklist.md)
-- [Beta 9 image catalog checklist](docs/beta-9-checklist.md)
-- [Beta 9 release notes](docs/release-notes-beta-9.md)
 - [Vehicle image sourcing and licensing](docs/vehicle-image-sourcing.md)
 - [Beta 6 plan](docs/beta-6-plan.md)
 
@@ -41,19 +39,16 @@ ChargeTrack brings your electric vehicle's charging sessions, energy, battery st
 Add the Lovelace resource as a **JavaScript Module**:
 
 ```text
-/ev_charge_tracker/ev-charge-tracker-card.js?v=0.1.0-beta.9
+/ev_charge_tracker/ev-charge-tracker-card.js?v=0.1.0-beta.18
 ```
 
 The version query is a cache-busting value; update it when installing a newer beta so the browser requests the new card file.
 
-- The selector lists only the 26 models with bundled vehicle images; it does not expose the former 400-model catalogue.
-- The final selector option is **Añadir una foto personal**.
-- Personal images are uploaded directly to the authenticated Home Assistant instance and stored under `/config/www/ev-charge-tracker/custom/`; they are never sent to a third-party image service.
-- Personal images must be transparent PNG/WebP and are normalized to a 1200 × 675 transparent canvas.
-- The visual standard is front three-quarter view, nose facing right, complete vehicle, consistent scale and transparent background.
-- Vehicle image selection remains per vehicle and shared across that vehicle's charger profiles.
-- Models without a bundled image are not listed. Choose **Vehículo genérico** or **Añadir una foto personal** instead.
-- Responsive vehicle-first dashboard with battery, range, odometer, charging state, latest session, cost and history.
+- The selector lists only vehicles with a bundled render, plus **Vehículo genérico**.
+- Vehicle renders are fixed local assets; state indicators use bundled GIFs for disconnected, connected, charging, completed, error and unavailable.
+- Personal image upload, external image search and charge-port position editing are not part of the Beta 18 interface.
+- The dashboard retains battery, range, odometer, charging state, latest session, cost and history.
+- The static vehicle and GIF assets are served locally by Home Assistant; no third-party image service is needed.
 
 ## Development
 

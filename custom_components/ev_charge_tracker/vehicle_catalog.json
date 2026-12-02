@@ -11,14 +11,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Audi-Q4 e-tron.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "bmw-ix1",
@@ -28,14 +26,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/BMW-iX1.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "byd-atto-2",
@@ -45,14 +41,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/BYD-Atto2.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "byd-dolphin",
@@ -62,14 +56,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/BYD-Dolphin.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "byd-dolphin-surf",
@@ -79,14 +71,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/BYD-Dolphin Surf.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "byd-seagull",
@@ -96,14 +86,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/BYD-Seagull.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "byd-seal",
@@ -113,14 +101,12 @@
       "body": "sedan",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/BYD-Seal.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "byd-yuan-up",
@@ -130,14 +116,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/BYD-Yuan Up.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "changan-lumin",
@@ -147,14 +131,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Changan-Lumin.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "cupra-born",
@@ -164,14 +146,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Cupra-Born.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "geely-galaxy-xingyuan",
@@ -181,14 +161,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Geely-Galaxy Xingyuan.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "geely-panda-mini",
@@ -198,14 +176,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Geely-Panda Mini.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "leapmotor-b10",
@@ -215,14 +191,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Leapmotor-B10.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "leapmotor-c10",
@@ -232,14 +206,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 83,
-      "port_y": 57
+      "image_source_page": ""
     },
     {
       "id": "mercedes-benz-eqa",
@@ -249,14 +221,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Mercedes-Benz EQA.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "renault-4-e-tech",
@@ -266,14 +236,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Renault-4 E-Tech.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "renault-5-e-tech",
@@ -283,14 +251,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Renault-5 E-Tech.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "skoda-enyaq",
@@ -300,14 +266,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Skoda-Enyaq.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "tesla-model-3",
@@ -317,14 +281,12 @@
       "body": "sedan",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Tesla-Model 3.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "tesla-model-3-highland",
@@ -334,14 +296,12 @@
       "body": "sedan",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Tesla-Model 3 Highland.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "tesla-model-y",
@@ -351,14 +311,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Tesla-Model Y.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "tesla-model-y-highland",
@@ -368,14 +326,12 @@
       "body": "suv",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Tesla-Model Y Highland.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "volkswagen-id-3",
@@ -385,14 +341,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Volkswagen-ID.3.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "wuling-hongguang-mini-ev",
@@ -402,14 +356,12 @@
       "body": "hatchback",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Wuling-Hongguang Mini EV.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "xiaomi-su7",
@@ -419,14 +371,12 @@
       "body": "sedan",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Xiaomi-SU7.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     },
     {
       "id": "xpeng-mona-m03",
@@ -436,14 +386,12 @@
       "body": "sedan",
       "technology": "BEV",
       "image": "/ev_charge_tracker/vehicle-images/Xpeng-Mona M03.png",
-      "image_status": "bundled_user_provided_asset_provenance_review",
-      "image_source": "User-provided vehicle render bundle",
-      "image_author": "",
-      "image_license": "Unspecified; review required",
+      "image_status": "ai_generated_review_required",
+      "image_source": "AI-generated with Google Gemini",
+      "image_author": "Generated using Google Gemini from user-provided prompts",
+      "image_license": "AI-generated illustration; no third-party licence asserted. Vehicle design, trademarks and distinctive features may remain protected.",
       "image_license_url": "",
-      "image_source_page": "",
-      "port_x": 67,
-      "port_y": 44
+      "image_source_page": ""
     }
   ],
   "generic_image": "/ev_charge_tracker/vehicle-images/vehicle-generic.png"
