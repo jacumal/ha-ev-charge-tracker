@@ -2,7 +2,7 @@
 
 ## Galería incluida
 
-El selector de ChargeTrack muestra únicamente los modelos que tienen un render integrado en `custom_components/ev_charge_tracker/brand/vehicle-images`, además de la opción **Vehículo genérico**. El catálogo se mantiene en `vehicle_catalog.json` y debe apuntar a archivos locales incluidos en la integración.
+El selector de ChargeTrack muestra únicamente los modelos que tienen un render integrado en `custom_components/ev_charge_tracker/frontend/vehicle-images`, además de la opción **Vehículo genérico**. El catálogo se mantiene en `vehicle_catalog.json` y debe apuntar a archivos locales incluidos en la integración.
 
 Para añadir otro modelo:
 
@@ -38,6 +38,14 @@ Los indicadores de conexión y carga son GIFs locales e independientes del rende
 Los GIFs no sustituyen los sensores de Home Assistant: solo representan el estado que calcula la integración.
 
 ## Procedencia y derechos
+
+Las imágenes de vehículos incluidas actualmente en la galería de ChargeTrack son recreaciones visuales generadas mediante inteligencia artificial con Google Gemini a partir de instrucciones del proyecto. No se han incorporado deliberadamente fotografías oficiales de fabricantes ni se afirma que las imágenes sean recursos oficiales, estén autorizadas por los fabricantes o se encuentren libres de derechos de terceros.
+
+La generación mediante IA no implica por sí misma la adquisición de derechos sobre las marcas, los diseños industriales ni otros elementos protegidos que puedan quedar representados. Los nombres comerciales, marcas y diseños de vehículos pertenecen a sus respectivos titulares. Las imágenes se utilizan como elementos ilustrativos de la interfaz de Home Assistant; ChargeTrack no está afiliado a los fabricantes ni cuenta con su respaldo.
+
+En el catálogo JSON, cada imagen debe identificarse con su procedencia generada por IA y con una nota que no afirme una licencia de terceros. Esta identificación aporta transparencia, pero no sustituye la revisión de derechos ni constituye una garantía de ausencia de reclamaciones. Antes de redistribuir nuevas imágenes, revisar que no incorporen logotipos, emblemas, marcas de agua ni elementos gráficos ajenos innecesarios.
+
+
 
 Para cada render incluido, conservar:
 
