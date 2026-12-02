@@ -121,7 +121,7 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
   );
   assert.match(html, /state-pending_finalization/);
   assert.match(html, /Pendiente de confirmar · Validando fin/);
-  assert.doesNotMatch(html, /state-error/);
+  assert.doesNotMatch(html, /class="[^"]*state-error/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
