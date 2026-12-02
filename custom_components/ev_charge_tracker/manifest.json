@@ -12,5 +12,9 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/jacumal/ha-ev-charge-tracker/issues",
   "requirements": [],
-  "version": "0.1.0-beta.18"
+  "version": "0.1.0-beta.18",
+  "categories": [
+    "energy.ev_charging",
+    "vehicles_transport.cars_evs"
+  ]
 }
