@@ -302,21 +302,21 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-unavailable .charger-image-layer{opacity:.42;filter:grayscale(1)}
         .state-not_configured .charger-image-layer{filter:grayscale(.85);opacity:.72}
         .wallbox-led-effect{position:absolute;z-index:3;right:22.5%;top:23%;width:7px;height:17%;min-height:18px;max-height:34px;border-radius:8px;background:transparent;pointer-events:none}
-        .state-error .wallbox-led-effect{background:#ff3b30;box-shadow:0 0 10px 4px rgba(255,59,48,.75);animation:led-pulse .8s ease-in-out infinite}
+        .state-error .wallbox-led-effect{background:#f59e0b;box-shadow:0 0 10px 4px rgba(245,158,11,.75);animation:led-pulse .8s ease-in-out infinite}
         .state-not_configured .wallbox-led-effect{background:#9ca3af;opacity:.5}
         @keyframes cable-energy-flow{to{stroke-dashoffset:-50}}
         @keyframes finishing-pulse{0%,100%{opacity:.35;stroke-width:4}50%{opacity:1;stroke-width:8}}
         @keyframes led-pulse{0%,100%{opacity:.25}50%{opacity:1}}
-        .vehicle-art{position:absolute;left:0;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-start;width:69%;height:100%;min-width:0;pointer-events:none}
+        .vehicle-art{position:absolute;left:0;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-start;width:54%;height:100%;min-width:0;pointer-events:none}
         .vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}
         .vehicle-image.fallback{display:grid;place-items:center;color:var(--secondary-text-color);font-size:12px;text-align:center}
         .vehicle-image.fallback span{padding:12px 18px;border:1px dashed var(--divider-color);border-radius:14px}
-        .charger-caption{position:absolute;right:2%;bottom:3px;z-index:5;max-width:29%;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center}
+        .charger-caption{position:absolute;right:2%;bottom:3px;z-index:5;max-width:42%;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center}
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-error .charger-caption{color:var(--warning-color,#d69b32)}
         .state-completed .charger-caption{color:var(--primary-color,#0a84ff)}
         @media(prefers-reduced-motion:reduce){.state-charging .cable-energy-flow,.state-finishing .cable-finishing-flow,.state-pending_finalization .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none}}
-        @media(max-width:520px){.vehicle-stage{height:clamp(132px,38vw,180px)}.vehicle-art{width:70%}.charger-caption{font-size:9px;max-width:30%}.wallbox-led-effect{right:22.5%;top:23%;width:5px}}
+        @media(max-width:520px){.vehicle-stage{height:clamp(132px,38vw,180px)}.vehicle-art{width:54%}.charger-caption{font-size:9px;max-width:42%}.wallbox-led-effect{right:22.5%;top:23%;width:5px}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
