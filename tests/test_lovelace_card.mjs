@@ -42,15 +42,23 @@ test("editor offers only bundled vehicle models and a generic fallback", () => {
   assert.doesNotMatch(source, /visual_port_[xy]|charge-port-settings|portPreview/);
 });
 
-test("old wallbox, cable SVG and CSS animation graphics are fully retired", () => {
-  assert.doesNotMatch(source, /<svg|animateMotion|energy-particle|cable-overlay|wallbox|connector-plug/);
-  assert.doesNotMatch(source, /@keyframes|animation:energy-flow|visual_port_[xy]/);
+test("renders a reusable cable behind the vehicle and a separate wallbox", () => {
+  assert.match(source, /charger-image-layer/);
+  assert.match(source, /charging-effects-layer/);
+  assert.match(source, /z-index:1/);
+  assert.match(source, /vehicle-art[^}]*z-index:4/);
+  assert.match(source, /wallbox-led-effect/);
+  assert.match(source, /cable-energy-flow/);
+  assert.doesNotMatch(source, /visual_port_[xy]/);
+  assert.match(source, /CHARGER_IMAGES =/);
+  assert.match(source, /state-charging \.cable-energy-flow/);
+  assert.match(source, /prefers-reduced-motion:reduce/);
 });
 
 test("does not present an unconfigured status sensor as idle", () => {
   const html = createCard({ entities: {} });
   assert.match(html, /Estado sin configurar/);
-  assert.match(html, /state-gifs\/unavailable\.gif/);
+  assert.match(html, /state-not_configured/);
   assert.doesNotMatch(html, />En espera</);
 });
 
@@ -63,18 +71,20 @@ test("distinguishes unavailable status from a real idle state", () => {
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(unavailable, /state-gifs\/unavailable\.gif/);
+  assert.match(unavailable, /state-unavailable/);
   assert.match(idle, /En espera/);
 });
 
-test("uses a bundled C10 image and a fixed state GIF instead of a drawn vehicle", () => {
+test("uses a bundled vehicle image with a separate layered cable and wallbox", () => {
   const html = createCard(
     { name: "Leapmotor C10", vehicle_visual: { visual_brand: "Leapmotor", visual_model: "C10" }, entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
   assert.match(html, /Leapmotor-C10\.png/);
-  assert.match(html, /state-gifs\/unavailable\.gif/);
-  assert.doesNotMatch(html, /vehicle-body|<svg|cable-line|wallbox/);
+  assert.match(html, /charger-image-layer/);
+  assert.match(html, /charging-effects-layer/);
+  assert.match(html, /wallbox-led-effect/);
+  assert.match(html, /charger-image-layer/);
 });
 
 test("renders the generic bundled image for vehicles without a selected catalogue model", () => {
@@ -82,16 +92,16 @@ test("renders the generic bundled image for vehicles without a selected catalogu
   assert.match(html, /vehicle-generic\.png/);
 });
 
-test("maps each physical charging state to its dedicated GIF", () => {
+test("maps each physical charging state to its correct visual CSS state", () => {
   const cases = [
-    ["charging", { status: "charging" }, "charging.gif"],
-    ["connected", { status: "idle", plugged: "on" }, "connected.gif"],
-    ["disconnected", { status: "idle", plugged: "off" }, "disconnected.gif"],
-    ["completed", { status: "completed" }, "completed.gif"],
-    ["error", { status: "needs_attention" }, "error.gif"],
-    ["unavailable", { status: "unavailable" }, "unavailable.gif"],
+    ["charging", { status: "charging" }, "state-charging"],
+    ["connected", { status: "idle", plugged: "on" }, "state-connected"],
+    ["disconnected", { status: "idle", plugged: "off" }, "state-disconnected"],
+    ["completed", { status: "completed" }, "state-completed"],
+    ["error", { status: "needs_attention" }, "state-error"],
+    ["unavailable", { status: "unavailable" }, "state-unavailable"],
   ];
-  for (const [name, values, gif] of cases) {
+  for (const [name, values, expectedClass] of cases) {
     const entities = { status: "sensor.status" };
     const states = { "sensor.status": { state: values.status, attributes: {} } };
     if (values.plugged) {
@@ -99,7 +109,7 @@ test("maps each physical charging state to its dedicated GIF", () => {
       states["binary_sensor.plugged"] = { state: values.plugged, attributes: {} };
     }
     const html = createCard({ entities }, states);
-    assert.ok(html.includes("/state-gifs/" + gif), name + " state should use " + gif);
+    assert.ok(html.includes(expectedClass), name + " state should render " + expectedClass);
   }
 });
 
@@ -111,9 +121,9 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
       "binary_sensor.plugged": { state: "off", attributes: {} },
     },
   );
-  assert.match(html, /state-gifs\/completed\.gif/);
-  assert.match(html, /Carga detenida · Confirmando fin/);
-  assert.doesNotMatch(html, /state-gifs\/error\.gif/);
+  assert.match(html, /state-pending_finalization/);
+  assert.match(html, /Pendiente de confirmar · Validando fin/);
+  assert.doesNotMatch(html, /class="[^"]*state-error/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
@@ -124,7 +134,7 @@ test("does not interpret an unavailable cable sensor as physically disconnected"
       "binary_sensor.plugged": { state: "unavailable", attributes: {} },
     },
   );
-  assert.match(html, /state-gifs\/unavailable\.gif/);
+  assert.match(html, /state-unavailable/);
   assert.match(html, /Conexión no disponible/);
 });
 

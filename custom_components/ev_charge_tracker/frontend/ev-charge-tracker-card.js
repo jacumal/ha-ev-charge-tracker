@@ -1,9 +1,11 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.18";
+const CARD_VERSION = "0.1.0-beta.19";
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
 const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
+const CHARGER_IMAGE_BASE = "/ev_charge_tracker/charger-images/";
+const CHARGER_IMAGES = { disconnected: CHARGER_IMAGE_BASE + "Cable_desconectado.png", idle: CHARGER_IMAGE_BASE + "Cable_en_espera.png", charging: CHARGER_IMAGE_BASE + "Cable_cargando.png", completed: CHARGER_IMAGE_BASE + "Cable_Finalizado.png", error: CHARGER_IMAGE_BASE + "Cable_aviso.png" };
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
     // Home Assistant calls setConfig with the stub while the user is still
@@ -123,7 +125,7 @@ class EVChargeTrackerCard extends HTMLElement {
         ? "unavailable"
         : statusState.state);
     const statusLabels = {
-      idle: "En espera", charging: "Cargando", finishing: "Finalizando",
+      idle: "En espera", charging: "Cargando",
       pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
@@ -190,31 +192,39 @@ class EVChargeTrackerCard extends HTMLElement {
     const lastChargeCompleted = Boolean(
       !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
     );
-    const visualState = ["unavailable", "not_configured"].includes(status) ? "unavailable" :
-      (statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
-      (status === "pending_finalization" ? "completed" :
-      (hasPluggedReading && cableConnected ? "connected" :
+    const visualState = status === "not_configured" ? "not_configured" :
+      status === "unavailable" ? "unavailable" :
+      (statusWarning || inconsistentConnection ? "error" :
+      charging ? "charging" :
+      status === "pending_finalization" ? "pending_finalization" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable")))));
+      (hasPluggedReading && cableConnected ? "connected" :
+      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable"))));
     const visualStateLabels = {
       disconnected: "Cable desconectado",
-      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
-      connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
+      connected: "Cable conectado · En espera",
       charging: "Cargando · Flujo de energía activo",
-      completed: status === "pending_finalization" ? "Carga detenida · Confirmando fin" : "Carga finalizada",
+      pending_finalization: "Pendiente de confirmar · Validando fin",
+      completed: "Carga finalizada · Cable conectado",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
+      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
+      not_configured: "Sin configurar · Faltan sensores",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
     const fallbackMarkup = '<div class="vehicle-image fallback" role="img" aria-label="' +
       this._escape(vehicleLabel) + '"><span>Imagen no disponible</span></div>';
-    const vehicleMarkup = '<div class="vehicle-visual">' +
-      '<div class="vehicle-stage state-' + visualState + '">' +
-      '<img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">' +
-      '<img class="vehicle-state-gif" src="/ev_charge_tracker/state-gifs/' + visualState + '.gif" alt="" aria-hidden="true">' +
-      '</div><div class="vehicle-state state-label-' + visualState + '">' + this._escape(visualStateLabels[visualState]) + '</div>' +
-      '</div>';
+    const chargerImage = visualState === "charging" ? CHARGER_IMAGES.charging :
+      visualState === "completed" ? CHARGER_IMAGES.completed :
+      visualState === "error" ? CHARGER_IMAGES.error :
+      visualState === "connected" || visualState === "pending_finalization" ? CHARGER_IMAGES.idle : CHARGER_IMAGES.disconnected;
+    const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
+      '<img class="charger-image-layer" src="' + chargerImage + '" alt="" aria-hidden="true" loading="eager">' +
+      '<svg class="charging-effects-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path class="cable-energy-flow" d="M790 355 C780 570 700 825 445 850 C205 875 95 735 0 535"/><path class="cable-finishing-flow" d="M790 355 C780 570 700 825 445 850 C205 875 95 735 0 535"/></svg>' +
+      '<div class="wallbox-led-effect" aria-hidden="true"></div>' +
+      '<div class="vehicle-art"><img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy"></div>' +
+      '<span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
@@ -226,7 +236,7 @@ class EVChargeTrackerCard extends HTMLElement {
       (cost !== null || hasKnownCost || (tariffBreakdown && Object.keys(tariffBreakdown).length))
     );
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
-    const title = this.config.name || this.config.vehicle || "ChargeTrack";
+    const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
     const end = this._date(record.ended_at || record.completed_at);
     const maxHistory = Math.min(50, Math.max(1, Math.trunc(Number(this.config.max_history) || 8)));
@@ -281,15 +291,32 @@ class EVChargeTrackerCard extends HTMLElement {
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
         .status.active .dot { background:var(--state-active-color,var(--primary-color)); }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
-        .vehicle-visual{display:flex;flex-direction:column;gap:8px;margin-top:8px;min-width:0}
-        .vehicle-stage{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;width:100%;height:clamp(170px,35vw,230px);overflow:hidden}
-        .vehicle-image{display:block;width:100%;height:100%;object-fit:contain}
+        .vehicle-visual{margin-top:8px;min-width:0}
+        .vehicle-stage{position:relative;min-width:0;width:100%;height:clamp(150px,34vw,230px);overflow:hidden;isolation:isolate}
+        .charger-image-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;z-index:1;pointer-events:none}
+        .charging-effects-layer{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible}
+        .cable-energy-flow,.cable-finishing-flow{fill:none;stroke-linecap:round;stroke-width:7;stroke-dasharray:2 23;opacity:0}
+        .state-charging .cable-energy-flow{stroke:#39f078;opacity:.95;filter:drop-shadow(0 0 5px #20ed65);animation:cable-energy-flow 1.05s linear infinite}
+        .state-finishing .cable-finishing-flow{stroke:#55d9e8;opacity:.9;filter:drop-shadow(0 0 5px #55d9e8);stroke-dasharray:2 14;animation:finishing-pulse 1.8s ease-in-out infinite}
+        .state-pending_finalization .wallbox-led-effect{background:#ffad32;box-shadow:0 0 10px 4px rgba(255,173,50,.72);animation:led-pulse 1.4s ease-in-out infinite}
+        .state-unavailable .charger-image-layer{opacity:.42;filter:grayscale(1)}
+        .state-not_configured .charger-image-layer{filter:grayscale(.85);opacity:.72}
+        .wallbox-led-effect{position:absolute;z-index:3;right:22.5%;top:23%;width:7px;height:17%;min-height:18px;max-height:34px;border-radius:8px;background:transparent;pointer-events:none}
+        .state-error .wallbox-led-effect{background:#f59e0b;box-shadow:0 0 10px 4px rgba(245,158,11,.75);animation:led-pulse .8s ease-in-out infinite}
+        .state-not_configured .wallbox-led-effect{background:#9ca3af;opacity:.5}
+        @keyframes cable-energy-flow{to{stroke-dashoffset:-50}}
+        @keyframes finishing-pulse{0%,100%{opacity:.35;stroke-width:4}50%{opacity:1;stroke-width:8}}
+        @keyframes led-pulse{0%,100%{opacity:.25}50%{opacity:1}}
+        .vehicle-art{position:absolute;left:0;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-start;width:54%;height:100%;min-width:0;pointer-events:none}
+        .vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}
         .vehicle-image.fallback{display:grid;place-items:center;color:var(--secondary-text-color);font-size:12px;text-align:center}
         .vehicle-image.fallback span{padding:12px 18px;border:1px dashed var(--divider-color);border-radius:14px}
-        .vehicle-state-gif{position:absolute;right:4%;bottom:5%;width:52px;height:52px;object-fit:contain}
-        .vehicle-state{display:flex;align-items:center;justify-content:flex-end;min-height:18px;color:var(--secondary-text-color);font-size:11px;line-height:1.35}
-        .state-label-charging{color:var(--success-color,#30a854)}
-        .state-label-error{color:var(--warning-color,#d69b32)}
+        .charger-caption{position:absolute;right:2%;bottom:3px;z-index:5;max-width:42%;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center}
+        .state-charging .charger-caption{color:var(--success-color,#30a854)}
+        .state-pending_finalization .charger-caption,.state-error .charger-caption{color:var(--warning-color,#d69b32)}
+        .state-completed .charger-caption{color:var(--primary-color,#0a84ff)}
+        @media(prefers-reduced-motion:reduce){.state-charging .cable-energy-flow,.state-finishing .cable-finishing-flow,.state-pending_finalization .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none}}
+        @media(max-width:520px){.vehicle-stage{height:clamp(132px,38vw,180px)}.vehicle-art{width:54%}.charger-caption{font-size:9px;max-width:42%}.wallbox-led-effect{right:22.5%;top:23%;width:5px}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -385,7 +412,7 @@ class EVChargeTrackerCard extends HTMLElement {
       <ha-card>
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
-            <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(vehicleLabel)}</h2>${vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleDetails)}</div>` : ""}</div>
+            <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2><div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div></div>
             <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
@@ -547,6 +574,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ".profile{padding:14px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color);margin:10px 0 16px}",
       ".preview{display:flex;align-items:center;gap:12px;padding:10px;background:var(--card-background-color);border-radius:12px;margin:10px 0}",
       ".preview img{width:120px;height:64px;object-fit:contain}.preview small{display:block;color:var(--secondary-text-color);margin-top:4px}",
+      ".state-legend{margin:12px 0;padding:12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color)}.state-legend>strong{font-size:13px}.state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.state-legend-item{display:flex;align-items:center;gap:8px;min-width:0;font-size:11px;color:var(--secondary-text-color)}.state-legend-item img{width:58px;height:48px;object-fit:contain;flex:none}@media(max-width:420px){.state-legend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}",
       "button{margin:8px 8px 0 0;padding:9px 13px;border:0;border-radius:10px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-weight:600;cursor:pointer}",
       ".secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}",
       ".hidden{display:none!important}#entityFields{border-top:1px solid var(--divider-color);padding-top:8px;margin-top:12px}",
@@ -559,6 +587,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label for='vehicleSelect'>Imagen del vehículo</label>",
       "<select id='vehicleSelect'><option value='__generic__'>Vehículo genérico</option></select>",
       "<div id='vehiclePreview' class='preview'><img id='previewImage' src='/ev_charge_tracker/vehicle-images/vehicle-generic.png' alt='Vehículo'><div><strong id='previewName'>Vehículo genérico</strong><small>Imagen incluida en ChargeTrack</small></div></div>",
+      "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (8)</strong><div class='state-legend-grid'><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_desconectado.png' alt=''><span>Desconectado</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_en_espera.png' alt=''><span>En espera · Conectado</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_cargando.png' alt=''><span>Cargando</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_en_espera.png' alt=''><span>Pendiente de confirmar</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_Finalizado.png' alt=''><span>Completada</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_aviso.png' alt=''><span>Revisar datos</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_desconectado.png' alt=''><span>No disponible</span></div><div class='state-legend-item'><img src='/ev_charge_tracker/charger-images/Cable_desconectado.png' alt=''><span>Sin configurar</span></div></div></div>",
       "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
       "</div>",
       "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
