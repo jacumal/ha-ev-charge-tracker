@@ -548,7 +548,7 @@ test("Beta 19.8 uses the same cable-following path for energy flow in card and e
 });
 
 test("Beta 19.8 keeps the separate wallbox aligned on mobile and dims it with unavailable states", () => {
-  assert.match(source, /@media\(max-width:520px\)[^}]*charger-wallbox-layer\{right:35%;top:82px;transform:scale\(\.32\)\}/);
+  assert.ok(source.includes("@media(max-width:520px){.vehicle-stage{height:clamp(132px,38vw,180px)}.vehicle-art{width:54%}.charger-caption{font-size:9px;max-width:42%}.charger-artwork{right:43%;top:82px;transform:scale(.32)}.charger-wallbox-layer{right:35%;top:82px;transform:scale(.32)}}"));
   assert.match(source, /state-unavailable \.charger-wallbox-layer \.wallbox-image-crop\{opacity:\.42;filter:grayscale\(1\)\}/);
   assert.match(source, /state-not_configured \.charger-wallbox-layer \.wallbox-image-crop\{filter:grayscale\(\.85\);opacity:\.72\}/);
 });
