@@ -536,13 +536,13 @@ test("Beta 19.8 lifts only the wallbox crop above the vehicle while preserving t
   assert.match(source, /charger-wallbox-layer/);
   assert.match(source, /wallbox-image-crop/);
   assert.match(source, /charger-wallbox-layer[^}]*z-index:5/);
-  assert.match(source, /wallbox-image-crop[^}]*clip-path:inset\(18% 23% 44% 62%\)/);
+  assert.match(source, /wallbox-image-crop[^}]*clip-path:inset\(8% 22% 40% 42%\)/);
   assert.match(source, /charger-artwork[^}]*z-index:1/);
   assert.match(source, /vehicle-art[^}]*z-index:4/);
 });
 
 test("Beta 19.8 uses the same cable-following path for energy flow in card and editor legend", () => {
-  const path = "M1160 455 C1150 650 1090 850 930 900 C760 970 610 850 450 760 C370 715 300 690 230 690";
+  const path = "M1160 580 C1160 760 1110 900 960 930 C800 965 650 890 500 800 C430 760 370 735 300 730";
   assert.ok(source.includes(path));
   assert.equal((source.match(new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length >= 2, true);
 });
