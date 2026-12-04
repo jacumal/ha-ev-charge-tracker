@@ -208,6 +208,45 @@ class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
         return round(record["soc_end"] - record["soc_start"], 1)
 
 
+def _parse_datetime(value):
+    """Accept persisted ISO timestamps and in-memory datetime values."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _duration_minutes(record, now=None):
+    """Return session duration safely for active and completed sessions."""
+    if not isinstance(record, dict):
+        return None
+    start = _parse_datetime(record.get("started_at"))
+    if start is None:
+        return None
+
+    end_value = record.get("ended_at")
+    end = _parse_datetime(end_value) if end_value is not None else None
+    if end_value is not None and end is None:
+        return None
+    if end is None:
+        end = now or datetime.now(start.tzinfo)
+
+    # Persisted legacy records may mix naive and timezone-aware timestamps.
+    if start.tzinfo is None and end.tzinfo is not None:
+        start = start.replace(tzinfo=end.tzinfo)
+    elif start.tzinfo is not None and end.tzinfo is None:
+        end = end.replace(tzinfo=start.tzinfo)
+
+    seconds = (end - start).total_seconds()
+    if seconds < 0:
+        return None
+    return round(seconds / 60, 1)
+
+
 class EVChargeDurationSensor(EVChargeBaseSensor):
     """Duration of latest/current charge in minutes."""
 
@@ -220,11 +259,7 @@ class EVChargeDurationSensor(EVChargeBaseSensor):
     @property
     def native_value(self):
         record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        if not record or not record.get("started_at"):
-            return None
-        start = datetime.fromisoformat(record["started_at"])
-        end_value = record.get("ended_at") or datetime.now(start.tzinfo)
-        return round((datetime.fromisoformat(end_value) - start).total_seconds() / 60, 1)
+        return _duration_minutes(record)
 
 
 class EVChargeHistorySensor(EVChargeBaseSensor):
