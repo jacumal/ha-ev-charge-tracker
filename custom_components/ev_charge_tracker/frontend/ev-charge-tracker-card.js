@@ -221,7 +221,7 @@ class EVChargeTrackerCard extends HTMLElement {
       visualState === "connected" || visualState === "pending_finalization" ? CHARGER_IMAGES.idle : CHARGER_IMAGES.disconnected;
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="charger-image-layer" src="' + chargerImage + '" alt="" aria-hidden="true" loading="eager">' +
-      '<svg class="charging-effects-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path class="cable-energy-flow" d="M1120 355 C1105 570 992 825 631 850 C290 875 135 735 0 535"/><path class="cable-finishing-flow" d="M1120 355 C1105 570 992 825 631 850 C290 875 135 735 0 535"/></svg>' +
+      '<svg class="charging-effects-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path class="cable-energy-flow" d="M790 355 C780 570 700 825 445 850 C205 875 95 735 0 535"/><path class="cable-finishing-flow" d="M790 355 C780 570 700 825 445 850 C205 875 95 735 0 535"/></svg>' +
       '<div class="wallbox-led-effect" aria-hidden="true"></div>' +
       '<div class="vehicle-art"><img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy"></div>' +
       '<span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
