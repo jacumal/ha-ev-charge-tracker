@@ -547,6 +547,12 @@ test("Beta 19.8 uses the same cable-following path for energy flow in card and e
   assert.equal((source.match(new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length >= 2, true);
 });
 
+test("Beta 19.8 keeps the separate wallbox aligned on mobile and dims it with unavailable states", () => {
+  assert.match(source, /@media\(max-width:520px\)[^}]*charger-wallbox-layer\{right:35%;top:82px;transform:scale\(\.32\)\}/);
+  assert.match(source, /state-unavailable \.charger-wallbox-layer \.wallbox-image-crop\{opacity:\.42;filter:grayscale\(1\)\}/);
+  assert.match(source, /state-not_configured \.charger-wallbox-layer \.wallbox-image-crop\{filter:grayscale\(\.85\);opacity:\.72\}/);
+});
+
 test("Beta 19.8 synchronizes pulsing amber and blue LEDs in card and editor legend", () => {
   assert.match(source, /left:54%;top:25%;width:3\.2%;height:24%/);
   assert.match(source, /state-pending_finalization \.wallbox-led-effect[^}]*animation:led-pulse 1\.15s/);
