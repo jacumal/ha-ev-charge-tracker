@@ -530,3 +530,27 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
   assert.ok(html.includes("Design · 2026"));
   assert.doesNotMatch(html, /2026 · 2026/);
 });
+
+
+test("Beta 19.8 lifts only the wallbox crop above the vehicle while preserving the cable behind it", () => {
+  assert.match(source, /charger-wallbox-layer/);
+  assert.match(source, /wallbox-image-crop/);
+  assert.match(source, /charger-wallbox-layer[^}]*z-index:5/);
+  assert.match(source, /wallbox-image-crop[^}]*clip-path:inset\(18% 23% 44% 62%\)/);
+  assert.match(source, /charger-artwork[^}]*z-index:1/);
+  assert.match(source, /vehicle-art[^}]*z-index:4/);
+});
+
+test("Beta 19.8 uses the same cable-following path for energy flow in card and editor legend", () => {
+  const path = "M1160 455 C1150 650 1090 850 930 900 C760 970 610 850 450 760 C370 715 300 690 230 690";
+  assert.ok(source.includes(path));
+  assert.equal((source.match(new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length >= 2, true);
+});
+
+test("Beta 19.8 synchronizes pulsing amber and blue LEDs in card and editor legend", () => {
+  assert.match(source, /state-pending_finalization \.wallbox-led-effect[^}]*animation:led-pulse 1\.15s/);
+  assert.match(source, /state-completed \.wallbox-led-effect[^}]*animation:completed-led-pulse 1\.8s/);
+  assert.match(source, /state-legend-visual\.state-pending \.state-legend-led[^}]*animation:led-pulse 1\.15s/);
+  assert.match(source, /state-legend-visual\.state-completed \.state-legend-led[^}]*animation:completed-led-pulse 1\.8s/);
+  assert.match(source, /state-error \.wallbox-led-effect\{background:#ff003c/);
+});
