@@ -532,34 +532,45 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 });
 
 
-test("Beta 19.9 renders one charger image and a separate LED-only overlay", () => {
+test("Beta 19.9 layers one charger artwork behind the vehicle and a cropped wallbox above it", () => {
   assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.9"'));
   assert.ok(source.includes('<img class="charger-image-layer"'));
+  assert.ok(source.includes('<div class="charger-wallbox-layer"><img class="wallbox-image-crop"'));
   assert.ok(source.includes('<div class="charger-led-overlay"><div class="wallbox-led-effect"'));
-  assert.ok(!source.includes("wallbox-image-crop"));
-  assert.ok(!source.includes("charger-wallbox-layer"));
-  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;right:38%;"));
-  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:5;right:38%;"));
+  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;"));
+  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;"));
+  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;"));
+  assert.ok(source.includes(".wallbox-image-crop{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;clip-path:inset(3% 14% 48% 48%)}"));
   assert.ok(source.includes(".vehicle-art{position:absolute;left:0;bottom:0;z-index:4;"));
 });
 
-test("Beta 19.9 aligns the LED overlay to the single charger artwork on desktop and mobile", () => {
-  assert.ok(source.includes("left:55.4%;top:23.5%;width:1.15%;height:16%"));
+test("Beta 19.9 aligns the LED overlay to the physical indicator in desktop, mobile and editor legend", () => {
+  assert.ok(source.includes("left:58%;top:19%;width:.85%;height:16%"));
   assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;right:38%;top:108px"));
-  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:5;right:38%;top:108px"));
+  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;right:38%;top:108px"));
+  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;right:38%;top:108px"));
   assert.ok(source.includes(".charger-artwork{right:35%;top:82px;transform:scale(.32)}"));
+  assert.ok(source.includes(".charger-wallbox-layer{right:35%;top:82px;transform:scale(.32)}"));
   assert.ok(source.includes(".charger-led-overlay{right:35%;top:82px;transform:scale(.32)}"));
+  assert.ok(source.includes(".state-legend-led{position:absolute;left:58%;top:19%;width:.85%;height:16%"));
 });
 
-test("Beta 19.9 keeps the green cable animation shared by card and editor legend", () => {
-  const path = "M1160 580 C1160 760 1110 900 960 930 C800 965 650 890 500 800 C430 760 370 735 300 730";
+test("Beta 19.9 traces the green energy animation along the charging cable asset", () => {
+  const path = "M1160 580 C1160 700 1135 805 1065 865 C1000 920 915 946 830 930 C730 910 640 855 545 800 C475 760 420 742 380 742";
   assert.ok(source.includes(path));
-  assert.ok(source.split(path).length - 1 >= 2);
+  assert.ok(source.split(path).length - 1 >= 10);
+  assert.ok(!source.includes("M1160 580 C1160 760 1110 900 960 930"));
 });
 
-test("Beta 19.9 uses a narrow LED indicator with restrained glow in card and editor legend", () => {
+test("Beta 19.9 compacts the hero whitespace without changing vehicle proportions", () => {
+  assert.ok(source.includes(".vehicle-visual{margin-top:0;min-width:0}"));
+  assert.ok(source.includes(".vehicle-stage{position:relative;min-width:0;width:100%;height:clamp(138px,30vw,190px)"));
+  assert.ok(source.includes("@media(max-width:520px){.vehicle-stage{height:clamp(120px,32vw,160px)}"));
+  assert.ok(source.includes(".vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}"));
+});
+
+test("Beta 19.9 preserves restrained amber, blue and red LED states", () => {
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect{background:#f0a020;box-shadow:0 0 3px 1px"));
   assert.ok(source.includes(".state-completed .wallbox-led-effect{background:#2588ff;box-shadow:0 0 3px 1px"));
-  assert.ok(source.includes(".state-legend-led{position:absolute;left:55.4%;top:23.5%;width:1.15%;height:16%"));
-  assert.ok(source.includes("state-error .wallbox-led-effect{background:#ff003c;box-shadow:0 0 4px 2px"));
+  assert.ok(source.includes(".state-error .wallbox-led-effect{background:#ff003c;box-shadow:0 0 4px 2px"));
 });
