@@ -546,17 +546,17 @@ test("Beta 19.9 layers one charger artwork behind the vehicle and a cropped wall
 
 test("Beta 19.9 aligns the LED overlay to the physical indicator in desktop, mobile and editor legend", () => {
   assert.ok(source.includes("left:58%;top:19%;width:.85%;height:16%"));
-  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;right:32%;top:96px"));
-  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;right:32%;top:96px"));
-  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;right:32%;top:96px"));
-  assert.ok(source.includes(".charger-artwork{right:29%;top:74px;transform:scale(.32)}"));
-  assert.ok(source.includes(".charger-wallbox-layer{right:29%;top:74px;transform:scale(.32)}"));
-  assert.ok(source.includes(".charger-led-overlay{right:29%;top:74px;transform:scale(.32)}"));
+  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;right:26%;top:84px"));
+  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;right:26%;top:84px"));
+  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;right:26%;top:84px"));
+  assert.ok(source.includes(".charger-artwork{right:23%;top:66px;transform:scale(.32)}"));
+  assert.ok(source.includes(".charger-wallbox-layer{right:23%;top:66px;transform:scale(.32)}"));
+  assert.ok(source.includes(".charger-led-overlay{right:23%;top:66px;transform:scale(.32)}"));
   assert.ok(source.includes(".state-legend-led{position:absolute;left:58%;top:19%;width:.85%;height:16%"));
 });
 
-test("Beta 19.9 traces the green energy animation along the charging cable asset", () => {
-  const path = "M1160 610 C1160 760 1125 900 1030 960 C950 1010 850 1000 760 965 C650 925 560 850 450 790 C405 765 375 755 350 750";
+test("Beta 19.9 keeps the charging cable artwork positioned with the wallbox assembly", () => {
+  const path = "M1160 580 C1160 700 1135 805 1065 865 C1000 920 915 946 830 930 C730 910 640 855 545 800 C475 760 420 742 380 742";
   assert.ok(source.includes(path));
   assert.ok(source.split(path).length - 1 >= 10);
   assert.ok(!source.includes("M1160 580 C1160 760 1110 900 960 930"));
