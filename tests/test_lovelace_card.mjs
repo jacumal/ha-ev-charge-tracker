@@ -548,7 +548,7 @@ test("Beta 19.8 uses the same cable-following path for energy flow in card and e
 });
 
 test("Beta 19.8 synchronizes pulsing amber and blue LEDs in card and editor legend", () => {
-  assert.match(source, /left:54%;top:25%;width:3\\.2%;height:24%/);
+  assert.match(source, /left:54%;top:25%;width:3\.2%;height:24%/);
   assert.match(source, /state-pending_finalization \.wallbox-led-effect[^}]*animation:led-pulse 1\.15s/);
   assert.match(source, /state-completed \.wallbox-led-effect[^}]*animation:completed-led-pulse 1\.8s/);
   assert.match(source, /state-legend-visual\.state-pending \.state-legend-led[^}]*animation:led-pulse 1\.15s/);
