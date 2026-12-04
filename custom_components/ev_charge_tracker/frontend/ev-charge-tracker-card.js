@@ -293,7 +293,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.warn .dot { background:var(--warning-color,#d69b32); }
         .vehicle-visual{margin-top:8px;min-width:0}
         .vehicle-stage{position:relative;min-width:0;width:100%;height:clamp(150px,34vw,230px);overflow:hidden;isolation:isolate}
-        .charger-image-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;z-index:1;pointer-events:none}
+        .charger-image-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;transform:scale(.86);transform-origin:100% 0;z-index:1;pointer-events:none}
         .charging-effects-layer{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible}
         .cable-energy-flow,.cable-finishing-flow{fill:none;stroke-linecap:round;stroke-width:7;stroke-dasharray:2 23;opacity:0}
         .state-charging .cable-energy-flow{stroke:#39f078;opacity:.95;filter:drop-shadow(0 0 5px #20ed65);animation:cable-energy-flow 1.05s linear infinite}
@@ -301,7 +301,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-pending_finalization .wallbox-led-effect{background:#ffad32;box-shadow:0 0 10px 4px rgba(255,173,50,.72);animation:led-pulse 1.4s ease-in-out infinite}
         .state-unavailable .charger-image-layer{opacity:.42;filter:grayscale(1)}
         .state-not_configured .charger-image-layer{filter:grayscale(.85);opacity:.72}
-        .wallbox-led-effect{position:absolute;z-index:3;right:22.5%;top:23%;width:7px;height:17%;min-height:18px;max-height:34px;border-radius:8px;background:transparent;pointer-events:none}
+        .wallbox-led-effect{position:absolute;z-index:3;right:19.35%;top:27.1%;width:6px;height:14.6%;min-height:16px;max-height:29px;border-radius:8px;background:transparent;pointer-events:none}
         .state-error .wallbox-led-effect{background:#f59e0b;box-shadow:0 0 10px 4px rgba(245,158,11,.75);animation:led-pulse .8s ease-in-out infinite}
         .state-not_configured .wallbox-led-effect{background:#9ca3af;opacity:.5}
         @keyframes cable-energy-flow{to{stroke-dashoffset:-50}}
@@ -316,7 +316,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-pending_finalization .charger-caption,.state-error .charger-caption{color:var(--warning-color,#d69b32)}
         .state-completed .charger-caption{color:var(--primary-color,#0a84ff)}
         @media(prefers-reduced-motion:reduce){.state-charging .cable-energy-flow,.state-finishing .cable-finishing-flow,.state-pending_finalization .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none}}
-        @media(max-width:520px){.vehicle-stage{height:clamp(132px,38vw,180px)}.vehicle-art{width:54%}.charger-caption{font-size:9px;max-width:42%}.wallbox-led-effect{right:22.5%;top:23%;width:5px}}
+        @media(max-width:520px){.vehicle-stage{height:clamp(132px,38vw,180px)}.vehicle-art{width:54%}.charger-caption{font-size:9px;max-width:42%}.wallbox-led-effect{right:19.35%;top:27.1%;width:5px}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -574,7 +574,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ".profile{padding:14px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color);margin:10px 0 16px}",
       ".preview{display:flex;align-items:center;gap:12px;padding:10px;background:var(--card-background-color);border-radius:12px;margin:10px 0}",
       ".preview img{width:120px;height:64px;object-fit:contain}.preview small{display:block;color:var(--secondary-text-color);margin-top:4px}",
-      ".state-legend{margin:12px 0;padding:12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color)}.state-legend>strong{font-size:13px}.state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.state-legend-item{display:flex;align-items:center;gap:8px;min-width:0;font-size:11px;color:var(--secondary-text-color)}.state-legend-item img{width:58px;height:48px;object-fit:contain;flex:none}@media(max-width:420px){.state-legend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+      ".state-legend{margin:12px 0;padding:12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color)}.state-legend>strong{font-size:13px}.state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.state-legend-item{display:flex;align-items:center;gap:8px;min-width:0;font-size:11px;color:var(--secondary-text-color)}.state-legend-item img{width:86px;height:70px;object-fit:contain;flex:none}@media(max-width:420px){.state-legend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}",
       "button{margin:8px 8px 0 0;padding:9px 13px;border:0;border-radius:10px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-weight:600;cursor:pointer}",
       ".secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}",
       ".hidden{display:none!important}#entityFields{border-top:1px solid var(--divider-color);padding-top:8px;margin-top:12px}",
