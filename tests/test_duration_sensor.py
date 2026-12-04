@@ -5,11 +5,11 @@ from datetime import datetime, timezone
 from custom_components.ev_charge_tracker.sensor import _duration_minutes
 
 
-def test_active_session_accepts_datetime_end_value():
+def test_completed_session_accepts_datetime_end_value():
     start = datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
-    now = datetime(2026, 12, 4, 9, 15, tzinfo=timezone.utc)
+    end = datetime(2026, 12, 4, 9, 15, tzinfo=timezone.utc)
 
-    assert _duration_minutes({"started_at": start, "ended_at": None}, now) == 75.0
+    assert _duration_minutes({"started_at": start, "ended_at": end}) == 75.0
 
 
 def test_active_session_uses_current_time_when_end_is_missing():
