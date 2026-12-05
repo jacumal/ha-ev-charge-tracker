@@ -550,8 +550,8 @@ test("Beta 19.11 aligns the LED overlay to the physical indicator in desktop, mo
   assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;left:48%;top:-6%;height:112%"));
   assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;left:48%;top:-6%;height:112%"));
   assert.ok(source.includes(".charger-artwork,.charger-wallbox-layer,.charger-led-overlay{left:48%;top:-6%;height:112%;transform:none}"));
-  assert.ok(source.includes(".charger-artwork,.charger-wallbox-layer,.charger-led-overlay{left:48%;top:-6%;height:112%;transform:none}"));
-  assert.ok(source.includes(".charger-artwork,.charger-wallbox-layer,.charger-led-overlay{left:48%;top:-6%;height:112%;transform:none}"));
+  assert.ok(source.includes(".vehicle-art{position:absolute;left:0;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-start;width:62%"));
+  assert.ok(source.includes("@media(max-width:520px){.state-legend-grid{gap:12px}.state-legend-item{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px}"));
   assert.ok(source.includes(".state-legend-led{position:absolute;left:68%;top:23%;width:.9%;height:16%"));
 });
 
@@ -562,7 +562,7 @@ test("Beta 19.11 keeps the charging cable artwork positioned with the wallbox as
   assert.ok(!source.includes("M1160 580 C1160 760 1110 900 960 930"));
 });
 
-test("Beta 19.11 compacts the hero whitespace without changing vehicle proportions", () => {
+test("Beta 19.11 expands the vehicle and reserves responsive space for the charger", () => {
   assert.ok(source.includes(".vehicle-visual{margin-top:0;min-width:0}"));
   assert.ok(source.includes(".vehicle-stage{position:relative;min-width:0;width:100%;height:clamp(156px,32vw,210px)"));
   assert.ok(source.includes("@media(max-width:520px){.vehicle-stage{height:clamp(140px,38vw,176px)}"));
