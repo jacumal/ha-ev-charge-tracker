@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChargeTrack Design Studio · Beta 19.18</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--panel:#151922;--line:#282f3b;--muted:#9aa5b5;--text:#f4f6fa;--blue:#69a9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
+header{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px}.mark{width:36px;height:36px;border-radius:12px;background:linear-gradient(145deg,#5fa7ff,#2471db);display:grid;place-items:center;font-weight:800;color:#071321}.brand strong{font-size:16px}.brand small{display:block;color:var(--muted);font-size:11px}
+.pill{border:1px solid #335078;color:#a9ceff;background:#142338;padding:6px 10px;border-radius:99px;font-size:11px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;padding:18px;max-width:1600px;margin:auto}
+.workspace,.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;min-width:0}.workspace{padding:16px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}.device-tabs{display:flex;gap:6px;flex-wrap:wrap}
+button,select{font:inherit;color:var(--text);background:#202735;border:1px solid #354052;border-radius:9px;padding:8px 11px;cursor:pointer}button.active{background:#19365a;border-color:#4b91e5;color:#d9eaff}button.primary{background:#236ac2;border-color:#3989e8}
+.stage-wrap{background:repeating-linear-gradient(45deg,#111620,#111620 10px,#131a25 10px,#131a25 20px);border:1px solid #293242;border-radius:14px;padding:24px 12px;min-height:440px;display:flex;justify-content:center;align-items:flex-start;overflow:auto}
+.device{width:100%;max-width:100%}.device.phone{width:390px}.device.tablet{width:820px}.device.desktop{width:1180px}
+.device-top{height:28px;border:1px solid #323b49;border-bottom:0;border-radius:12px 12px 0 0;background:#111720;display:flex;align-items:center;justify-content:center;color:#8e9aac;font-size:10px}
+#preview{background:#fff;border-radius:0 0 12px 12px;overflow:hidden;min-height:260px;padding:0}#preview ev-charge-tracker-card{display:block;width:100%}
+.hint,.note{color:var(--muted);font-size:11px;line-height:1.5}.panel{padding:16px;display:flex;flex-direction:column;gap:14px}.panel h2{font-size:14px;margin:0}.group{border-bottom:1px solid var(--line);padding-bottom:12px}.control{margin-top:10px}.control-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}.control label{color:#d7deea;font-size:12px}.val{font-variant-numeric:tabular-nums;color:#9fc8ff;font-size:12px}input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display:flex;gap:8px}.row button{flex:1}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.status{color:#9ed6ae}.warning{color:#f3c778}
+@media(max-width:900px){main{grid-template-columns:1fr}.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.panel>h2,.panel>.note,.panel>.actions{grid-column:1/-1}}
+@media(max-width:560px){header{padding:14px}main{padding:10px}.workspace{padding:10px}.stage-wrap{padding:12px 5px;min-height:330px}.panel{display:flex}.device.phone{width:min(390px,100%)}}
+</style></head>
+<body>
+<header><div class="brand"><div class="mark">CT</div><div><strong>ChargeTrack Design Studio</strong><small>Motor de diseño real · Beta 19.18</small></div></div><span class="pill">PREVIEW · NO MODIFICA HOME ASSISTANT</span></header>
+<main>
+<section class="workspace">
+ <div class="toolbar"><div class="device-tabs"><button data-device="phone" class="active">iPhone</button><button data-device="tablet">iPad</button><button data-device="desktop">Escritorio</button></div>
+ <div class="row"><select id="state"><option value="idle">En espera</option><option value="charging">Cargando</option><option value="pending_finalization">Pendiente</option><option value="completed">Completada</option><option value="needs_attention">Revisar datos</option><option value="unavailable" selected>No disponible</option></select></div></div>
+ <div class="stage-wrap"><div id="device" class="device phone"><div class="device-top" id="deviceLabel">iPhone · 390 px</div><div id="preview"><p style="padding:24px;color:#667">Cargando frontend real…</p></div></div></div>
+ <p class="hint">Arrastra el coche o el wallbox en la propia tarjeta. El Studio llama al mismo método de composición que utiliza el frontend de Lovelace; no inyecta CSS alternativo.</p>
+</section>
+<aside class="panel">
+ <h2>Composición · perfil activo</h2>
+ <div class="group"><h2>Vehículo</h2>
+  <div class="control"><div class="control-head"><label for="carSize">Tamaño</label><span class="val" id="carSizeVal"></span></div><input id="carSize" type="range" min="65" max="125"></div>
+  <div class="control"><div class="control-head"><label for="carX">Posición horizontal</label><span class="val" id="carXVal"></span></div><input id="carX" type="range" min="-100" max="160"></div>
+  <div class="control"><div class="control-head"><label for="carY">Posición vertical</label><span class="val" id="carYVal"></span></div><input id="carY" type="range" min="-60" max="60"></div>
+ </div>
+ <div class="group"><h2>Wallbox y cable</h2>
+  <div class="control"><div class="control-head"><label for="chargerSize">Tamaño</label><span class="val" id="chargerSizeVal"></span></div><input id="chargerSize" type="range" min="20" max="120"></div>
+  <div class="control"><div class="control-head"><label for="chargerX">Posición horizontal</label><span class="val" id="chargerXVal"></span></div><input id="chargerX" type="range" min="-240" max="140"></div>
+  <div class="control"><div class="control-head"><label for="chargerY">Posición vertical</label><span class="val" id="chargerYVal"></span></div><input id="chargerY" type="range" min="-90" max="120"></div>
+ </div>
+ <div class="group"><h2>Escenario</h2>
+  <div class="control"><div class="control-head"><label for="stageHeight">Altura</label><span class="val" id="stageHeightVal"></span></div><input id="stageHeight" type="range" min="130" max="300"></div>
+  <div class="control"><div class="control-head"><label for="stageZoom">Zoom</label><span class="val" id="stageZoomVal"></span></div><input id="stageZoom" type="range" min="75" max="125"></div>
+ </div>
+ <div class="actions"><button id="reset">Restablecer perfil</button><button id="copy" class="primary">Copiar ajustes</button></div>
+ <p class="note status" id="loadStatus">Cargando tarjeta y perfiles compartidos…</p>
+ <p class="note warning">Los perfiles aprobados son los valores iniciales. Los cambios del Studio se copian para incorporarlos al repositorio; no modifican tu Home Assistant directamente.</p>
+</aside>
+</main>
+<script>
+const OWNER="jacumal",REPO="ha-ev-charge-tracker",REF="feature/beta19-18-shared-design-engine";
+const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+REF+"/custom_components/ev_charge_tracker/frontend/";
+const $=id=>document.getElementById(id);
+const preview=$("preview"),device=$("device");
+let card=null,baseHass=null,currentDevice="phone",drag=null;
+const keys=["carSize","carX","carY","chargerSize","chargerX","chargerY","stageHeight","stageZoom"];
+let presets=null,values={};
+const stateDefaults={phone:"unavailable",tablet:"charging",desktop:"unavailable"};
+function profileCopy(name){return {...window.ChargeTrackLayoutProfiles[name],state:stateDefaults[name]};}
+function updateControls(){for(const key of keys){$(key).value=values[key];$(key+"Val").textContent=(key.endsWith("Size")||key==="stageZoom")?values[key]+"%":values[key]+" px"}}
+function apply(){if(!card)return;card.setDesignPreviewSettings(values);updateControls()}
+function setState(state){if(!card)return;const states={...baseHass.states,"sensor.ct_status":{state,attributes:{}},"binary_sensor.ct_plugged":{state:state==="idle"?"off":"on",attributes:{}}};card.hass={...baseHass,states};requestAnimationFrame(()=>{apply();bindDrag()})}
+function bindDrag(){if(!card?.shadowRoot)return;for(const [selector,prefix] of [[".vehicle-art","car"],[".charger-wallbox-layer","charger"]]){const el=card.shadowRoot.querySelector(selector);if(!el||el.dataset.studioDrag)return;el.dataset.studioDrag="1";el.addEventListener("pointerdown",e=>{if(e.button!==0&&e.pointerType==="mouse")return;e.preventDefault();drag={prefix,startX:e.clientX,startY:e.clientY,originX:values[prefix+"X"],originY:values[prefix+"Y"]};el.setPointerCapture?.(e.pointerId)});el.addEventListener("pointermove",e=>{if(!drag||drag.prefix!==prefix)return;values[prefix+"X"]=Math.round(drag.originX+e.clientX-drag.startX);values[prefix+"Y"]=Math.round(drag.originY+e.clientY-drag.startY);apply()});el.addEventListener("pointerup",()=>drag=null);el.addEventListener("pointercancel",()=>drag=null)}}
+function selectDevice(next){currentDevice=next;values={...presets[next]};document.querySelectorAll("[data-device]").forEach(b=>b.classList.toggle("active",b.dataset.device===next));device.className="device "+next;const width={phone:390,tablet:820,desktop:1180}[next];$("deviceLabel").textContent=({phone:"iPhone",tablet:"iPad",desktop:"Escritorio"}[next])+" · "+width+" px";$("state").value=values.state;apply();setState(values.state)}
+async function boot(){try{const response=await fetch(RAW+"ev-charge-tracker-card.js");if(!response.ok)throw Error("Frontend HTTP "+response.status);let source=await response.text();source=source.replaceAll('"/ev_charge_tracker/vehicle-images/','"'+RAW+'vehicle-images/').replaceAll('"/ev_charge_tracker/charger-images/','"'+RAW+'charger-images/');const script=document.createElement("script");script.textContent=source;document.head.append(script);if(!window.ChargeTrackLayoutProfiles)throw Error("No se han exportado los perfiles compartidos");presets={phone:profileCopy("phone"),tablet:profileCopy("tablet"),desktop:profileCopy("desktop")};const now=new Date().toISOString();baseHass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}},"binary_sensor.ct_plugged":{state:"off",attributes:{}},"sensor.ct_energy":{state:"24.6",attributes:{unit_of_measurement:"kWh"}},"sensor.ct_cost":{state:"2.71",attributes:{unit_of_measurement:"EUR",currency:"EUR",cost_status:"complete"}},"sensor.ct_duration":{state:"95",attributes:{}},"sensor.ct_soc":{state:"62",last_updated:now,attributes:{}},"sensor.ct_odometer":{state:"12480",last_updated:now,attributes:{unit_of_measurement:"km"}}}};card=document.createElement("ev-charge-tracker-card");preview.innerHTML="";preview.append(card);card.setConfig({name:"Leap C10",vehicle_name:"Leap C10",display_mode:"balanced",theme_mode:"light",vehicle_visual:{visual_brand:"Leapmotor",visual_model:"C10"},entities:{status:"sensor.ct_status",plugged:"binary_sensor.ct_plugged",energy:"sensor.ct_energy",cost:"sensor.ct_cost",duration:"sensor.ct_duration",current_soc:"sensor.ct_soc",odometer:"sensor.ct_odometer"}});card.hass=baseHass;selectDevice("phone");requestAnimationFrame(()=>{apply();bindDrag();$("loadStatus").textContent="Frontend Beta 19.18 cargado. Perfiles y motor de composición compartidos con Lovelace.";});}catch(error){$("loadStatus").textContent="No se pudo iniciar el Studio: "+error.message;preview.textContent=error.message;}}
+for(const key of keys){$(key).addEventListener("input",()=>{values[key]=Number($(key).value);apply()})}
+$("state").onchange=e=>{presets[currentDevice].state=e.target.value;setState(e.target.value)};
+$("reset").onclick=()=>{presets[currentDevice]=profileCopy(currentDevice);values={...presets[currentDevice]};$("state").value=values.state;apply();setState(values.state)};
+$("copy").onclick=()=>{const output={...values,state:$("state").value,device:currentDevice};navigator.clipboard?.writeText(JSON.stringify(output,null,2)).then(()=>{$("copy").textContent="¡Copiado!";setTimeout(()=>$("copy").textContent="Copiar ajustes",1400)}).catch(()=>prompt("Copia estos ajustes:",JSON.stringify(output,null,2)))};
+document.querySelectorAll("[data-device]").forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));
+boot();
+</script></body></html>
