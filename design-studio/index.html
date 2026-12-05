@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChargeTrack Design Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--panel:#151922;--line:#282f3b;--muted:#9aa5b5;--text:#f4f6fa;--blue:#69a9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
+header{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px}.mark{width:36px;height:36px;border-radius:12px;background:linear-gradient(145deg,#5fa7ff,#2471db);display:grid;place-items:center;font-weight:800;color:#071321}.brand strong{font-size:16px;letter-spacing:-.02em}.brand small{display:block;color:var(--muted);font-size:11px}
+.pill{border:1px solid #335078;color:#a9ceff;background:#142338;padding:6px 10px;border-radius:99px;font-size:11px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;padding:18px;max-width:1600px;margin:auto}
+.workspace,.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;min-width:0}
+.workspace{padding:16px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}.device-tabs{display:flex;gap:6px;flex-wrap:wrap}
+button,select{font:inherit;color:var(--text);background:#202735;border:1px solid #354052;border-radius:9px;padding:8px 11px;cursor:pointer}
+button.active{background:#19365a;border-color:#4b91e5;color:#d9eaff}button.primary{background:#236ac2;border-color:#3989e8}
+.stage-wrap{background:repeating-linear-gradient(45deg,#111620,#111620 10px,#131a25 10px,#131a25 20px);border:1px solid #293242;border-radius:14px;padding:24px 12px;min-height:440px;display:flex;justify-content:center;align-items:flex-start;overflow:auto}
+.device{width:100%;max-width:100%;transition:width .2s ease}.device.phone{width:390px}.device.tablet{width:820px}.device.desktop{width:1180px}
+.device-top{height:28px;border:1px solid #323b49;border-bottom:0;border-radius:12px 12px 0 0;background:#111720;display:flex;align-items:center;justify-content:center;color:#8e9aac;font-size:10px}
+#preview{background:var(--card-background-color,#fff);border-radius:0 0 12px 12px;overflow:hidden;min-height:260px;padding:0}
+#preview ev-charge-tracker-card{display:block;width:100%}
+.hint{color:var(--muted);font-size:11px;margin:12px 2px 0}
+.panel{padding:16px;display:flex;flex-direction:column;gap:16px}.panel h2{font-size:14px;margin:0 0 2px}.group{border-bottom:1px solid var(--line);padding-bottom:14px}.group:last-of-type{border:0;padding:0}
+.control{margin-top:12px}.control-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}.control label{color:#d7deea;font-size:12px}.val{font-variant-numeric:tabular-nums;color:#9fc8ff;font-size:12px}
+input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display:flex;gap:8px}.row button{flex:1}
+.note{font-size:11px;color:var(--muted);line-height:1.5}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.status{color:#9ed6ae}.warning{color:#f3c778}
+@media(max-width:900px){main{grid-template-columns:1fr}.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.panel>h2,.panel>.note,.panel>.actions{grid-column:1/-1}}
+@media(max-width:560px){header{padding:14px}main{padding:10px}.workspace{padding:10px}.stage-wrap{padding:12px 5px;min-height:330px}.panel{display:flex}.device.phone{width:min(390px,100%)}}
+</style></head>
+<body>
+<header><div class="brand"><div class="mark">CT</div><div><strong>ChargeTrack Design Studio</strong><small>Editor visual independiente · Beta 19.14</small></div></div><span class="pill">PREVIEW · NO MODIFICA HOME ASSISTANT</span></header>
+<main>
+<section class="workspace">
+ <div class="toolbar"><div class="device-tabs">
+  <button data-device="phone" class="active">iPhone</button><button data-device="tablet">iPad</button><button data-device="desktop">Escritorio</button>
+ </div><div class="row"><select id="state"><option value="idle">En espera</option><option value="charging">Cargando</option><option value="pending_finalization">Pendiente</option><option value="completed">Completada</option><option value="needs_attention">Revisar datos</option><option value="unavailable" selected>No disponible</option></select></div></div>
+ <div class="stage-wrap"><div id="device" class="device phone"><div class="device-top" id="deviceLabel">iPhone · 390 px</div><div id="preview"><p style="padding:24px;color:#667">Cargando tarjeta real de ChargeTrack…</p></div></div></div>
+ <p class="hint">Consejo: arrastra el coche o el conjunto wallbox/cable directamente en la vista previa. En móvil, mantén pulsado y desliza.</p>
+</section>
+<aside class="panel">
+ <h2>Controles de composición</h2>
+ <div class="group"><h2>Vehículo</h2>
+  <div class="control"><div class="control-head"><label for="carSize">Tamaño</label><span class="val" id="carSizeVal">100%</span></div><input id="carSize" type="range" min="65" max="125" value="100"></div>
+  <div class="control"><div class="control-head"><label for="carX">Posición horizontal</label><span class="val" id="carXVal">0 px</span></div><input id="carX" type="range" min="-100" max="100" value="0"></div>
+  <div class="control"><div class="control-head"><label for="carY">Posición vertical</label><span class="val" id="carYVal">0 px</span></div><input id="carY" type="range" min="-60" max="60" value="0"></div>
+ </div>
+ <div class="group"><h2>Wallbox y cable</h2>
+  <div class="control"><div class="control-head"><label for="chargerSize">Tamaño</label><span class="val" id="chargerSizeVal">100%</span></div><input id="chargerSize" type="range" min="0" max="120" value="100"></div>
+  <div class="control"><div class="control-head"><label for="chargerX">Posición horizontal</label><span class="val" id="chargerXVal">0 px</span></div><input id="chargerX" type="range" min="-240" max="140" value="0"></div>
+  <div class="control"><div class="control-head"><label for="chargerY">Posición vertical</label><span class="val" id="chargerYVal">0 px</span></div><input id="chargerY" type="range" min="-90" max="90" value="0"></div>
+ </div>
+ <div class="group"><h2>Escenario</h2>
+  <div class="control"><div class="control-head"><label for="stageHeight">Altura</label><span class="val" id="stageHeightVal">190 px</span></div><input id="stageHeight" type="range" min="130" max="300" value="190"></div>
+  <div class="control"><div class="control-head"><label for="stageZoom">Zoom de vista</label><span class="val" id="stageZoomVal">100%</span></div><input id="stageZoom" type="range" min="75" max="125" value="100"></div>
+ </div>
+ <div class="actions"><button id="reset">Restablecer</button><button id="copy" class="primary">Copiar ajustes</button></div>
+ <p class="note" id="loadStatus">Cargando frontend original desde GitHub…</p>
+ <p class="note warning">Los ajustes son una previsualización temporal. No se guardan en la integración ni cambian el repositorio automáticamente. Usa «Copiar ajustes» para compartir conmigo la configuración elegida.</p>
+</aside>
+</main>
+<script>
+const OWNER="jacumal",REPO="ha-ev-charge-tracker",REF="0.1.0-beta.19.14";
+const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+REF+"/custom_components/ev_charge_tracker/frontend/";
+const presets={
+ phone:{carSize:100,carX:12,carY:0,chargerSize:43,chargerX:-17,chargerY:88,stageHeight:190,stageZoom:100,state:""},
+ tablet:{carSize:100,carX:100,carY:0,chargerSize:70,chargerX:-170,chargerY:-1,stageHeight:191,stageZoom:100,state:"charging"},
+ desktop:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""}
+};
+let currentDevice="phone";
+const values={...presets.phone};
+const preview=document.getElementById("preview"),device=document.getElementById("device");
+let card=null,baseConfig=null,baseHass=null,drag=null;
+const $=id=>document.getElementById(id);
+function css(){if(!card||!card.shadowRoot)return;let s=card.shadowRoot.getElementById("studio-overrides");if(!s){s=document.createElement("style");s.id="studio-overrides";card.shadowRoot.append(s)}
+s.textContent=`
+.vehicle-stage{height:${values.stageHeight}px!important;transform:scale(${values.stageZoom/100});transform-origin:top center;margin-bottom:calc((${values.stageHeight}px) * (${values.stageZoom/100} - 1))}
+.vehicle-art{width:calc(clamp(58%,64cqi,66%) * ${values.carSize/100})!important;transform:translate(${values.carX}px,${values.carY}px)!important;transform-origin:left bottom;pointer-events:auto!important;cursor:grab;touch-action:none}
+.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{transform:translate(${values.chargerX}px,${values.chargerY}px) scale(${values.chargerSize/100})!important;transform-origin:right top;pointer-events:auto!important;cursor:grab;touch-action:none}
+.charger-caption{transform:translate(${values.chargerX}px,${values.chargerY}px)!important}
+`;}
+function updateControls(){for(const [k,v] of Object.entries(values)){const el=$(k);if(el)el.value=v;const out=$(k+"Val");if(out)out.textContent=(k.endsWith("Size")||k==="stageZoom")?v+"%":v+" "+(k==="stageHeight"?"px":"px")}}
+function refresh(){if(!card)return;css();updateControls()}
+function setState(state){if(!card)return;const st={...baseHass.states,"sensor.ct_status":{state,attributes:{}},"binary_sensor.ct_plugged":{state:state==="idle"?"off":"on",attributes:{}}};card.hass={...baseHass,states:st};requestAnimationFrame(()=>{refresh();bindDrag()})}
+function bindDrag(){if(!card?.shadowRoot)return;const root=card.shadowRoot;for(const [selector,prefix] of [[".vehicle-art","car"],[".charger-wallbox-layer","charger"]]){const el=root.querySelector(selector);if(!el||el.dataset.dragBound)return;el.dataset.dragBound="1";el.addEventListener("pointerdown",e=>{if(e.button!==0&&e.pointerType==="mouse")return;e.preventDefault();drag={prefix,startX:e.clientX,startY:e.clientY,originX:values[prefix+"X"],originY:values[prefix+"Y"]};el.setPointerCapture?.(e.pointerId);el.style.cursor="grabbing"});el.addEventListener("pointermove",e=>{if(!drag||drag.prefix!==prefix)return;values[prefix+"X"]=Math.round(drag.originX+e.clientX-drag.startX);values[prefix+"Y"]=Math.round(drag.originY+e.clientY-drag.startY);updateControls();css()});el.addEventListener("pointerup",()=>{drag=null;el.style.cursor="grab"});el.addEventListener("pointercancel",()=>drag=null)}}
+async function boot(){try{const response=await fetch(RAW+"ev-charge-tracker-card.js");if(!response.ok)throw Error("No se pudo descargar el frontend ("+response.status+")");let source=await response.text();
+source=source.replaceAll('"/ev_charge_tracker/vehicle-images/', '"'+RAW+'vehicle-images/').replaceAll('"/ev_charge_tracker/charger-images/', '"'+RAW+'charger-images/');
+const script=document.createElement("script");script.textContent=source;document.head.append(script);
+card=document.createElement("ev-charge-tracker-card");preview.innerHTML="";preview.append(card);
+baseConfig={name:"Leap C10",vehicle_name:"Leap C10",display_mode:"balanced",theme_mode:"light",vehicle_visual:{visual_brand:"Leapmotor",visual_model:"C10"},entities:{status:"sensor.ct_status",plugged:"binary_sensor.ct_plugged",energy:"sensor.ct_energy",cost:"sensor.ct_cost",duration:"sensor.ct_duration",current_soc:"sensor.ct_soc",odometer:"sensor.ct_odometer"}};
+const now=new Date().toISOString();baseHass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}}, "binary_sensor.ct_plugged":{state:"off",attributes:{}}, "sensor.ct_energy":{state:"24.6",attributes:{unit_of_measurement:"kWh"}}, "sensor.ct_cost":{state:"2.71",attributes:{unit_of_measurement:"EUR",currency:"EUR",cost_status:"complete"}}, "sensor.ct_duration":{state:"95",attributes:{}}, "sensor.ct_soc":{state:"62",last_updated:now,attributes:{}}, "sensor.ct_odometer":{state:"12480",last_updated:now,attributes:{unit_of_measurement:"km"}}}};
+card.setConfig(baseConfig);card.hass=baseHass;requestAnimationFrame(()=>{refresh();bindDrag();$("loadStatus").textContent="Frontend original cargado. Recursos gráficos servidos desde el repositorio. "+(card.shadowRoot?.querySelector(".vehicle-stage")?"Vista lista.":"Revisa la vista previa.");$("loadStatus").className="note status";});
+}catch(e){$("loadStatus").textContent="No se pudo cargar la tarjeta real: "+e.message+". Comprueba conexión y vuelve a cargar."; $("loadStatus").className="note warning";preview.innerHTML='<div style="padding:24px;color:#9aa5b5">No se pudo cargar la tarjeta original desde GitHub. '+e.message+'</div>';}}
+function selectDevice(next){
+ presets[currentDevice]={...presets[currentDevice],...values,state:$("state").value};
+ currentDevice=next;
+ Object.assign(values,presets[next]);
+ document.querySelectorAll("[data-device]").forEach(x=>x.classList.toggle("active",x.dataset.device===next));
+ device.className="device "+next;
+ const w={phone:390,tablet:820,desktop:1180}[next];
+ $("deviceLabel").textContent=({phone:"iPhone",tablet:"iPad",desktop:"Escritorio"}[next])+" · "+w+" px";
+ $("state").value=presets[next].state;
+ refresh();
+ if(card)setState(presets[next].state);
+}
+document.querySelectorAll("[data-device]").forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));
+Object.keys(values).forEach(k=>$(k).addEventListener("input",()=>{values[k]=Number($(k).value);presets[currentDevice][k]=values[k];refresh()}));
+$("state").onchange=e=>{presets[currentDevice].state=e.target.value;setState(e.target.value)};
+$("reset").onclick=()=>{const defaults=currentDevice==="phone"?{carSize:100,carX:-12,carY:0,chargerSize:43,chargerX:-47,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"}:currentDevice==="tablet"?{carSize:100,carX:0,carY:0,chargerSize:110,chargerX:-200,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"}:{carSize:98,carX:100,carY:-1,chargerSize:110,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:"unavailable"};Object.assign(presets[currentDevice],defaults);Object.assign(values,defaults);$("state").value=defaults.state;refresh();if(card)setState(defaults.state)};
+$("copy").onclick=()=>{const out={...values,device:currentDevice,state:$("state").value};const text=JSON.stringify(out,null,2);navigator.clipboard?.writeText(text).then(()=>{$("copy").textContent="¡Copiado!";setTimeout(()=>$("copy").textContent="Copiar ajustes",1400)}).catch(()=>prompt("Copia estos ajustes:",text))};
+boot();
+</script></body></html>
