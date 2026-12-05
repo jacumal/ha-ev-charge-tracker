@@ -549,7 +549,7 @@ test("Beta 19.14 scales the vehicle stage and car by the Lovelace card container
   assert.ok(source.includes(".vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}"));
   assert.ok(source.includes("height:clamp(154px,38cqi,250px)"));
   assert.ok(source.includes("@container (min-width:520px){.vehicle-stage{height:clamp(190px,32cqi,230px)}.vehicle-art{width:60%}"));
-  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:58%}"));
+  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
   assert.ok(source.includes("@container (min-width:1000px){.vehicle-stage{height:250px}.vehicle-art{width:56%}"));
   assert.ok(source.includes(".vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}"));
 });
