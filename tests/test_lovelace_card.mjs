@@ -570,7 +570,7 @@ test("Beta 19.13 preserves restrained amber, blue and red LED states", () => {
 });
 
 test("Beta 19.13 keeps the responsive layout static while visual geometry is validated", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.12"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.13"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
