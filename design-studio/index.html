@@ -47,7 +47,7 @@ input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display
  </div>
  <div class="group"><h2>Wallbox y cable</h2>
   <div class="control"><div class="control-head"><label for="chargerSize">Tamaño</label><span class="val" id="chargerSizeVal">100%</span></div><input id="chargerSize" type="range" min="0" max="120" value="100"></div>
-  <div class="control"><div class="control-head"><label for="chargerX">Posición horizontal</label><span class="val" id="chargerXVal">0 px</span></div><input id="chargerX" type="range" min="-140" max="140" value="0"></div>
+  <div class="control"><div class="control-head"><label for="chargerX">Posición horizontal</label><span class="val" id="chargerXVal">0 px</span></div><input id="chargerX" type="range" min="-240" max="140" value="0"></div>
   <div class="control"><div class="control-head"><label for="chargerY">Posición vertical</label><span class="val" id="chargerYVal">0 px</span></div><input id="chargerY" type="range" min="-90" max="90" value="0"></div>
  </div>
  <div class="group"><h2>Escenario</h2>
@@ -63,9 +63,9 @@ input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display
 const OWNER="jacumal",REPO="ha-ev-charge-tracker",REF="0.1.0-beta.19.14";
 const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+REF+"/custom_components/ev_charge_tracker/frontend/";
 const presets={
- phone:{carSize:100,carX:0,carY:0,chargerSize:43,chargerX:-35,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"},
- tablet:{carSize:100,carX:0,carY:0,chargerSize:87,chargerX:-140,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"},
- desktop:{carSize:98,carX:100,carY:-1,chargerSize:92,chargerX:-140,chargerY:-10,stageHeight:237,stageZoom:103,state:"unavailable"}
+ phone:{carSize:100,carX:-12,carY:0,chargerSize:43,chargerX:-47,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"},
+ tablet:{carSize:100,carX:0,carY:0,chargerSize:110,chargerX:-200,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"},
+ desktop:{carSize:98,carX:100,carY:-1,chargerSize:110,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:"unavailable"}
 };
 let currentDevice="phone";
 const values={...presets.phone};
@@ -106,7 +106,7 @@ function selectDevice(next){
 document.querySelectorAll("[data-device]").forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));
 Object.keys(values).forEach(k=>$(k).addEventListener("input",()=>{values[k]=Number($(k).value);presets[currentDevice][k]=values[k];refresh()}));
 $("state").onchange=e=>{presets[currentDevice].state=e.target.value;setState(e.target.value)};
-$("reset").onclick=()=>{const defaults=currentDevice==="phone"?{carSize:100,carX:0,carY:0,chargerSize:43,chargerX:-35,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"}:currentDevice==="tablet"?{carSize:100,carX:0,carY:0,chargerSize:87,chargerX:-140,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"}:{carSize:100,carX:0,carY:0,chargerSize:100,chargerX:0,chargerY:0,stageHeight:190,stageZoom:100,state:"unavailable"};Object.assign(presets[currentDevice],defaults);Object.assign(values,defaults);$("state").value=defaults.state;refresh();if(card)setState(defaults.state)};
+$("reset").onclick=()=>{const defaults=currentDevice==="phone"?{carSize:100,carX:-12,carY:0,chargerSize:43,chargerX:-47,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"}:currentDevice==="tablet"?{carSize:100,carX:0,carY:0,chargerSize:110,chargerX:-200,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"}:{carSize:98,carX:100,carY:-1,chargerSize:110,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:"unavailable"};Object.assign(presets[currentDevice],defaults);Object.assign(values,defaults);$("state").value=defaults.state;refresh();if(card)setState(defaults.state)};
 $("copy").onclick=()=>{const out={...values,device:currentDevice,state:$("state").value};const text=JSON.stringify(out,null,2);navigator.clipboard?.writeText(text).then(()=>{$("copy").textContent="¡Copiado!";setTimeout(()=>$("copy").textContent="Copiar ajustes",1400)}).catch(()=>prompt("Copia estos ajustes:",text))};
 boot();
 </script></body></html>
