@@ -636,7 +636,7 @@ test("Beta 19.18 exposes the same approved layout profiles to Lovelace and Desig
   assert.ok(source.includes("--ct-stage-height:237px"));
   assert.ok(source.includes("transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1))"));
   assert.ok(source.includes("transform:translate(var(--ct-car-x,0px),var(--ct-car-y,0px))"));
-});\n
+});
 
 test("Design Studio loads the exact card frontend and delegates composition to its shared API", () => {
   assert.ok(studioSource.includes('REF="feature/beta19-18-shared-design-engine"'));
