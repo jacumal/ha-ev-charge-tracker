@@ -646,6 +646,8 @@ test("Design Studio loads the exact card frontend and delegates composition to i
   assert.ok(studioSource.includes('fetch(RAW+"ev-charge-tracker-card.js")'));
   assert.ok(studioSource.includes("window.ChargeTrackLayoutProfiles"));
   assert.ok(studioSource.includes("card.setDesignPreviewSettings(values)"));
+  assert.ok(studioSource.includes("el.style.pointerEvents=\"auto\""));
+  assert.ok(studioSource.includes("presets[currentDevice]={...values,state:$(\"state\").value}"));
   assert.ok(studioSource.includes("presets={phone:profileCopy(\"phone\"),tablet:profileCopy(\"tablet\"),desktop:profileCopy(\"desktop\")}"));
   assert.doesNotMatch(studioSource, /studio-overrides|\.vehicle-stage\s*\{/);
 });
