@@ -58,7 +58,7 @@ const preview=$("preview"),device=$("device");
 let card=null,baseHass=null,currentDevice="phone",drag=null;
 const keys=["carSize","carX","carY","chargerSize","chargerX","chargerY","stageHeight","stageZoom"];
 let presets=null,values={};
-const stateDefaults={phone:"unavailable",tablet:"charging",desktop:"unavailable"};
+const stateDefaults={phone:"charging",tablet:"charging",desktop:"charging"};
 function profileCopy(name){return {...window.ChargeTrackLayoutProfiles[name],state:stateDefaults[name]};}
 function updateControls(){for(const key of keys){$(key).value=values[key];$(key+"Val").textContent=(key.endsWith("Size")||key==="stageZoom")?values[key]+"%":values[key]+" px"}}
 function apply(){if(!card)return;card.setDesignPreviewSettings(values);updateControls()}
