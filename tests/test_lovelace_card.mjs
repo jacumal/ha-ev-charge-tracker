@@ -535,8 +535,9 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 test("Beta 19.14 anchors all charger layers to the right edge and preserves the source aspect ratio", () => {
   assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.14"'));
   for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
-    const rule = source.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{[^}]+\\}"))?.[0] || "";
-    assert.match(rule, /left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700\\/1199/);
+    const start = source.indexOf(selector + "{");
+    const rule = source.slice(start, source.indexOf("}", start) + 1);
+    assert.ok(rule.includes("left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199"));
   }
   assert.ok(source.includes(".wallbox-image-crop{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;clip-path:inset(3% 14% 48% 48%)}"));
   assert.ok(source.includes(".vehicle-art{position:absolute;left:0;bottom:0;z-index:4;"));
@@ -555,8 +556,9 @@ test("Beta 19.14 scales the vehicle stage and car by the Lovelace card container
 
 test("Beta 19.14 keeps charger, cable artwork and LED on one responsive frame", () => {
   for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
-    const rule = source.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{[^}]+\\}"))?.[0] || "";
-    assert.match(rule, /right:0;top:0;width:auto;height:100%;aspect-ratio:1700\\/1199/);
+    const start = source.indexOf(selector + "{");
+    const rule = source.slice(start, source.indexOf("}", start) + 1);
+    assert.ok(rule.includes("right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199"));
   }
 });
 
