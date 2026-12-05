@@ -541,16 +541,16 @@ test("Beta 19.14 anchors all charger layers to the right edge and preserves the 
   }
   assert.ok(source.includes(".wallbox-image-crop{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;clip-path:inset(3% 14% 48% 48%)}"));
   assert.ok(source.includes(".vehicle-art{position:absolute;left:0;bottom:0;z-index:4;"));
-  assert.ok(source.includes("width:clamp(58%,64cqi,66%)"));
+  assert.ok(source.includes("width:calc(var(--ct-car-base-width,clamp(58%,64cqi,66%)) * var(--ct-car-size,1))"));
   assert.ok(source.includes(".charger-caption{position:absolute;right:1%;bottom:3px;z-index:7;max-width:31%;"));
 });
 
 test("Beta 19.14 scales the vehicle stage and car by the Lovelace card container width", () => {
   assert.ok(source.includes(".vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}"));
   assert.ok(source.includes("height:var(--ct-stage-height,clamp(154px,38cqi,250px))"));
-  assert.ok(source.includes("@container (min-width:520px){.vehicle-stage{height:clamp(190px,32cqi,230px)}.vehicle-art{width:60%}"));
-  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
-  assert.ok(source.includes("@container (min-width:1000px){.vehicle-stage{height:250px}.vehicle-art{width:56%}"));
+  assert.ok(source.includes("@container (min-width:520px){.vehicle-stage{--ct-stage-height:clamp(190px,32cqi,230px);--ct-car-base-width:60%}"));
+  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{--ct-stage-height:clamp(210px,27cqi,240px);--ct-car-base-width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
+  assert.ok(source.includes("@container (min-width:1000px){.vehicle-stage{--ct-stage-height:250px;--ct-car-base-width:56%}"));
   assert.ok(source.includes(".vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}"));
 });
 
