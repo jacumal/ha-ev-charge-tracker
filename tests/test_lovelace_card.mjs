@@ -533,7 +533,7 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 
 
 test("Beta 19.14 anchors all charger layers to the right edge and preserves the source aspect ratio", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.15"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
   for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
     const start = source.indexOf(selector + "{");
     const rule = source.slice(start, source.indexOf("}", start) + 1);
@@ -563,7 +563,7 @@ test("Beta 19.14 keeps charger, cable artwork and LED on one responsive frame", 
 });
 
 test("Beta 19.14 preserves the static visual validation mode", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.15"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -575,7 +575,7 @@ test("Beta 19.14 preserves restrained amber, blue and red LED states", () => {
 });
 
 test("Beta 19.14 keeps the responsive layout static while visual geometry is validated", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.15"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -614,4 +614,15 @@ test("Beta 19.15 keeps the wallbox inside tablet cards and closes the vehicle-to
 test("Beta 19.15 slightly reduces the charger assembly on narrow mobile cards without changing the legend", () => {
   assert.ok(source.includes("@media(max-width:520px){.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{height:94%;top:3%;right:1%}"));
   assert.ok(source.includes(".state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"));
+});
+
+test("Beta 19.16 applies the approved independent iPhone, iPad and desktop layout presets", () => {
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
+  assert.ok(source.includes('@container (max-width:519px){.vehicle-stage{height:190px;transform:scale(1)'));
+  assert.ok(source.includes('transform:translate(-35px,88px) scale(.43)!important'));
+  assert.ok(source.includes('@container (min-width:760px) and (max-width:999px){.vehicle-stage{height:190px'));
+  assert.ok(source.includes('transform:translate(-140px,-1px) scale(.87)!important'));
+  assert.ok(source.includes('@container (min-width:1000px){.vehicle-stage{height:237px;transform:scale(1.03)'));
+  assert.ok(source.includes('width:calc(clamp(58%,64cqi,66%) * .98)!important;transform:translate(100px,-1px)!important'));
+  assert.ok(source.includes('transform:translate(-140px,-10px) scale(.92)!important'));
 });
