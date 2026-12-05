@@ -618,13 +618,13 @@ test("Beta 19.15 slightly reduces the charger assembly on narrow mobile cards wi
 
 test("Beta 19.17 applies the exact latest iPhone, iPad and desktop presets to the live card", () => {
   assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.17"'));
-  assert.ok(source.includes('@container (max-width:519px){.vehicle-stage{height:190px'));
+  assert.ok(source.includes('@media (hover:none) and (pointer:coarse) and (max-width:519px){.vehicle-stage{height:190px'));
   assert.ok(source.includes('transform:translate(12px,0px)!important'));
   assert.ok(source.includes('transform:translate(-17px,88px) scale(.43)!important'));
-  assert.ok(source.includes('@container (min-width:520px) and (max-width:999px){.vehicle-stage{height:191px'));
+  assert.ok(source.includes('@media (hover:none) and (pointer:coarse) and (min-width:520px){.vehicle-stage{height:191px'));
   assert.ok(source.includes('transform:translate(100px,0px)!important'));
   assert.ok(source.includes('transform:translate(-170px,-1px) scale(.7)!important'));
-  assert.ok(source.includes('@container (min-width:1000px){.vehicle-stage{height:237px;transform:scale(1.03)'));
+  assert.ok(source.includes('@media (hover:hover) and (pointer:fine){.vehicle-stage{height:237px;transform:scale(1.03)'));
   assert.ok(source.includes('width:calc(clamp(58%,64cqi,66%) * .98)!important;transform:translate(100px,-1px)!important'));
   assert.ok(source.includes('transform:translate(-200px,-10px) scale(.7)!important'));
 });
