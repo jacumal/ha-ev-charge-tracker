@@ -623,8 +623,8 @@ test("Beta 19.18 exposes the same approved layout profiles to Lovelace and Desig
   assert.ok(source.includes("setDesignPreviewSettings(settings = {})"));
   for (const [name, values] of Object.entries({
     phone: ["carSize: 100", "carX: 12", "chargerSize: 43", "chargerX: -17", "chargerY: 88", "stageHeight: 190"],
-    tablet: ["carSize: 100", "carX: 100", "chargerSize: 70", "chargerX: -170", "chargerY: -1", "stageHeight: 191"],
-    desktop: ["carSize: 98", "carX: 100", "carY: -1", "chargerSize: 70", "chargerX: -200", "chargerY: -10", "stageHeight: 237", "stageZoom: 103"],
+    tablet: ["carSize: 100", "carX: 100", "chargerSize: 70", "chargerX: -74", "chargerY: -1", "stageHeight: 191"],
+    desktop: ["carSize: 98", "carX: 100", "carY: -1", "chargerSize: 57", "chargerX: -46", "chargerY: 31", "stageHeight: 237", "stageZoom: 103"],
   })) {
     const start = source.indexOf(name + ": Object.freeze({");
     const end = source.indexOf("}),", start);
@@ -634,6 +634,9 @@ test("Beta 19.18 exposes the same approved layout profiles to Lovelace and Desig
   assert.ok(source.includes("--ct-stage-height:190px"));
   assert.ok(source.includes("--ct-stage-height:191px"));
   assert.ok(source.includes("--ct-stage-height:237px"));
+  assert.ok(source.includes("--ct-charger-x:-74px;--ct-charger-y:-1px"));
+  assert.ok(source.includes("--ct-charger-size:.7;--ct-charger-x:-74px"));
+  assert.ok(source.includes("--ct-charger-size:.57;--ct-charger-x:-46px;--ct-charger-y:31px"));
   assert.ok(source.includes("transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1))"));
   assert.ok(source.includes("transform:translate(var(--ct-car-x,0px),var(--ct-car-y,0px))"));
 });
