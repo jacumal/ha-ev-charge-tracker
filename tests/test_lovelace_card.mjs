@@ -533,7 +533,7 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 
 
 test("Beta 19.14 anchors all charger layers to the right edge and preserves the source aspect ratio", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.14"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
   for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
     const start = source.indexOf(selector + "{");
     const rule = source.slice(start, source.indexOf("}", start) + 1);
@@ -549,7 +549,7 @@ test("Beta 19.14 scales the vehicle stage and car by the Lovelace card container
   assert.ok(source.includes(".vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}"));
   assert.ok(source.includes("height:clamp(154px,38cqi,250px)"));
   assert.ok(source.includes("@container (min-width:520px){.vehicle-stage{height:clamp(190px,32cqi,230px)}.vehicle-art{width:60%}"));
-  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:58%}"));
+  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
   assert.ok(source.includes("@container (min-width:1000px){.vehicle-stage{height:250px}.vehicle-art{width:56%}"));
   assert.ok(source.includes(".vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}"));
 });
@@ -563,7 +563,7 @@ test("Beta 19.14 keeps charger, cable artwork and LED on one responsive frame", 
 });
 
 test("Beta 19.14 preserves the static visual validation mode", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.14"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -575,7 +575,7 @@ test("Beta 19.14 preserves restrained amber, blue and red LED states", () => {
 });
 
 test("Beta 19.14 keeps the responsive layout static while visual geometry is validated", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.14"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -602,4 +602,27 @@ test("Beta 19.14 does not let legacy viewport rules collapse the responsive vehi
   assert.doesNotMatch(source, /\.vehicle-stage\{height:76px\}/);
   assert.doesNotMatch(source, /\.vehicle-stage\{height:68px\}/);
   assert.ok(source.includes("height:clamp(154px,38cqi,250px)"));
+});
+
+
+test("Beta 19.15 keeps the wallbox inside tablet cards and closes the vehicle-to-cable gap", () => {
+  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
+  assert.ok(source.includes(".charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
+  assert.ok(source.includes(".charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:2%}"));
+});
+
+test("Beta 19.15 slightly reduces the charger assembly on narrow mobile cards without changing the legend", () => {
+  assert.ok(source.includes("@media(max-width:520px){.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{height:94%;top:3%;right:1%}"));
+  assert.ok(source.includes(".state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"));
+});
+
+test("Beta 19.16 applies the approved independent iPhone, iPad and desktop layout presets", () => {
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.16"'));
+  assert.ok(source.includes('@container (max-width:519px){.vehicle-stage{height:190px;transform:scale(1)'));
+  assert.ok(source.includes('transform:translate(-35px,88px) scale(.43)!important'));
+  assert.ok(source.includes('@container (min-width:760px) and (max-width:999px){.vehicle-stage{height:190px'));
+  assert.ok(source.includes('transform:translate(-140px,-1px) scale(.87)!important'));
+  assert.ok(source.includes('@container (min-width:1000px){.vehicle-stage{height:237px;transform:scale(1.03)'));
+  assert.ok(source.includes('width:calc(clamp(58%,64cqi,66%) * .98)!important;transform:translate(100px,-1px)!important'));
+  assert.ok(source.includes('transform:translate(-140px,-10px) scale(.92)!important'));
 });
