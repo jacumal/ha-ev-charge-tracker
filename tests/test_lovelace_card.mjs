@@ -607,7 +607,7 @@ test("Beta 19.14 does not let legacy viewport rules collapse the responsive vehi
 
 
 test("Beta 19.15 keeps the wallbox inside tablet cards and closes the vehicle-to-cable gap", () => {
-  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
+  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{--ct-stage-height:clamp(210px,27cqi,240px);--ct-car-base-width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
   assert.ok(source.includes(".charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}"));
   assert.ok(source.includes(".charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:2%}"));
 });
