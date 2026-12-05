@@ -580,3 +580,26 @@ test("Beta 19.14 keeps the responsive layout static while visual geometry is val
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
 });
+
+test("Beta 19.14 preserves the physical cable curve in the vehicle artwork and state legend", () => {
+  const cablePath = "M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730";
+  assert.ok(source.includes(cablePath), "vehicle cable SVG path must remain present");
+  assert.ok(source.split(cablePath).length - 1 >= 10, "the same cable geometry must be reused by the vehicle and state legend");
+  assert.ok(source.includes("class='legend-energy-flow'"));
+  assert.ok(source.includes("class='legend-finishing-flow'"));
+});
+
+test("Beta 19.14 preserves responsive state-legend layout and LED coverage", () => {
+  assert.ok(source.includes(".state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"));
+  assert.ok(source.includes("@media(max-width:520px){.state-legend-grid{gap:12px}"));
+  assert.ok(source.includes("@media(max-width:420px){.state-legend-grid{grid-template-columns:repeat(2,minmax(0,1fr))"));
+  assert.ok(source.includes(".state-legend-visual{position:relative;width:112px;height:79px;flex:none;overflow:hidden}"));
+  assert.ok(source.includes(".state-legend-led{position:absolute;left:68%;top:23%;width:.9%;height:16%"));
+  assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
+});
+
+test("Beta 19.14 does not let legacy viewport rules collapse the responsive vehicle stage", () => {
+  assert.doesNotMatch(source, /\.vehicle-stage\{height:76px\}/);
+  assert.doesNotMatch(source, /\.vehicle-stage\{height:68px\}/);
+  assert.ok(source.includes("height:clamp(154px,38cqi,250px)"));
+});
