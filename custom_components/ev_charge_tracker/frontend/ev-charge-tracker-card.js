@@ -319,11 +319,11 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.warn .dot { background:var(--warning-color,#d69b32); }
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:calc(var(--ct-stage-height,clamp(154px,38cqi,250px)) * (var(--ct-stage-zoom,1) - 1))}
-        .charger-artwork{position:absolute;z-index:1;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;pointer-events:none}
+        .charger-artwork{position:absolute;z-index:1;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1));transform-origin:right top;pointer-events:none}
         .charger-image-layer,.charging-effects-layer{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none}
-        .charger-wallbox-layer{position:absolute;z-index:5;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;pointer-events:none}
+        .charger-wallbox-layer{position:absolute;z-index:5;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1));transform-origin:right top;pointer-events:none}
         .wallbox-image-crop{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;clip-path:inset(3% 14% 48% 48%)}
-        .charger-led-overlay{position:absolute;z-index:6;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;pointer-events:none}
+        .charger-led-overlay{position:absolute;z-index:6;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1));transform-origin:right top;pointer-events:none}
         .cable-energy-flow,.cable-finishing-flow{fill:none;stroke-linecap:round;stroke-width:7;stroke-dasharray:12 22;opacity:0}.energy-particle{fill:#d7ffe0;stroke:#19ed65;stroke-width:5;opacity:0;filter:drop-shadow(0 0 12px #00ff55)}
         .state-charging .cable-energy-flow{stroke:#00f05a;stroke-width:13;stroke-dasharray:14 18;opacity:1;filter:drop-shadow(0 0 9px #00ff55);animation:cable-energy-flow .32s linear infinite}.state-charging .energy-particle{fill:#effff2;stroke:#00f05a;stroke-width:5;opacity:1;filter:drop-shadow(0 0 14px #00ff55);animation:particle-pulse .48s ease-in-out infinite alternate}
         .state-finishing .cable-finishing-flow{stroke:#55d9e8;opacity:.9;filter:drop-shadow(0 0 5px #55d9e8);stroke-dasharray:2 14;animation:finishing-pulse 1.8s ease-in-out infinite}
