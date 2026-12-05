@@ -62,7 +62,13 @@ input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display
 <script>
 const OWNER="jacumal",REPO="ha-ev-charge-tracker",REF="0.1.0-beta.19.14";
 const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+REF+"/custom_components/ev_charge_tracker/frontend/";
-const values={carSize:100,carX:0,carY:0,chargerSize:43,chargerX:-35,chargerY:88,stageHeight:190,stageZoom:100};
+const presets={
+ phone:{carSize:100,carX:0,carY:0,chargerSize:43,chargerX:-35,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"},
+ tablet:{carSize:100,carX:0,carY:0,chargerSize:87,chargerX:-140,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"},
+ desktop:{carSize:100,carX:0,carY:0,chargerSize:100,chargerX:0,chargerY:0,stageHeight:190,stageZoom:100,state:"unavailable"}
+};
+let currentDevice="phone";
+const values={...presets.phone};
 const preview=document.getElementById("preview"),device=document.getElementById("device");
 let card=null,baseConfig=null,baseHass=null,drag=null;
 const $=id=>document.getElementById(id);
@@ -85,10 +91,22 @@ baseConfig={name:"Leap C10",vehicle_name:"Leap C10",display_mode:"balanced",them
 const now=new Date().toISOString();baseHass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}}, "binary_sensor.ct_plugged":{state:"off",attributes:{}}, "sensor.ct_energy":{state:"24.6",attributes:{unit_of_measurement:"kWh"}}, "sensor.ct_cost":{state:"2.71",attributes:{unit_of_measurement:"EUR",currency:"EUR",cost_status:"complete"}}, "sensor.ct_duration":{state:"95",attributes:{}}, "sensor.ct_soc":{state:"62",last_updated:now,attributes:{}}, "sensor.ct_odometer":{state:"12480",last_updated:now,attributes:{unit_of_measurement:"km"}}}};
 card.setConfig(baseConfig);card.hass=baseHass;requestAnimationFrame(()=>{refresh();bindDrag();$("loadStatus").textContent="Frontend original cargado. Recursos gráficos servidos desde el repositorio. "+(card.shadowRoot?.querySelector(".vehicle-stage")?"Vista lista.":"Revisa la vista previa.");$("loadStatus").className="note status";});
 }catch(e){$("loadStatus").textContent="No se pudo cargar la tarjeta real: "+e.message+". Comprueba conexión y vuelve a cargar."; $("loadStatus").className="note warning";preview.innerHTML='<div style="padding:24px;color:#9aa5b5">No se pudo cargar la tarjeta original desde GitHub. '+e.message+'</div>';}}
-document.querySelectorAll("[data-device]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-device]").forEach(x=>x.classList.toggle("active",x===b));device.className="device "+b.dataset.device;const w={phone:390,tablet:820,desktop:1180}[b.dataset.device];$("deviceLabel").textContent=({phone:"iPhone",tablet:"iPad",desktop:"Escritorio"}[b.dataset.device])+" · "+w+" px"});
-Object.keys(values).forEach(k=>$(k).addEventListener("input",()=>{values[k]=Number($(k).value);refresh()}));
-$("state").onchange=e=>setState(e.target.value);
-$("reset").onclick=()=>{Object.assign(values,{carSize:100,carX:0,carY:0,chargerSize:100,chargerX:0,chargerY:0,stageHeight:190,stageZoom:100});refresh()};
-$("copy").onclick=()=>{const out={...values,device:device.className.replace("device ",""),state:$("state").value};const text=JSON.stringify(out,null,2);navigator.clipboard?.writeText(text).then(()=>{$("copy").textContent="¡Copiado!";setTimeout(()=>$("copy").textContent="Copiar ajustes",1400)}).catch(()=>prompt("Copia estos ajustes:",text))};
+function selectDevice(next){
+ presets[currentDevice]={...presets[currentDevice],...values,state:$("state").value};
+ currentDevice=next;
+ Object.assign(values,presets[next]);
+ document.querySelectorAll("[data-device]").forEach(x=>x.classList.toggle("active",x.dataset.device===next));
+ device.className="device "+next;
+ const w={phone:390,tablet:820,desktop:1180}[next];
+ $("deviceLabel").textContent=({phone:"iPhone",tablet:"iPad",desktop:"Escritorio"}[next])+" · "+w+" px";
+ $("state").value=presets[next].state;
+ refresh();
+ if(card)setState(presets[next].state);
+}
+document.querySelectorAll("[data-device]").forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));
+Object.keys(values).forEach(k=>$(k).addEventListener("input",()=>{values[k]=Number($(k).value);presets[currentDevice][k]=values[k];refresh()}));
+$("state").onchange=e=>{presets[currentDevice].state=e.target.value;setState(e.target.value)};
+$("reset").onclick=()=>{const defaults=currentDevice==="phone"?{carSize:100,carX:0,carY:0,chargerSize:43,chargerX:-35,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"}:currentDevice==="tablet"?{carSize:100,carX:0,carY:0,chargerSize:87,chargerX:-140,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"}:{carSize:100,carX:0,carY:0,chargerSize:100,chargerX:0,chargerY:0,stageHeight:190,stageZoom:100,state:"unavailable"};Object.assign(presets[currentDevice],defaults);Object.assign(values,defaults);$("state").value=defaults.state;refresh();if(card)setState(defaults.state)};
+$("copy").onclick=()=>{const out={...values,device:currentDevice,state:$("state").value};const text=JSON.stringify(out,null,2);navigator.clipboard?.writeText(text).then(()=>{$("copy").textContent="¡Copiado!";setTimeout(()=>$("copy").textContent="Copiar ajustes",1400)}).catch(()=>prompt("Copia estos ajustes:",text))};
 boot();
 </script></body></html>
