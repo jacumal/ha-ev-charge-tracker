@@ -602,7 +602,7 @@ test("Beta 19.14 preserves responsive state-legend layout and LED coverage", () 
 test("Beta 19.14 does not let legacy viewport rules collapse the responsive vehicle stage", () => {
   assert.doesNotMatch(source, /\.vehicle-stage\{height:76px\}/);
   assert.doesNotMatch(source, /\.vehicle-stage\{height:68px\}/);
-  assert.ok(source.includes("height:clamp(154px,38cqi,250px)"));
+  assert.ok(source.includes("height:var(--ct-stage-height,clamp(154px,38cqi,250px))"));
 });
 
 
