@@ -34,7 +34,7 @@ input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display
 <section class="workspace">
  <div class="toolbar"><div class="device-tabs">
   <button data-device="phone" class="active">iPhone</button><button data-device="tablet">iPad</button><button data-device="desktop">Escritorio</button>
- </div><div class="row"><select id="state"><option value="idle">En espera</option><option value="charging">Cargando</option><option value="pending_finalization">Pendiente</option><option value="completed">Completada</option><option value="needs_attention">Revisar datos</option><option value="unavailable">No disponible</option></select></div></div>
+ </div><div class="row"><select id="state"><option value="idle">En espera</option><option value="charging">Cargando</option><option value="pending_finalization">Pendiente</option><option value="completed">Completada</option><option value="needs_attention">Revisar datos</option><option value="unavailable" selected>No disponible</option></select></div></div>
  <div class="stage-wrap"><div id="device" class="device phone"><div class="device-top" id="deviceLabel">iPhone · 390 px</div><div id="preview"><p style="padding:24px;color:#667">Cargando tarjeta real de ChargeTrack…</p></div></div></div>
  <p class="hint">Consejo: arrastra el coche o el conjunto wallbox/cable directamente en la vista previa. En móvil, mantén pulsado y desliza.</p>
 </section>
@@ -62,7 +62,7 @@ input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display
 <script>
 const OWNER="jacumal",REPO="ha-ev-charge-tracker",REF="0.1.0-beta.19.14";
 const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+REF+"/custom_components/ev_charge_tracker/frontend/";
-const values={carSize:100,carX:0,carY:0,chargerSize:100,chargerX:0,chargerY:0,stageHeight:190,stageZoom:100};
+const values={carSize:100,carX:0,carY:0,chargerSize:43,chargerX:-35,chargerY:88,stageHeight:190,stageZoom:100};
 const preview=document.getElementById("preview"),device=document.getElementById("device");
 let card=null,baseConfig=null,baseHass=null,drag=null;
 const $=id=>document.getElementById(id);
