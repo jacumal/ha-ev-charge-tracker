@@ -534,9 +534,9 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 
 test("Beta 19.13 keeps the complete charger assembly inside a centered aspect-ratio frame", () => {
   assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.13"'));
-  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;left:50%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:translateX(-50%);"));
-  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;left:50%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:translateX(-50%);"));
-  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;left:50%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:translateX(-50%);"));
+  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
+  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
+  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
   assert.ok(source.includes(".wallbox-image-crop{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;clip-path:inset(3% 14% 48% 48%)}"));
   assert.ok(source.includes(".vehicle-art{position:absolute;left:0;bottom:0;z-index:4;"));
   assert.ok(source.includes(".charger-caption{position:absolute;right:1%;bottom:3px;z-index:7;max-width:31%;"));
@@ -552,9 +552,9 @@ test("Beta 19.13 adapts the stage for mobile, tablet, desktop and wide screens",
 });
 
 test("Beta 19.13 keeps cable and wallbox geometry tied to the same artwork frame", () => {
-  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;left:50%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:translateX(-50%);"));
-  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;left:50%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:translateX(-50%);"));
-  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;left:50%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:translateX(-50%);"));
+  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
+  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
+  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
 });
 
 test("Beta 19.13 preserves the static visual validation mode", () => {
