@@ -7,6 +7,7 @@ const source = readFileSync(
   new URL("../custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js", import.meta.url),
   "utf8",
 );
+const studioSource = readFileSync(new URL("../design-studio/index.html", import.meta.url), "utf8");
 
 function createCard(config = {}, states = {}) {
   const registry = new Map();
@@ -636,3 +637,12 @@ test("Beta 19.18 exposes the same approved layout profiles to Lovelace and Desig
   assert.ok(source.includes("transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1))"));
   assert.ok(source.includes("transform:translate(var(--ct-car-x,0px),var(--ct-car-y,0px))"));
 });\n
+
+test("Design Studio loads the exact card frontend and delegates composition to its shared API", () => {
+  assert.ok(studioSource.includes('REF="feature/beta19-18-shared-design-engine"'));
+  assert.ok(studioSource.includes('fetch(RAW+"ev-charge-tracker-card.js")'));
+  assert.ok(studioSource.includes("window.ChargeTrackLayoutProfiles"));
+  assert.ok(studioSource.includes("card.setDesignPreviewSettings(values)"));
+  assert.ok(studioSource.includes("presets={phone:profileCopy(\"phone\"),tablet:profileCopy(\"tablet\"),desktop:profileCopy(\"desktop\")}"));
+  assert.doesNotMatch(studioSource, /studio-overrides|\.vehicle-stage\s*\{/);
+});
