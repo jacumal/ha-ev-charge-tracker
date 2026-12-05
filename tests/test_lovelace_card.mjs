@@ -532,45 +532,48 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 });
 
 
-test("Beta 19.13 keeps the complete charger assembly inside a centered aspect-ratio frame", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.13"'));
-  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
-  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
-  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
+test("Beta 19.14 anchors all charger layers to the right edge and preserves the source aspect ratio", () => {
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.14"'));
+  for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
+    const rule = source.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{[^}]+\\}"))?.[0] || "";
+    assert.match(rule, /left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700\\/1199/);
+  }
   assert.ok(source.includes(".wallbox-image-crop{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;clip-path:inset(3% 14% 48% 48%)}"));
   assert.ok(source.includes(".vehicle-art{position:absolute;left:0;bottom:0;z-index:4;"));
+  assert.ok(source.includes("width:clamp(58%,64cqi,66%)"));
   assert.ok(source.includes(".charger-caption{position:absolute;right:1%;bottom:3px;z-index:7;max-width:31%;"));
 });
 
-test("Beta 19.13 adapts the stage for mobile, tablet, desktop and wide screens", () => {
-  assert.ok(source.includes(".vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:clamp(168px,30vw,224px);"));
-  assert.ok(source.includes("@media(max-width:520px){.vehicle-stage{height:clamp(164px,48vw,190px)}"));
-  assert.ok(source.includes("@media(min-width:768px){.vehicle-stage{height:clamp(190px,22vw,250px)}"));
-  assert.ok(source.includes("@media(min-width:1024px){.vehicle-stage{height:clamp(210px,19vw,270px)}"));
-  assert.ok(source.includes("@media(min-width:1280px){.vehicle-stage{height:clamp(230px,17vw,290px)}"));
+test("Beta 19.14 scales the vehicle stage and car by the Lovelace card container width", () => {
+  assert.ok(source.includes(".vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}"));
+  assert.ok(source.includes("height:clamp(154px,38cqi,250px)"));
+  assert.ok(source.includes("@container (min-width:520px){.vehicle-stage{height:clamp(190px,32cqi,230px)}.vehicle-art{width:60%}"));
+  assert.ok(source.includes("@container (min-width:760px){.vehicle-stage{height:clamp(210px,27cqi,240px)}.vehicle-art{width:58%}"));
+  assert.ok(source.includes("@container (min-width:1000px){.vehicle-stage{height:250px}.vehicle-art{width:56%}"));
   assert.ok(source.includes(".vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}"));
 });
 
-test("Beta 19.13 keeps cable and wallbox geometry tied to the same artwork frame", () => {
-  assert.ok(source.includes(".charger-artwork{position:absolute;z-index:1;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
-  assert.ok(source.includes(".charger-wallbox-layer{position:absolute;z-index:5;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
-  assert.ok(source.includes(".charger-led-overlay{position:absolute;z-index:6;left:42%;right:auto;width:auto;height:100%;aspect-ratio:1700/1199;transform:none;"));
+test("Beta 19.14 keeps charger, cable artwork and LED on one responsive frame", () => {
+  for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
+    const rule = source.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{[^}]+\\}"))?.[0] || "";
+    assert.match(rule, /right:0;top:0;width:auto;height:100%;aspect-ratio:1700\\/1199/);
+  }
 });
 
-test("Beta 19.13 preserves the static visual validation mode", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.13"'));
+test("Beta 19.14 preserves the static visual validation mode", () => {
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.14"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
 });
-test("Beta 19.13 preserves restrained amber, blue and red LED states", () => {
+test("Beta 19.14 preserves restrained amber, blue and red LED states", () => {
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect{background:#f0a020;box-shadow:0 0 3px 1px"));
   assert.ok(source.includes(".state-completed .wallbox-led-effect{background:#2588ff;box-shadow:0 0 3px 1px"));
   assert.ok(source.includes(".state-error .wallbox-led-effect{background:#ff003c;box-shadow:0 0 4px 2px"));
 });
 
-test("Beta 19.13 keeps the responsive layout static while visual geometry is validated", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.13"'));
+test("Beta 19.14 keeps the responsive layout static while visual geometry is validated", () => {
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.14"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
