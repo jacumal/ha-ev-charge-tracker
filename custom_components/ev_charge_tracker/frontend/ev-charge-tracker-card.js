@@ -4,8 +4,8 @@
 const CARD_VERSION = "0.1.0-beta.19.18";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   phone: Object.freeze({ carSize: 100, carX: 12, carY: 0, chargerSize: 43, chargerX: -17, chargerY: 88, stageHeight: 190, stageZoom: 100 }),
-  tablet: Object.freeze({ carSize: 100, carX: 100, carY: 0, chargerSize: 70, chargerX: -170, chargerY: -1, stageHeight: 191, stageZoom: 100 }),
-  desktop: Object.freeze({ carSize: 98, carX: 100, carY: -1, chargerSize: 70, chargerX: -200, chargerY: -10, stageHeight: 237, stageZoom: 103 }),
+  tablet: Object.freeze({ carSize: 100, carX: 100, carY: 0, chargerSize: 70, chargerX: -74, chargerY: -1, stageHeight: 191, stageZoom: 100 }),
+  desktop: Object.freeze({ carSize: 98, carX: 100, carY: -1, chargerSize: 57, chargerX: -46, chargerY: 31, stageHeight: 237, stageZoom: 103 }),
 });
 if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
