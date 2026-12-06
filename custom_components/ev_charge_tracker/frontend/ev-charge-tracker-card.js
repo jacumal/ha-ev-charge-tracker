@@ -545,7 +545,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._profiles = [];
-    this._catalog = [];
+
     this._built = false;
     this._manualMode = false;
   }
@@ -561,7 +561,6 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     this._build();
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => { picker.hass = hass; });
     this._loadProfiles();
-    this._loadCatalog();
   }
 
   _build() {
@@ -580,12 +579,11 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "input,select{box-sizing:border-box;width:100%;padding:11px 12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color);color:var(--primary-text-color)}",
       "ha-entity-picker{display:block;width:100%}.hint{font-size:12px;color:var(--secondary-text-color);line-height:1.45;margin:7px 0 12px}",
       ".profile{padding:14px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color);margin:10px 0 16px}",
-      ".preview{display:flex;align-items:center;gap:12px;padding:10px;background:var(--card-background-color);border-radius:12px;margin:10px 0}",
-      ".preview img{width:120px;height:64px;object-fit:contain}.preview small{display:block;color:var(--secondary-text-color);margin-top:4px}",
+
       ".state-legend{margin:12px 0;padding:12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color)}@media(max-width:520px){.state-legend-grid{gap:12px}.state-legend-item{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px}.state-legend-visual{margin-inline:auto;width:100%;max-width:112px}.state-legend-item{min-width:0}}.state-legend>strong{font-size:13px}.state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.state-legend-item{display:flex;align-items:center;gap:8px;min-width:0;font-size:11px;color:var(--secondary-text-color)}.state-legend-visual{position:relative;width:112px;height:79px;flex:none;overflow:hidden}.state-legend-visual>img{display:block;width:100%;height:100%;object-fit:contain}.state-legend-effects{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.state-legend-effects path{fill:none;stroke-linecap:round;stroke-width:7;stroke-dasharray:12 22;opacity:0}.state-legend-effects .energy-particle{fill:#effff2;stroke:#00f05a;stroke-width:5;opacity:0;filter:drop-shadow(0 0 12px #00ff55)}.state-legend-visual.state-charging .energy-particle{opacity:1;animation:particle-pulse .48s ease-in-out infinite alternate}.state-legend-visual.state-charging .legend-energy-flow{stroke:#00f05a;stroke-width:13;stroke-dasharray:14 18;opacity:1;filter:drop-shadow(0 0 9px #00ff55);animation:cable-energy-flow .32s linear infinite}.state-legend-visual.state-finishing .legend-finishing-flow{stroke:#55d9e8;opacity:.9;filter:drop-shadow(0 0 4px #55d9e8);stroke-dasharray:2 14;animation:finishing-pulse 1.8s ease-in-out infinite}.state-legend-led{position:absolute;left:68%;top:23%;width:.9%;height:16%;border-radius:8px;background:transparent;pointer-events:none;mix-blend-mode:screen}.state-legend-visual.state-pending .state-legend-led{background:#f0a020;box-shadow:0 0 3px 1px rgba(240,160,32,.75),0 0 7px 2px rgba(240,160,32,.28);animation:led-pulse 1.15s ease-in-out infinite}.state-legend-visual.state-error .state-legend-led{background:#ff003c;box-shadow:0 0 4px 2px #ff003c,0 0 10px 4px rgba(255,0,60,.72);animation:error-led-pulse .48s ease-in-out infinite}.state-legend-visual.state-completed .state-legend-led{background:#2588ff;box-shadow:0 0 3px 1px rgba(37,136,255,.75),0 0 7px 2px rgba(37,136,255,.3);animation:completed-led-pulse 1.8s ease-in-out infinite}@keyframes cable-energy-flow{to{stroke-dashoffset:-90}}@keyframes finishing-pulse{0%,100%{opacity:.35;stroke-width:4}50%{opacity:1;stroke-width:8}}@keyframes led-pulse{0%,100%{opacity:.28;filter:brightness(.9)}50%{opacity:1;filter:brightness(1.35)}}@keyframes completed-led-pulse{0%,100%{opacity:.45;filter:brightness(.9)}50%{opacity:1;filter:brightness(1.55)}}@keyframes error-led-pulse{0%,100%{opacity:.55;filter:brightness(.85)}50%{opacity:1;filter:brightness(1.7)}}.state-legend-visual.state-unavailable>img{opacity:.42;filter:grayscale(1)}.state-legend-visual.state-not-configured>img{filter:grayscale(.85);opacity:.72}@media(prefers-reduced-motion:reduce){.state-legend-visual .legend-energy-flow,.state-legend-visual .legend-finishing-flow,.state-legend-visual .state-legend-led{animation:none!important}.state-legend-visual .energy-particle{display:none!important}}@media(max-width:420px){.state-legend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}",
       "button{margin:8px 8px 0 0;padding:9px 13px;border:0;border-radius:10px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-weight:600;cursor:pointer}",
       ".secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}",
-      ".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}",
+
       ".hidden{display:none!important}#entityFields{border-top:1px solid var(--divider-color);padding-top:8px;margin-top:12px}",
       "</style>",
       "<div>",
@@ -593,10 +591,9 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label for='profileSelect'>Perfil del vehículo y cargador</label>",
       "<select id='profileSelect'><option value=''>Selecciona un perfil…</option></select>",
       "<p id='profileHint' class='hint'>El perfil conecta ChargeTrack con las entidades de tu vehículo y cargador.</p>",
-      "<label for='vehicleSelect'>Imagen del vehículo</label>",
-      "<select id='vehicleSelect'><option value='__generic__'>Vehículo genérico</option></select>",
-      "<div id='vehiclePreview' class='preview'><img id='previewImage' src='/ev_charge_tracker/vehicle-images/vehicle-generic.png' alt='Vehículo'><div><strong id='previewName'>Vehículo genérico</strong><small>Imagen incluida en ChargeTrack</small></div></div>",
-      "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (8)</strong><div class='state-legend-grid'><div class='state-legend-item'><div class='state-legend-visual state-disconnected'><img src='/ev_charge_tracker/charger-images/Cable_desconectado.png' alt='Cargador desconectado'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>Desconectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-connected'><img src='/ev_charge_tracker/charger-images/Cable_en_espera.png' alt='Cargador conectado en espera'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>En espera · Conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-charging'><img src='/ev_charge_tracker/charger-images/Cable_cargando.png' alt='Cargador suministrando energía'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>Cargando</span></div><div class='state-legend-item'><div class='state-legend-visual state-pending'><img src='/ev_charge_tracker/charger-images/Cable_en_espera.png' alt='Pendiente de confirmar'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>Pendiente de confirmar</span></div><div class='state-legend-item'><div class='state-legend-visual state-completed'><img src='/ev_charge_tracker/charger-images/Cable_Finalizado.png' alt='Carga completada'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>Completada</span></div><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/charger-images/Cable_aviso.png' alt='Revisar datos'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>Revisar datos</span></div><div class='state-legend-item'><div class='state-legend-visual state-unavailable'><img src='/ev_charge_tracker/charger-images/Cable_desconectado.png' alt='Cargador no disponible'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>No disponible</span></div><div class='state-legend-item'><div class='state-legend-visual state-not-configured'><img src='/ev_charge_tracker/charger-images/Cable_desconectado.png' alt='Cargador sin configurar'><svg class='state-legend-effects' viewBox='0 0 1700 1199' preserveAspectRatio='none' aria-hidden='true'><path class='legend-energy-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><path class='legend-finishing-flow' d='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/><circle class='energy-particle' r='13'><animateMotion dur='1.15s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle><circle class='energy-particle energy-particle-delay' r='9'><animateMotion dur='1.15s' begin='-.58s' repeatCount='indefinite' path='M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730'/></circle></svg><span class='state-legend-led' aria-hidden='true'></span></div><span>Sin configurar</span></div></div></div>",
+      "<div class='state-legend'><strong>Escenas de estado · claro y oscuro</strong><div class='state-legend-grid'>" +
+      ["disconnected","charging","pending","completed","alert"].map(state => "<div class='state-legend-item'><img class='scene-preview' src='/ev_charge_tracker/state-scenes/" + state + "_light.png' alt='" + state + "'><span>" + ({disconnected:"Desconectado",charging:"Cargando",pending:"Pendiente",completed:"Completado",alert:"Alerta"}[state]) + "</span></div>").join("") +
+      "</div><p class='hint'>La escena cambia automáticamente con el tema claro u oscuro de Home Assistant.</p></div>",
       "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
       "</div>",
       "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
@@ -614,7 +611,6 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       const profile = this._profiles.find(item => item.entry_id === event.target.value);
       if (profile) this._applyProfile(profile);
     });
-    this.shadowRoot.getElementById("vehicleSelect").addEventListener("change", event => this._selectVehicle(event.target.value));
     this.shadowRoot.getElementById("refreshProfiles").addEventListener("click", () => this._loadProfiles(true));
     this.shadowRoot.getElementById("manualToggle").addEventListener("click", () => {
       this._manualMode = !this._manualMode;
@@ -658,34 +654,6 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     }
   }
 
-  async _loadCatalog() {
-    if (!this._hass || this._catalogLoading || this._catalogLoaded) return;
-    this._catalogLoading = true;
-    try {
-      const path = "/ev_charge_tracker/vehicle-catalog.json";
-      const url = typeof this._hass.hassUrl === "function" ? this._hass.hassUrl(path) : path;
-      const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const payload = await response.json();
-      this._catalog = (Array.isArray(payload?.vehicles) ? payload.vehicles : []).filter(item =>
-        item && typeof item.id === "string" && typeof item.brand === "string" &&
-        typeof item.model === "string" && this._validBundledImage(item.image)
-      );
-      this._catalogLoaded = true;
-      this._syncControls();
-    } catch (_) {
-      const hint = this.shadowRoot?.getElementById("profileHint");
-      if (hint) hint.textContent = "No se pudo cargar el catálogo. Se mantendrá el vehículo genérico o la imagen ya seleccionada.";
-    } finally {
-      this._catalogLoading = false;
-    }
-  }
-
-  _validBundledImage(value) {
-    return typeof value === "string" && !value.includes("..") &&
-      /^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value);
-  }
-
   _applyProfile(profile) {
     const next = {
       ...this._config,
@@ -700,22 +668,6 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     this._fireConfigChanged();
   }
 
-  _selectVehicle(id) {
-    const selected = this._catalog.find(item => item.id === id);
-    const visual = selected ? {
-      visual_brand: selected.brand,
-      visual_model: selected.model,
-      visual_image: selected.image,
-    } : {
-      visual_brand: "Genérico",
-      visual_model: "Vehículo",
-      visual_image: "/ev_charge_tracker/vehicle-images/vehicle-generic.png",
-    };
-    this._config = { ...this._config, vehicle_visual: visual, vehicle_visual_override: true };
-    this._syncControls();
-    this._fireConfigChanged();
-  }
-
   _syncControls() {
     if (!this.shadowRoot || !this._built) return;
     const get = id => this.shadowRoot.getElementById(id);
@@ -725,24 +677,6 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("max_history").value = this._config.max_history || 8;
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
-    const visual = this._config.vehicle_visual || {};
-    const chosen = this._catalog.find(item =>
-      item.image === visual.visual_image ||
-      (item.brand === visual.visual_brand && item.model === visual.visual_model)
-    );
-    const vehicleSelect = get("vehicleSelect");
-    if (vehicleSelect) {
-      const options = ["<option value='__generic__'>Vehículo genérico</option>"].concat(
-        this._catalog.map(item => "<option value='" + this._esc(item.id) + "'>" +
-          this._esc(item.label || (item.brand + " " + item.model)) + "</option>")
-      );
-      vehicleSelect.innerHTML = options.join("");
-      vehicleSelect.value = chosen?.id || "__generic__";
-    }
-    const previewImage = get("previewImage");
-    const previewName = get("previewName");
-    if (previewImage) previewImage.src = chosen?.image || "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
-    if (previewName) previewName.textContent = chosen?.label || "Vehículo genérico";
     get("entityFields").classList.toggle("hidden", !this._manualMode);
     get("manualToggle").textContent = this._manualMode ? "Ocultar entidades manuales" : "Editar entidades manualmente";
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
