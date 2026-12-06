@@ -576,8 +576,11 @@ test("Beta 19.23 retains the shared responsive layout profiles and reduced-motio
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
 
-test("Beta 19.23 constrains state-scene previews in the configuration editor", () => {
-  assert.match(source, /\.scene-preview\{display:block;width:112px;max-width:100%;height:auto;object-fit:contain;flex:none\}/);
-  assert.match(source, /class='scene-preview'/);
-  assert.match(source, /La escena cambia automáticamente con el tema claro u oscuro/);
+test("Beta 19.23 restores the eight-state charger illustration legend in the configuration editor", () => {
+  assert.match(source, /Estados visuales del cargador \\(8\\)/);
+  assert.match(source, /charger-images\\/Cable_desconectado\\.png/);
+  assert.match(source, /charger-images\\/Cable_en_espera\\.png/);
+  assert.match(source, /charger-images\\/Cable_cargando\\.png/);
+  assert.match(source, /charger-images\\/Cable_Finalizado\\.png/);
+  assert.match(source, /charger-images\\/Cable_aviso\\.png/);
 });
