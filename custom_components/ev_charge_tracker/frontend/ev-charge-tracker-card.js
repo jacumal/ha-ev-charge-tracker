@@ -228,7 +228,6 @@ class EVChargeTrackerCard extends HTMLElement {
     const sceneName = visualState === "error" ? "alert" : visualState === "charging" ? "charging" :
       (visualState === "pending_finalization" || visualState === "connected") ? "pending" :
       visualState === "completed" ? "completed" : "disconnected";
-    const themeMode = ["auto","light","dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
     const sceneUrl = STATE_SCENE_BASE + sceneName + "_" + effectiveTheme + ".png";
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
