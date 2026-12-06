@@ -230,14 +230,14 @@ class EVChargeTrackerCard extends HTMLElement {
       visualState === "completed" ? "completed" : "disconnected";
     const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
     const sceneUrl = STATE_SCENE_BASE + sceneName + "_" + effectiveTheme + ".png";
-    const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '"><div class="scene-frame">' +
+    const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
-      '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="none" aria-hidden="true">' +
+      '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
       '<path class="scene-cable-flow" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/>' +
       '<circle class="scene-energy-pulse" r="5"><animateMotion dur="1.15s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle>' +
-      '<circle class="scene-energy-pulse delayed" r="3.5"><animateMotion dur="1.15s" begin="-.58s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle></svg>' +
-      '<span class="scene-status-light" aria-hidden="true"></span>' +
-      '<span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div></div>';
+      '<circle class="scene-energy-pulse delayed" r="3.5"><animateMotion dur="1.15s" begin="-.58s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle>' +
+      '<rect class="scene-status-mask" x="570" y="74" width="22" height="100" rx="9"/><rect class="scene-status-indicator" x="580" y="84" width="5" height="78" rx="3"/>' +
+      '</svg><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
@@ -306,27 +306,27 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.warn .dot { background:var(--warning-color,#d69b32); }
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px)}
-        .scene-frame{position:absolute;top:0;left:50%;height:100%;aspect-ratio:764/255;transform:translateX(-50%);overflow:visible}
-        .state-scene-image{display:block;width:100%;height:100%;object-fit:fill}
+        .state-scene-image{display:block;width:100%;height:100%;object-fit:contain;object-position:center}
         .scene-effects{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
         .scene-cable-flow{fill:none;stroke:#00f05a;stroke-width:4;stroke-linecap:round;stroke-dasharray:7 10;opacity:0}
         .scene-energy-pulse{fill:#effff2;stroke:#00f05a;stroke-width:2;opacity:0;filter:drop-shadow(0 0 6px #00ff55)}
         .state-charging .scene-cable-flow{opacity:1;filter:drop-shadow(0 0 6px #00ff55);animation:scene-flow .34s linear infinite}
         .state-charging .scene-energy-pulse{opacity:1;animation:scene-pulse .48s ease-in-out infinite alternate}
-        /* Cover the complete baked-in vertical and lower horizontal LED bars inside the wallbox. */
-        .scene-status-light{position:absolute;left:74.6%;top:29%;width:2.8%;height:40%;border-radius:9px;background:rgba(4,7,10,.97);pointer-events:none;opacity:0}
-        .scene-status-light::after{content:"";position:absolute;left:36%;top:11%;width:28%;height:78%;border-radius:8px;background:var(--scene-led-color,#fff);box-shadow:0 0 5px 2px var(--scene-led-color,#fff),0 0 13px 5px color-mix(in srgb,var(--scene-led-color,#fff) 70%,transparent);animation:scene-led-pulse .7s ease-in-out infinite}
-        .state-charging .scene-status-light{opacity:1;--scene-led-color:#00f05a}
-        .state-error .scene-status-light{opacity:1;--scene-led-color:#ff1744}
-        .state-pending_finalization .scene-status-light,.state-connected .scene-status-light{opacity:1;--scene-led-color:#ff9f0a}
-        .state-completed .scene-status-light{opacity:1;--scene-led-color:#168cff}
+        /* SVG mask and indicator share the image viewBox, so contain-letterboxing cannot offset them. */
+        .scene-status-mask{fill:#04070a;opacity:0}
+        .scene-status-indicator{fill:var(--scene-led-color,#fff);opacity:0;filter:drop-shadow(0 0 5px var(--scene-led-color,#fff));animation:scene-led-pulse .7s ease-in-out infinite}
+        .state-charging .scene-status-mask,.state-error .scene-status-mask,.state-pending_finalization .scene-status-mask,.state-connected .scene-status-mask,.state-completed .scene-status-mask{opacity:1}
+        .state-charging .scene-status-indicator{opacity:1;--scene-led-color:#00f05a}
+        .state-error .scene-status-indicator{opacity:1;--scene-led-color:#ff1744}
+        .state-pending_finalization .scene-status-indicator,.state-connected .scene-status-indicator{opacity:1;--scene-led-color:#ff9f0a}
+        .state-completed .scene-status-indicator{opacity:1;--scene-led-color:#168cff}
         .charger-caption{position:absolute;left:2%;right:2%;bottom:4px;z-index:3;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center;text-shadow:0 1px 3px var(--card-background-color)}
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
         .state-error .charger-caption{color:#ff1744}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
         @keyframes scene-flow{to{stroke-dashoffset:-68}}@keyframes scene-pulse{from{r:2.5;opacity:.5}to{r:6;opacity:1}}
         @keyframes scene-led-pulse{0%,100%{opacity:.18;filter:brightness(.7)}50%{opacity:1;filter:brightness(1.9)}}
-        @media(prefers-reduced-motion:reduce){.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}.scene-status-light::after{animation:none;opacity:1}}
+        @media(prefers-reduced-motion:reduce){.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}.scene-status-indicator{animation:none;opacity:1}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
