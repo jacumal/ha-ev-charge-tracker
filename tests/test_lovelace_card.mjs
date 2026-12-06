@@ -659,10 +659,10 @@ test("Beta 19.20 selects responsive profiles from the Lovelace card container an
   assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.20"'));
   for (const rule of [
     "@container (max-width:519px)",
-    "@container (min-width:520px) and (max-width:767px)",
-    "@container (min-width:768px) and (max-width:1023px)",
-    "@container (min-width:1024px) and (max-width:1279px)",
-    "@container (min-width:1280px)",
+    "@container (min-width:520px) and (max-width:679px)",
+    "@container (min-width:680px) and (max-width:983px)",
+    "@container (min-width:984px) and (max-width:1239px)",
+    "@container (min-width:1240px)",
   ]) assert.ok(source.includes(rule), "missing container breakpoint " + rule);
   assert.doesNotMatch(source, /@media \(min-width:1024px\) and \(max-width:1279px\)/, "desktop profile must not depend on viewport width");
   assert.ok(source.includes("narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: 0, chargerY: 15, stageHeight: 190, stageZoom: 100 })"));

@@ -11,11 +11,11 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const frontend = join(root, "custom_components/ev_charge_tracker/frontend");
 const artifacts = join(root, "artifacts/charge-track-visual");
 const profiles = [
-  { viewportWidth:390, containerWidth:390, name:"phone", height:"190px", carX:"12px", chargerX:"-17px", chargerY:"88px", chargerSize:".43" },
-  { viewportWidth:1664, containerWidth:590, name:"narrow-desktop-card", height:"190px", carX:"0px", chargerX:"0px", chargerY:"15px", chargerSize:".48" },
-  { viewportWidth:1664, containerWidth:768, name:"tablet-card", height:"191px", carX:"92px", chargerX:"-122px", chargerY:"-1px", chargerSize:".7" },
-  { viewportWidth:1664, containerWidth:1024, name:"desktop-card", height:"237px", carX:"35px", chargerX:"-74px", chargerY:"-10px", chargerSize:".7" },
-  { viewportWidth:1664, containerWidth:1280, name:"wide-card", height:"237px", carX:"21px", chargerX:"-82px", chargerY:"-10px", chargerSize:".7" },
+  { viewportWidth:390, cardWidth:390, containerWidth:350, name:"phone", height:"190px", carX:"12px", chargerX:"-17px", chargerY:"88px", chargerSize:".43" },
+  { viewportWidth:1664, cardWidth:590, containerWidth:550, name:"narrow-desktop-card", height:"190px", carX:"0px", chargerX:"0px", chargerY:"15px", chargerSize:".48" },
+  { viewportWidth:1664, cardWidth:768, containerWidth:728, name:"tablet-card", height:"191px", carX:"92px", chargerX:"-122px", chargerY:"-1px", chargerSize:".7" },
+  { viewportWidth:1664, cardWidth:1024, containerWidth:984, name:"desktop-card", height:"237px", carX:"35px", chargerX:"-74px", chargerY:"-10px", chargerSize:".7" },
+  { viewportWidth:1664, cardWidth:1280, containerWidth:1240, name:"wide-card", height:"237px", carX:"21px", chargerX:"-82px", chargerY:"-10px", chargerSize:".7" },
 ];
 
 function contentType(path) {
@@ -51,7 +51,7 @@ test("ChargeTrack selects layout from the actual card container, including a des
   for (const profile of profiles) {
     const page = await browser.newPage({ viewport:{width:profile.viewportWidth,height:1000}, deviceScaleFactor:1 });
     await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil:"networkidle" });
-    await page.evaluate(width => document.getElementById("host").style.setProperty("--fixture-card-width", width + "px"), profile.containerWidth);
+    await page.evaluate(width => document.getElementById("host").style.setProperty("--fixture-card-width", width + "px"), profile.cardWidth);
     await page.locator("ev-charge-tracker-card").waitFor();
     await page.waitForFunction(() => Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage")));
     const result = await page.evaluate(() => {
@@ -79,8 +79,8 @@ test("actual card CSS selects the correct profile at every container breakpoint 
   await page.goto(`http://127.0.0.1:${address.port}/`,{waitUntil:"networkidle"});
   await page.waitForFunction(()=>Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage")));
   const host=page.locator("#host"),card=page.locator("ev-charge-tracker-card");
-  for(const [width,expected] of [[519,"190px"],[520,"190px"],[767,"190px"],[768,"191px"],[1023,"191px"],[1024,"237px"],[1279,"237px"],[1280,"237px"]]){
-    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+  for(const [width,expected] of [[519,"190px"],[520,"190px"],[679,"190px"],[680,"191px"],[983,"191px"],[984,"237px"],[1239,"237px"],[1240,"237px"]]){
+    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",(w+40)+"px"),width);
     await page.waitForTimeout(30);
     const value=await card.evaluate(el=>getComputedStyle(el.shadowRoot.querySelector(".vehicle-stage")).getPropertyValue("--ct-stage-height").trim());
     assert.equal(value,expected,`actual card at ${width}px must select ${expected}`);
