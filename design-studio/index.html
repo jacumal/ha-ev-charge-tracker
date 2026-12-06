@@ -65,7 +65,8 @@ const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+REF+"/custom_c
 const presets={
  phone:{carSize:100,carX:12,carY:0,chargerSize:43,chargerX:-17,chargerY:88,stageHeight:190,stageZoom:100,state:""},
  tablet:{carSize:100,carX:100,carY:0,chargerSize:70,chargerX:-170,chargerY:-1,stageHeight:191,stageZoom:100,state:"charging"},
- desktop:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""},\n wide:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""}
+ desktop:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""},
+ wide:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""}
 };
 let currentDevice="phone";
 const values={...presets.phone};
@@ -106,7 +107,7 @@ function selectDevice(next){
 document.querySelectorAll("[data-device]").forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));
 Object.keys(values).forEach(k=>$(k).addEventListener("input",()=>{values[k]=Number($(k).value);presets[currentDevice][k]=values[k];refresh()}));
 $("state").onchange=e=>{presets[currentDevice].state=e.target.value;setState(e.target.value)};
-$("reset").onclick=()=>{const defaults=currentDevice==="phone"?{carSize:100,carX:-12,carY:0,chargerSize:43,chargerX:-47,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"}:currentDevice==="tablet"?{carSize:100,carX:0,carY:0,chargerSize:110,chargerX:-200,chargerY:-1,stageHeight:190,stageZoom:100,state:"charging"}:{carSize:98,carX:100,carY:-1,chargerSize:110,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:"unavailable"};Object.assign(presets[currentDevice],defaults);Object.assign(values,defaults);$("state").value=defaults.state;refresh();if(card)setState(defaults.state)};
+$("reset").onclick=()=>{const defaults={phone:{carSize:100,carX:12,carY:0,chargerSize:43,chargerX:-17,chargerY:88,stageHeight:190,stageZoom:100,state:"unavailable"},tablet:{carSize:100,carX:100,carY:0,chargerSize:70,chargerX:-170,chargerY:-1,stageHeight:191,stageZoom:100,state:"charging"},desktop:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:"unavailable"},wide:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:"unavailable"}}[currentDevice];Object.assign(presets[currentDevice],defaults);Object.assign(values,defaults);$("state").value=defaults.state;refresh();if(card)setState(defaults.state)};
 $("copy").onclick=()=>{const out={...values,device:currentDevice,state:$("state").value};const text=JSON.stringify(out,null,2);navigator.clipboard?.writeText(text).then(()=>{$("copy").textContent="¡Copiado!";setTimeout(()=>$("copy").textContent="Copiar ajustes",1400)}).catch(()=>prompt("Copia estos ajustes:",text))};
 boot();
 </script></body></html>
