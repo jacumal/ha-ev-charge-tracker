@@ -534,7 +534,7 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 
 
 test("Beta 19.14 anchors all charger layers to the right edge and preserves the source aspect ratio", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.20"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.21"'));
   for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
     const start = source.indexOf(selector + "{");
     const rule = source.slice(start, source.indexOf("}", start) + 1);
@@ -564,7 +564,7 @@ test("Beta 19.14 keeps charger, cable artwork and LED on one responsive frame", 
 });
 
 test("Beta 19.14 preserves the static visual validation mode", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.20"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.21"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -576,7 +576,7 @@ test("Beta 19.14 preserves restrained amber, blue and red LED states", () => {
 });
 
 test("Beta 19.14 keeps the responsive layout static while visual geometry is validated", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.20"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.21"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -618,7 +618,7 @@ test("Beta 19.15 slightly reduces the charger assembly on narrow mobile cards wi
 });
 
 test("Beta 19.18 exposes the same approved layout profiles to Lovelace and Design Studio", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.20"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.21"'));
   assert.ok(source.includes("window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES"));
   assert.ok(source.includes("setDesignPreviewSettings(settings = {})"));
   for (const [name, values] of Object.entries({
@@ -656,7 +656,7 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 
 test("Beta 19.20 selects responsive profiles from the Lovelace card container and preserves the approved iPhone layout", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.20"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.21"'));
   for (const rule of [
     "@container (max-width:519px)",
     "@container (min-width:520px) and (max-width:679px)",
@@ -665,7 +665,7 @@ test("Beta 19.20 selects responsive profiles from the Lovelace card container an
     "@container (min-width:1240px)",
   ]) assert.ok(source.includes(rule), "missing container breakpoint " + rule);
   assert.doesNotMatch(source, /@media \(min-width:1024px\) and \(max-width:1279px\)/, "desktop profile must not depend on viewport width");
-  assert.ok(source.includes("narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: 0, chargerY: 15, stageHeight: 190, stageZoom: 100 })"));
+  assert.ok(source.includes("narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: -40, chargerY: 15, stageHeight: 190, stageZoom: 100 })"));
   assert.ok(source.includes("phone: Object.freeze({ carSize: 100, carX: 12, carY: 0, chargerSize: 43, chargerX: -17, chargerY: 88, stageHeight: 190, stageZoom: 100 })"));
   assert.ok(source.includes("tablet: Object.freeze({ carSize: 100, carX: 92, carY: 0, chargerSize: 70, chargerX: -122, chargerY: -1, stageHeight: 191, stageZoom: 100 })"));
   assert.ok(source.includes("desktop: Object.freeze({ carSize: 98, carX: 35, carY: -1, chargerSize: 70, chargerX: -74, chargerY: -10, stageHeight: 237, stageZoom: 85 })"));

@@ -12,7 +12,7 @@ const frontend = join(root, "custom_components/ev_charge_tracker/frontend");
 const artifacts = join(root, "artifacts/charge-track-visual");
 const profiles = [
   { viewportWidth:390, cardWidth:390, containerWidth:350, name:"phone", height:"190px", carX:"12px", chargerX:"-17px", chargerY:"88px", chargerSize:".43" },
-  { viewportWidth:1664, cardWidth:590, containerWidth:550, name:"narrow-desktop-card", height:"190px", carX:"0px", chargerX:"0px", chargerY:"15px", chargerSize:".48" },
+  { viewportWidth:1664, cardWidth:590, containerWidth:550, name:"narrow-desktop-card", height:"190px", carX:"0px", chargerX:"-40px", chargerY:"15px", chargerSize:".48" },
   { viewportWidth:1664, cardWidth:768, containerWidth:728, name:"tablet-card", height:"191px", carX:"92px", chargerX:"-122px", chargerY:"-1px", chargerSize:".7" },
   { viewportWidth:1664, cardWidth:1024, containerWidth:984, name:"desktop-card", height:"237px", carX:"35px", chargerX:"-74px", chargerY:"-10px", chargerSize:".7" },
   { viewportWidth:1664, cardWidth:1280, containerWidth:1240, name:"wide-card", height:"237px", carX:"21px", chargerX:"-82px", chargerY:"-10px", chargerSize:".7" },
@@ -64,8 +64,9 @@ test("ChargeTrack selects layout from the actual card container, including a des
     assert.deepEqual(result.vars,{height:profile.height,carX:profile.carX,chargerX:profile.chargerX,chargerY:profile.chargerY,chargerSize:profile.chargerSize},`${profile.name}: profile must be selected by card container width, not viewport width`);
     for(const key of ["stage","car","charger"]) assert.ok(result.rects[key].width>0&&result.rects[key].height>0,`${profile.name}: ${key} must render`);
     assert.ok(result.scrollWidth<=result.viewportWidth,`${profile.name}: page must not overflow`);
+    if(profile.name==="narrow-desktop-card"){const gap=result.rects.charger.x-result.rects.car.right;assert.ok(gap>=25&&gap<=45,`narrow desktop: cable/wallbox assembly should sit close to the vehicle (measured ${gap.toFixed(1)}px gap)`);}
     assert.ok(result.images.some(image=>image.loaded&&image.src.includes("Leapmotor-C10.png")),`${profile.name}: Leapmotor C10 image must load`);
-    await page.screenshot({path:join(artifacts,`beta-19-20-${profile.name}-viewport-${profile.viewportWidth}-card-${profile.containerWidth}.png`),fullPage:true});
+    await page.screenshot({path:join(artifacts,`beta-19-21-${profile.name}-viewport-${profile.viewportWidth}-card-${profile.containerWidth}.png`),fullPage:true});
     console.log(`Validated ${profile.name}: viewport ${profile.viewportWidth}px / card ${profile.containerWidth}px`,JSON.stringify(result.rects));
     await page.close();
   }
