@@ -417,7 +417,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .charts{margin-top:14px}
       </style>
       <ha-card>
-        <div class="wrap" data-theme="${effectiveTheme}">
+        <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2><div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div></div>
             <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : ""}">
