@@ -14,9 +14,10 @@ def test_legacy_vehicle_gallery_catalogue_is_removed():
     assert "vehicle-catalog.json" not in source
 
 
-def test_legacy_vehicle_and_charger_assets_are_not_referenced_by_card():
+def test_legacy_vehicle_gallery_assets_are_not_referenced_by_card():
     source = (FRONTEND / "ev-charge-tracker-card.js").read_text(encoding="utf-8")
     assert "vehicle-catalog.json" not in source
     assert "vehicle-images/" not in source
-    assert "charger-images/" not in source
+    assert "charger-images/" in source
     assert (FRONTEND / "state-scenes").is_dir()
+    assert (FRONTEND / "charger-images").is_dir()

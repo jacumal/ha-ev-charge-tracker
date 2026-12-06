@@ -529,9 +529,12 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.22 serves the five complete scenes and removes old vehicle and charger paths", () => {
+test("Beta 19.23 serves complete scenes and restores the legacy eight-state charger legend", () => {
   assert.match(source, /STATE_SCENE_BASE = "\/ev_charge_tracker\/state-scenes\//);
-  assert.doesNotMatch(source, /vehicle-images|charger-images|vehicle-catalog\.json|vehicleSelect/);
+  assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
+  assert.match(source, /charger-images\/Cable_desconectado\.png/);
+  assert.match(source, /Estados visuales del cargador \(8\)/);
+  for (const asset of ["Cable_desconectado.png","Cable_en_espera.png","Cable_cargando.png","Cable_Finalizado.png","Cable_aviso.png"]) assert.ok(source.includes(asset));
   for (const scene of ["disconnected","pending","charging","completed","alert"]) {
     assert.ok(source.includes(scene + "_light.png") || source.includes('sceneName + "_" + effectiveTheme + ".png'));
   }
@@ -539,32 +542,32 @@ test("Beta 19.22 serves the five complete scenes and removes old vehicle and cha
   assert.match(source, /state-scene-image/);
 });
 
-test("Beta 19.22 maps charging states to the matching complete scene", () => {
+test("Beta 19.23 maps charging states to the matching complete scene", () => {
   assert.match(source, /visualState === "error" \? "alert"/);
   assert.match(source, /visualState === "charging" \? "charging"/);
   assert.match(source, /visualState === "completed" \? "completed"/);
   assert.match(source, /visualState === "pending_finalization" \|\| visualState === "connected"\) \? "pending"/);
 });
 
-test("Beta 19.22 masks baked-in LEDs and independently animates every active state", () => {
-  assert.match(source, /scene-status-mask/);
-  assert.match(source, /scene-status-indicator/);
-  assert.match(source, /x="570" y="74" width="22" height="100"/);
+test("Beta 19.23 renders responsive ambient wallbox and cable halos with charging pulses", () => {
+  assert.match(source, /scene-charger-halo/);
+  assert.match(source, /scene-cable-halo/);
+  assert.match(source, /cx="584" cy="110" rx="37" ry="68"/);
+  assert.match(source, /state-error \.scene-charger-halo/);
+  assert.match(source, /state-completed \.scene-charger-halo/);
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /scene-led-pulse/);
-  assert.match(source, /state-charging \.scene-status-indicator/);
-  assert.match(source, /state-error \.scene-status-indicator/);
-  assert.match(source, /state-pending_finalization \.scene-status-indicator/);
-  assert.match(source, /state-completed \.scene-status-indicator/);
+  assert.match(source, /state-charging \.scene-cable-flow/);
+  assert.match(source, /animateMotion dur="1\.05s"/);
+  assert.match(source, /begin="\-\.70s"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
-test("Beta 19.22 aligns cable pulses to the 3:1 scene image coordinate system", () => {
+test("Beta 19.23 aligns cable pulses to the 3:1 scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
   assert.match(source, /M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91/);
   assert.match(source, /scene-energy-pulse/);
 });
 
-test("Beta 19.22 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
+test("Beta 19.23 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
   assert.ok(source.includes("const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({"));
   for (const profile of ["phone", "narrowDesktop", "tablet", "desktop", "wide"]) {
     assert.ok(source.includes(profile + ": Object.freeze({"), "missing layout profile " + profile);
@@ -573,8 +576,9 @@ test("Beta 19.22 retains the shared responsive layout profiles and reduced-motio
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
 
-test("Beta 19.22 constrains state-scene previews in the configuration editor", () => {
-  assert.match(source, /\.scene-preview\{display:block;width:112px;max-width:100%;height:auto;object-fit:contain;flex:none\}/);
-  assert.match(source, /class='scene-preview'/);
-  assert.match(source, /La escena cambia automáticamente con el tema claro u oscuro/);
+test("Beta 19.23 restores the eight-state charger illustration legend in the configuration editor", () => {
+  assert.ok(source.includes("Estados visuales del cargador (8)"));
+  for (const asset of ["Cable_desconectado.png", "Cable_en_espera.png", "Cable_cargando.png", "Cable_Finalizado.png", "Cable_aviso.png"]) {
+    assert.ok(source.includes("/ev_charge_tracker/charger-images/" + asset), "missing charger illustration " + asset);
+  }
 });

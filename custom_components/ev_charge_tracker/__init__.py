@@ -19,6 +19,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 REGISTRY_DATA_KEY = "_profile_registry"
 CARD_URL = "/ev_charge_tracker/ev-charge-tracker-card.js"
 STATE_SCENES_URL = "/ev_charge_tracker/state-scenes"
+CHARGER_IMAGES_URL = "/ev_charge_tracker/charger-images"
 STATE_GIFS_URL = "/ev_charge_tracker/state-gifs"
 
 
@@ -37,10 +38,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     card_path = Path(__file__).parent / "frontend" / "ev-charge-tracker-card.js"
     state_scenes_path = Path(__file__).parent / "frontend" / "state-scenes"
     state_gifs_path = Path(__file__).parent / "frontend" / "state-gifs"
+    charger_images_path = Path(__file__).parent / "frontend" / "charger-images"
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(CARD_URL, str(card_path), cache_headers=False),
             StaticPathConfig(STATE_SCENES_URL, str(state_scenes_path), cache_headers=False),
+            StaticPathConfig(CHARGER_IMAGES_URL, str(charger_images_path), cache_headers=False),
             StaticPathConfig(STATE_GIFS_URL, str(state_gifs_path), cache_headers=False),
         ]
     )

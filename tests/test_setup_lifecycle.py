@@ -42,6 +42,12 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         configs = self.hass.http.async_register_static_paths.await_args.args[0]
         urls = {item.url_path for item in configs}
         self.assertIn("/ev_charge_tracker/state-gifs", urls)
+        self.assertIn("/ev_charge_tracker/charger-images", urls)
+        charger_config = next(item for item in configs if item.url_path == "/ev_charge_tracker/charger-images")
+        self.assertFalse(charger_config.cache_headers)
+        charger_assets = Path(integration.__file__).parent / "frontend" / "charger-images"
+        expected_chargers = {"Cable_desconectado.png", "Cable_en_espera.png", "Cable_cargando.png", "Cable_Finalizado.png", "Cable_aviso.png"}
+        self.assertTrue(expected_chargers.issubset({path.name for path in charger_assets.glob("*.png")}))
         gif_config = next(item for item in configs if item.url_path == "/ev_charge_tracker/state-gifs")
         self.assertFalse(gif_config.cache_headers)
         assets = Path(integration.__file__).parent / "frontend" / "state-gifs"
