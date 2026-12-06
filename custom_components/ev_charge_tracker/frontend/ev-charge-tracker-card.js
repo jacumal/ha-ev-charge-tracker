@@ -319,7 +319,6 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .scene-cable-halo{opacity:.52;animation:scene-cable-breathe 1.05s ease-in-out infinite}
         .state-charging .scene-cable-flow{opacity:1;filter:drop-shadow(0 0 7px #00ff55);animation:scene-flow .38s linear infinite}
         .state-charging .scene-energy-pulse{opacity:1}
-        .scene-energy-pulse.delayed{opacity:1}
         @keyframes scene-flow{to{stroke-dashoffset:-64}}
         @keyframes scene-halo-breathe{0%,100%{opacity:.42}50%{opacity:.9}}
         @keyframes scene-halo-alert{0%,100%{opacity:.35}50%{opacity:1}}
