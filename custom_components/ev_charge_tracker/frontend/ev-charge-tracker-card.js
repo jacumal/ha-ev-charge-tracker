@@ -312,8 +312,8 @@ class EVChargeTrackerCard extends HTMLElement {
         .scene-energy-pulse{fill:#effff2;stroke:#00f05a;stroke-width:2;opacity:0;filter:drop-shadow(0 0 6px #00ff55)}
         .state-charging .scene-cable-flow{opacity:1;filter:drop-shadow(0 0 6px #00ff55);animation:scene-flow .34s linear infinite}
         .state-charging .scene-energy-pulse{opacity:1;animation:scene-pulse .48s ease-in-out infinite alternate}
-        /* Mask the LED baked into the scene PNG, then draw an independently animated indicator. */
-        .scene-status-light{position:absolute;left:75.1%;top:13.5%;width:3%;height:26%;border-radius:9px;background:rgba(4,7,10,.97);pointer-events:none;opacity:0}
+        /* Cover the complete baked-in vertical and lower horizontal LED bars inside the wallbox. */
+        .scene-status-light{position:absolute;left:74.6%;top:29%;width:2.8%;height:40%;border-radius:9px;background:rgba(4,7,10,.97);pointer-events:none;opacity:0}
         .scene-status-light::after{content:"";position:absolute;left:36%;top:11%;width:28%;height:78%;border-radius:8px;background:var(--scene-led-color,#fff);box-shadow:0 0 5px 2px var(--scene-led-color,#fff),0 0 13px 5px color-mix(in srgb,var(--scene-led-color,#fff) 70%,transparent);animation:scene-led-pulse .7s ease-in-out infinite}
         .state-charging .scene-status-light{opacity:1;--scene-led-color:#00f05a}
         .state-error .scene-status-light{opacity:1;--scene-led-color:#ff1744}
