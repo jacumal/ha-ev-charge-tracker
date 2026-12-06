@@ -534,7 +534,7 @@ test("deduplicates vehicle generation and model year in the hero subtitle", () =
 
 
 test("Beta 19.14 anchors all charger layers to the right edge and preserves the source aspect ratio", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.18"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.19"'));
   for (const selector of [".charger-artwork", ".charger-wallbox-layer", ".charger-led-overlay"]) {
     const start = source.indexOf(selector + "{");
     const rule = source.slice(start, source.indexOf("}", start) + 1);
@@ -564,7 +564,7 @@ test("Beta 19.14 keeps charger, cable artwork and LED on one responsive frame", 
 });
 
 test("Beta 19.14 preserves the static visual validation mode", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.18"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.19"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -576,7 +576,7 @@ test("Beta 19.14 preserves restrained amber, blue and red LED states", () => {
 });
 
 test("Beta 19.14 keeps the responsive layout static while visual geometry is validated", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.18"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.19"'));
   assert.ok(source.includes(".charging-effects-layer{display:none!important}"));
   assert.ok(source.includes(".state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}"));
   assert.ok(source.includes(".state-legend-effects{display:none!important}.state-legend-led{animation:none!important}"));
@@ -618,13 +618,14 @@ test("Beta 19.15 slightly reduces the charger assembly on narrow mobile cards wi
 });
 
 test("Beta 19.18 exposes the same approved layout profiles to Lovelace and Design Studio", () => {
-  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.18"'));
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.19"'));
   assert.ok(source.includes("window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES"));
   assert.ok(source.includes("setDesignPreviewSettings(settings = {})"));
   for (const [name, values] of Object.entries({
     phone: ["carSize: 100", "carX: 12", "chargerSize: 43", "chargerX: -17", "chargerY: 88", "stageHeight: 190"],
-    tablet: ["carSize: 100", "carX: 100", "chargerSize: 70", "chargerX: -74", "chargerY: -1", "stageHeight: 191"],
-    desktop: ["carSize: 98", "carX: 100", "carY: -1", "chargerSize: 57", "chargerX: -46", "chargerY: 31", "stageHeight: 237", "stageZoom: 103"],
+    tablet: ["carSize: 100", "carX: 92", "chargerSize: 70", "chargerX: -122", "chargerY: -1", "stageHeight: 191"],
+    desktop: ["carSize: 98", "carX: 35", "carY: -1", "chargerSize: 70", "chargerX: -74", "chargerY: -10", "stageHeight: 237", "stageZoom: 85"],
+    wide: ["carSize: 98", "carX: 21", "carY: -1", "chargerSize: 70", "chargerX: -82", "chargerY: -10", "stageHeight: 237", "stageZoom: 86"],
   })) {
     const start = source.indexOf(name + ": Object.freeze({");
     const end = source.indexOf("}),", start);
@@ -634,9 +635,10 @@ test("Beta 19.18 exposes the same approved layout profiles to Lovelace and Desig
   assert.ok(source.includes("--ct-stage-height:190px"));
   assert.ok(source.includes("--ct-stage-height:191px"));
   assert.ok(source.includes("--ct-stage-height:237px"));
-  assert.ok(source.includes("--ct-charger-x:-74px;--ct-charger-y:-1px"));
-  assert.ok(source.includes("--ct-charger-size:.7;--ct-charger-x:-74px"));
-  assert.ok(source.includes("--ct-charger-size:.57;--ct-charger-x:-46px;--ct-charger-y:31px"));
+  assert.ok(source.includes("--ct-charger-x:-122px;--ct-charger-y:-1px"));
+  assert.ok(source.includes("--ct-charger-size:.7;--ct-charger-x:-122px"));
+  assert.ok(source.includes("--ct-charger-size:.7;--ct-charger-x:-74px;--ct-charger-y:-10px"));
+  assert.ok(source.includes("--ct-charger-size:.7;--ct-charger-x:-82px;--ct-charger-y:-10px"));
   assert.ok(source.includes("transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1))"));
   assert.ok(source.includes("transform:translate(var(--ct-car-x,0px),var(--ct-car-y,0px))"));
 });
@@ -650,4 +652,14 @@ test("Design Studio loads the exact card frontend and delegates composition to i
   assert.ok(studioSource.includes("presets[currentDevice]={...values,state:$(\"state\").value}"));
   assert.ok(studioSource.includes("presets={phone:profileCopy(\"phone\"),tablet:profileCopy(\"tablet\"),desktop:profileCopy(\"desktop\")}"));
   assert.doesNotMatch(studioSource, /studio-overrides|\.vehicle-stage\s*\{/);
+});
+
+
+test("Beta 19.19 matches Home Assistant screen breakpoints and preserves the approved mobile layout", () => {
+  assert.ok(source.includes('CARD_VERSION = "0.1.0-beta.19.19"'));
+  for (const rule of ["@media (max-width:767px)", "@media (min-width:768px) and (max-width:1023px)", "@media (min-width:1024px) and (max-width:1279px)", "@media (min-width:1280px)"]) assert.ok(source.includes(rule));
+  assert.ok(source.includes("phone: Object.freeze({ carSize: 100, carX: 12, carY: 0, chargerSize: 43, chargerX: -17, chargerY: 88, stageHeight: 190, stageZoom: 100 })"));
+  assert.ok(source.includes("tablet: Object.freeze({ carSize: 100, carX: 92, carY: 0, chargerSize: 70, chargerX: -122, chargerY: -1, stageHeight: 191, stageZoom: 100 })"));
+  assert.ok(source.includes("desktop: Object.freeze({ carSize: 98, carX: 35, carY: -1, chargerSize: 70, chargerX: -74, chargerY: -10, stageHeight: 237, stageZoom: 85 })"));
+  assert.ok(source.includes("wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 237, stageZoom: 86 })"));
 });
