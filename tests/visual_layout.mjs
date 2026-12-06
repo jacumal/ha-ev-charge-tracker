@@ -60,7 +60,7 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
       const frame = root.querySelector(".scene-frame");
       const scene = root.querySelector(".state-scene-image");
       const effects = root.querySelector(".scene-effects");
-      const statusLight = root.querySelector(".scene-status-light");
+      const statusLight = root.querySelector(".scene-status-mask") && root.querySelector(".scene-status-indicator");
       const caption = root.querySelector(".charger-caption");
       const rect = element => {
         const r = element.getBoundingClientRect();
