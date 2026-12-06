@@ -552,10 +552,10 @@ test("Beta 19.22 masks baked-in LEDs and independently animates every active sta
   assert.match(source, /x="570" y="74" width="22" height="100"/);
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
   assert.match(source, /scene-led-pulse/);
-  assert.match(source, /state-charging \.scene-status-light/);
-  assert.match(source, /state-error \.scene-status-light/);
-  assert.match(source, /state-pending_finalization \.scene-status-light/);
-  assert.match(source, /state-completed \.scene-status-light/);
+  assert.match(source, /state-charging \.scene-status-indicator/);
+  assert.match(source, /state-error \.scene-status-indicator/);
+  assert.match(source, /state-pending_finalization \.scene-status-indicator/);
+  assert.match(source, /state-completed \.scene-status-indicator/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
 test("Beta 19.22 aligns cable pulses to the 3:1 scene image coordinate system", () => {
