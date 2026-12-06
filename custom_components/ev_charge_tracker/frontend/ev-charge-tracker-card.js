@@ -302,7 +302,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.active .dot { background:var(--state-active-color,var(--primary-color)); }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
-        .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:#080b10}
+        .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:var(--card-background-color,transparent)}
         .state-scene-image{position:relative;z-index:0;display:block;width:100%;height:100%;object-fit:contain;object-position:center}
         /* Ambient state lighting belongs to the scene surface, never to the wallbox geometry. */
         .vehicle-stage::before,.vehicle-stage::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0;transition:opacity .7s cubic-bezier(.2,.8,.2,1);mix-blend-mode:screen}
