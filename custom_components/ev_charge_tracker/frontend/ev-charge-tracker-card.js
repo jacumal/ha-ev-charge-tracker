@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.22";
+const CARD_VERSION = "0.1.0-beta.19.23";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -236,7 +236,7 @@ class EVChargeTrackerCard extends HTMLElement {
       '<path class="scene-cable-flow" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/>' +
       '<circle class="scene-energy-pulse" r="5"><animateMotion dur="1.15s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle>' +
       '<circle class="scene-energy-pulse delayed" r="3.5"><animateMotion dur="1.15s" begin="-.58s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle>' +
-      '<rect class="scene-status-mask" x="570" y="74" width="22" height="100" rx="9"/><rect class="scene-status-indicator" x="580" y="84" width="5" height="78" rx="3"/>' +
+      '<rect class="scene-status-mask" x="558" y="82" width="14" height="64" rx="7"/><rect class="scene-status-indicator" x="563" y="87" width="4" height="54" rx="2"/>' +
       '</svg><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -314,12 +314,12 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .scene-energy-pulse{opacity:1;animation:scene-pulse .48s ease-in-out infinite alternate}
         /* SVG mask and indicator share the image viewBox, so contain-letterboxing cannot offset them. */
         .scene-status-mask{fill:#04070a;opacity:0}
-        .scene-status-indicator{fill:var(--scene-led-color,#fff);opacity:0;filter:drop-shadow(0 0 5px var(--scene-led-color,#fff));animation:scene-led-pulse .7s ease-in-out infinite}
+        .scene-status-indicator{fill:var(--scene-led-color,#fff);opacity:0;filter:drop-shadow(0 0 4px var(--scene-led-color,#fff));animation:scene-led-pulse .7s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
         .state-charging .scene-status-mask,.state-error .scene-status-mask,.state-pending_finalization .scene-status-mask,.state-connected .scene-status-mask,.state-completed .scene-status-mask{opacity:1}
         .state-charging .scene-status-indicator{opacity:1;--scene-led-color:#00f05a}
         .state-error .scene-status-indicator{opacity:1;--scene-led-color:#ff1744}
         .state-pending_finalization .scene-status-indicator,.state-connected .scene-status-indicator{opacity:1;--scene-led-color:#ff9f0a}
-        .state-completed .scene-status-indicator{opacity:1;--scene-led-color:#168cff}
+        .state-completed .scene-status-indicator{opacity:1;--scene-led-color:#168cff}.state-error .scene-status-indicator{animation-duration:.42s}.state-charging .scene-status-indicator{animation-duration:.55s}.state-pending_finalization .scene-status-indicator,.state-connected .scene-status-indicator{animation-duration:1.05s}.state-completed .scene-status-indicator{animation-duration:1.6s}
         .charger-caption{position:absolute;left:2%;right:2%;bottom:4px;z-index:3;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center;text-shadow:0 1px 3px var(--card-background-color)}
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
