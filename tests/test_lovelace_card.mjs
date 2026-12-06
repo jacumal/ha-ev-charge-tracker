@@ -549,14 +549,13 @@ test("Beta 19.23 maps charging states to the matching complete scene", () => {
   assert.match(source, /visualState === "pending_finalization" \|\| visualState === "connected"\) \? "pending"/);
 });
 
-test("Beta 19.23 aligns the LED overlay to the wallbox light and differentiates state pulse timing", () => {
+test("Beta 19.23 renders responsive ambient wallbox and cable halos with charging pulses", () => {
   assert.match(source, /scene-charger-halo/);
   assert.match(source, /scene-cable-halo/);
   assert.match(source, /cx="584" cy="110" rx="37" ry="68"/);
   assert.match(source, /state-error \.scene-charger-halo/);
   assert.match(source, /state-completed \.scene-charger-halo/);
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /scene-led-pulse/);
   assert.match(source, /state-charging \.scene-cable-flow/);
   assert.match(source, /animateMotion dur="1\.05s"/);
   assert.match(source, /begin="\-\.70s"/);
