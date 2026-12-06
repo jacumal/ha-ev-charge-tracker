@@ -89,6 +89,7 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
           stage.className = "vehicle-stage " + state;
           return { state, maskOpacity: getComputedStyle(mask).opacity, maskFill: getComputedStyle(mask).fill,
             animation: getComputedStyle(indicator).animationName, indicatorOpacity: getComputedStyle(indicator).opacity,
+            indicatorFill: getComputedStyle(indicator).fill,
             maskX: mask.getAttribute("x"), maskY: mask.getAttribute("y"), maskWidth: mask.getAttribute("width"), maskHeight: mask.getAttribute("height") };
         })
       };
@@ -101,7 +102,18 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
       assert.equal(led.animation, "scene-led-pulse", `${led.state}: independent LED must blink`);
       assert.equal(led.maskX, "570"); assert.equal(led.maskY, "74");
       assert.equal(led.maskWidth, "22"); assert.equal(led.maskHeight, "100");
-      assert.equal(led.indicatorOpacity, "1", `${led.state}: colored indicator must be visible`);
+      const indicatorOpacity = Number(led.indicatorOpacity);
+      assert.ok(Number.isFinite(indicatorOpacity) && indicatorOpacity > 0 && indicatorOpacity <= 1,
+        `${led.state}: animated colored indicator must remain visible during its pulse`);
+      const expectedIndicatorColors = {
+        "state-charging": "rgb(0, 240, 90)",
+        "state-error": "rgb(255, 23, 68)",
+        "state-pending_finalization": "rgb(255, 159, 10)",
+        "state-connected": "rgb(255, 159, 10)",
+        "state-completed": "rgb(22, 140, 255)",
+      };
+      assert.equal(led.indicatorFill, expectedIndicatorColors[led.state],
+        `${led.state}: colored indicator must use its assigned status color`);
     }
     const expectedHeight = Math.max(154, Math.min(250, result.visual.width * 0.38));
     assert.ok(Math.abs(result.stage.height - expectedHeight) <= 1, `card ${cardWidth}px: stage height ${result.stage.height}px should follow container-based clamp (${expectedHeight}px)`);
