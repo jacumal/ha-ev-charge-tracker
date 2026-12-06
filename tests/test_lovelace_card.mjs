@@ -577,10 +577,8 @@ test("Beta 19.23 retains the shared responsive layout profiles and reduced-motio
 });
 
 test("Beta 19.23 restores the eight-state charger illustration legend in the configuration editor", () => {
-  assert.match(source, /Estados visuales del cargador \\(8\\)/);
-  assert.match(source, /charger-images\\/Cable_desconectado\\.png/);
-  assert.match(source, /charger-images\\/Cable_en_espera\\.png/);
-  assert.match(source, /charger-images\\/Cable_cargando\\.png/);
-  assert.match(source, /charger-images\\/Cable_Finalizado\\.png/);
-  assert.match(source, /charger-images\\/Cable_aviso\\.png/);
+  assert.ok(source.includes("Estados visuales del cargador (8)"));
+  for (const asset of ["Cable_desconectado.png", "Cable_en_espera.png", "Cable_cargando.png", "Cable_Finalizado.png", "Cable_aviso.png"]) {
+    assert.ok(source.includes("/ev_charge_tracker/charger-images/" + asset), "missing charger illustration " + asset);
+  }
 });
