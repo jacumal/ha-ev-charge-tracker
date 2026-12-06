@@ -10,13 +10,6 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const frontend = join(root, "custom_components/ev_charge_tracker/frontend");
 const artifacts = join(root, "artifacts/charge-track-visual");
-const profiles = [
-  { viewportWidth:390, cardWidth:390, containerWidth:350, name:"phone", height:"190px", carX:"12px", chargerX:"-17px", chargerY:"88px", chargerSize:".43" },
-  { viewportWidth:1664, cardWidth:590, containerWidth:550, name:"narrow-desktop-card", height:"190px", carX:"0px", chargerX:"-110px", chargerY:"15px", chargerSize:".48" },
-  { viewportWidth:1664, cardWidth:768, containerWidth:728, name:"tablet-card", height:"191px", carX:"92px", chargerX:"-122px", chargerY:"-1px", chargerSize:".7" },
-  { viewportWidth:1664, cardWidth:1024, containerWidth:984, name:"desktop-card", height:"237px", carX:"35px", chargerX:"-74px", chargerY:"-10px", chargerSize:".7" },
-  { viewportWidth:1664, cardWidth:1280, containerWidth:1240, name:"wide-card", height:"237px", carX:"21px", chargerX:"-82px", chargerY:"-10px", chargerSize:".7" },
-];
 
 function contentType(path) {
   if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
@@ -24,6 +17,7 @@ function contentType(path) {
   if (path.endsWith(".webp")) return "image/webp";
   return "text/html; charset=utf-8";
 }
+
 const server = createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
@@ -41,50 +35,108 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end("Not found"); }
 });
 
-test("ChargeTrack selects layout from the actual card container, including a desktop screen with a 590px card", async t => {
-  await mkdir(artifacts, { recursive:true });
+async function startBrowser(t, viewportWidth = 1664) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
-  const browser = await chromium.launch({ headless:true });
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: viewportWidth, height: 1000 }, deviceScaleFactor: 1 });
+  await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: "networkidle" });
+  await page.waitForFunction(() => Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage .state-scene-image")));
   t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); });
+  return page;
+}
 
-  for (const profile of profiles) {
-    const page = await browser.newPage({ viewport:{width:profile.viewportWidth,height:1000}, deviceScaleFactor:1 });
-    await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil:"networkidle" });
-    await page.evaluate(width => document.getElementById("host").style.setProperty("--fixture-card-width", width + "px"), profile.cardWidth);
-    await page.locator("ev-charge-tracker-card").waitFor();
-    await page.waitForFunction(() => Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage")));
+test("Beta 19.22 state scene and charger effects render at common card widths", async t => {
+  await mkdir(artifacts, { recursive: true });
+  const page = await startBrowser(t, 1664);
+  for (const cardWidth of [390, 590, 768, 1024, 1280]) {
+    await page.evaluate(width => document.getElementById("host").style.setProperty("--fixture-card-width", width + "px"), cardWidth);
+    await page.waitForTimeout(40);
     const result = await page.evaluate(() => {
-      const card=document.querySelector("ev-charge-tracker-card"), root=card.shadowRoot;
-      const stage=root.querySelector(".vehicle-stage"), car=root.querySelector(".vehicle-art"), charger=root.querySelector(".charger-artwork"), wallbox=root.querySelector(".charger-wallbox-layer");
-      const style=getComputedStyle(stage);
-      const rect=el=>{const r=el.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom};};
-      return {vars:{height:style.getPropertyValue("--ct-stage-height").trim(),carX:style.getPropertyValue("--ct-car-x").trim(),chargerX:style.getPropertyValue("--ct-charger-x").trim(),chargerY:style.getPropertyValue("--ct-charger-y").trim(),chargerSize:style.getPropertyValue("--ct-charger-size").trim()},rects:{card:rect(card),stage:rect(stage),car:rect(car),charger:rect(charger),wallbox:rect(wallbox)},scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,images:[...root.querySelectorAll("img")].map(img=>({src:img.currentSrc,loaded:img.complete&&img.naturalWidth>0}))};
+      const card = document.querySelector("ev-charge-tracker-card");
+      const root = card.shadowRoot;
+      const visual = root.querySelector(".vehicle-visual");
+      const stage = root.querySelector(".vehicle-stage");
+      const scene = root.querySelector(".state-scene-image");
+      const effects = root.querySelector(".scene-effects");
+      const statusLight = root.querySelector(".scene-status-mask") && root.querySelector(".scene-status-indicator");
+      const caption = root.querySelector(".charger-caption");
+      const rect = element => {
+        const r = element.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+      };
+      return {
+        visual: rect(visual), stage: rect(stage), scene: rect(scene),
+        sceneSrc: scene.currentSrc, sceneLoaded: scene.complete && scene.naturalWidth > 0,
+        effects: Boolean(effects), statusLight: Boolean(statusLight), caption: Boolean(caption),
+        scrollWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth
+      };
     });
-    assert.deepEqual(result.vars,{height:profile.height,carX:profile.carX,chargerX:profile.chargerX,chargerY:profile.chargerY,chargerSize:profile.chargerSize},`${profile.name}: profile must be selected by card container width, not viewport width`);
-    for(const key of ["stage","car","charger","wallbox"]) assert.ok(result.rects[key].width>0&&result.rects[key].height>0,`${profile.name}: ${key} must render`);
-    assert.ok(result.scrollWidth<=result.viewportWidth,`${profile.name}: page must not overflow`);
-    if(profile.name==="narrow-desktop-card"){const visibleWallboxLeft=result.rects.wallbox.x+result.rects.wallbox.width*.48;const gap=visibleWallboxLeft-result.rects.car.right;assert.ok(gap>=25&&gap<=45,`narrow desktop: visible wallbox artwork should sit close to the vehicle (measured ${gap.toFixed(1)}px gap)`);}
-    assert.ok(result.images.some(image=>image.loaded&&image.src.includes("Leapmotor-C10.png")),`${profile.name}: Leapmotor C10 image must load`);
-    await page.screenshot({path:join(artifacts,`beta-19-21-${profile.name}-viewport-${profile.viewportWidth}-card-${profile.containerWidth}.png`),fullPage:true});
-    console.log(`Validated ${profile.name}: viewport ${profile.viewportWidth}px / card ${profile.containerWidth}px`,JSON.stringify(result.rects));
-    await page.close();
+    assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: visual scene must have dimensions`);
+    assert.ok(result.sceneLoaded && result.sceneSrc.includes("/state-scenes/disconnected_light.png"), `card ${cardWidth}px: disconnected light scene must load`);
+    assert.ok(result.effects && result.statusLight && result.caption, `card ${cardWidth}px: scene effects and charger caption must exist`);
+    const ledStates = await page.evaluate(() => {
+      const stage = document.querySelector("ev-charge-tracker-card").shadowRoot.querySelector(".vehicle-stage");
+      const mask = stage.querySelector(".scene-status-mask");
+      const indicator = stage.querySelector(".scene-status-indicator");
+      const path = stage.querySelector(".scene-cable-flow");
+      const svg = stage.querySelector(".scene-effects");
+      const states = ["state-charging", "state-error", "state-pending_finalization", "state-connected", "state-completed"];
+      return {
+        preserveAspectRatio: svg.getAttribute("preserveAspectRatio"),
+        cablePath: path.getAttribute("d"),
+        states: states.map(state => {
+          stage.className = "vehicle-stage " + state;
+          return { state, maskOpacity: getComputedStyle(mask).opacity, maskFill: getComputedStyle(mask).fill,
+            animation: getComputedStyle(indicator).animationName, indicatorOpacity: getComputedStyle(indicator).opacity,
+            indicatorFill: getComputedStyle(indicator).fill,
+            maskX: mask.getAttribute("x"), maskY: mask.getAttribute("y"), maskWidth: mask.getAttribute("width"), maskHeight: mask.getAttribute("height") };
+        })
+      };
+    });
+    assert.equal(ledStates.preserveAspectRatio, "xMidYMid meet", "SVG overlays must follow the image contain geometry");
+    assert.match(ledStates.cablePath, /M553 115 C550 131 543 148 529 154/, "energy path must follow the visible cable");
+    for (const led of ledStates.states) {
+      assert.equal(led.maskOpacity, "1", `${led.state}: baked-in LED must be masked`);
+      assert.equal(led.maskFill, "rgb(4, 7, 10)", `${led.state}: mask must cover the static LED`);
+      assert.equal(led.animation, "scene-led-pulse", `${led.state}: independent LED must blink`);
+      assert.equal(led.maskX, "570"); assert.equal(led.maskY, "74");
+      assert.equal(led.maskWidth, "22"); assert.equal(led.maskHeight, "100");
+      const indicatorOpacity = Number(led.indicatorOpacity);
+      assert.ok(Number.isFinite(indicatorOpacity) && indicatorOpacity > 0 && indicatorOpacity <= 1,
+        `${led.state}: animated colored indicator must remain visible during its pulse`);
+      const expectedIndicatorColors = {
+        "state-charging": "rgb(0, 240, 90)",
+        "state-error": "rgb(255, 23, 68)",
+        "state-pending_finalization": "rgb(255, 159, 10)",
+        "state-connected": "rgb(255, 159, 10)",
+        "state-completed": "rgb(22, 140, 255)",
+      };
+      assert.equal(led.indicatorFill, expectedIndicatorColors[led.state],
+        `${led.state}: colored indicator must use its assigned status color`);
+    }
+    const expectedHeight = Math.max(154, Math.min(250, result.visual.width * 0.38));
+    assert.ok(Math.abs(result.stage.height - expectedHeight) <= 1, `card ${cardWidth}px: stage height ${result.stage.height}px should follow container-based clamp (${expectedHeight}px)`);
+    assert.ok(result.scrollWidth <= result.viewportWidth, `card ${cardWidth}px: page must not overflow horizontally`);
+    await page.screenshot({ path: join(artifacts, `beta-19-22-card-${cardWidth}.png`), fullPage: true });
+    console.log(`Validated Beta 19.22 scene at ${cardWidth}px card width`, JSON.stringify(result.stage));
   }
 });
 
-test("actual card CSS selects the correct profile at every container breakpoint boundary", async t => {
-  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
-  const address=server.address(),browser=await chromium.launch({headless:true});
-  t.after(async()=>{await browser.close();await new Promise(resolve=>server.close(resolve));});
-  const page=await browser.newPage({viewport:{width:1664,height:1000}});
-  await page.goto(`http://127.0.0.1:${address.port}/`,{waitUntil:"networkidle"});
-  await page.waitForFunction(()=>Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage")));
-  const host=page.locator("#host"),card=page.locator("ev-charge-tracker-card");
-  for(const [width,expected] of [[519,"190px"],[520,"190px"],[679,"190px"],[680,"191px"],[983,"191px"],[984,"237px"],[1239,"237px"],[1240,"237px"]]){
-    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",(w+40)+"px"),width);
+test("actual scene layout follows its own container across responsive boundary widths", async t => {
+  const page = await startBrowser(t, 1664);
+  const host = page.locator("#host");
+  const card = page.locator("ev-charge-tracker-card");
+  for (const width of [320, 390, 519, 520, 679, 680, 983, 984, 1239, 1240]) {
+    await host.evaluate((element, cardWidth) => element.style.setProperty("--fixture-card-width", cardWidth + "px"), width + 40);
     await page.waitForTimeout(30);
-    const value=await card.evaluate(el=>getComputedStyle(el.shadowRoot.querySelector(".vehicle-stage")).getPropertyValue("--ct-stage-height").trim());
-    assert.equal(value,expected,`actual card at ${width}px must select ${expected}`);
+    const measured = await card.evaluate(element => {
+      const root = element.shadowRoot;
+      const visual = root.querySelector(".vehicle-visual");
+      const stage = root.querySelector(".vehicle-stage");
+      return { containerWidth: visual.getBoundingClientRect().width, stageHeight: stage.getBoundingClientRect().height };
+    });
+    const expected = Math.max(154, Math.min(250, measured.containerWidth * 0.38));
+    assert.ok(Math.abs(measured.stageHeight - expected) <= 1, `actual scene container at ${width}px must use its own width (${measured.containerWidth}px), expected ${expected}px, got ${measured.stageHeight}px`);
   }
 });
-

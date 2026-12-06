@@ -1,1 +1,0 @@
-ChargeTrack wallbox visual assets
