@@ -100,17 +100,22 @@ test("ChargeTrack renders the four approved profiles at real browser viewport wi
   }
 });
 
-test("breakpoint boundaries select the expected layout without gaps or overlaps", async t => {
+test("actual card CSS selects the correct profile at every breakpoint boundary", async t => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
   const browser = await chromium.launch({ headless:true });
-  t.after(() => browser.close());
+  t.after(async () => {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
   const page = await browser.newPage({ viewport:{width:767,height:900} });
+  await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil:"networkidle" });
+  await page.waitForFunction(() => Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage")));
   for (const [width, expected] of [[767,"190px"],[768,"191px"],[1023,"191px"],[1024,"237px"],[1279,"237px"],[1280,"237px"]]) {
     await page.setViewportSize({width,height:900});
-    if (width === 767) {
-      await page.goto("about:blank");
-      await page.setContent('<style>@media(max-width:767px){body{--probe:190px}}@media(min-width:768px) and (max-width:1023px){body{--probe:191px}}@media(min-width:1024px) and (max-width:1279px){body{--probe:237px}}@media(min-width:1280px){body{--probe:237px}}</style>');
-    }
-    const value = await page.locator("body").evaluate(el => getComputedStyle(el).getPropertyValue("--probe").trim());
-    assert.equal(value, expected, `viewport ${width}px must select ${expected}`);
+    const value = await page.locator("ev-charge-tracker-card").evaluate(el =>
+      getComputedStyle(el.shadowRoot.querySelector(".vehicle-stage")).getPropertyValue("--ct-stage-height").trim()
+    );
+    assert.equal(value, expected, `actual ChargeTrack card at ${width}px must select ${expected}`);
   }
 });
