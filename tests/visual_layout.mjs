@@ -57,7 +57,6 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
       const root = card.shadowRoot;
       const visual = root.querySelector(".vehicle-visual");
       const stage = root.querySelector(".vehicle-stage");
-      const frame = root.querySelector(".scene-frame");
       const scene = root.querySelector(".state-scene-image");
       const effects = root.querySelector(".scene-effects");
       const statusLight = root.querySelector(".scene-status-mask") && root.querySelector(".scene-status-indicator");
@@ -67,7 +66,7 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
         return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
       };
       return {
-        visual: rect(visual), stage: rect(stage), frame: rect(frame), scene: rect(scene),
+        visual: rect(visual), stage: rect(stage), scene: rect(scene),
         sceneSrc: scene.currentSrc, sceneLoaded: scene.complete && scene.naturalWidth > 0,
         effects: Boolean(effects), statusLight: Boolean(statusLight), caption: Boolean(caption),
         scrollWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth
