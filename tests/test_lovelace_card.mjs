@@ -665,7 +665,7 @@ test("Beta 19.20 selects responsive profiles from the Lovelace card container an
     "@container (min-width:1240px)",
   ]) assert.ok(source.includes(rule), "missing container breakpoint " + rule);
   assert.doesNotMatch(source, /@media \(min-width:1024px\) and \(max-width:1279px\)/, "desktop profile must not depend on viewport width");
-  assert.ok(source.includes("narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: -40, chargerY: 15, stageHeight: 190, stageZoom: 100 })"));
+  assert.ok(source.includes("narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: -110, chargerY: 15, stageHeight: 190, stageZoom: 100 })"));
   assert.ok(source.includes("phone: Object.freeze({ carSize: 100, carX: 12, carY: 0, chargerSize: 43, chargerX: -17, chargerY: 88, stageHeight: 190, stageZoom: 100 })"));
   assert.ok(source.includes("tablet: Object.freeze({ carSize: 100, carX: 92, carY: 0, chargerSize: 70, chargerX: -122, chargerY: -1, stageHeight: 191, stageZoom: 100 })"));
   assert.ok(source.includes("desktop: Object.freeze({ carSize: 98, carX: 35, carY: -1, chargerSize: 70, chargerX: -74, chargerY: -10, stageHeight: 237, stageZoom: 85 })"));
