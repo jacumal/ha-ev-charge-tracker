@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ChargeTrack visual regression fixture</title>
+<style>html,body{margin:0;padding:0;width:100%;min-height:100%;overflow-x:hidden;background:#fff}#host{display:block;width:100%;max-width:none;margin:0;padding:0}</style>
+<script src="/ev-charge-tracker-card.js"></script>
+</head>
+<body><main id="host"></main>
+<script>
+const card=document.createElement("ev-charge-tracker-card");
+card.style.display="block";card.style.width="100%";
+card.setConfig({name:"Leap C10",vehicle_name:"Leap C10",display_mode:"balanced",theme_mode:"light",vehicle_visual:{visual_brand:"Leapmotor",visual_model:"C10"},entities:{status:"sensor.ct_status",plugged:"binary_sensor.ct_plugged"}});
+card.hass={locale:{language:"es-ES"},states:{
+ "sensor.ct_status":{state:"idle",attributes:{}},
+ "binary_sensor.ct_plugged":{state:"off",attributes:{}}
+}};
+document.getElementById("host").append(card);
+</script></body></html>
