@@ -555,9 +555,11 @@ test("Beta 19.22 animates red, amber and blue indicators and green charging puls
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
 
-test("Beta 19.22 retains responsive container profiles and the reduced-motion accessibility fallback", () => {
-  for (const rule of ["@container (max-width:519px)","@container (min-width:520px) and (max-width:679px)","@container (min-width:680px) and (max-width:983px)","@container (min-width:984px) and (max-width:1239px)","@container (min-width:1240px)"]) {
-    assert.ok(source.includes(rule), "missing container breakpoint " + rule);
+test("Beta 19.22 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
+  assert.ok(source.includes("const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({"));
+  for (const profile of ["phone", "narrowDesktop", "tablet", "desktop", "wide"]) {
+    assert.ok(source.includes(profile + ": Object.freeze({"), "missing layout profile " + profile);
   }
+  assert.ok(source.includes("container-type:inline-size"), "the card stage must size itself from its container");
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
