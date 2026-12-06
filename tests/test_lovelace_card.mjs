@@ -529,9 +529,12 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.23 serves the five complete scenes and removes old vehicle and charger paths", () => {
+test("Beta 19.23 serves complete scenes and restores the legacy eight-state charger legend", () => {
   assert.match(source, /STATE_SCENE_BASE = "\/ev_charge_tracker\/state-scenes\//);
-  assert.doesNotMatch(source, /vehicle-images|charger-images|vehicle-catalog\.json|vehicleSelect/);
+  assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
+  assert.match(source, /charger-images\/Cable_desconectado\.png/);
+  assert.match(source, /Estados visuales del cargador \(8\)/);
+  for (const asset of ["Cable_desconectado.png","Cable_en_espera.png","Cable_cargando.png","Cable_Finalizado.png","Cable_aviso.png"]) assert.ok(source.includes(asset));
   for (const scene of ["disconnected","pending","charging","completed","alert"]) {
     assert.ok(source.includes(scene + "_light.png") || source.includes('sceneName + "_" + effectiveTheme + ".png'));
   }
@@ -547,18 +550,16 @@ test("Beta 19.23 maps charging states to the matching complete scene", () => {
 });
 
 test("Beta 19.23 aligns the LED overlay to the wallbox light and differentiates state pulse timing", () => {
-  assert.match(source, /scene-status-mask/);
-  assert.match(source, /scene-status-indicator/);
-  assert.match(source, /x="558" y="82" width="14" height="64"/);
+  assert.match(source, /scene-charger-halo/);
+  assert.match(source, /scene-cable-halo/);
+  assert.match(source, /cx="584" cy="110" rx="37" ry="68"/);
+  assert.match(source, /state-error \.scene-charger-halo/);
+  assert.match(source, /state-completed \.scene-charger-halo/);
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
   assert.match(source, /scene-led-pulse/);
-  assert.match(source, /state-charging \.scene-status-indicator/);
-  assert.match(source, /state-error \.scene-status-indicator/);
-  assert.match(source, /state-pending_finalization \.scene-status-indicator/);
-  assert.match(source, /state-completed \.scene-status-indicator/);
-  assert.match(source, /state-error \.scene-status-indicator\{animation-duration:\.42s\}/);
-  assert.match(source, /state-charging \.scene-status-indicator\{animation-duration:\.55s\}/);
-  assert.match(source, /state-completed \.scene-status-indicator\{animation-duration:1\.6s\}/);
+  assert.match(source, /state-charging \.scene-cable-flow/);
+  assert.match(source, /animateMotion dur="1\.05s"/);
+  assert.match(source, /begin="\-\.70s"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
 test("Beta 19.23 aligns cable pulses to the 3:1 scene image coordinate system", () => {
