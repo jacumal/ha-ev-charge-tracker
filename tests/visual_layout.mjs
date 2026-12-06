@@ -88,7 +88,11 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
           stage.className = "vehicle-stage " + state;
           const style = getComputedStyle(led);
           const pseudo = getComputedStyle(led, "::after");
-          return { state, maskOpacity: style.opacity, maskBackground: style.backgroundColor, animation: pseudo.animationName };
+          const rect = led.getBoundingClientRect();
+          const stageRect = stage.getBoundingClientRect();
+          return { state, maskOpacity: style.opacity, maskBackground: style.backgroundColor, animation: pseudo.animationName,
+            left: rect.left - stageRect.left, top: rect.top - stageRect.top, width: rect.width, height: rect.height,
+            stageWidth: stageRect.width, stageHeight: stageRect.height };
         })
       };
     });
@@ -98,6 +102,9 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
       assert.equal(led.maskOpacity, "1", `${led.state}: baked-in LED must be masked`);
       assert.notEqual(led.maskBackground, "rgba(0, 0, 0, 0)", `${led.state}: mask must cover static LED`);
       assert.equal(led.animation, "scene-led-pulse", `${led.state}: independent LED must blink`);
+      assert.ok(led.left / led.stageWidth >= 0.73 && led.left / led.stageWidth <= 0.77, `${led.state}: mask must cover wallbox indicator horizontally`);
+      assert.ok(led.top / led.stageHeight >= 0.27 && led.top / led.stageHeight <= 0.31, `${led.state}: mask must start over the upper LED bar`);
+      assert.ok(led.height / led.stageHeight >= 0.38 && led.height / led.stageHeight <= 0.42, `${led.state}: mask must cover both vertical and lower horizontal LED bars`);
     }
     const expectedHeight = Math.max(154, Math.min(250, result.visual.width * 0.38));
     assert.ok(Math.abs(result.stage.height - expectedHeight) <= 1, `card ${cardWidth}px: stage height ${result.stage.height}px should follow container-based clamp (${expectedHeight}px)`);
