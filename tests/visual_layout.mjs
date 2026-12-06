@@ -57,6 +57,7 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
       const root = card.shadowRoot;
       const visual = root.querySelector(".vehicle-visual");
       const stage = root.querySelector(".vehicle-stage");
+      const frame = root.querySelector(".scene-frame");
       const scene = root.querySelector(".state-scene-image");
       const effects = root.querySelector(".scene-effects");
       const statusLight = root.querySelector(".scene-status-light");
@@ -66,7 +67,7 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
         return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
       };
       return {
-        visual: rect(visual), stage: rect(stage), scene: rect(scene),
+        visual: rect(visual), stage: rect(stage), frame: rect(frame), scene: rect(scene),
         sceneSrc: scene.currentSrc, sceneLoaded: scene.complete && scene.naturalWidth > 0,
         effects: Boolean(effects), statusLight: Boolean(statusLight), caption: Boolean(caption),
         scrollWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth
@@ -89,14 +90,15 @@ test("Beta 19.22 state scene and charger effects render at common card widths", 
           const style = getComputedStyle(led);
           const pseudo = getComputedStyle(led, "::after");
           const rect = led.getBoundingClientRect();
-          const stageRect = stage.getBoundingClientRect();
+          const frameRect = stage.querySelector(".scene-frame").getBoundingClientRect();
           return { state, maskOpacity: style.opacity, maskBackground: style.backgroundColor, animation: pseudo.animationName,
-            left: rect.left - stageRect.left, top: rect.top - stageRect.top, width: rect.width, height: rect.height,
-            stageWidth: stageRect.width, stageHeight: stageRect.height };
+            left: rect.left - frameRect.left, top: rect.top - frameRect.top, width: rect.width, height: rect.height,
+            stageWidth: frameRect.width, stageHeight: frameRect.height };
         })
       };
     });
-    assert.equal(ledStates.preserveAspectRatio, "xMidYMid meet", "SVG must share the contained 3:1 scene image coordinate system");
+    assert.equal(ledStates.preserveAspectRatio, "none", "SVG overlays must use the exact native scene-frame coordinates");
+    assert.ok(Math.abs(result.frame.width / result.frame.height - 764 / 255) < 0.01, `card ${cardWidth}px: overlay frame must preserve the source 3:1 aspect ratio`);
     assert.match(ledStates.cablePath, /M553 115 C550 131 543 148 529 154/, "energy path must follow the visible cable");
     for (const led of ledStates.states) {
       assert.equal(led.maskOpacity, "1", `${led.state}: baked-in LED must be masked`);
