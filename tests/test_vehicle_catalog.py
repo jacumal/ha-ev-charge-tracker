@@ -1,37 +1,22 @@
-"""Regression tests for the bundled Beta 18 vehicle catalogue."""
-
-import json
-import unittest
+"""Regression checks that obsolete vehicle-gallery resources are not served."""
 from pathlib import Path
 
-
-INTEGRATION = Path(__file__).parents[1] / "custom_components" / "ev_charge_tracker"
-
-
-class VehicleCatalogTests(unittest.TestCase):
-    def test_catalogue_contains_only_unique_models_with_bundled_images(self):
-        catalogue = json.loads((INTEGRATION / "vehicle_catalog.json").read_text(encoding="utf-8"))
-        vehicles = catalogue["vehicles"]
-        ids = [vehicle["id"] for vehicle in vehicles]
-        self.assertEqual(len(ids), len(set(ids)))
-        self.assertGreater(len(vehicles), 0)
-
-        for vehicle in vehicles:
-            image = vehicle["image"]
-            self.assertTrue(image.startswith("/ev_charge_tracker/vehicle-images/"))
-            self.assertNotIn("..", image)
-            filename = image.rsplit("/", 1)[-1]
-            self.assertTrue((INTEGRATION / "frontend" / "vehicle-images" / filename).is_file())
-            self.assertNotIn("port_x", vehicle)
-            self.assertNotIn("port_y", vehicle)
-
-    def test_generic_vehicle_image_is_bundled(self):
-        catalogue = json.loads((INTEGRATION / "vehicle_catalog.json").read_text(encoding="utf-8"))
-        generic = catalogue["generic_image"]
-        self.assertTrue(generic.startswith("/ev_charge_tracker/vehicle-images/"))
-        filename = generic.rsplit("/", 1)[-1]
-        self.assertTrue((INTEGRATION / "frontend" / "vehicle-images" / filename).is_file())
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "custom_components/ev_charge_tracker"
+FRONTEND = PACKAGE / "frontend"
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_legacy_vehicle_gallery_catalogue_is_removed():
+    assert not (PACKAGE / "vehicle_catalog.json").exists()
+    source = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
+    assert "VEHICLE_CATALOG_URL" not in source
+    assert "vehicle_catalog_path" not in source
+    assert "vehicle-catalog.json" not in source
+
+
+def test_legacy_vehicle_and_charger_assets_are_not_referenced_by_card():
+    source = (FRONTEND / "ev-charge-tracker-card.js").read_text(encoding="utf-8")
+    assert "vehicle-catalog.json" not in source
+    assert "vehicle-images/" not in source
+    assert "charger-images/" not in source
+    assert (FRONTEND / "state-scenes").is_dir()
