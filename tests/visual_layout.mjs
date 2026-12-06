@@ -87,22 +87,3 @@ test("actual card CSS selects the correct profile at every container breakpoint 
   }
 });
 
-test("actual card CSS selects the correct profile at every breakpoint boundary", async t => {
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  const browser = await chromium.launch({ headless:true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
-  });
-  const page = await browser.newPage({ viewport:{width:767,height:900} });
-  await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil:"networkidle" });
-  await page.waitForFunction(() => Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage")));
-  for (const [width, expected] of [[767,"190px"],[768,"191px"],[1023,"191px"],[1024,"237px"],[1279,"237px"],[1280,"237px"]]) {
-    await page.setViewportSize({width,height:900});
-    const value = await page.locator("ev-charge-tracker-card").evaluate(el =>
-      getComputedStyle(el.shadowRoot.querySelector(".vehicle-stage")).getPropertyValue("--ct-stage-height").trim()
-    );
-    assert.equal(value, expected, `actual ChargeTrack card at ${width}px must select ${expected}`);
-  }
-});
