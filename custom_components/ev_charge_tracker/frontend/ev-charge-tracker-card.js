@@ -6,7 +6,7 @@ const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
   phone: Object.freeze({ carSize: 100, carX: 12, carY: 0, chargerSize: 43, chargerX: -17, chargerY: 88, stageHeight: 190, stageZoom: 100 }),
-  narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: -40, chargerY: 15, stageHeight: 190, stageZoom: 100 }),
+  narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: -110, chargerY: 15, stageHeight: 190, stageZoom: 100 }),
   tablet: Object.freeze({ carSize: 100, carX: 92, carY: 0, chargerSize: 70, chargerX: -122, chargerY: -1, stageHeight: 191, stageZoom: 100 }),
   desktop: Object.freeze({ carSize: 98, carX: 35, carY: -1, chargerSize: 70, chargerX: -74, chargerY: -10, stageHeight: 237, stageZoom: 85 }),
   wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 237, stageZoom: 86 }),
@@ -356,7 +356,7 @@ class EVChargeTrackerCard extends HTMLElement {
            not the browser viewport. A desktop sidebar/column can be much narrower
            than the desktop screen itself. */
         @container (max-width:519px){.vehicle-stage{--ct-stage-height:190px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-size:1;--ct-car-x:12px;--ct-car-y:0px;--ct-charger-size:.43;--ct-charger-x:-17px;--ct-charger-y:88px;margin-bottom:0}}
-        @container (min-width:520px) and (max-width:679px){.vehicle-stage{--ct-stage-height:190px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-base-width:62%;--ct-car-size:1;--ct-car-x:0px;--ct-car-y:0px;--ct-charger-size:.48;--ct-charger-x:-40px;--ct-charger-y:15px;margin-bottom:0}}
+        @container (min-width:520px) and (max-width:679px){.vehicle-stage{--ct-stage-height:190px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-base-width:62%;--ct-car-size:1;--ct-car-x:0px;--ct-car-y:0px;--ct-charger-size:.48;--ct-charger-x:-110px;--ct-charger-y:15px;margin-bottom:0}}
         @container (min-width:680px) and (max-width:983px){.vehicle-stage{--ct-stage-height:191px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-size:1;--ct-car-x:92px;--ct-car-y:0px;--ct-charger-size:.7;--ct-charger-x:-122px;--ct-charger-y:-1px;margin-bottom:0}}
         @container (min-width:984px) and (max-width:1239px){.vehicle-stage{--ct-stage-height:237px;--ct-stage-zoom:.85;--ct-stage-bottom-gap:-35.55px;--ct-car-size:.98;--ct-car-x:35px;--ct-car-y:-1px;--ct-charger-size:.7;--ct-charger-x:-74px;--ct-charger-y:-10px}}
         @container (min-width:1240px){.vehicle-stage{--ct-stage-height:237px;--ct-stage-zoom:.86;--ct-stage-bottom-gap:-33.18px;--ct-car-size:.98;--ct-car-x:21px;--ct-car-y:-1px;--ct-charger-size:.7;--ct-charger-x:-82px;--ct-charger-y:-10px}}
