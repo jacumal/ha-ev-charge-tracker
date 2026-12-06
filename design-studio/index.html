@@ -15,7 +15,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;padding:18p
 button,select{font:inherit;color:var(--text);background:#202735;border:1px solid #354052;border-radius:9px;padding:8px 11px;cursor:pointer}
 button.active{background:#19365a;border-color:#4b91e5;color:#d9eaff}button.primary{background:#236ac2;border-color:#3989e8}
 .stage-wrap{background:repeating-linear-gradient(45deg,#111620,#111620 10px,#131a25 10px,#131a25 20px);border:1px solid #293242;border-radius:14px;padding:24px 12px;min-height:440px;display:flex;justify-content:center;align-items:flex-start;overflow:auto}
-.device{width:100%;max-width:100%;transition:width .2s ease}.device.phone{width:390px}.device.tablet{width:820px}.device.desktop{width:1180px}
+.device{width:100%;max-width:100%;transition:width .2s ease}.device.phone{width:390px}.device.tablet{width:768px}.device.desktop{width:1024px}.device.wide{width:1280px}
 .device-top{height:28px;border:1px solid #323b49;border-bottom:0;border-radius:12px 12px 0 0;background:#111720;display:flex;align-items:center;justify-content:center;color:#8e9aac;font-size:10px}
 #preview{background:var(--card-background-color,#fff);border-radius:0 0 12px 12px;overflow:hidden;min-height:260px;padding:0}
 #preview ev-charge-tracker-card{display:block;width:100%}
@@ -33,10 +33,10 @@ input[type=range]{width:100%;accent-color:#5aa0fa}select{width:100%}.row{display
 <main>
 <section class="workspace">
  <div class="toolbar"><div class="device-tabs">
-  <button data-device="phone" class="active">iPhone</button><button data-device="tablet">iPad</button><button data-device="desktop">Escritorio</button>
+  <button data-device="phone" class="active">Móvil · actual</button><button data-device="tablet">Tableta · ≥768 px</button><button data-device="desktop">Escritorio · ≥1024 px</button><button data-device="wide">Ancho · ≥1280 px</button>
  </div><div class="row"><select id="state"><option value="idle">En espera</option><option value="charging">Cargando</option><option value="pending_finalization">Pendiente</option><option value="completed">Completada</option><option value="needs_attention">Revisar datos</option><option value="unavailable" selected>No disponible</option></select></div></div>
  <div class="stage-wrap"><div id="device" class="device phone"><div class="device-top" id="deviceLabel">iPhone · 390 px</div><div id="preview"><p style="padding:24px;color:#667">Cargando tarjeta real de ChargeTrack…</p></div></div></div>
- <p class="hint">Consejo: arrastra el coche o el conjunto wallbox/cable directamente en la vista previa. En móvil, mantén pulsado y desliza.</p>
+ <p class="hint">Puntos de corte de Home Assistant: Móvil (sin mínimo) · Tableta (≥768 px) · Escritorio (≥1024 px) · Ancho (≥1280 px). Cada botón abre la vista previa en el ancho mínimo de ese perfil. Consejo: arrastra el coche o el conjunto wallbox/cable directamente en la vista previa. En móvil, mantén pulsado y desliza.</p>
 </section>
 <aside class="panel">
  <h2>Controles de composición</h2>
@@ -65,7 +65,7 @@ const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+REF+"/custom_c
 const presets={
  phone:{carSize:100,carX:12,carY:0,chargerSize:43,chargerX:-17,chargerY:88,stageHeight:190,stageZoom:100,state:""},
  tablet:{carSize:100,carX:100,carY:0,chargerSize:70,chargerX:-170,chargerY:-1,stageHeight:191,stageZoom:100,state:"charging"},
- desktop:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""}
+ desktop:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""},\n wide:{carSize:98,carX:100,carY:-1,chargerSize:70,chargerX:-200,chargerY:-10,stageHeight:237,stageZoom:103,state:""}
 };
 let currentDevice="phone";
 const values={...presets.phone};
@@ -97,8 +97,8 @@ function selectDevice(next){
  Object.assign(values,presets[next]);
  document.querySelectorAll("[data-device]").forEach(x=>x.classList.toggle("active",x.dataset.device===next));
  device.className="device "+next;
- const w={phone:390,tablet:820,desktop:1180}[next];
- $("deviceLabel").textContent=({phone:"iPhone",tablet:"iPad",desktop:"Escritorio"}[next])+" · "+w+" px";
+ const w={phone:390,tablet:768,desktop:1024,wide:1280}[next];
+ $("deviceLabel").textContent=({phone:"Móvil",tablet:"Tableta",desktop:"Escritorio",wide:"Ancho"}[next])+" · mínimo "+({phone:0,tablet:768,desktop:1024,wide:1280}[next])+" px · vista "+w+" px";
  $("state").value=presets[next].state;
  refresh();
  if(card)setState(presets[next].state);
