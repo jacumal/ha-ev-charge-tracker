@@ -232,10 +232,10 @@ class EVChargeTrackerCard extends HTMLElement {
     const sceneUrl = STATE_SCENE_BASE + sceneName + "_" + effectiveTheme + ".png";
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
-      '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="none" aria-hidden="true">' +
-      '<path class="scene-cable-flow" d="M578 158 C565 198 530 207 503 184 C490 173 480 160 465 153"/>' +
-      '<circle class="scene-energy-pulse" r="5"><animateMotion dur="1.15s" repeatCount="indefinite" path="M578 158 C565 198 530 207 503 184 C490 173 480 160 465 153"/></circle>' +
-      '<circle class="scene-energy-pulse delayed" r="3.5"><animateMotion dur="1.15s" begin="-.58s" repeatCount="indefinite" path="M578 158 C565 198 530 207 503 184 C490 173 480 160 465 153"/></circle></svg>' +
+      '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      '<path class="scene-cable-flow" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/>' +
+      '<circle class="scene-energy-pulse" r="5"><animateMotion dur="1.15s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle>' +
+      '<circle class="scene-energy-pulse delayed" r="3.5"><animateMotion dur="1.15s" begin="-.58s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle></svg>' +
       '<span class="scene-status-light" aria-hidden="true"></span>' +
       '<span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
@@ -308,23 +308,24 @@ class EVChargeTrackerCard extends HTMLElement {
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px)}
         .state-scene-image{display:block;width:100%;height:100%;object-fit:contain;object-position:center}
         .scene-effects{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-        .scene-cable-flow{fill:none;stroke:#00f05a;stroke-width:5;stroke-linecap:round;stroke-dasharray:8 12;opacity:0}
+        .scene-cable-flow{fill:none;stroke:#00f05a;stroke-width:4;stroke-linecap:round;stroke-dasharray:7 10;opacity:0}
         .scene-energy-pulse{fill:#effff2;stroke:#00f05a;stroke-width:2;opacity:0;filter:drop-shadow(0 0 6px #00ff55)}
         .state-charging .scene-cable-flow{opacity:1;filter:drop-shadow(0 0 6px #00ff55);animation:scene-flow .34s linear infinite}
         .state-charging .scene-energy-pulse{opacity:1;animation:scene-pulse .48s ease-in-out infinite alternate}
-        .scene-status-light{position:absolute;right:23.8%;top:29%;width:1.2%;height:21%;border-radius:8px;pointer-events:none;opacity:0;mix-blend-mode:screen}
-        .state-error .scene-status-light{background:#ff1744;box-shadow:0 0 5px 3px #ff1744,0 0 16px 6px rgba(255,23,68,.8);animation:scene-red .48s ease-in-out infinite}
-        .state-pending_finalization .scene-status-light,.state-connected .scene-status-light{background:#ff9f0a;box-shadow:0 0 5px 3px #ff9f0a,0 0 15px 6px rgba(255,159,10,.75);animation:scene-orange .9s ease-in-out infinite}
-        .state-completed .scene-status-light{background:#168cff;box-shadow:0 0 5px 3px #168cff,0 0 15px 6px rgba(22,140,255,.75);animation:scene-blue 1.2s ease-in-out infinite}
+        /* Mask the LED baked into the scene PNG, then draw an independently animated indicator. */
+        .scene-status-light{position:absolute;left:75.1%;top:13.5%;width:3%;height:26%;border-radius:9px;background:rgba(4,7,10,.97);pointer-events:none;opacity:0}
+        .scene-status-light::after{content:"";position:absolute;left:36%;top:11%;width:28%;height:78%;border-radius:8px;background:var(--scene-led-color,#fff);box-shadow:0 0 5px 2px var(--scene-led-color,#fff),0 0 13px 5px color-mix(in srgb,var(--scene-led-color,#fff) 70%,transparent);animation:scene-led-pulse .7s ease-in-out infinite}
+        .state-charging .scene-status-light{opacity:1;--scene-led-color:#00f05a}
+        .state-error .scene-status-light{opacity:1;--scene-led-color:#ff1744}
+        .state-pending_finalization .scene-status-light,.state-connected .scene-status-light{opacity:1;--scene-led-color:#ff9f0a}
+        .state-completed .scene-status-light{opacity:1;--scene-led-color:#168cff}
         .charger-caption{position:absolute;left:2%;right:2%;bottom:4px;z-index:3;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center;text-shadow:0 1px 3px var(--card-background-color)}
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
         .state-error .charger-caption{color:#ff1744}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
-        @keyframes scene-flow{to{stroke-dashoffset:-80}}@keyframes scene-pulse{from{r:3;opacity:.55}to{r:7;opacity:1}}
-        @keyframes scene-red{0%,100%{opacity:.35;filter:brightness(.85)}50%{opacity:1;filter:brightness(1.8)}}
-        @keyframes scene-orange{0%,100%{opacity:.35;filter:brightness(.9)}50%{opacity:1;filter:brightness(1.65)}}
-        @keyframes scene-blue{0%,100%{opacity:.3;filter:brightness(.85)}50%{opacity:1;filter:brightness(1.7)}}
-        @media(prefers-reduced-motion:reduce){.state-charging .scene-cable-flow,.state-charging .scene-energy-pulse,.state-error .scene-status-light,.state-pending_finalization .scene-status-light,.state-connected .scene-status-light,.state-completed .scene-status-light{animation:none}.scene-energy-pulse{display:none!important}}
+        @keyframes scene-flow{to{stroke-dashoffset:-68}}@keyframes scene-pulse{from{r:2.5;opacity:.5}to{r:6;opacity:1}}
+        @keyframes scene-led-pulse{0%,100%{opacity:.18;filter:brightness(.7)}50%{opacity:1;filter:brightness(1.9)}}
+        @media(prefers-reduced-motion:reduce){.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}.scene-status-light::after{animation:none;opacity:1}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
