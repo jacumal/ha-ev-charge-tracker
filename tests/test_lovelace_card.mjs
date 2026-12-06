@@ -572,3 +572,9 @@ test("Beta 19.22 retains the shared responsive layout profiles and reduced-motio
   assert.ok(source.includes("container-type:inline-size"), "the card stage must size itself from its container");
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
+
+test("Beta 19.22 constrains state-scene previews in the configuration editor", () => {
+  assert.match(source, /\.scene-preview\{display:block;width:112px;max-width:100%;height:auto;object-fit:contain;flex:none\}/);
+  assert.match(source, /class='scene-preview'/);
+  assert.match(source, /La escena cambia automáticamente con el tema claro u oscuro/);
+});
