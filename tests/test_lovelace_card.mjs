@@ -549,6 +549,7 @@ test("Beta 19.22 maps charging states to the matching complete scene", () => {
 test("Beta 19.22 masks baked-in LEDs and independently animates every active state", () => {
   assert.match(source, /scene-status-light::after/);
   assert.match(source, /background:rgba\(4,7,10,.97\)/);
+  assert.match(source, /left:74\.6%;top:29%;width:2\.8%;height:40%/);
   assert.match(source, /scene-led-pulse/);
   assert.match(source, /state-charging \.scene-status-light/);
   assert.match(source, /state-error \.scene-status-light/);
