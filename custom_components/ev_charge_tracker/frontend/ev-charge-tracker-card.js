@@ -324,7 +324,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
         .state-error .charger-caption{color:#ff1744}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
-        @media(prefers-reduced-motion:reduce){.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}.scene-charger-halo,.scene-cable-halo{animation:none!important;opacity:.65}}
+        @media(prefers-reduced-motion:reduce){.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}.scene-charger-halo{animation:none!important}.state-charging .scene-cable-halo{animation:none!important;opacity:.52}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
