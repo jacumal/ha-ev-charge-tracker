@@ -1,11 +1,14 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.18";
+const CARD_VERSION = "0.1.0-beta.19.19";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
+  // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
+  // The approved mobile/iPhone composition is intentionally unchanged.
   phone: Object.freeze({ carSize: 100, carX: 12, carY: 0, chargerSize: 43, chargerX: -17, chargerY: 88, stageHeight: 190, stageZoom: 100 }),
-  tablet: Object.freeze({ carSize: 100, carX: 100, carY: 0, chargerSize: 70, chargerX: -74, chargerY: -1, stageHeight: 191, stageZoom: 100 }),
-  desktop: Object.freeze({ carSize: 98, carX: 100, carY: -1, chargerSize: 57, chargerX: -46, chargerY: 31, stageHeight: 237, stageZoom: 103 }),
+  tablet: Object.freeze({ carSize: 100, carX: 92, carY: 0, chargerSize: 70, chargerX: -122, chargerY: -1, stageHeight: 191, stageZoom: 100 }),
+  desktop: Object.freeze({ carSize: 98, carX: 35, carY: -1, chargerSize: 70, chargerX: -74, chargerY: -10, stageHeight: 237, stageZoom: 85 }),
+  wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 237, stageZoom: 86 }),
 });
 if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
 const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
@@ -348,9 +351,10 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-completed .charger-caption{color:var(--primary-color,#0a84ff)}
         @media(prefers-reduced-motion:reduce){.state-charging .cable-energy-flow,.state-finishing .cable-finishing-flow,.state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none}.energy-particle{display:none!important}}
         @container (min-width:520px){.vehicle-stage{--ct-stage-height:clamp(190px,32cqi,230px);--ct-car-base-width:60%}.charger-caption{max-width:28%}}@container (min-width:760px){.vehicle-stage{--ct-stage-height:clamp(210px,27cqi,240px);--ct-car-base-width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}.charger-caption{right:5%;max-width:27%}}@container (min-width:1000px){.vehicle-stage{--ct-stage-height:250px;--ct-car-base-width:56%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:2%}}@media(max-width:520px){.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{height:94%;top:3%;right:1%}.charger-caption{font-size:9px;max-width:28%;right:1%}}.charging-effects-layer{display:none!important}.state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}
-        @media (hover:none) and (pointer:coarse) and (max-width:519px){.vehicle-stage{--ct-stage-height:190px;--ct-stage-zoom:1;--ct-car-size:1;--ct-car-x:12px;--ct-car-y:0px;--ct-charger-size:.43;--ct-charger-x:-17px;--ct-charger-y:88px;margin-bottom:0}}
-        @media (hover:none) and (pointer:coarse) and (min-width:520px){.vehicle-stage{--ct-stage-height:191px;--ct-stage-zoom:1;--ct-car-size:1;--ct-car-x:100px;--ct-car-y:0px;--ct-charger-size:.7;--ct-charger-x:-74px;--ct-charger-y:-1px;margin-bottom:0}}
-        @media (hover:hover) and (pointer:fine){.vehicle-stage{--ct-stage-height:237px;--ct-stage-zoom:1.03;--ct-stage-bottom-gap:7.11px;--ct-car-size:.98;--ct-car-x:100px;--ct-car-y:-1px;--ct-charger-size:.57;--ct-charger-x:-46px;--ct-charger-y:31px}}
+         @media (max-width:767px){.vehicle-stage{--ct-stage-height:190px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-size:1;--ct-car-x:12px;--ct-car-y:0px;--ct-charger-size:.43;--ct-charger-x:-17px;--ct-charger-y:88px;margin-bottom:0}}
+         @media (min-width:768px) and (max-width:1023px){.vehicle-stage{--ct-stage-height:191px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-size:1;--ct-car-x:92px;--ct-car-y:0px;--ct-charger-size:.7;--ct-charger-x:-122px;--ct-charger-y:-1px;margin-bottom:0}}
+         @media (min-width:1024px) and (max-width:1279px){.vehicle-stage{--ct-stage-height:237px;--ct-stage-zoom:.85;--ct-stage-bottom-gap:-35.55px;--ct-car-size:.98;--ct-car-x:35px;--ct-car-y:-1px;--ct-charger-size:.7;--ct-charger-x:-74px;--ct-charger-y:-10px}}
+         @media (min-width:1280px){.vehicle-stage{--ct-stage-height:237px;--ct-stage-zoom:.86;--ct-stage-bottom-gap:-33.18px;--ct-car-size:.98;--ct-car-x:21px;--ct-car-y:-1px;--ct-charger-size:.7;--ct-charger-x:-82px;--ct-charger-y:-10px}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
