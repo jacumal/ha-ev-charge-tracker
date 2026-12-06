@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.21";
+const CARD_VERSION = "0.1.0-beta.19.22";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -12,10 +12,7 @@ const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 237, stageZoom: 86 }),
 });
 if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
-const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
-const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
-const CHARGER_IMAGE_BASE = "/ev_charge_tracker/charger-images/";
-const CHARGER_IMAGES = { disconnected: CHARGER_IMAGE_BASE + "Cable_desconectado.png", idle: CHARGER_IMAGE_BASE + "Cable_en_espera.png", charging: CHARGER_IMAGE_BASE + "Cable_cargando.png", completed: CHARGER_IMAGE_BASE + "Cable_Finalizado.png", error: CHARGER_IMAGE_BASE + "Cable_aviso.png" };
+const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
     // Home Assistant calls setConfig with the stub while the user is still
@@ -81,12 +78,6 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   getCardSize() { return 5; }
-
-  _validVehicleImage(value) {
-    return typeof value === "string" &&
-      !value.includes("..") &&
-      /^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value);
-  }
 
   _state(entityId) {
     return entityId && this._hass ? this._hass.states[entityId] : undefined;
@@ -215,46 +206,38 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
-    const selectedImage = this._validVehicleImage(vehicle.visual_image) ? vehicle.visual_image :
-      (isLeapmotorC10 ? DEFAULT_C10_IMAGE_URL : DEFAULT_GENERIC_IMAGE_URL);
-    const lastChargeCompleted = Boolean(
-      !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
-    );
+    const lastChargeCompleted = Boolean(!current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at));
     const visualState = status === "not_configured" ? "not_configured" :
       status === "unavailable" ? "unavailable" :
-      (statusWarning || inconsistentConnection ? "error" :
-      charging ? "charging" :
+      (statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
       status === "pending_finalization" ? "pending_finalization" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
       (hasPluggedReading && cableConnected ? "connected" :
       (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable"))));
     const visualStateLabels = {
-      disconnected: "Cable desconectado",
-      connected: "Cable conectado · En espera",
-      charging: "Cargando · Flujo de energía activo",
-      pending_finalization: "Pendiente de confirmar · Validando fin",
-      completed: "Carga finalizada · Cable conectado",
+      disconnected:"Cable desconectado", connected:"Cable conectado · En espera",
+      charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
+      completed:"Carga finalizada · Cable conectado",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
-      not_configured: "Sin configurar · Faltan sensores",
+      not_configured:"Sin configurar · Faltan sensores",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
-    const fallbackMarkup = '<div class="vehicle-image fallback" role="img" aria-label="' +
-      this._escape(vehicleLabel) + '"><span>Imagen no disponible</span></div>';
-    const chargerImage = visualState === "charging" ? CHARGER_IMAGES.charging :
-      visualState === "completed" ? CHARGER_IMAGES.completed :
-      visualState === "error" ? CHARGER_IMAGES.error :
-      visualState === "connected" || visualState === "pending_finalization" ? CHARGER_IMAGES.idle : CHARGER_IMAGES.disconnected;
+    const sceneName = visualState === "error" ? "alert" : visualState === "charging" ? "charging" :
+      (visualState === "pending_finalization" || visualState === "connected") ? "pending" :
+      visualState === "completed" ? "completed" : "disconnected";
+    const themeMode = ["auto","light","dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
+    const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
+    const sceneUrl = STATE_SCENE_BASE + sceneName + "_" + effectiveTheme + ".png";
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
-      '<div class="charger-artwork">' +
-      '<img class="charger-image-layer" src="' + chargerImage + '" alt="" aria-hidden="true" loading="eager">' +
-      '<svg class="charging-effects-layer" viewBox="0 0 1700 1199" preserveAspectRatio="none" aria-hidden="true"><path class="cable-energy-flow" d="M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730"/><path class="cable-finishing-flow" d="M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730"/><circle class="energy-particle" r="13"><animateMotion dur="1.15s" repeatCount="indefinite" path="M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730"/></circle><circle class="energy-particle energy-particle-delay" r="9"><animateMotion dur="1.15s" begin="-.58s" repeatCount="indefinite" path="M1160 535 C1160 665 1135 780 1060 850 C990 915 890 930 790 900 C680 870 575 800 475 755 C430 735 400 728 380 730"/></circle></svg>' +
-      '</div>' +
-      '<div class="charger-wallbox-layer"><img class="wallbox-image-crop" src="' + chargerImage + '" alt="" aria-hidden="true" loading="eager"></div>' +
-      '<div class="charger-led-overlay"><div class="wallbox-led-effect" aria-hidden="true"></div></div>' +
-      '<div class="vehicle-art"><img class="vehicle-image custom" src="' + this._escape(selectedImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy"></div>' +
+      '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
+      '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path class="scene-cable-flow" d="M578 158 C565 198 530 207 503 184 C490 173 480 160 465 153"/>' +
+      '<circle class="scene-energy-pulse" r="5"><animateMotion dur="1.15s" repeatCount="indefinite" path="M578 158 C565 198 530 207 503 184 C490 173 480 160 465 153"/></circle>' +
+      '<circle class="scene-energy-pulse delayed" r="3.5"><animateMotion dur="1.15s" begin="-.58s" repeatCount="indefinite" path="M578 158 C565 198 530 207 503 184 C490 173 480 160 465 153"/></circle></svg>' +
+      '<span class="scene-status-light" aria-hidden="true"></span>' +
       '<span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -324,42 +307,25 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.warn .dot { background:var(--warning-color,#d69b32); }
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px)}
-        .charger-artwork{position:absolute;z-index:1;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1));transform-origin:right top;pointer-events:none}
-        .charger-image-layer,.charging-effects-layer{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none}
-        .charger-wallbox-layer{position:absolute;z-index:5;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1));transform-origin:right top;pointer-events:none}
-        .wallbox-image-crop{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;clip-path:inset(3% 14% 48% 48%)}
-        .charger-led-overlay{position:absolute;z-index:6;left:auto;right:0;top:0;width:auto;height:100%;aspect-ratio:1700/1199;transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px)) scale(var(--ct-charger-size,1));transform-origin:right top;pointer-events:none}
-        .cable-energy-flow,.cable-finishing-flow{fill:none;stroke-linecap:round;stroke-width:7;stroke-dasharray:12 22;opacity:0}.energy-particle{fill:#d7ffe0;stroke:#19ed65;stroke-width:5;opacity:0;filter:drop-shadow(0 0 12px #00ff55)}
-        .state-charging .cable-energy-flow{stroke:#00f05a;stroke-width:13;stroke-dasharray:14 18;opacity:1;filter:drop-shadow(0 0 9px #00ff55);animation:cable-energy-flow .32s linear infinite}.state-charging .energy-particle{fill:#effff2;stroke:#00f05a;stroke-width:5;opacity:1;filter:drop-shadow(0 0 14px #00ff55);animation:particle-pulse .48s ease-in-out infinite alternate}
-        .state-finishing .cable-finishing-flow{stroke:#55d9e8;opacity:.9;filter:drop-shadow(0 0 5px #55d9e8);stroke-dasharray:2 14;animation:finishing-pulse 1.8s ease-in-out infinite}
-        .state-pending_finalization .wallbox-led-effect{background:#f0a020;box-shadow:0 0 3px 1px rgba(240,160,32,.75),0 0 7px 2px rgba(240,160,32,.28);animation:led-pulse 1.15s ease-in-out infinite}
-        .state-completed .wallbox-led-effect{background:#2588ff;box-shadow:0 0 3px 1px rgba(37,136,255,.75),0 0 7px 2px rgba(37,136,255,.3);animation:completed-led-pulse 1.8s ease-in-out infinite}
-        .state-unavailable .charger-artwork .charger-image-layer,.state-unavailable .charger-wallbox-layer .wallbox-image-crop{opacity:.42;filter:grayscale(1)}
-        .state-not_configured .charger-artwork .charger-image-layer,.state-not_configured .charger-wallbox-layer .wallbox-image-crop{filter:grayscale(.85);opacity:.72}
-        .wallbox-led-effect{position:absolute;z-index:3;left:68%;top:23%;width:1.15%;height:16%;border-radius:8px;background:transparent;pointer-events:none;mix-blend-mode:screen}
-        .state-error .wallbox-led-effect{background:#ff003c;box-shadow:0 0 4px 2px #ff003c,0 0 10px 4px rgba(255,0,60,.72);animation:error-led-pulse .48s ease-in-out infinite}
-        .state-not_configured .wallbox-led-effect{background:#9ca3af;opacity:.5}
-        @keyframes cable-energy-flow{to{stroke-dashoffset:-90}}@keyframes particle-pulse{from{r:9;opacity:.65}to{r:17;opacity:1}}
-        @keyframes finishing-pulse{0%,100%{opacity:.35;stroke-width:4}50%{opacity:1;stroke-width:8}}
-        @keyframes led-pulse{0%,100%{opacity:.28;filter:brightness(.9)}50%{opacity:1;filter:brightness(1.35)}}@keyframes completed-led-pulse{0%,100%{opacity:.45;filter:brightness(.9)}50%{opacity:1;filter:brightness(1.55)}}@keyframes error-led-pulse{0%,100%{opacity:.55;filter:brightness(.85)}50%{opacity:1;filter:brightness(1.7)}}
-        .vehicle-art{position:absolute;left:0;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-start;width:calc(var(--ct-car-base-width,clamp(58%,64cqi,66%)) * var(--ct-car-size,1));height:100%;min-width:0;pointer-events:none;transform:translate(var(--ct-car-x,0px),var(--ct-car-y,0px));transform-origin:left bottom}
-        .vehicle-image{display:block;width:100%;height:100%;max-height:100%;object-fit:contain;object-position:left bottom}
-        .vehicle-image.fallback{display:grid;place-items:center;color:var(--secondary-text-color);font-size:12px;text-align:center}
-        .vehicle-image.fallback span{padding:12px 18px;border:1px dashed var(--divider-color);border-radius:14px}
-        .charger-caption{position:absolute;right:1%;bottom:3px;z-index:7;max-width:31%;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center;transform:translate(var(--ct-charger-x,0px),var(--ct-charger-y,0px))}
+        .state-scene-image{display:block;width:100%;height:100%;object-fit:contain;object-position:center}
+        .scene-effects{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+        .scene-cable-flow{fill:none;stroke:#00f05a;stroke-width:5;stroke-linecap:round;stroke-dasharray:8 12;opacity:0}
+        .scene-energy-pulse{fill:#effff2;stroke:#00f05a;stroke-width:2;opacity:0;filter:drop-shadow(0 0 6px #00ff55)}
+        .state-charging .scene-cable-flow{opacity:1;filter:drop-shadow(0 0 6px #00ff55);animation:scene-flow .34s linear infinite}
+        .state-charging .scene-energy-pulse{opacity:1;animation:scene-pulse .48s ease-in-out infinite alternate}
+        .scene-status-light{position:absolute;right:23.8%;top:29%;width:1.2%;height:21%;border-radius:8px;pointer-events:none;opacity:0;mix-blend-mode:screen}
+        .state-error .scene-status-light{background:#ff1744;box-shadow:0 0 5px 3px #ff1744,0 0 16px 6px rgba(255,23,68,.8);animation:scene-red .48s ease-in-out infinite}
+        .state-pending_finalization .scene-status-light,.state-connected .scene-status-light{background:#ff9f0a;box-shadow:0 0 5px 3px #ff9f0a,0 0 15px 6px rgba(255,159,10,.75);animation:scene-orange .9s ease-in-out infinite}
+        .state-completed .scene-status-light{background:#168cff;box-shadow:0 0 5px 3px #168cff,0 0 15px 6px rgba(22,140,255,.75);animation:scene-blue 1.2s ease-in-out infinite}
+        .charger-caption{position:absolute;left:2%;right:2%;bottom:4px;z-index:3;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center;text-shadow:0 1px 3px var(--card-background-color)}
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
-        .state-pending_finalization .charger-caption{color:#f0a020}.state-error .charger-caption{color:#ff003c;text-shadow:0 0 5px rgba(255,0,60,.55)}
-        .state-completed .charger-caption{color:var(--primary-color,#0a84ff)}
-        @media(prefers-reduced-motion:reduce){.state-charging .cable-energy-flow,.state-finishing .cable-finishing-flow,.state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none}.energy-particle{display:none!important}}
-        @container (min-width:520px){.vehicle-stage{--ct-stage-height:clamp(190px,32cqi,230px);--ct-car-base-width:60%}.charger-caption{max-width:28%}}@container (min-width:760px){.vehicle-stage{--ct-stage-height:clamp(210px,27cqi,240px);--ct-car-base-width:64%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:5%}.charger-caption{right:5%;max-width:27%}}@container (min-width:1000px){.vehicle-stage{--ct-stage-height:250px;--ct-car-base-width:56%}.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{right:2%}}@media(max-width:520px){.charger-artwork,.charger-wallbox-layer,.charger-led-overlay{height:94%;top:3%;right:1%}.charger-caption{font-size:9px;max-width:28%;right:1%}}.charging-effects-layer{display:none!important}.state-pending_finalization .wallbox-led-effect,.state-completed .wallbox-led-effect,.state-error .wallbox-led-effect{animation:none!important}
-        /* Beta 19.20: select the composition from the actual Lovelace card width,
-           not the browser viewport. A desktop sidebar/column can be much narrower
-           than the desktop screen itself. */
-        @container (max-width:519px){.vehicle-stage{--ct-stage-height:190px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-size:1;--ct-car-x:12px;--ct-car-y:0px;--ct-charger-size:.43;--ct-charger-x:-17px;--ct-charger-y:88px;margin-bottom:0}}
-        @container (min-width:520px) and (max-width:679px){.vehicle-stage{--ct-stage-height:190px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-base-width:62%;--ct-car-size:1;--ct-car-x:0px;--ct-car-y:0px;--ct-charger-size:.48;--ct-charger-x:-110px;--ct-charger-y:15px;margin-bottom:0}}
-        @container (min-width:680px) and (max-width:983px){.vehicle-stage{--ct-stage-height:191px;--ct-stage-zoom:1;--ct-stage-bottom-gap:0px;--ct-car-size:1;--ct-car-x:92px;--ct-car-y:0px;--ct-charger-size:.7;--ct-charger-x:-122px;--ct-charger-y:-1px;margin-bottom:0}}
-        @container (min-width:984px) and (max-width:1239px){.vehicle-stage{--ct-stage-height:237px;--ct-stage-zoom:.85;--ct-stage-bottom-gap:-35.55px;--ct-car-size:.98;--ct-car-x:35px;--ct-car-y:-1px;--ct-charger-size:.7;--ct-charger-x:-74px;--ct-charger-y:-10px}}
-        @container (min-width:1240px){.vehicle-stage{--ct-stage-height:237px;--ct-stage-zoom:.86;--ct-stage-bottom-gap:-33.18px;--ct-car-size:.98;--ct-car-x:21px;--ct-car-y:-1px;--ct-charger-size:.7;--ct-charger-x:-82px;--ct-charger-y:-10px}}
+        .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
+        .state-error .charger-caption{color:#ff1744}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
+        @keyframes scene-flow{to{stroke-dashoffset:-80}}@keyframes scene-pulse{from{r:3;opacity:.55}to{r:7;opacity:1}}
+        @keyframes scene-red{0%,100%{opacity:.35;filter:brightness(.85)}50%{opacity:1;filter:brightness(1.8)}}
+        @keyframes scene-orange{0%,100%{opacity:.35;filter:brightness(.9)}50%{opacity:1;filter:brightness(1.65)}}
+        @keyframes scene-blue{0%,100%{opacity:.3;filter:brightness(.85)}50%{opacity:1;filter:brightness(1.7)}}
+        @media(prefers-reduced-motion:reduce){.state-charging .scene-cable-flow,.state-charging .scene-energy-pulse,.state-error .scene-status-light,.state-pending_finalization .scene-status-light,.state-connected .scene-status-light,.state-completed .scene-status-light{animation:none}.scene-energy-pulse{display:none!important}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -452,7 +418,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .charts{margin-top:14px}
       </style>
       <ha-card>
-        <div class="wrap" data-theme="${themeMode}">
+        <div class="wrap" data-theme="${effectiveTheme}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2><div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div></div>
             <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : ""}">
