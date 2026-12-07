@@ -240,7 +240,7 @@ test("shows estimated tariff allocation and missing tariff data distinctly", () 
   );
   const missing = createCard({ entities: {} });
   assert.match(estimated, /Estimado/);
-  assert.match(missing, /Sin datos/);
+  assert.match(missing, /Tarifa no disponible/);
 });
 
 test("clamps the history display to at most 50 records", () => {
