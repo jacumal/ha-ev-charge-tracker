@@ -192,9 +192,9 @@ class EVChargeSocEndSensor(EVChargeBaseSensor):
 
 
 class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
-    """SOC percentage-point increase during the charge."""
+    """SOC percentage increase during the charge."""
 
-    _attr_native_unit_of_measurement = "pp"
+    _attr_native_unit_of_measurement = "%"
     _attr_suggested_display_precision = 1
 
     def __init__(self, coordinator, entry):
