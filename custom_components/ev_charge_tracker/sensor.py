@@ -152,6 +152,8 @@ class EVChargeCostSensor(EVChargeBaseSensor):
         return {
             "cost_status": cost_status,
             "known_cost": known_cost,
+            "price_per_kwh": record.get("price_per_kwh"),
+            "price_source": record.get("price_source"),
             "currency": record.get("currency", self.coordinator.config.get(CONF_CURRENCY, "EUR")),
             "priced_energy_kwh": record.get("priced_energy_kwh", 0.0),
             "unpriced_energy_kwh": record.get("unpriced_energy_kwh", 0.0),
@@ -186,15 +188,20 @@ class EVChargeSocEndSensor(EVChargeBaseSensor):
 
     @property
     def native_value(self):
-        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        return record.get("soc_end") if record else None
+        session = self.coordinator.data.get("session")
+        if session is not None:
+            # During an active session soc_end is intentionally unset;
+            # expose the latest observed SOC so the card updates live.
+            return session.get("soc_last")
+        latest = self.coordinator.data.get("latest")
+        return latest.get("soc_end") if latest else None
 
 
 
 class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
-    """SOC percentage-point increase during the charge."""
+    """SOC percentage increase during the charge."""
 
-    _attr_native_unit_of_measurement = "pp"
+    _attr_native_unit_of_measurement = "%"
     _attr_suggested_display_precision = 1
 
     def __init__(self, coordinator, entry):
@@ -202,10 +209,16 @@ class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
 
     @property
     def native_value(self):
-        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        if not record or record.get("soc_start") is None or record.get("soc_end") is None:
+        session = self.coordinator.data.get("session")
+        record = session or self.coordinator.data.get("latest")
+        if not record or record.get("soc_start") is None:
             return None
-        return round(record["soc_end"] - record["soc_start"], 1)
+        # soc_end is populated only when the session is finalized. While
+        # charging, calculate the live delta from the latest observed SOC.
+        current_soc = session.get("soc_last") if session else record.get("soc_end")
+        if current_soc is None:
+            return None
+        return round(current_soc - record["soc_start"], 1)
 
 
 def _parse_datetime(value):

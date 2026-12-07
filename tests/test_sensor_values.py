@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -14,6 +14,34 @@ from custom_components.ev_charge_tracker.coordinator import (
 
 
 class SensorValueTests(unittest.TestCase):
+    def test_soc_increase_sensor_uses_percent_unit(self):
+        sensor = object.__new__(EVChargeSocIncreaseSensor)
+        self.assertEqual(sensor.native_unit_of_measurement, "%")
+
+    def test_live_soc_end_sensor_uses_latest_soc_during_charging(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": {"status": "charging", "soc_start": 65.2, "soc_last": 65.7, "soc_end": None},
+            "latest": None,
+        })
+        self.assertEqual(sensor.native_value, 65.7)
+
+    def test_live_soc_increase_uses_latest_soc_during_charging(self):
+        sensor = object.__new__(EVChargeSocIncreaseSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": {"status": "charging", "soc_start": 65.2, "soc_last": 65.7, "soc_end": None},
+            "latest": None,
+        })
+        self.assertEqual(sensor.native_value, 0.5)
+
+    def test_completed_soc_increase_uses_final_soc(self):
+        sensor = object.__new__(EVChargeSocIncreaseSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": None,
+            "latest": {"status": "completed", "soc_start": 65.2, "soc_end": 66.1},
+        })
+        self.assertEqual(sensor.native_value, 0.9)
+
     def test_number_rejects_unavailable_and_non_finite_values(self):
         for value in (None, "", "unknown", "unavailable", "none", "nan", "inf", "-inf"):
             with self.subTest(value=value):

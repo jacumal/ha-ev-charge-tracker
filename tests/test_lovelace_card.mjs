@@ -129,7 +129,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
       "sensor.cost": { state: "3.25", attributes: { cost_status: "complete", known_cost: 3.25, tariff_estimated: false } },
     },
   );
-  assert.match(html, /Precio aplicado/);
+  assert.match(html, /Provisional/);
   assert.doesNotMatch(html, />Medido</);
 });
 
@@ -150,7 +150,7 @@ test("renders the actual cost from each tariff breakdown bucket", () => {
       },
     },
   );
-  assert.match(html, /Desglose de tarifa: Valle 1,23 EUR/);
+  assert.match(html, /Detalle de tarifa: Valle · 0,123 EUR\/kWh · 10 kWh · 1,23 EUR/);
 });
 
 test("shows estimated tariff allocation and missing tariff data distinctly", () => {
@@ -160,7 +160,7 @@ test("shows estimated tariff allocation and missing tariff data distinctly", () 
   );
   const missing = createCard({ entities: {} });
   assert.match(estimated, /Estimado/);
-  assert.match(missing, /Sin datos/);
+  assert.match(missing, /Tarifa no disponible/);
 });
 
 test("renders energy and cost history charts from stored sessions", () => {
@@ -224,11 +224,12 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
       "sensor.status": { state: "idle", attributes: {} },
       "sensor.cost": {
         state: "3.25",
-        attributes: { cost_status: "complete", known_cost: 3.25, tariff_estimated: false },
+        attributes: { cost_status: "complete", known_cost: 3.25, price_per_kwh: 0.22, price_source: "manual", tariff_estimated: false },
       },
     },
   );
-  assert.match(html, /Precio aplicado/);
+  assert.match(html, /Precio fijo/);
+  assert.match(html, /0,22 EUR\/kWh/);
   assert.doesNotMatch(html, />Medido</);
 });
 
@@ -239,7 +240,7 @@ test("shows estimated tariff allocation and missing tariff data distinctly", () 
   );
   const missing = createCard({ entities: {} });
   assert.match(estimated, /Estimado/);
-  assert.match(missing, /Sin datos/);
+  assert.match(missing, /Tarifa no disponible/);
 });
 
 test("clamps the history display to at most 50 records", () => {
@@ -447,16 +448,20 @@ test("redesigned latest charge summary highlights delivered energy and SOC progr
       "sensor.energy": { state: "24.6", attributes: { unit_of_measurement: "kWh" } },
       "sensor.cost": { state: "3.2", attributes: { cost_status: "complete", currency: "EUR" } },
       "sensor.duration": { state: "180", attributes: {} },
-      "sensor.start": { state: "30", attributes: {} },
-      "sensor.end": { state: "80", attributes: {} },
-      "sensor.increase": { state: "50", attributes: {} },
+      "sensor.start": { state: "65.2", attributes: {} },
+      "sensor.end": { state: "65.7", attributes: {} },
+      "sensor.increase": { state: "0.5", attributes: {} },
       "sensor.history": { state: "1", attributes: { latest_session: { started_at: "2026-11-23T08:00:00Z", ended_at: "2026-11-23T11:00:00Z" }, sessions: [] } },
     },
   );
   assert.match(html, /session-energy/);
   assert.match(html, /24,6/);
   assert.match(html, /soc-progress/);
-  assert.match(html, /Asignación de tarifa/);
+  assert.match(html, /65,2%/);
+  assert.match(html, /65,7%/);
+  assert.match(html, /\+0,5%/);
+  assert.doesNotMatch(html, /\+0,5\s*pp/);
+  assert.match(html, /Tarifa no disponible/);
 });
 
 test("redesigned history distinguishes partial cost and never plots invalid values as positive energy", () => {
