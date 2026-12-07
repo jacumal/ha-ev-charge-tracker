@@ -160,7 +160,7 @@ test("shows estimated tariff allocation and missing tariff data distinctly", () 
   );
   const missing = createCard({ entities: {} });
   assert.match(estimated, /Estimado/);
-  assert.match(missing, /Sin datos/);
+  assert.match(missing, /Tarifa no disponible/);
 });
 
 test("renders energy and cost history charts from stored sessions", () => {
@@ -228,7 +228,8 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
       },
     },
   );
-  assert.match(html, /Precio aplicado/);
+  assert.match(html, /Tarifa aplicada/);
+  assert.match(html, /0,220 EUR\/kWh/);
   assert.doesNotMatch(html, />Medido</);
 });
 
@@ -447,15 +448,19 @@ test("redesigned latest charge summary highlights delivered energy and SOC progr
       "sensor.energy": { state: "24.6", attributes: { unit_of_measurement: "kWh" } },
       "sensor.cost": { state: "3.2", attributes: { cost_status: "complete", currency: "EUR" } },
       "sensor.duration": { state: "180", attributes: {} },
-      "sensor.start": { state: "30", attributes: {} },
-      "sensor.end": { state: "80", attributes: {} },
-      "sensor.increase": { state: "50", attributes: {} },
+      "sensor.start": { state: "65.2", attributes: {} },
+      "sensor.end": { state: "65.7", attributes: {} },
+      "sensor.increase": { state: "0.5", attributes: {} },
       "sensor.history": { state: "1", attributes: { latest_session: { started_at: "2026-11-23T08:00:00Z", ended_at: "2026-11-23T11:00:00Z" }, sessions: [] } },
     },
   );
   assert.match(html, /session-energy/);
   assert.match(html, /24,6/);
   assert.match(html, /soc-progress/);
+  assert.match(html, /65,2%/);
+  assert.match(html, /65,7%/);
+  assert.match(html, /\+0,5%/);
+  assert.doesNotMatch(html, /pp/);
   assert.match(html, /Tarifa aplicada/);
 });
 
