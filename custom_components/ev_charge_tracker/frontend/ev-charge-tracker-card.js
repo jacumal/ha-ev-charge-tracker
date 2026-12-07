@@ -248,6 +248,7 @@ class EVChargeTrackerCard extends HTMLElement {
     );
     const tariffEntries = tariffBreakdown && typeof tariffBreakdown === "object" ? Object.entries(tariffBreakdown) : [];
     const sessionPrice = this._attr(e.cost, "price_per_kwh", record.price_per_kwh);
+    const priceSource = this._attr(e.cost, "price_source", record.price_source);
     const tariffPriceValues = tariffEntries.map(([, value]) => Number(value?.price_per_kwh)).filter(value => Number.isFinite(value) && value >= 0);
     const tariffPriceLabel = tariffPriceValues.length === 1
       ? this._fmt(tariffPriceValues[0],3) + " " + currency + "/kWh"
@@ -258,7 +259,7 @@ class EVChargeTrackerCard extends HTMLElement {
           : tariffEstimated ? "Estimado" : "—";
     const tariffNameLabel = tariffEntries.length === 1
       ? tariffEntries[0][0]
-      : tariffEntries.length > 1 ? "Varios periodos" : hasTariffData ? (tariffEstimated ? "Precio estimado" : "Tarifa aplicada") : "Tarifa no disponible";
+      : tariffEntries.length > 1 ? "Varios periodos" : tariffEstimated ? "Precio estimado" : priceSource === "manual" ? "Precio fijo" : priceSource === "sensor" ? "Precio del sensor" : hasTariffData ? "Tarifa aplicada" : "Tarifa no disponible";
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
     const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
