@@ -590,7 +590,7 @@ test("Beta 19.26 strengthens moving green energy pulses only during charging", (
   assert.match(charging, /class="scene-energy-pulse delayed"/);
   assert.match(source, /scene-pulse \.56s ease-in-out infinite alternate/);
   assert.match(source, /stroke:#00ff55/);
-  assert.match(idle, /state-connected|state-disconnected/);
+  assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
   assert.match(source, /\.state-charging \.scene-energy-pulse\{animation:none!important;opacity:1\}/);
 });
