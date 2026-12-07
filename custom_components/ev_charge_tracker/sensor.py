@@ -152,6 +152,7 @@ class EVChargeCostSensor(EVChargeBaseSensor):
         return {
             "cost_status": cost_status,
             "known_cost": known_cost,
+            "price_per_kwh": record.get("price_per_kwh"),
             "currency": record.get("currency", self.coordinator.config.get(CONF_CURRENCY, "EUR")),
             "priced_energy_kwh": record.get("priced_energy_kwh", 0.0),
             "unpriced_energy_kwh": record.get("unpriced_energy_kwh", 0.0),
