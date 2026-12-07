@@ -224,7 +224,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
       "sensor.status": { state: "idle", attributes: {} },
       "sensor.cost": {
         state: "3.25",
-        attributes: { cost_status: "complete", known_cost: 3.25, tariff_estimated: false },
+        attributes: { cost_status: "complete", known_cost: 3.25, price_per_kwh: 0.22, tariff_estimated: false },
       },
     },
   );
