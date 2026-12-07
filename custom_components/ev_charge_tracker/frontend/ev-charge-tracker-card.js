@@ -2,6 +2,7 @@
  * Copyright (c) ChargeTrack contributors. MIT.
  */
 const CARD_VERSION = "0.1.0-beta.19.25";
+const CARD_VERSION = "0.1.0-beta.19.26";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -315,7 +316,8 @@ class EVChargeTrackerCard extends HTMLElement {
         .vehicle-subtitle{margin-top:3px;color:var(--secondary-text-color);font-size:13px}
         .status { display:inline-flex; align-items:center; gap:7px; border-radius:30px; padding:7px 11px; background:var(--secondary-background-color); color:var(--secondary-text-color); font-size:12px; white-space:nowrap; }
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
-        .status.active .dot { background:var(--state-active-color,var(--primary-color)); }
+        .status.active .dot { background:#30d158; box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent),0 0 10px color-mix(in srgb,#30d158 70%,transparent); animation:ct-status-charge-pulse 1.15s ease-in-out infinite; }
+        @keyframes ct-status-charge-pulse { 0%,100% { opacity:.48; box-shadow:0 0 0 2px color-mix(in srgb,#30d158 12%,transparent),0 0 5px color-mix(in srgb,#30d158 48%,transparent); } 50% { opacity:1; box-shadow:0 0 0 5px color-mix(in srgb,#30d158 22%,transparent),0 0 13px color-mix(in srgb,#30d158 88%,transparent); } }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:var(--card-background-color,transparent)}
@@ -335,9 +337,11 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging::after{opacity:.24;animation:ct-ambient-sweep 4.8s cubic-bezier(.45,0,.35,1) infinite}
         .scene-effects{position:absolute;z-index:2;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
         .scene-cable-flow{fill:none;stroke:#baffcf;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:3 13;opacity:0}
-        .scene-energy-pulse{fill:#effff2;stroke:#00f05a;stroke-width:2;opacity:0;filter:drop-shadow(0 0 5px #00d94f)}
+        .scene-energy-pulse{fill:#f4fff7;stroke:#00ff55;stroke-width:2.8;opacity:0;filter:drop-shadow(0 0 7px #00ff55)}
+        .scene-energy-pulse.delayed{animation-delay:-.28s}
         .state-charging .scene-cable-flow{opacity:.9;filter:drop-shadow(0 0 4px #30d158);animation:scene-flow .52s linear infinite}
-        .state-charging .scene-energy-pulse{opacity:1}
+        .state-charging .scene-energy-pulse{opacity:1;animation:scene-pulse .56s ease-in-out infinite alternate}
+        @keyframes scene-pulse{from{opacity:.62;filter:drop-shadow(0 0 4px #00d94f)}to{opacity:1;filter:drop-shadow(0 0 12px #00ff55)}}
         @keyframes scene-flow{to{stroke-dashoffset:-64}}
         @keyframes ct-ambient-breathe{0%,100%{opacity:.12}50%{opacity:.23}}
         @keyframes ct-ambient-alert{0%,100%{opacity:.12}50%{opacity:.28}}
@@ -348,7 +352,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
         .state-error .charger-caption{color:#ff334f}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
-        @media(prefers-reduced-motion:reduce){.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}}
+        @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
