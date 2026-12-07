@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.24";
+const CARD_VERSION = "0.1.0-beta.19.25";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -128,7 +128,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const valid = value !== null && value >= 0 && value <= 100;
     const pct = valid ? value : 0;
     return `<div class="soc">
-      <div class="ring" style="--pct:${pct}"><span>${valid ? this._fmt(value, 0) + "%" : "—"}</span></div>
+      <div class="ring" style="--pct:${pct}"><span>${valid ? this._fmt(value, 1) + "%" : "—"}</span></div>
       <div class="soc-label">${label}</div>
     </div>`;
   }
@@ -245,6 +245,18 @@ class EVChargeTrackerCard extends HTMLElement {
       this._state(e.cost) &&
       (cost !== null || hasKnownCost || (tariffBreakdown && Object.keys(tariffBreakdown).length))
     );
+    const tariffEntries = tariffBreakdown && typeof tariffBreakdown === "object" ? Object.entries(tariffBreakdown) : [];
+    const tariffPriceValues = tariffEntries.map(([, value]) => Number(value?.price_per_kwh)).filter(value => Number.isFinite(value) && value >= 0);
+    const tariffPriceLabel = tariffPriceValues.length === 1
+      ? this._fmt(tariffPriceValues[0],3) + " " + currency + "/kWh"
+      : tariffPriceValues.length > 1
+        ? this._fmt(Math.min(...tariffPriceValues),3) + "–" + this._fmt(Math.max(...tariffPriceValues),3) + " " + currency + "/kWh"
+        : Number.isFinite(Number(record.price_per_kwh))
+          ? this._fmt(Number(record.price_per_kwh),3) + " " + currency + "/kWh"
+          : tariffEstimated ? "Estimado" : "—";
+    const tariffNameLabel = tariffEntries.length === 1
+      ? tariffEntries[0][0]
+      : tariffEntries.length > 1 ? "Varios periodos" : hasTariffData ? (tariffEstimated ? "Precio estimado" : "Tarifa aplicada") : "Tarifa no disponible";
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
     const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
@@ -418,10 +430,17 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
         .latest{margin-top:12px}
-        .metrics{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+        .metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
         .metric{padding:12px 9px;border-radius:16px}
-        .metric strong{font-size:clamp(14px,2.4vw,19px)}
+        .metric strong{font-size:clamp(12px,2vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .metric span{font-size:10px;line-height:1.35}
+        .metric-value-row{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
+        .metric-value-row strong{min-width:0}
+        .cost-badge{display:inline-flex;align-items:center;flex:none;padding:3px 6px;border-radius:20px;font-size:9px;font-style:normal;font-weight:700;line-height:1.2;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap}
+        .cost-badge.provisional,.cost-badge.partial{background:color-mix(in srgb,var(--warning-color) 14%,var(--card-background-color));color:var(--warning-color)}
+        .cost-badge.final{background:color-mix(in srgb,var(--success-color) 14%,var(--card-background-color));color:var(--success-color)}
+        .tariff-metric strong{font-size:clamp(11px,1.8vw,16px)}
+        @media(max-width:520px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:11px 10px}.metric strong{font-size:clamp(14px,4vw,18px)}}
         .charts{margin-top:14px}
       </style>
       <ha-card>
@@ -457,14 +476,16 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(socEnd, "Batería final")}</div>
             <div class="soc-progress" role="img" aria-label="Progreso de batería">${socStart !== null && socEnd !== null && socStart >= 0 && socStart <= 100 && socEnd >= socStart && socEnd <= 100 ? `<span style="width:${Math.max(0,Math.min(100,socEnd-socStart))}%"></span>` : ""}</div>
             <div class="metrics">
-              <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + " pp"}</strong><span>Aumento batería</span></div>
+              <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + "%"}</strong><span>Aumento batería</span></div>
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
-              <div class="metric"><strong>${cost !== null ? this._fmt(cost,2) + " " + currency : (hasKnownCost ? this._fmt(knownCost,2) + " " + currency : "—")}</strong><span>${cost !== null ? "Coste total" : (hasKnownCost ? "Coste conocido · parcial" : "Coste no disponible")}</span></div>
-              <div class="metric"><strong>${({ complete: "Completo", in_progress: "En curso", partial: "Parcial", unknown: "Sin datos" })[costStatus] || "Sin datos"}</strong><span>Estado del coste</span></div>
-              <div class="metric"><strong>${!hasTariffData ? "Sin datos" : (tariffEstimated ? "Estimado" : "Precio aplicado")}</strong><span>Asignación de tarifa</span></div>
+              <div class="metric">
+                <div class="metric-value-row"><strong>${cost !== null ? this._fmt(cost,2) + " " + currency : (hasKnownCost ? this._fmt(knownCost,2) + " " + currency : "—")}</strong><em class="cost-badge ${record.status === "completed" && cost !== null ? "final" : hasKnownCost ? (costStatus === "partial" ? "partial" : "provisional") : "unknown"}">${record.status === "completed" && cost !== null ? "Final" : hasKnownCost ? (costStatus === "partial" ? "Parcial" : "Provisional") : "Sin cálculo"}</em></div>
+                <span>Coste total</span>
+              </div>
+              <div class="metric tariff-metric"><strong>${tariffPriceLabel}</strong><span>${tariffNameLabel}</span></div>
             </div>
             <div class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
-            ${tariffBreakdown && Object.keys(tariffBreakdown).length ? `<div class="session-footnote">Desglose de tarifa: ${this._escape(Object.entries(tariffBreakdown).map(([period,value]) => period + " " + this._fmt(value?.cost,2) + " " + currency).join(" · "))}</div>` : ""}
+            ${tariffBreakdown && Object.keys(tariffBreakdown).length ? `<div class="session-footnote">Detalle de tarifa: ${this._escape(Object.entries(tariffBreakdown).map(([period,value]) => period + " · " + this._fmt(value?.price_per_kwh,3) + " " + currency + "/kWh · " + this._fmt(value?.energy_kwh,2) + " kWh · " + this._fmt(value?.cost,2) + " " + currency).join(" | "))}</div>` : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>
           ${displayMode !== "compact" ? `<div class="charts">
@@ -507,7 +528,7 @@ class EVChargeTrackerCard extends HTMLElement {
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,0)+"% → "+this._fmt(item.soc_end,0)+"%" : "Progreso de batería no disponible"}</div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1)+"% → "+this._fmt(item.soc_end,1)+"%" : "Progreso de batería no disponible"}</div></div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(item.currency || currency) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
               <div class="row-energy"><span style="width:${energyValid && maxEnergy > 0 ? Math.max(0,Math.min(100,itemEnergy/maxEnergy*100)) : 0}%"></span></div>
             </div>`;
