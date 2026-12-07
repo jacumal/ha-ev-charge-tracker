@@ -99,9 +99,10 @@ class EVChargeTrackerCard extends HTMLElement {
     return Number.isFinite(value) ? value : null;
   }
 
-  _fmt(value, digits = 1) {
+  _fmt(value, digits = 1, fixed = false) {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
     return new Intl.NumberFormat(this._hass?.locale?.language || "es-ES", {
+      minimumFractionDigits: fixed ? digits : 0,
       maximumFractionDigits: digits,
     }).format(Number(value));
   }
@@ -128,7 +129,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const valid = value !== null && value >= 0 && value <= 100;
     const pct = valid ? value : 0;
     return `<div class="soc">
-      <div class="ring" style="--pct:${pct}"><span>${valid ? this._fmt(value, 1) + "%" : "—"}</span></div>
+      <div class="ring" style="--pct:${pct}"><span>${valid ? this._fmt(value, 1, true) + "%" : "—"}</span></div>
       <div class="soc-label">${label}</div>
     </div>`;
   }
@@ -528,7 +529,7 @@ class EVChargeTrackerCard extends HTMLElement {
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1)+"% → "+this._fmt(item.soc_end,1)+"%" : "Progreso de batería no disponible"}</div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"%" : "Progreso de batería no disponible"}</div></div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(item.currency || currency) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
               <div class="row-energy"><span style="width:${energyValid && maxEnergy > 0 ? Math.max(0,Math.min(100,itemEnergy/maxEnergy*100)) : 0}%"></span></div>
             </div>`;
