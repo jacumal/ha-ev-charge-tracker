@@ -567,6 +567,34 @@ test("Beta 19.24 uses responsive Apple-style ambient lighting without geometry-b
   assert.doesNotMatch(source, /scene-charger-halo|scene-cable-halo/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
+test("Beta 19.26 gives the active charging status a green pulsing indicator", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "charging", attributes: {} } },
+  );
+  assert.match(html, /status active/);
+  assert.match(source, /\.status\.active \.dot \{ background:#30d158/);
+  assert.match(source, /ct-status-charge-pulse/);
+});
+
+test("Beta 19.26 strengthens moving green energy pulses only during charging", () => {
+  const charging = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "charging", attributes: {} } },
+  );
+  const idle = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "idle", attributes: {} } },
+  );
+  assert.match(charging, /class="scene-energy-pulse"/);
+  assert.match(charging, /class="scene-energy-pulse delayed"/);
+  assert.match(source, /scene-pulse \.56s ease-in-out infinite alternate/);
+  assert.match(source, /stroke:#00ff55/);
+  assert.match(idle, /state-connected|state-disconnected/);
+  assert.match(source, /prefers-reduced-motion:reduce/);
+  assert.match(source, /\.state-charging \.scene-energy-pulse\{animation:none!important;opacity:1\}/);
+});
+
 test("Beta 19.24 aligns cable pulses to the 3:1 scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
   assert.match(source, /M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91/);
