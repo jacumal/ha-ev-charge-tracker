@@ -204,10 +204,16 @@ class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
 
     @property
     def native_value(self):
-        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        if not record or record.get("soc_start") is None or record.get("soc_end") is None:
+        session = self.coordinator.data.get("session")
+        record = session or self.coordinator.data.get("latest")
+        if not record or record.get("soc_start") is None:
             return None
-        return round(record["soc_end"] - record["soc_start"], 1)
+        # soc_end is populated only when the session is finalized. While
+        # charging, calculate the live delta from the latest observed SOC.
+        current_soc = session.get("soc_last") if session else record.get("soc_end")
+        if current_soc is None:
+            return None
+        return round(current_soc - record["soc_start"], 1)
 
 
 def _parse_datetime(value):
