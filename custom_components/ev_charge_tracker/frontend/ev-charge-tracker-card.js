@@ -247,13 +247,14 @@ class EVChargeTrackerCard extends HTMLElement {
       (cost !== null || hasKnownCost || (tariffBreakdown && Object.keys(tariffBreakdown).length))
     );
     const tariffEntries = tariffBreakdown && typeof tariffBreakdown === "object" ? Object.entries(tariffBreakdown) : [];
+    const sessionPrice = this._attr(e.cost, "price_per_kwh", record.price_per_kwh);
     const tariffPriceValues = tariffEntries.map(([, value]) => Number(value?.price_per_kwh)).filter(value => Number.isFinite(value) && value >= 0);
     const tariffPriceLabel = tariffPriceValues.length === 1
       ? this._fmt(tariffPriceValues[0],3) + " " + currency + "/kWh"
       : tariffPriceValues.length > 1
         ? this._fmt(Math.min(...tariffPriceValues),3) + "–" + this._fmt(Math.max(...tariffPriceValues),3) + " " + currency + "/kWh"
-        : record.price_per_kwh !== null && record.price_per_kwh !== undefined && Number.isFinite(Number(record.price_per_kwh))
-          ? this._fmt(Number(record.price_per_kwh),3) + " " + currency + "/kWh"
+        : sessionPrice !== null && sessionPrice !== undefined && Number.isFinite(Number(sessionPrice))
+          ? this._fmt(Number(sessionPrice),3) + " " + currency + "/kWh"
           : tariffEstimated ? "Estimado" : "—";
     const tariffNameLabel = tariffEntries.length === 1
       ? tariffEntries[0][0]
