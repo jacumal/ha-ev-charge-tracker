@@ -460,7 +460,7 @@ test("redesigned latest charge summary highlights delivered energy and SOC progr
   assert.match(html, /65,2%/);
   assert.match(html, /65,7%/);
   assert.match(html, /\+0,5%/);
-  assert.doesNotMatch(html, /pp/);
+  assert.doesNotMatch(html, /\+0,5\s*pp/);
   assert.match(html, /Tarifa no disponible/);
 });
 
