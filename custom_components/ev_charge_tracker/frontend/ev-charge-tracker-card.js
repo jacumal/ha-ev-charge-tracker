@@ -251,7 +251,7 @@ class EVChargeTrackerCard extends HTMLElement {
       ? this._fmt(tariffPriceValues[0],3) + " " + currency + "/kWh"
       : tariffPriceValues.length > 1
         ? this._fmt(Math.min(...tariffPriceValues),3) + "–" + this._fmt(Math.max(...tariffPriceValues),3) + " " + currency + "/kWh"
-        : Number.isFinite(Number(record.price_per_kwh))
+        : record.price_per_kwh !== null && record.price_per_kwh !== undefined && Number.isFinite(Number(record.price_per_kwh))
           ? this._fmt(Number(record.price_per_kwh),3) + " " + currency + "/kWh"
           : tariffEstimated ? "Estimado" : "—";
     const tariffNameLabel = tariffEntries.length === 1
