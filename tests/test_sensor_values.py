@@ -15,7 +15,8 @@ from custom_components.ev_charge_tracker.coordinator import (
 
 class SensorValueTests(unittest.TestCase):
     def test_soc_increase_sensor_uses_percent_unit(self):
-        self.assertEqual(EVChargeSocIncreaseSensor._attr_native_unit_of_measurement, "%")
+        sensor = object.__new__(EVChargeSocIncreaseSensor)
+        self.assertEqual(sensor.native_unit_of_measurement, "%")
 
     def test_number_rejects_unavailable_and_non_finite_values(self):
         for value in (None, "", "unknown", "unavailable", "none", "nan", "inf", "-inf"):
