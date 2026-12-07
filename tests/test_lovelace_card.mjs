@@ -461,7 +461,7 @@ test("redesigned latest charge summary highlights delivered energy and SOC progr
   assert.match(html, /65,7%/);
   assert.match(html, /\+0,5%/);
   assert.doesNotMatch(html, /pp/);
-  assert.match(html, /Tarifa aplicada/);
+  assert.match(html, /Tarifa no disponible/);
 });
 
 test("redesigned history distinguishes partial cost and never plots invalid values as positive energy", () => {
