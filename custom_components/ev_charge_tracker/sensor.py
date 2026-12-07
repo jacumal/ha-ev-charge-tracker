@@ -188,8 +188,13 @@ class EVChargeSocEndSensor(EVChargeBaseSensor):
 
     @property
     def native_value(self):
-        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        return record.get("soc_end") if record else None
+        session = self.coordinator.data.get("session")
+        if session is not None:
+            # During an active session soc_end is intentionally unset;
+            # expose the latest observed SOC so the card updates live.
+            return session.get("soc_last")
+        latest = self.coordinator.data.get("latest")
+        return latest.get("soc_end") if latest else None
 
 
 
