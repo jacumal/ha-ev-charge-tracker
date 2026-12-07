@@ -438,9 +438,9 @@ class EVChargeTrackerCard extends HTMLElement {
         .metric{padding:12px 9px;border-radius:16px}
         .metric strong{font-size:clamp(12px,2vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .metric span{font-size:10px;line-height:1.35}
-        .metric-value-row{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
-        .metric-value-row strong{min-width:0}
-        .cost-badge{display:inline-flex;align-items:center;flex:none;padding:3px 6px;border-radius:20px;font-size:9px;font-style:normal;font-weight:700;line-height:1.2;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap}
+        .metric-value-row{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:nowrap}
+        .metric-value-row strong{min-width:0;font-size:clamp(10px,1.5vw,16px)}
+        .cost-badge{display:inline-flex;align-items:center;flex:none;padding:3px 5px;border-radius:20px;font-size:8px;font-style:normal;font-weight:700;line-height:1.2;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap}
         .cost-badge.provisional,.cost-badge.partial{background:color-mix(in srgb,var(--warning-color) 14%,var(--card-background-color));color:var(--warning-color)}
         .cost-badge.final{background:color-mix(in srgb,var(--success-color) 14%,var(--card-background-color));color:var(--success-color)}
         .tariff-metric strong{font-size:clamp(11px,1.8vw,16px)}
