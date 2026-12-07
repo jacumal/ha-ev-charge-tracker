@@ -228,7 +228,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
       },
     },
   );
-  assert.match(html, /Tarifa aplicada/);
+  assert.match(html, /Precio fijo/);
   assert.match(html, /0,220 EUR\/kWh/);
   assert.doesNotMatch(html, />Medido</);
 });
