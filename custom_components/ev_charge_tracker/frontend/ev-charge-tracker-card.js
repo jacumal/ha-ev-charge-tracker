@@ -242,12 +242,13 @@ class EVChargeTrackerCard extends HTMLElement {
     const costStatus = this._attr(e.cost, "cost_status", record.cost_status || "unknown");
     const tariffEstimated = this._attr(e.cost, "tariff_estimated", record.tariff_estimated || false);
     const tariffBreakdown = this._attr(e.cost, "tariff_breakdown", record.tariff_breakdown || {});
-    const hasTariffData = Boolean(
-      this._state(e.cost) &&
-      (cost !== null || hasKnownCost || (tariffBreakdown && Object.keys(tariffBreakdown).length))
-    );
     const tariffEntries = tariffBreakdown && typeof tariffBreakdown === "object" ? Object.entries(tariffBreakdown) : [];
     const sessionPrice = this._attr(e.cost, "price_per_kwh", record.price_per_kwh);
+    const hasTariffData = Boolean(
+      tariffEntries.length ||
+      (sessionPrice !== null && sessionPrice !== undefined && Number.isFinite(Number(sessionPrice)) && Number(sessionPrice) >= 0) ||
+      tariffEstimated
+    );
     const priceSource = this._attr(e.cost, "price_source", record.price_source);
     const tariffPriceValues = tariffEntries.map(([, value]) => Number(value?.price_per_kwh)).filter(value => Number.isFinite(value) && value >= 0);
     const tariffPriceLabel = tariffPriceValues.length === 1
