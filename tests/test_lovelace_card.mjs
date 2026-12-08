@@ -818,3 +818,32 @@ test("EUR tariff and historical cost labels use the euro symbol and euro per kWh
   assert.match(html, /€/);
   assert.doesNotMatch(html, /EUR\/kWh/);
 });
+
+test("optional battery capacity estimates stored energy without changing delivered energy", () => {
+  const html = createCard({ battery_capacity_kwh: 80, entities: {
+    status: "sensor.status", energy: "sensor.energy", current_soc: "sensor.soc",
+    soc_start: "sensor.start", history: "sensor.history",
+  } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
+    "sensor.soc": { state: "55", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.history": { state: "1", attributes: { current_session: { started_at: "2026-12-08T10:00:00Z", soc_start: 40 } } },
+  });
+  assert.match(html, /Batería: 12 kWh estimados/);
+  assert.match(html, /Cargador: 14 kWh/);
+  assert.match(html, /Diferencia: 2 kWh/);
+  assert.match(html, /Rendimiento estimado 85,7%/);
+  assert.match(html, /ENERGÍA/);
+});
+
+test("battery-side energy comparison stays hidden unless usable battery capacity is configured", () => {
+  const html = createCard({ entities: { status: "sensor.status", energy: "sensor.energy", soc_start: "sensor.start", soc_end: "sensor.end" } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.end": { state: "55", attributes: {} },
+  });
+  assert.doesNotMatch(html, /Batería: .*kWh estimados/);
+  assert.match(source, /Capacidad útil de batería \(kWh\) · Opcional/);
+});
