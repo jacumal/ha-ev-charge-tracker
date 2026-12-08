@@ -322,6 +322,16 @@ class EVChargeTrackerCard extends HTMLElement {
         ? `Objetivo alcanzado · Inicio ${this._fmt(socStart,1)}% · Actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`
         : `Inicio ${this._fmt(socStart,1)}% · Actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`)
       : "Progreso hacia el objetivo no disponible";
+    // Battery-side energy is an estimate, never part of the EVSE energy/cost ledger.
+    // It is only shown when the user explicitly configures usable battery capacity.
+    const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
+    const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
+    const batterySocEnd = current ? (validSoc ? currentSoc : null) : displaySocEnd;
+    const validBatterySocEnd = batterySocEnd !== null && Number.isFinite(batterySocEnd) && batterySocEnd >= 0 && batterySocEnd <= 100;
+    const batteryStoredEnergyKwh = validBatteryCapacity && socStart !== null && socStart >= 0 && socStart <= 100 && validBatterySocEnd && batterySocEnd >= socStart
+      ? batteryCapacityKwh * (batterySocEnd - socStart) / 100 : null;
+    const batteryEnergyDifferenceKwh = energy !== null && batteryStoredEnergyKwh !== null ? energy - batteryStoredEnergyKwh : null;
+    const batteryEnergyEfficiency = energy !== null && energy > 0 && batteryStoredEnergyKwh !== null ? batteryStoredEnergyKwh / energy * 100 : null;
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -530,6 +540,7 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
             ${tariffBreakdown && Object.keys(tariffBreakdown).length ? `<div class="session-footnote">Detalle de tarifa: ${this._escape(Object.entries(tariffBreakdown).map(([period,value]) => period + " · " + this._fmt(value?.price_per_kwh,3) + " " + currencyLabel + "/kWh · " + this._fmt(value?.energy_kwh,2) + " kWh · " + this._fmt(value?.cost,2) + " " + currencyLabel).join(" | "))}</div>` : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
+            ${validBatteryCapacity ? (batteryStoredEnergyKwh === null || energy === null ? '<div class="session-footnote">Comparación batería/cargador no disponible: faltan lecturas válidas de SOC o energía.</div>' : `<div class="session-footnote battery-energy-comparison">Batería: ${this._fmt(batteryStoredEnergyKwh,2)} kWh estimados · Cargador: ${this._fmt(energy,2)} kWh · Diferencia: ${this._fmt(batteryEnergyDifferenceKwh,2)} kWh${batteryEnergyEfficiency === null ? "" : " · Rendimiento estimado " + this._fmt(batteryEnergyEfficiency,1) + "%"}. <span>Estimación basada en una capacidad útil configurada de ${this._fmt(batteryCapacityKwh,1)} kWh; no modifica la energía ni el coste contabilizados.</span></div>`) : ""}
           </div>
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
@@ -668,6 +679,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
       "<label class='field'>Densidad de información<select id='display_mode'><option value='compact'>Compacto · esencial</option><option value='balanced'>Equilibrado · resumen</option><option value='complete'>Completo · histórico</option></select></label>",
       "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
+      "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
       fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (key === "soc_target" ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
@@ -685,7 +697,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","max_history"].forEach(id => {
+    ["name","display_mode","theme_mode","max_history","battery_capacity_kwh"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -754,6 +766,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("display_mode").value = this._config.display_mode || "balanced";
     get("theme_mode").value = this._config.theme_mode || "auto";
     get("max_history").value = this._config.max_history || 8;
+    get("battery_capacity_kwh").value = this._config.battery_capacity_kwh ?? "";
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
     get("entityFields").classList.toggle("hidden", !this._manualMode);
@@ -770,7 +783,9 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     ["name","display_mode","theme_mode","max_history"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
-      else next[id] = id === "max_history" ? Math.min(50, Math.max(1, Number(value) || 8)) : value;
+      else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
+      else if (id === "battery_capacity_kwh") next[id] = Math.min(500, Math.max(1, Number(value) || 0));
+      else next[id] = value;
     });
     this._config = next;
     this._fireConfigChanged();
