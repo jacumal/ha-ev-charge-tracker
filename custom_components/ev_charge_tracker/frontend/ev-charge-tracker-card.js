@@ -236,7 +236,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
       '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      '<path class="scene-mist-halo" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/><path class="scene-mist-flow mist-wide" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/><path class="scene-mist-flow mist-core" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/><path class="scene-mist-flow mist-trail" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/>' +
+      '<ellipse class="scene-mist-cloud mist-cloud-a" cx="520" cy="104" rx="31" ry="13"/><ellipse class="scene-mist-cloud mist-cloud-b" cx="505" cy="116" rx="24" ry="10"/><ellipse class="scene-mist-cloud mist-cloud-c" cx="535" cy="91" rx="19" ry="8"/><ellipse class="scene-mist-cloud mist-cloud-d" cx="490" cy="98" rx="15" ry="7"/>' +
       '</svg><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -337,18 +337,16 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging::before{opacity:.26;animation:ct-ambient-charge 2.6s ease-in-out infinite}
         .state-charging::after{opacity:.24;animation:ct-ambient-sweep 4.8s cubic-bezier(.45,0,.35,1) infinite}
         .scene-effects{position:absolute;z-index:2;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-        .scene-mist-halo,.scene-mist-flow{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:0}
-        .scene-mist-halo{stroke:#42f58a;stroke-width:12;filter:blur(5px)}
-        .scene-mist-flow{stroke-dasharray:18 34;stroke-dashoffset:0}
-        .scene-mist-flow.mist-wide{stroke:#45ed83;stroke-width:8;opacity:0;filter:blur(4px)}
-        .scene-mist-flow.mist-core{stroke:#c8ffda;stroke-width:3.5;opacity:0;filter:blur(1.8px)}
-        .scene-mist-flow.mist-trail{stroke:#75ffac;stroke-width:5;stroke-dasharray:5 27;opacity:0;filter:blur(2.8px)}
-        .state-charging .scene-mist-halo{opacity:.2;animation:scene-mist-breathe 3.2s ease-in-out infinite}
-        .state-charging .scene-mist-flow.mist-wide{opacity:.24;animation:scene-mist-drift 3.8s linear infinite}
-        .state-charging .scene-mist-flow.mist-core{opacity:.34;animation:scene-mist-drift 3.1s linear infinite}
-        .state-charging .scene-mist-flow.mist-trail{opacity:.3;animation:scene-mist-drift 4.6s linear infinite reverse}
-        @keyframes scene-mist-drift{to{stroke-dashoffset:-156}}
-        @keyframes scene-mist-breathe{0%,100%{opacity:.12}50%{opacity:.25}}
+        .scene-mist-cloud{fill:#63f59a;opacity:0;filter:blur(8px);transform-box:fill-box;transform-origin:center}
+        .scene-mist-cloud.mist-cloud-a{fill:#45ed83;filter:blur(10px)}
+        .scene-mist-cloud.mist-cloud-b{fill:#baffcf;filter:blur(7px)}
+        .scene-mist-cloud.mist-cloud-c{fill:#39df79;filter:blur(9px)}
+        .scene-mist-cloud.mist-cloud-d{fill:#d1ffe0;filter:blur(6px)}
+        .state-charging .scene-mist-cloud{opacity:.2;animation:scene-mist-drift 5.2s ease-in-out infinite alternate}
+        .state-charging .scene-mist-cloud.mist-cloud-b{opacity:.22;animation-duration:4.4s;animation-delay:-1.6s}
+        .state-charging .scene-mist-cloud.mist-cloud-c{opacity:.16;animation-duration:6.1s;animation-delay:-2.3s}
+        .state-charging .scene-mist-cloud.mist-cloud-d{opacity:.18;animation-duration:4.8s;animation-delay:-.9s}
+        @keyframes scene-mist-drift{0%{transform:translate(24px,8px) scale(.8);opacity:.08}50%{opacity:.24}100%{transform:translate(-66px,-18px) scale(1.2);opacity:.12}}
         @keyframes ct-ambient-breathe{0%,100%{opacity:.12}50%{opacity:.23}}
         @keyframes ct-ambient-alert{0%,100%{opacity:.12}50%{opacity:.28}}
         @keyframes ct-ambient-complete{0%,100%{opacity:.12}50%{opacity:.2}}
@@ -358,7 +356,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
         .state-error .charger-caption{color:#ff334f}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
-        @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-mist-halo{animation:none!important;opacity:.2}.state-charging .scene-mist-flow{animation:none!important;stroke-dashoffset:-42;opacity:.28}.state-charging .scene-mist-flow.mist-core{opacity:.38}}
+        @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-mist-cloud{animation:none!important;transform:none;opacity:.18}.state-charging .scene-mist-cloud.mist-cloud-b{opacity:.2}.state-charging .scene-mist-cloud.mist-cloud-c{opacity:.15}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
