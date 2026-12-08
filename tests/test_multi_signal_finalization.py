@@ -135,8 +135,9 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._finalize.assert_called_once()
         self.assertEqual(self.session["finalization_reason"], "vehicle_complete")
 
-    def test_vehicle_complete_finalizes_with_fresh_energy_even_when_soc_is_stale(self):
-        self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
+    def test_input_boolean_vehicle_complete_finalizes_with_fresh_energy_even_when_soc_is_stale(self):
+        self.coordinator.config[CONF_CHARGE_COMPLETE_ENTITY] = "input_boolean.vehicle_complete"
+        self.states["input_boolean.vehicle_complete"] = SimpleNamespace(
             state="on", last_updated=self.now,
         )
         self.coordinator._read_soc.return_value = None
