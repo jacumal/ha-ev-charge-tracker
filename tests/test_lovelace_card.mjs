@@ -567,10 +567,66 @@ test("Beta 19.24 uses responsive Apple-style ambient lighting without geometry-b
   assert.doesNotMatch(source, /scene-charger-halo|scene-cable-halo/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
-test("Beta 19.24 aligns cable pulses to the 3:1 scene image coordinate system", () => {
+test("Beta 19.27 keeps final SOC blank during charging and pause", () => {
+  for (const status of ["charging", "pending_finalization"]) {
+    const html = createCard(
+      { entities: {
+        status: "sensor.status",
+        history: "sensor.history",
+        soc_start: "sensor.soc_start",
+        soc_end: "sensor.soc_end",
+      } },
+      {
+        "sensor.status": { state: status, attributes: {} },
+        "sensor.history": { state: "1", attributes: {
+          current_session: { started_at: "2026-12-08T10:11:00Z", soc_start: 64 },
+        } },
+        "sensor.soc_start": { state: "64", attributes: {} },
+        "sensor.soc_end": { state: "65.5", attributes: {} },
+      },
+    );
+    assert.match(html, /Batería inicial/);
+    assert.match(html, /<div class="ring" style="--pct:0"><span>—<\/span><\/div>\s*<div class="soc-label">Batería final/);
+  }
+  assert.match(source, /const displaySocEnd = current \? null : socEnd/);
+});
+
+test("Beta 19.26 gives the active charging status a green pulsing indicator", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "charging", attributes: {} } },
+  );
+  assert.match(html, /status active/);
+  assert.match(source, /\.status\.active \.dot \{ background:#30d158/);
+  assert.match(source, /ct-status-charge-pulse/);
+});
+
+test("Beta 19.27 renders freely drifting subtle green energy mist only during charging", () => {
+  const charging = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "charging", attributes: {} } },
+  );
+  const idle = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "idle", attributes: {} } },
+  );
+  for (const cloud of ["mist-cloud-a", "mist-cloud-b", "mist-cloud-c", "mist-cloud-d"]) {
+    assert.match(charging, new RegExp("scene-mist-cloud " + cloud));
+  }
+  assert.match(source, /filter:blur\(10px\)/);
+  assert.match(source, /filter:blur\(7px\)/);
+  assert.match(source, /scene-mist-drift 5\.2s ease-in-out infinite alternate/);
+  assert.match(source, /transform:translate\(-66px,-18px\) scale\(1\.2\)/);
+  assert.doesNotMatch(source, /stroke-dasharray:18 34|scene-cable-flow/);
+  assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
+  assert.match(source, /prefers-reduced-motion:reduce/);
+  assert.match(source, /\.state-charging \.scene-mist-cloud\{animation:none!important;transform:none;opacity:\.18\}/);
+});
+
+test("Beta 19.27 keeps the free-floating energy mist within the scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91/);
-  assert.match(source, /scene-energy-pulse/);
+  assert.match(source, /scene-mist-cloud/);
+
 });
 
 test("Beta 19.24 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {

@@ -1059,9 +1059,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._soc_is_fresh() and soc is not None
             and target is not None and soc >= target
         )
+        # A confirmed vehicle-complete signal is independent of SOC freshness.
+        # SOC is optional final-session telemetry; a stale SOC must not force an
+        # otherwise valid completed charge to wait for an odometer update.
         vehicle_complete = bool(
-            self._charge_completion_signal() and self._soc_is_fresh()
-            and self._energy_is_fresh() and soc is not None
+            self._charge_completion_signal()
+            and self._energy_is_fresh()
             and session.get("energy_valid")
         )
         reason = (

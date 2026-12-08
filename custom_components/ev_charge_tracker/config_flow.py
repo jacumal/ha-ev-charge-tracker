@@ -266,7 +266,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain="binary_sensor")
             ),
             vol.Optional(CONF_CHARGE_COMPLETE_ENTITY, default=current.get(CONF_CHARGE_COMPLETE_ENTITY)): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="binary_sensor")
+                selector.EntitySelectorConfig(domain=["binary_sensor", "input_boolean"])
             ),
             vol.Optional(CONF_RANGE_ENTITY, default=current.get(CONF_RANGE_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")

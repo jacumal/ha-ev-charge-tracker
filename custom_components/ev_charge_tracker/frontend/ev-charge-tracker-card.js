@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.25";
+const CARD_VERSION = "0.1.0-beta.19.27";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -193,6 +193,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const history = this._attr(e.history, "sessions", []);
     const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
+    // A live/paused session has no final SOC until it is committed to history.
+    const displaySocEnd = current ? null : socEnd;
     const pluggedState = this._state(e.plugged);
     const hasPluggedSensor = Boolean(e.plugged);
     const hasPluggedReading = Boolean(
@@ -234,7 +236,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
       '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      '<path class="scene-cable-flow" d="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/><circle class="scene-energy-pulse" r="5"><animateMotion dur="1.05s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle><circle class="scene-energy-pulse delayed" r="4"><animateMotion dur="1.05s" begin="-.35s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle><circle class="scene-energy-pulse delayed" r="3"><animateMotion dur="1.05s" begin="-.70s" repeatCount="indefinite" path="M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91"/></circle>' +
+      '<ellipse class="scene-mist-cloud mist-cloud-a" cx="520" cy="104" rx="31" ry="13"/><ellipse class="scene-mist-cloud mist-cloud-b" cx="505" cy="116" rx="24" ry="10"/><ellipse class="scene-mist-cloud mist-cloud-c" cx="535" cy="91" rx="19" ry="8"/><ellipse class="scene-mist-cloud mist-cloud-d" cx="490" cy="98" rx="15" ry="7"/>' +
       '</svg><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -315,7 +317,8 @@ class EVChargeTrackerCard extends HTMLElement {
         .vehicle-subtitle{margin-top:3px;color:var(--secondary-text-color);font-size:13px}
         .status { display:inline-flex; align-items:center; gap:7px; border-radius:30px; padding:7px 11px; background:var(--secondary-background-color); color:var(--secondary-text-color); font-size:12px; white-space:nowrap; }
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
-        .status.active .dot { background:var(--state-active-color,var(--primary-color)); }
+        .status.active .dot { background:#30d158; box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent),0 0 10px color-mix(in srgb,#30d158 70%,transparent); animation:ct-status-charge-pulse 1.15s ease-in-out infinite; }
+        @keyframes ct-status-charge-pulse { 0%,100% { opacity:.48; box-shadow:0 0 0 2px color-mix(in srgb,#30d158 12%,transparent),0 0 5px color-mix(in srgb,#30d158 48%,transparent); } 50% { opacity:1; box-shadow:0 0 0 5px color-mix(in srgb,#30d158 22%,transparent),0 0 13px color-mix(in srgb,#30d158 88%,transparent); } }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:var(--card-background-color,transparent)}
@@ -334,11 +337,16 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging::before{opacity:.26;animation:ct-ambient-charge 2.6s ease-in-out infinite}
         .state-charging::after{opacity:.24;animation:ct-ambient-sweep 4.8s cubic-bezier(.45,0,.35,1) infinite}
         .scene-effects{position:absolute;z-index:2;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-        .scene-cable-flow{fill:none;stroke:#baffcf;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:3 13;opacity:0}
-        .scene-energy-pulse{fill:#effff2;stroke:#00f05a;stroke-width:2;opacity:0;filter:drop-shadow(0 0 5px #00d94f)}
-        .state-charging .scene-cable-flow{opacity:.9;filter:drop-shadow(0 0 4px #30d158);animation:scene-flow .52s linear infinite}
-        .state-charging .scene-energy-pulse{opacity:1}
-        @keyframes scene-flow{to{stroke-dashoffset:-64}}
+        .scene-mist-cloud{fill:#63f59a;opacity:0;filter:blur(8px);transform-box:fill-box;transform-origin:center}
+        .scene-mist-cloud.mist-cloud-a{fill:#45ed83;filter:blur(10px)}
+        .scene-mist-cloud.mist-cloud-b{fill:#baffcf;filter:blur(7px)}
+        .scene-mist-cloud.mist-cloud-c{fill:#39df79;filter:blur(9px)}
+        .scene-mist-cloud.mist-cloud-d{fill:#d1ffe0;filter:blur(6px)}
+        .state-charging .scene-mist-cloud{opacity:.2;animation:scene-mist-drift 5.2s ease-in-out infinite alternate}
+        .state-charging .scene-mist-cloud.mist-cloud-b{opacity:.22;animation-duration:4.4s;animation-delay:-1.6s}
+        .state-charging .scene-mist-cloud.mist-cloud-c{opacity:.16;animation-duration:6.1s;animation-delay:-2.3s}
+        .state-charging .scene-mist-cloud.mist-cloud-d{opacity:.18;animation-duration:4.8s;animation-delay:-.9s}
+        @keyframes scene-mist-drift{0%{transform:translate(24px,8px) scale(.8);opacity:.08}50%{opacity:.24}100%{transform:translate(-66px,-18px) scale(1.2);opacity:.12}}
         @keyframes ct-ambient-breathe{0%,100%{opacity:.12}50%{opacity:.23}}
         @keyframes ct-ambient-alert{0%,100%{opacity:.12}50%{opacity:.28}}
         @keyframes ct-ambient-complete{0%,100%{opacity:.12}50%{opacity:.2}}
@@ -348,7 +356,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
         .state-error .charger-caption{color:#ff334f}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
-        @media(prefers-reduced-motion:reduce){.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-cable-flow{animation:none;opacity:.65}.scene-energy-pulse{display:none!important}}
+        @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-mist-cloud{animation:none!important;transform:none;opacity:.18}.state-charging .scene-mist-cloud.mist-cloud-b{opacity:.2}.state-charging .scene-mist-cloud.mist-cloud-c{opacity:.15}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -477,8 +485,8 @@ class EVChargeTrackerCard extends HTMLElement {
               <span class="session-state">${current ? "EN CURSO" : (costStatus === "partial" ? "COSTE PARCIAL" : "RESUMEN")}</span>
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
-            <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(socEnd, "Batería final")}</div>
-            <div class="soc-progress" role="img" aria-label="Progreso de batería">${socStart !== null && socEnd !== null && socStart >= 0 && socStart <= 100 && socEnd >= socStart && socEnd <= 100 ? `<span style="width:${Math.max(0,Math.min(100,socEnd-socStart))}%"></span>` : ""}</div>
+            <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
+            <div class="soc-progress" role="img" aria-label="Progreso de batería">${socStart !== null && displaySocEnd !== null && socStart >= 0 && socStart <= 100 && displaySocEnd >= socStart && displaySocEnd <= 100 ? `<span style="width:${Math.max(0,Math.min(100,displaySocEnd-socStart))}%"></span>` : ""}</div>
             <div class="metrics">
               <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + "%"}</strong><span>Aumento batería</span></div>
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
