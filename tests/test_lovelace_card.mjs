@@ -762,3 +762,59 @@ test("energy and cost charts include Y-axis labels and history summary has no un
   assert.match(html, /chart-y-axis/);
   assert.doesNotMatch(html, /class="history-sparkline"/);
 });
+
+test("ready state is physically accurate after a completed session and uses neutral blue", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "binary_sensor.plugged": { state: "on", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed", ended_at: "2026-12-08T10:00:00Z" } } },
+  });
+  assert.match(html, /status connected/);
+  assert.match(html, /Listo para cargar · Cable conectado/);
+  assert.doesNotMatch(html, /status active/);
+});
+
+test("target SOC progress clamps at 100 percent when the vehicle exceeds its target", () => {
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "sensor.target" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "82", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+  });
+  assert.match(html, /soc-progress-fill" style="width:100%/);
+  assert.match(html, /Objetivo alcanzado/);
+  assert.match(html, /Inicio 40% · Actual 82% · Objetivo 80%/);
+});
+
+test("target SOC progress is hidden when current SOC is stale", () => {
+  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "sensor.target" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "55", last_updated: staleAt, attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+  });
+  assert.match(html, /Progreso hacia el objetivo no disponible/);
+  assert.match(html, /soc-progress-fill" style="width:0%/);
+});
+
+test("four session metrics reflow from four desktop columns to two narrow columns", () => {
+  const html = createCard({ entities: { status: "sensor.status" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+  });
+  assert.match(html, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media\(max-width:900px\)\{.metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+});
+
+test("EUR tariff and historical cost labels use the euro symbol and euro per kWh", () => {
+  const html = createCard({ entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.cost": { state: "0.12", attributes: { currency: "EUR", price_per_kwh: 0.12 } },
+    "sensor.history": { state: "1", attributes: { sessions: [
+      { energy_kwh: 10, cost: 1.2, currency: "EUR", cost_status: "complete", started_at: "2026-12-01T10:00:00Z" },
+    ] } },
+  });
+  assert.match(html, /€/);
+  assert.match(html, /€/);
+  assert.doesNotMatch(html, /EUR\/kWh/);
+});
