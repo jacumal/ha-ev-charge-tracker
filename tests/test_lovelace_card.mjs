@@ -156,10 +156,10 @@ test("shows live battery SOC, odometer and range from configured profile entitie
 
 test("shows configured target SOC in the main vehicle overview", () => {
   const html = createCard(
-    { entities: { current_soc: "sensor.soc", soc_target: "input_number.soc_target" } },
+    { entities: { current_soc: "sensor.soc", soc_target: "sensor.soc_target" } },
     {
       "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
-      "input_number.soc_target": { state: "80", attributes: { min: 0, max: 100, step: 1 } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
     },
   );
   assert.match(html, /BATERÍA ACTUAL/);
@@ -167,12 +167,37 @@ test("shows configured target SOC in the main vehicle overview", () => {
   assert.match(html, /<strong>80%<\/strong>/);
 });
 
-test("does not display an invalid target SOC value", () => {
+test("ignores a helper entity configured as target SOC", () => {
   const html = createCard(
     { entities: { current_soc: "sensor.soc", soc_target: "input_number.soc_target" } },
     {
       "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} },
-      "input_number.soc_target": { state: "unknown", attributes: {} },
+      "input_number.soc_target": { state: "80", attributes: { min: 0, max: 100, step: 1 } },
+    },
+  );
+  assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
+});
+
+test("does not display a target SOC reference that is not present in Home Assistant states", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "sensor.missing_target" } },
+    { "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} } },
+  );
+  assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
+});
+
+test("configuration editor restricts target SOC to existing sensor entities", () => {
+  assert.match(source, /picker\.includeDomains = \["sensor"\]/);
+  assert.match(source, /key === "soc_target" && value && \(!value\.startsWith\("sensor\."\) \|\| !this\._hass\?\.states\?\.\[value\]\)/);
+  assert.match(source, /key === "soc_target" \? "" : " allow-custom-entity"/);
+});
+
+test("does not display an invalid target SOC value", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "sensor.soc_target" } },
+    {
+      "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} },
+      "sensor.soc_target": { state: "unknown", attributes: { unit_of_measurement: "%" } },
     },
   );
   assert.match(html, /OBJETIVO DE CARGA/);
