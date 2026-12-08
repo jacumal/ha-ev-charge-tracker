@@ -161,7 +161,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const socEnd = this._number(e.soc_end);
     const increase = this._number(e.soc_increase);
     const currentSoc = this._number(e.current_soc);
-    const targetSoc = this._number(e.soc_target);
+    // Only a real Home Assistant sensor entity may supply the target SOC.
+    // Ignore helpers, custom IDs and stale references that are not in HA state.
+    const targetSocEntity = typeof e.soc_target === "string" && e.soc_target.startsWith("sensor.") && this._state(e.soc_target)
+      ? e.soc_target : null;
+    const targetSoc = this._number(targetSocEntity);
     const validTargetSoc = targetSoc !== null && targetSoc >= 0 && targetSoc <= 100;
     const odometer = this._number(e.odometer);
     const odometerUnit = this._attr(e.odometer, "unit_of_measurement", "km") || "km";
@@ -188,7 +192,7 @@ class EVChargeTrackerCard extends HTMLElement {
     if (e.current_soc) freshnessParts.push(validSoc ? (socAgeMinutes <= 15 ? "Batería actualizada" : "Batería antigua") : "Batería no disponible");
     if (e.odometer) freshnessParts.push(validOdometer ? (odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo") : "Odómetro no disponible");
     const telemetryFreshness = freshnessParts.join(" · ") || "Sin telemetría configurada";
-    const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range || e.soc_target);
+    const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
@@ -488,7 +492,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="live-label">BATERÍA ACTUAL</div>
               <div class="live-reading">${validSoc ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
               <div class="battery-track"><span style="width:${validSoc ? currentSoc : 0}%"></span></div>
-              ${e.soc_target ? `<div class="target-soc"><span>OBJETIVO DE CARGA</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div>` : ""}
+              ${targetSocEntity ? `<div class="target-soc"><span>OBJETIVO DE CARGA</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div>` : ""}
             </div>
             <div class="live-divider" aria-hidden="true"></div>
             ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? "Indicada por el vehículo" : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
@@ -659,7 +663,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
-      fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "' allow-custom-entity></ha-entity-picker></label>").join(""),
+      fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (key === "soc_target" ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
       "</div>",
       "<label class='field'>Máximo de cargas históricas<input id='max_history' type='number' min='1' max='50'></label>",
       "<p id='editorFeedback' class='hint' role='status' aria-live='polite'></p>",
@@ -680,7 +684,17 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.addEventListener("value-changed", event => {
         if (event.detail?.value !== picker.value) return;
-        this._updateEntity(picker.dataset.key, event.detail.value);
+        const key = picker.dataset.key;
+        const value = event.detail.value;
+        if (key === "soc_target" && value && (!value.startsWith("sensor.") || !this._hass?.states?.[value])) {
+          const feedback = this.shadowRoot.getElementById("editorFeedback");
+          if (feedback) feedback.textContent = "El SOC objetivo debe ser un sensor existente del vehículo o del cargador (sensor.*).";
+          picker.value = this._config.entities?.soc_target || "";
+          return;
+        }
+        const feedback = this.shadowRoot.getElementById("editorFeedback");
+        if (key === "soc_target" && feedback) feedback.textContent = "";
+        this._updateEntity(key, value);
       });
     });
     this._built = true;
