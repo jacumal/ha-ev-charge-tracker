@@ -567,26 +567,27 @@ test("Beta 19.24 uses responsive Apple-style ambient lighting without geometry-b
   assert.doesNotMatch(source, /scene-charger-halo|scene-cable-halo/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
-test("Beta 19.27 hides final SOC while a session is active, even when a live SOC value exists", () => {
-  const html = createCard(
-    { entities: {
-      status: "sensor.status",
-      history: "sensor.history",
-      soc_start: "sensor.soc_start",
-      soc_end: "sensor.soc_end",
-    } },
-    {
-      "sensor.status": { state: "charging", attributes: {} },
-      "sensor.history": { state: "1", attributes: {
-        current_session: { started_at: "2026-12-08T10:11:00Z", soc_start: 64 },
+test("Beta 19.27 keeps final SOC blank during charging and pause", () => {
+  for (const status of ["charging", "pending_finalization"]) {
+    const html = createCard(
+      { entities: {
+        status: "sensor.status",
+        history: "sensor.history",
+        soc_start: "sensor.soc_start",
+        soc_end: "sensor.soc_end",
       } },
-      "sensor.soc_start": { state: "64", attributes: {} },
-      "sensor.soc_end": { state: "65.5", attributes: {} },
-    },
-  );
-  assert.match(html, /Batería inicial/);
-  assert.match(html, /Batería final/);
-  assert.match(html, /—/);
+      {
+        "sensor.status": { state: status, attributes: {} },
+        "sensor.history": { state: "1", attributes: {
+          current_session: { started_at: "2026-12-08T10:11:00Z", soc_start: 64 },
+        } },
+        "sensor.soc_start": { state: "64", attributes: {} },
+        "sensor.soc_end": { state: "65.5", attributes: {} },
+      },
+    );
+    assert.match(html, /Batería inicial/);
+    assert.match(html, /<div class="ring" style="--pct:0"><span>—<\/span><\/div>\s*<div class="soc-label">Batería final/);
+  }
   assert.match(source, /const displaySocEnd = current \? null : socEnd/);
 });
 
