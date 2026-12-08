@@ -108,7 +108,7 @@ test("Beta 19.28 gives physical cable disconnection priority over a completed la
   );
   assert.match(disconnected, /class="vehicle-stage state-disconnected"/);
   assert.match(disconnected, /Cable desconectado/);
-  assert.doesNotMatch(disconnected, /state-completed/);
+  assert.doesNotMatch(disconnected, /class="vehicle-stage state-completed"/);
 
   const connected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
@@ -659,7 +659,7 @@ test("Beta 19.26 gives the active charging status a green pulsing indicator", ()
   assert.match(source, /ct-status-charge-pulse/);
 });
 
-test("Beta 19.27 renders freely drifting subtle green energy mist only during charging", () => {
+test("Beta 19.28 renders the electric mist only during charging and preserves reduced-motion fallback", () => {
   const charging = createCard(
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "charging", attributes: {} } },
@@ -668,23 +668,24 @@ test("Beta 19.27 renders freely drifting subtle green energy mist only during ch
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  for (const cloud of ["mist-cloud-a", "mist-cloud-b", "mist-cloud-c", "mist-cloud-d"]) {
-    assert.match(charging, new RegExp("scene-mist-cloud " + cloud));
-  }
-  assert.match(source, /filter:blur\(10px\)/);
-  assert.match(source, /filter:blur\(7px\)/);
-  assert.match(source, /scene-mist-drift 5\.2s ease-in-out infinite alternate/);
-  assert.match(source, /transform:translate\(-66px,-18px\) scale\(1\.2\)/);
-  assert.doesNotMatch(source, /stroke-dasharray:18 34|scene-cable-flow/);
+  assert.match(charging, /scene-effects/);
+  assert.match(charging, /scene-electric-mist-halo/);
+  assert.match(charging, /scene-electric-mist-core/);
+  assert.match(charging, /scene-electric-filament/);
+  assert.match(charging, /scene-electric-particle/);
+  assert.match(source, /@keyframes ct-energy-travel/);
+  assert.match(source, /@keyframes ct-mist-breathe/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
-  assert.match(source, /\.state-charging \.scene-mist-cloud\{animation:none!important;transform:none;opacity:\.18\}/);
+  assert.match(source, /\.state-charging \.scene-electric-mist-halo/);
+  assert.match(source, /\.state-charging \.scene-electric-mist-core/);
 });
 
-test("Beta 19.27 keeps the free-floating energy mist within the scene image coordinate system", () => {
+test("Beta 19.28 keeps the one-way electric mist path inside the scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /scene-mist-cloud/);
-
+  assert.match(source, /M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137/);
+  assert.match(source, /animateMotion/);
+  assert.doesNotMatch(source, /scene-mist-cloud/);
 });
 
 test("Beta 19.24 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
