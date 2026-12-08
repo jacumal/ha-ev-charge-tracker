@@ -154,6 +154,31 @@ test("shows live battery SOC, odometer and range from configured profile entitie
   assert.match(html, /420/);
 });
 
+test("shows configured target SOC in the main vehicle overview", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "input_number.soc_target" } },
+    {
+      "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "input_number.soc_target": { state: "80", attributes: { min: 0, max: 100, step: 1 } },
+    },
+  );
+  assert.match(html, /BATERÍA ACTUAL/);
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /<strong>80%<\/strong>/);
+});
+
+test("does not display an invalid target SOC value", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "input_number.soc_target" } },
+    {
+      "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} },
+      "input_number.soc_target": { state: "unknown", attributes: {} },
+    },
+  );
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /<strong>—<\/strong>/);
+});
+
 test("labels a calculated fixed-price cost as applied, not measured", () => {
   const html = createCard(
     { entities: { status: "sensor.status", cost: "sensor.cost" } },
