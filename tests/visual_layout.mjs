@@ -46,7 +46,7 @@ async function startBrowser(t, viewportWidth = 1664) {
   return page;
 }
 
-test("Beta 19.24 ambient lighting stays integrated and responsive at common card widths", async t => {
+test("Beta 19.27 ambient lighting and free-floating charging mist stay integrated and responsive at common card widths", async t => {
   await mkdir(artifacts, { recursive: true });
   const page = await startBrowser(t, 1664);
   for (const cardWidth of [320, 390, 590, 768, 1024, 1280]) {
@@ -70,12 +70,12 @@ test("Beta 19.24 ambient lighting stays integrated and responsive at common card
           beforeAnimation:before.animationName, afterAnimation:after.animationName };
       });
       return { visual:rect(visual), stage:rect(stage), sceneLoaded:scene.complete && scene.naturalWidth > 0,
-        effects:Boolean(effects), pulseCount:effects?.querySelectorAll(".scene-energy-pulse").length ?? 0,
+        effects:Boolean(effects), mistCloudCount:effects?.querySelectorAll(".scene-mist-cloud").length ?? 0,
         states, scrollWidth:document.documentElement.scrollWidth, viewportWidth:innerWidth };
     });
     assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: scene must retain dimensions`);
     assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete scene image must load`);
-    assert.ok(result.effects && result.pulseCount === 3, `card ${cardWidth}px: three cable particles remain available for charging`);
+    assert.ok(result.effects && result.mistCloudCount === 4, `card ${cardWidth}px: four free-floating mist clouds remain available for charging`);
     const expected = {
       "state-connected":{before:"ct-ambient-breathe",after:"none"},
       "state-pending_finalization":{before:"ct-ambient-breathe",after:"none"},
@@ -92,8 +92,8 @@ test("Beta 19.24 ambient lighting stays integrated and responsive at common card
     const expectedHeight = Math.max(154, Math.min(250, result.visual.width * 0.38));
     assert.ok(Math.abs(result.stage.height - expectedHeight) <= 1, `card ${cardWidth}px: stage height should follow container width`);
     assert.ok(result.scrollWidth <= result.viewportWidth, `card ${cardWidth}px: page must not overflow horizontally`);
-    await page.screenshot({ path:join(artifacts, `beta-19-24-card-${cardWidth}.png`), fullPage:true });
-    console.log(`Validated Beta 19.24 ambient scene at ${cardWidth}px card width`, JSON.stringify(result.stage));
+    await page.screenshot({ path:join(artifacts, `beta-19-27-card-${cardWidth}.png`), fullPage:true });
+    console.log(`Validated Beta 19.27 ambient scene at ${cardWidth}px card width`, JSON.stringify(result.stage));
   }
 });
 test("actual scene layout follows its own container across responsive boundary widths", async t => {
