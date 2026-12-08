@@ -4,7 +4,7 @@
 
 ChargeTrack brings your electric vehicle's charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history together in one platform. It is designed to work with existing Home Assistant entities, independently of vehicle and charger brands.
 
-**Project status:** Beta 19.28 fixes the visual priority of the physical cable connection: when the cable sensor is OFF, the disconnected scene is shown even if a completed session remains in history. A completed session remains available in the summary and history. No beta is considered safe to install until CI, regression tests and Home Assistant compatibility checks pass.
+**Project status:** Beta 19.29 improves state semantics, charging animation, target-SOC progress, cost readability, chart scales and history presentation. Session lifecycle and energy accounting remain covered by regression tests. No beta is considered safe to install until CI, regression tests and Home Assistant compatibility checks pass.
 
 ## ChargeTrack identity
 
@@ -39,7 +39,7 @@ ChargeTrack brings your electric vehicle's charging sessions, energy, battery st
 Add the Lovelace resource as a **JavaScript Module**:
 
 ```text
-/ev_charge_tracker/ev-charge-tracker-card.js?v=0.1.0-beta.19.28
+/ev_charge_tracker/ev-charge-tracker-card.js?v=0.1.0-beta.19.29
 ```
 
 The version query is a cache-busting value; update it when installing a newer beta so the browser requests the new card file.
