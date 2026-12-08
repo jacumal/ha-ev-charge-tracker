@@ -7,9 +7,9 @@ PACKAGE = ROOT / "custom_components/ev_charge_tracker"
 FRONTEND = PACKAGE / "frontend"
 
 
-def test_manifest_declares_beta_19_27():
+def test_manifest_declares_beta_19_28():
     manifest = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.1.0-beta.19.27"
+    assert manifest["version"] == "0.1.0-beta.19.28"
 
 
 def test_all_ten_state_scenes_exist_and_are_valid_pngs():

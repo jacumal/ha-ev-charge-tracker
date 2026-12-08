@@ -87,9 +87,42 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
       "binary_sensor.plugged": { state: "off", attributes: {} },
     },
   );
-  assert.match(html, /state-pending_finalization/);
-  assert.match(html, /Pendiente de confirmar · Validando fin/);
+  // Physical cable state wins visually; pending finalization remains available
+  // in the session status elsewhere in the card.
+  assert.match(html, /state-disconnected/);
+  assert.match(html, /Cable desconectado/);
   assert.doesNotMatch(html, /class="[^"]*state-error/);
+});
+
+test("Beta 19.28 gives physical cable disconnection priority over a completed latest session", () => {
+  const disconnected = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(disconnected, /class="vehicle-stage state-disconnected"/);
+  assert.match(disconnected, /Cable desconectado/);
+  assert.doesNotMatch(disconnected, /class="vehicle-stage state-completed"/);
+
+  const connected = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(connected, /class="vehicle-stage state-completed"/);
+  assert.match(connected, /Carga finalizada · Cable conectado/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
@@ -119,6 +152,56 @@ test("shows live battery SOC, odometer and range from configured profile entitie
   assert.match(html, /84/);
   assert.match(html, /9500/);
   assert.match(html, /420/);
+});
+
+test("shows configured target SOC in the main vehicle overview", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "sensor.soc_target" } },
+    {
+      "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(html, /BATERÍA ACTUAL/);
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /<strong>80%<\/strong>/);
+});
+
+test("ignores a helper entity configured as target SOC", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "input_number.soc_target" } },
+    {
+      "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} },
+      "input_number.soc_target": { state: "80", attributes: { min: 0, max: 100, step: 1 } },
+    },
+  );
+  assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
+});
+
+test("does not display a target SOC reference that is not present in Home Assistant states", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "sensor.missing_target" } },
+    { "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} } },
+  );
+  assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
+});
+
+test("configuration editor restricts target SOC to existing sensor entities", () => {
+  assert.match(source, /picker\.includeDomains = \["sensor"\]/);
+  assert.match(source, /key === "soc_target" && value && \(!value\.startsWith\("sensor\."\) \|\| !this\._hass\?\.states\?\.\[value\]\)/);
+  assert.match(source, /key === "soc_target" \? "" : " allow-custom-entity"/);
+});
+
+test("does not display an invalid target SOC value", () => {
+  const html = createCard(
+    { entities: { current_soc: "sensor.soc", soc_target: "sensor.soc_target" } },
+    {
+      "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} },
+      "sensor.soc_target": { state: "unknown", attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /<strong>—<\/strong>/);
 });
 
 test("labels a calculated fixed-price cost as applied, not measured", () => {
@@ -601,7 +684,7 @@ test("Beta 19.26 gives the active charging status a green pulsing indicator", ()
   assert.match(source, /ct-status-charge-pulse/);
 });
 
-test("Beta 19.27 renders freely drifting subtle green energy mist only during charging", () => {
+test("Beta 19.28 renders the electric mist only during charging and preserves reduced-motion fallback", () => {
   const charging = createCard(
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "charging", attributes: {} } },
@@ -610,23 +693,24 @@ test("Beta 19.27 renders freely drifting subtle green energy mist only during ch
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  for (const cloud of ["mist-cloud-a", "mist-cloud-b", "mist-cloud-c", "mist-cloud-d"]) {
-    assert.match(charging, new RegExp("scene-mist-cloud " + cloud));
-  }
-  assert.match(source, /filter:blur\(10px\)/);
-  assert.match(source, /filter:blur\(7px\)/);
-  assert.match(source, /scene-mist-drift 5\.2s ease-in-out infinite alternate/);
-  assert.match(source, /transform:translate\(-66px,-18px\) scale\(1\.2\)/);
-  assert.doesNotMatch(source, /stroke-dasharray:18 34|scene-cable-flow/);
+  assert.match(charging, /scene-effects/);
+  assert.match(charging, /scene-electric-mist-halo/);
+  assert.match(charging, /scene-electric-mist-core/);
+  assert.match(charging, /scene-electric-filament/);
+  assert.match(charging, /scene-electric-particle/);
+  assert.match(source, /@keyframes ct-energy-travel/);
+  assert.match(source, /@keyframes ct-mist-breathe/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
-  assert.match(source, /\.state-charging \.scene-mist-cloud\{animation:none!important;transform:none;opacity:\.18\}/);
+  assert.match(source, /\.state-charging \.scene-electric-mist-halo/);
+  assert.match(source, /\.state-charging \.scene-electric-mist-core/);
 });
 
-test("Beta 19.27 keeps the free-floating energy mist within the scene image coordinate system", () => {
+test("Beta 19.28 keeps the one-way electric mist path inside the scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /scene-mist-cloud/);
-
+  assert.match(source, /M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137/);
+  assert.match(source, /animateMotion/);
+  assert.doesNotMatch(source, /scene-mist-cloud/);
 });
 
 test("Beta 19.24 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
