@@ -121,8 +121,8 @@ test("Beta 19.28 gives physical cable disconnection priority over a completed la
       } },
     },
   );
-  assert.match(connected, /class="vehicle-stage state-completed"/);
-  assert.match(connected, /Carga finalizada · Cable conectado/);
+  assert.match(connected, /class="vehicle-stage state-connected"/);
+  assert.match(connected, /Listo para cargar · Cable conectado/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
@@ -233,7 +233,7 @@ test("renders the actual cost from each tariff breakdown bucket", () => {
       },
     },
   );
-  assert.match(html, /Detalle de tarifa: Valle · 0,123 EUR\/kWh · 10 kWh · 1,23 EUR/);
+  assert.match(html, /Detalle de tarifa: Valle · 0,123 €/kWh · 10 kWh · 1,23 EUR/);
 });
 
 test("shows estimated tariff allocation and missing tariff data distinctly", () => {
@@ -312,7 +312,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
     },
   );
   assert.match(html, /Precio fijo/);
-  assert.match(html, /0,22 EUR\/kWh/);
+  assert.match(html, /0,22 €/kWh/);
   assert.doesNotMatch(html, />Medido</);
 });
 
