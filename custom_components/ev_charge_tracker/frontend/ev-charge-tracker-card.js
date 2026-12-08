@@ -227,9 +227,10 @@ class EVChargeTrackerCard extends HTMLElement {
       (charging ? "charging" :
       status === "pending_finalization" ? "pending_finalization" :
       (hasPluggedReading && cableConnected ? "connected" :
+      status === "idle" ? "idle" :
       ((status === "completed" || lastChargeCompleted) ? "completed" : "unavailable")))));
     const visualStateLabels = {
-      disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado",
+      disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado", idle:"En espera",
       charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
       completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
