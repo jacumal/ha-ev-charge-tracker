@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.28";
+const CARD_VERSION = "0.1.0-beta.19.29";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -231,7 +231,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Cable conectado · En espera",
       charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
-      completed:"Carga finalizada · Cable conectado",
+      completed:"Listo para cargar · Cable conectado",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       not_configured:"Sin configurar · Faltan sensores",
@@ -270,12 +270,13 @@ class EVChargeTrackerCard extends HTMLElement {
     );
     const priceSource = this._attr(e.cost, "price_source", record.price_source);
     const tariffPriceValues = tariffEntries.map(([, value]) => Number(value?.price_per_kwh)).filter(value => Number.isFinite(value) && value >= 0);
+    const currencyLabel = currency === "EUR" ? "€" : currency;
     const tariffPriceLabel = tariffPriceValues.length === 1
-      ? this._fmt(tariffPriceValues[0],3) + " " + currency + "/kWh"
+      ? this._fmt(tariffPriceValues[0],3) + " " + currencyLabel + "/kWh"
       : tariffPriceValues.length > 1
-        ? this._fmt(Math.min(...tariffPriceValues),3) + "–" + this._fmt(Math.max(...tariffPriceValues),3) + " " + currency + "/kWh"
+        ? this._fmt(Math.min(...tariffPriceValues),3) + "–" + this._fmt(Math.max(...tariffPriceValues),3) + " " + currencyLabel + "/kWh"
         : sessionPrice !== null && sessionPrice !== undefined && Number.isFinite(Number(sessionPrice))
-          ? this._fmt(Number(sessionPrice),3) + " " + currency + "/kWh"
+          ? this._fmt(Number(sessionPrice),3) + " " + currencyLabel + "/kWh"
           : tariffEstimated ? "Estimado" : "—";
     const tariffNameLabel = tariffEntries.length === 1
       ? tariffEntries[0][0]
@@ -316,6 +317,8 @@ class EVChargeTrackerCard extends HTMLElement {
       return value != null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
     });
     const maxCost = Math.max(1, ...costRows.map(item => Number(item.cost ?? item.known_cost)));
+    const targetProgressAvailable = validTargetSoc && currentSoc !== null && socStart !== null && currentSoc >= socStart && targetSoc > socStart && currentSoc <= targetSoc;
+    const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (currentSoc - socStart) / (targetSoc - socStart) * 100)) : null;
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -337,6 +340,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.active .dot { background:#30d158; box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent),0 0 10px color-mix(in srgb,#30d158 70%,transparent); animation:ct-status-charge-pulse 1.15s ease-in-out infinite; }
         @keyframes ct-status-charge-pulse { 0%,100% { opacity:.48; box-shadow:0 0 0 2px color-mix(in srgb,#30d158 12%,transparent),0 0 5px color-mix(in srgb,#30d158 48%,transparent); } 50% { opacity:1; box-shadow:0 0 0 5px color-mix(in srgb,#30d158 22%,transparent),0 0 13px color-mix(in srgb,#30d158 88%,transparent); } }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
+.status.idle .dot{background:#7b8794}.status.connected .dot{background:#3b9cff}.status.pending .dot,.status.stopped .dot{background:#e5a23b}.status.completed .dot{background:#3b9cff}.status.disconnected .dot{background:#8b929b}
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:var(--card-background-color,transparent)}
         .state-scene-image{position:relative;z-index:0;display:block;width:100%;height:100%;object-fit:contain;object-position:center}
@@ -351,20 +355,20 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-connected::before,.state-pending_finalization::before{opacity:.18;animation:ct-ambient-breathe 3.8s ease-in-out infinite}
         .state-error::before{opacity:.22;animation:ct-ambient-alert 2.2s ease-in-out infinite}
         .state-completed::before{opacity:.16;animation:ct-ambient-complete 5s ease-in-out infinite}
-        .state-charging::before{opacity:.26;animation:ct-ambient-charge 2.6s ease-in-out infinite}
-        .state-charging::after{opacity:.24;animation:ct-ambient-sweep 4.8s cubic-bezier(.45,0,.35,1) infinite}
+        .state-charging::before{opacity:.12;animation:ct-ambient-charge 3.8s ease-in-out infinite}
+        .state-charging::after{opacity:.08;animation:ct-ambient-sweep 6.5s cubic-bezier(.45,0,.35,1) infinite}
         .scene-effects{position:absolute;z-index:2;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
         .scene-electric-mist-halo,.scene-electric-mist-core,.scene-electric-filament{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:0}
-        .scene-electric-mist-halo{stroke:url(#ct-electric-mist);stroke-width:31;filter:url(#ct-electric-glow);opacity:0}
-        .scene-electric-mist-core{stroke:url(#ct-electric-mist);stroke-width:12;filter:url(#ct-electric-glow);opacity:0}
-        .scene-electric-filament{stroke:#62ffe0;stroke-width:2.4;filter:drop-shadow(0 0 5px #21f7bd);stroke-dasharray:3 8;opacity:0}
+        .scene-electric-mist-halo{stroke:#35d8e8;stroke-width:10;filter:drop-shadow(0 0 3px rgba(53,216,232,.28));opacity:0}
+        .scene-electric-mist-core{stroke:#55e8ef;stroke-width:3.2;filter:drop-shadow(0 0 2px rgba(85,232,239,.45));opacity:0}
+        .scene-electric-filament{stroke:#9af7ed;stroke-width:1.1;stroke-dasharray:2 12;opacity:0}
         .scene-electric-filament.filament-b{stroke:#8affb7;stroke-width:1.8;stroke-dasharray:2 11}
         .scene-electric-particle{fill:#eaffff;stroke:#19f6b6;stroke-width:2;filter:drop-shadow(0 0 5px #00f5b5);opacity:0}
-        .state-charging .scene-electric-mist-halo{opacity:.72;animation:ct-mist-breathe 2.1s ease-in-out infinite}
-        .state-charging .scene-electric-mist-core{opacity:.82;stroke-dasharray:18 9;animation:ct-energy-travel .72s linear infinite}
-        .state-charging .scene-electric-filament{opacity:.9;animation:ct-energy-travel .9s linear infinite}
-        .state-charging .scene-electric-filament.filament-b{opacity:.72;animation-duration:1.15s;animation-delay:-.35s}
-        .state-charging .scene-electric-particle{opacity:1}
+        .state-charging .scene-electric-mist-halo{opacity:.2;animation:ct-mist-breathe 3.2s ease-in-out infinite}
+        .state-charging .scene-electric-mist-core{opacity:.42;stroke-dasharray:8 15;animation:ct-energy-travel 1.8s linear infinite}
+        .state-charging .scene-electric-filament{opacity:.34;animation:ct-energy-travel 2.2s linear infinite}
+        
+        .state-charging .scene-electric-particle{opacity:.82}
         @keyframes ct-energy-travel{to{stroke-dashoffset:-54}}
         @keyframes ct-mist-breathe{0%,100%{opacity:.42}50%{opacity:.86}}
         @keyframes ct-ambient-breathe{0%,100%{opacity:.12}50%{opacity:.23}}
@@ -410,7 +414,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .chart-card { min-width:0; padding:14px; border-radius:17px; background:var(--secondary-background-color); }
         .chart-title { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:12px; font-weight:700; }
         .chart-subtitle { color:var(--secondary-text-color); font-size:10px; font-weight:400; }
-        .bars { display:flex; align-items:flex-end; gap:6px; height:94px; margin-top:13px; padding:0 2px; border-bottom:1px solid var(--divider-color); }
+        .chart-plot{display:grid;grid-template-columns:34px minmax(0,1fr);gap:5px;margin-top:12px;align-items:stretch}.chart-y-axis{height:94px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:var(--secondary-text-color);font-size:9px;font-variant-numeric:tabular-nums;padding:0 0 16px}.bars { display:flex; align-items:flex-end; gap:6px; height:94px; margin:0; padding:0 2px; border-bottom:1px solid var(--divider-color); }
         .bar-wrap { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:5px; }
         .bar { width:min(100%,22px); min-height:3px; border-radius:6px 6px 2px 2px; background:var(--primary-color); opacity:.82; }
         .bar.cost { background:var(--success-color,var(--primary-color)); }
@@ -446,21 +450,21 @@ class EVChargeTrackerCard extends HTMLElement {
         .latest { margin-top:20px; padding:18px; border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent); border-radius:22px; background:linear-gradient(155deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 78%,var(--secondary-background-color))); }
         .latest-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.latest-heading .section-title{margin-bottom:5px}.session-state{font-size:10px;font-weight:700;letter-spacing:.04em;padding:5px 9px;border-radius:20px;background:color-mix(in srgb,var(--success-color) 13%,var(--card-background-color));color:var(--success-color)}
         .session-energy{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:15px 0 4px}.session-energy strong{font-size:clamp(28px,6vw,38px);line-height:1;font-weight:760;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.session-energy strong small{font-size:13px;letter-spacing:0;color:var(--secondary-text-color)}.session-energy span{font-size:10px;color:var(--secondary-text-color);text-align:right}
-        .soc-progress{height:9px;border-radius:20px;overflow:hidden;background:var(--divider-color);margin:12px 0 16px}.soc-progress span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primary-color),var(--success-color))}
+        .soc-progress-wrap{margin:12px 0 16px}.soc-progress{position:relative;height:9px;border-radius:20px;overflow:visible;background:var(--divider-color);margin:0}.soc-progress-fill{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primary-color),var(--success-color));transition:width .5s ease}.soc-progress-label{margin-top:6px;color:var(--secondary-text-color);font-size:10px;font-variant-numeric:tabular-nums}
         .session-footnote{margin-top:10px;font-size:10px;color:var(--secondary-text-color);line-height:1.4}
         .history-head{display:flex;justify-content:space-between;align-items:center;margin:24px 0 12px;padding-top:17px;border-top:1px solid var(--divider-color)}.history-head h3{margin:0;font-size:15px;font-weight:700}.count{font-size:11px;color:var(--secondary-text-color);padding:4px 8px;border-radius:20px;background:var(--secondary-background-color)}
-        .history-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,.55fr);gap:12px;align-items:end;padding:14px 12px;margin:0 0 12px;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:17px;background:var(--secondary-background-color)}
+        .history-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:end;padding:14px 12px;margin:0 0 12px;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:17px;background:var(--secondary-background-color)}
         .history-summary-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
         .history-summary-stats span{display:block;color:var(--secondary-text-color);font-size:10px;line-height:1.3}
         .history-summary-stats strong{display:block;margin-top:5px;font-size:clamp(12px,2.2vw,17px);font-weight:700;overflow-wrap:anywhere}
-        .history-sparkline{display:flex;align-items:end;justify-content:flex-end;gap:6px;height:62px;padding:0 2px}
+        .history-sparkline{display:none}
         .history-sparkline i{display:block;flex:1;max-width:18px;min-width:5px;border-radius:4px 4px 1px 1px;background:color-mix(in srgb,var(--success-color) 60%,var(--card-background-color))}
         @media(max-width:520px){.history-summary{grid-template-columns:1fr}.history-sparkline{height:42px;justify-content:flex-start}.history-sparkline i{max-width:24px}}
         .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:center;padding:13px 14px;margin:8px 0;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:15px;background:var(--secondary-background-color)}
         .row-main{min-width:0}.row-date{font-size:12px;font-weight:700}.row-sub{margin-top:4px;font-size:10px;color:var(--secondary-text-color)}.row-stats{display:flex;gap:14px;justify-content:flex-end}.row-value{text-align:right;font-size:13px;font-weight:700;white-space:nowrap}.row-value small{display:block;margin-top:3px;color:var(--secondary-text-color);font-size:9px;font-weight:500}.row-energy{grid-column:1/-1;height:3px;border-radius:5px;background:var(--divider-color);overflow:hidden}.row-energy span{display:block;height:100%;background:var(--primary-color);border-radius:inherit}.cost-partial{color:var(--warning-color)!important}.history-empty{padding:24px 16px;text-align:center;border:1px dashed var(--divider-color);border-radius:15px;color:var(--secondary-text-color);font-size:12px;line-height:1.5}
         .chart-card{border-radius:19px;background:linear-gradient(155deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 84%,var(--secondary-background-color)));box-shadow:inset 0 1px color-mix(in srgb,var(--primary-text-color) 4%,transparent)}
         .chart-title{font-size:12px;font-weight:750;letter-spacing:-.01em}.chart-subtitle{font-size:10px;color:var(--secondary-text-color)}
-        .bars{height:104px;gap:8px;border-bottom:0;padding:8px 4px 0;background:repeating-linear-gradient(to bottom,transparent 0,transparent 24px,color-mix(in srgb,var(--divider-color) 55%,transparent) 25px)}
+        .bars{height:94px;gap:8px;border-bottom:1px solid var(--divider-color);padding:0 4px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 30px,color-mix(in srgb,var(--divider-color) 45%,transparent) 31px)}
         .bar{width:min(100%,24px);border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,var(--primary-color),color-mix(in srgb,var(--primary-color) 58%,var(--secondary-background-color)));box-shadow:0 2px 8px color-mix(in srgb,var(--primary-color) 15%,transparent)}
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
@@ -469,9 +473,9 @@ class EVChargeTrackerCard extends HTMLElement {
         .metric{padding:12px 9px;border-radius:16px}
         .metric strong{font-size:clamp(12px,2vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .metric span{font-size:10px;line-height:1.35}
-        .metric-value-row{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:nowrap}
-        .metric-value-row strong{min-width:0;font-size:clamp(10px,1.5vw,16px)}
-        .cost-badge{display:inline-flex;align-items:center;flex:none;padding:3px 5px;border-radius:20px;font-size:8px;font-style:normal;font-weight:700;line-height:1.2;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap}
+        .metric-value-row{display:flex;align-items:flex-start;gap:5px;min-width:0;flex-wrap:wrap}
+        .metric-value-row strong{min-width:0;width:100%;font-size:clamp(13px,1.8vw,18px);white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+        .cost-badge{display:inline-flex;align-items:center;flex:none;padding:3px 6px;border-radius:20px;font-size:9px;font-style:normal;font-weight:700;line-height:1.2;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap}
         .cost-badge.provisional,.cost-badge.partial{background:color-mix(in srgb,var(--warning-color) 14%,var(--card-background-color));color:var(--warning-color)}
         .cost-badge.final{background:color-mix(in srgb,var(--success-color) 14%,var(--card-background-color));color:var(--success-color)}
         .tariff-metric strong{font-size:clamp(11px,1.8vw,16px)}
@@ -510,40 +514,40 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
             <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
-            <div class="soc-progress" role="img" aria-label="Progreso de batería">${socStart !== null && displaySocEnd !== null && socStart >= 0 && socStart <= 100 && displaySocEnd >= socStart && displaySocEnd <= 100 ? `<span style="width:${Math.max(0,Math.min(100,displaySocEnd-socStart))}%"></span>` : ""}</div>
+            <div class="soc-progress-wrap"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso hacia el objetivo de carga" : "Progreso de batería"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div><div class="soc-progress-label">${targetProgressAvailable ? `SOC actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%` : "Objetivo de carga no disponible"}</div></div>
             <div class="metrics">
               <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + "%"}</strong><span>Aumento batería</span></div>
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
               <div class="metric">
-                <div class="metric-value-row"><strong>${cost !== null ? this._fmt(cost,2) + " " + currency : (hasKnownCost ? this._fmt(knownCost,2) + " " + currency : "—")}</strong><em class="cost-badge ${record.status === "completed" && cost !== null ? "final" : hasKnownCost ? (costStatus === "partial" ? "partial" : "provisional") : "unknown"}">${record.status === "completed" && cost !== null ? "Final" : hasKnownCost ? (costStatus === "partial" ? "Parcial" : "Provisional") : "Sin cálculo"}</em></div>
+                <div class="metric-value-row"><strong>${cost !== null ? this._fmt(cost,2) + " " + (currency === "EUR" ? "€" : currency) : (hasKnownCost ? this._fmt(knownCost,2) + " " + (currency === "EUR" ? "€" : currency) : "—")}</strong><em class="cost-badge ${record.status === "completed" && cost !== null ? "final" : hasKnownCost ? (costStatus === "partial" ? "partial" : "provisional") : "unknown"}">${record.status === "completed" && cost !== null ? "Final" : hasKnownCost ? (costStatus === "partial" ? "Parcial" : "Provisional") : "Sin cálculo"}</em></div>
                 <span>Coste total</span>
               </div>
               <div class="metric tariff-metric"><strong>${tariffPriceLabel}</strong><span>${tariffNameLabel}</span></div>
             </div>
             <div class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
-            ${tariffBreakdown && Object.keys(tariffBreakdown).length ? `<div class="session-footnote">Detalle de tarifa: ${this._escape(Object.entries(tariffBreakdown).map(([period,value]) => period + " · " + this._fmt(value?.price_per_kwh,3) + " " + currency + "/kWh · " + this._fmt(value?.energy_kwh,2) + " kWh · " + this._fmt(value?.cost,2) + " " + currency).join(" | "))}</div>` : ""}
+            ${tariffBreakdown && Object.keys(tariffBreakdown).length ? `<div class="session-footnote">Detalle de tarifa: ${this._escape(Object.entries(tariffBreakdown).map(([period,value]) => period + " · " + this._fmt(value?.price_per_kwh,3) + " " + currencyLabel + "/kWh ·  + this._fmt(value?.energy_kwh,2) + " kWh · " + this._fmt(value?.cost,2) + " " + currency).join(" | "))}</div>` : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
-              ${chartRows.length ? `<div class="bars">${chartRows.map(item => {
+              ${chartRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxEnergy,1)}</span><span>${this._fmt(maxEnergy/2,1)}</span><span>0</span></div><div class="bars">${chartRows.map(item => {
                 const value = Number(item.energy_kwh);
                 const height = Math.max(4, value / maxEnergy * 72);
                 const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"short" }).format(new Date(item.started_at)) : "—";
                 return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " kWh")}"><div class="bar" style="height:${height}px"></div><span class="bar-label">${this._escape(label)}</span></div>`;
-              }).join("")}</div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
+              }).join("")}</div></div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
               <div class="chart-legend">Consumo energético de cada sesión registrada</div>
             </section>
             <section class="chart-card" aria-label="Coste por carga">
               <div class="chart-title">Coste por carga <span class="chart-subtitle">${this._escape(currency)} · últimas ${costRows.length}</span></div>
-              ${costRows.length ? `<div class="bars">${costRows.map(item => {
+              ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost/2,2)}</span><span>0</span></div><div class="bars">${costRows.map(item => {
                 const value = Number(item.cost ?? item.known_cost);
                 const height = Math.max(4, value / maxCost * 72);
                 const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"short" }).format(new Date(item.started_at)) : "—";
                 const partial = item.cost == null && item.known_cost != null;
                 return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " " + currency + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label">${this._escape(label)}</span></div>`;
-              }).join("")}</div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
+              }).join("")}</div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
               <div class="chart-legend">Los costes parciales se muestran atenuados</div>
             </section>
           </div>` : ""}
@@ -554,7 +558,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div><span>Coste total</span><strong>${fullyPricedSessions.length ? this._fmt(totalHistoryCost,2) + " " + currency : "—"}</strong></div>
               <div><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currency + "/kWh"}</strong></div>
             </div>
-            <div class="history-sparkline" aria-hidden="true">${historyBars.map(item => `<i style="height:${Math.max(4,Number(item.energy_kwh)/maxHistoryBar*56)}px"></i>`).join("")}</div>
+            
           </section>` : ""}
           ${displayMode === "complete" && rows.length ? rows.map(item => {
             const itemEnergy = Number(item.energy_kwh);
