@@ -233,7 +233,7 @@ test("renders the actual cost from each tariff breakdown bucket", () => {
       },
     },
   );
-  assert.ok(html.includes("Detalle de tarifa: Valle · 0,123 €/kWh · 10 kWh · 1,23 EUR"));
+  assert.ok(html.includes("Detalle de tarifa: Valle · 0,123 €/kWh · 10 kWh · 1,23 €"));
 });
 
 test("shows estimated tariff allocation and missing tariff data distinctly", () => {
