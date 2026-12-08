@@ -567,6 +567,29 @@ test("Beta 19.24 uses responsive Apple-style ambient lighting without geometry-b
   assert.doesNotMatch(source, /scene-charger-halo|scene-cable-halo/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 });
+test("Beta 19.27 hides final SOC while a session is active, even when a live SOC value exists", () => {
+  const html = createCard(
+    { entities: {
+      status: "sensor.status",
+      history: "sensor.history",
+      soc_start: "sensor.soc_start",
+      soc_end: "sensor.soc_end",
+    } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { started_at: "2026-12-08T10:11:00Z", soc_start: 64 },
+      } },
+      "sensor.soc_start": { state: "64", attributes: {} },
+      "sensor.soc_end": { state: "65.5", attributes: {} },
+    },
+  );
+  assert.match(html, /Batería inicial/);
+  assert.match(html, /Batería final/);
+  assert.match(html, /—/);
+  assert.match(source, /const displaySocEnd = current \? null : socEnd/);
+});
+
 test("Beta 19.26 gives the active charging status a green pulsing indicator", () => {
   const html = createCard(
     { entities: { status: "sensor.status" } },
