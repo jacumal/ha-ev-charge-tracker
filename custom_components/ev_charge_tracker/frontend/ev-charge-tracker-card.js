@@ -306,16 +306,22 @@ class EVChargeTrackerCard extends HTMLElement {
     const maxHistoryBar = Math.max(1, ...historyBars.map(item => Number(item.energy_kwh)));
     const recentRows = Array.isArray(history) ? history.slice(0, 8).slice().reverse() : [];
     const chartRows = recentRows.filter(item => item.energy_kwh != null && item.energy_kwh !== "" && Number.isFinite(Number(item.energy_kwh)) && Number(item.energy_kwh) >= 0);
-    const maxEnergy = Math.max(1, ...chartRows.map(item => Number(item.energy_kwh)));
+    const niceChartMax = value => { const safe = Math.max(0, Number(value) || 0); if (safe === 0) return 1; const magnitude = 10 ** Math.floor(Math.log10(safe)); const normalized = safe / magnitude; const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10; return step * magnitude; };
+    const maxEnergy = niceChartMax(Math.max(0, ...chartRows.map(item => Number(item.energy_kwh))));
     // Cost history is independent of energy display: a known cost can still
     // be useful when the energy reading for that session is unavailable.
     const costRows = recentRows.filter(item => {
       const value = item.cost ?? item.known_cost;
       return value != null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
     });
-    const maxCost = Math.max(1, ...costRows.map(item => Number(item.cost ?? item.known_cost)));
-    const targetProgressAvailable = validTargetSoc && currentSoc !== null && socStart !== null && currentSoc >= socStart && targetSoc > socStart && currentSoc <= targetSoc;
+    const maxCost = niceChartMax(Math.max(0, ...costRows.map(item => Number(item.cost ?? item.known_cost))));
+    const targetProgressAvailable = validTargetSoc && validSoc && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (currentSoc - socStart) / (targetSoc - socStart) * 100)) : null;
+    const targetProgressLabel = targetProgressAvailable
+      ? (currentSoc >= targetSoc
+        ? `Objetivo alcanzado · Inicio ${this._fmt(socStart,1)}% · Actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`
+        : `Inicio ${this._fmt(socStart,1)}% · Actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`)
+      : "Progreso hacia el objetivo no disponible";
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -337,7 +343,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.active .dot { background:#30d158; box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent),0 0 10px color-mix(in srgb,#30d158 70%,transparent); animation:ct-status-charge-pulse 1.15s ease-in-out infinite; }
         @keyframes ct-status-charge-pulse { 0%,100% { opacity:.48; box-shadow:0 0 0 2px color-mix(in srgb,#30d158 12%,transparent),0 0 5px color-mix(in srgb,#30d158 48%,transparent); } 50% { opacity:1; box-shadow:0 0 0 5px color-mix(in srgb,#30d158 22%,transparent),0 0 13px color-mix(in srgb,#30d158 88%,transparent); } }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
-.status.idle .dot{background:#7b8794}.status.connected .dot{background:#3b9cff}.status.pending .dot,.status.stopped .dot{background:#e5a23b}.status.completed .dot{background:#3b9cff}.status.disconnected .dot{background:#8b929b}
+.status.idle .dot{background:#8b929b}.status.connected .dot{background:#3b9cff}.status.pending .dot,.status.stopped .dot{background:#e5a23b}.status.completed .dot{background:#3b9cff}.status.disconnected .dot{background:#8b929b}
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:var(--card-background-color,transparent)}
         .state-scene-image{position:relative;z-index:0;display:block;width:100%;height:100%;object-fit:contain;object-position:center}
@@ -345,29 +351,29 @@ class EVChargeTrackerCard extends HTMLElement {
         .vehicle-stage::before,.vehicle-stage::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0;transition:opacity .7s cubic-bezier(.2,.8,.2,1);mix-blend-mode:screen}
         .vehicle-stage::before{background:radial-gradient(ellipse at 76% 48%,var(--ct-ambient-color) 0%,color-mix(in srgb,var(--ct-ambient-color) 24%,transparent) 28%,transparent 68%)}
         .vehicle-stage::after{background:linear-gradient(112deg,transparent 20%,color-mix(in srgb,var(--ct-ambient-color) 18%,transparent) 48%,transparent 76%);transform:translateX(-65%);opacity:0}
-        .state-connected,.state-pending_finalization{--ct-ambient-color:#ff9f0a}
+        .state-connected{--ct-ambient-color:#3b9cff}.state-pending_finalization{--ct-ambient-color:#ff9f0a}
         .state-error{--ct-ambient-color:#ff334f}
         .state-completed{--ct-ambient-color:#168cff}
         .state-charging{--ct-ambient-color:#30d158}
-        .state-connected::before,.state-pending_finalization::before{opacity:.18;animation:ct-ambient-breathe 3.8s ease-in-out infinite}
+        .state-connected::before{opacity:.10;animation:ct-ambient-breathe 4.8s ease-in-out infinite}.state-pending_finalization::before{opacity:.14;animation:ct-ambient-breathe 4.2s ease-in-out infinite}
         .state-error::before{opacity:.22;animation:ct-ambient-alert 2.2s ease-in-out infinite}
         .state-completed::before{opacity:.16;animation:ct-ambient-complete 5s ease-in-out infinite}
         .state-charging::before{opacity:.12;animation:ct-ambient-charge 3.8s ease-in-out infinite}
         .state-charging::after{opacity:.08;animation:ct-ambient-sweep 6.5s cubic-bezier(.45,0,.35,1) infinite}
         .scene-effects{position:absolute;z-index:2;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
         .scene-electric-mist-halo,.scene-electric-mist-core,.scene-electric-filament{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:0}
-        .scene-electric-mist-halo{stroke:#35d8e8;stroke-width:10;filter:drop-shadow(0 0 3px rgba(53,216,232,.28));opacity:0}
-        .scene-electric-mist-core{stroke:#55e8ef;stroke-width:3.2;filter:drop-shadow(0 0 2px rgba(85,232,239,.45));opacity:0}
-        .scene-electric-filament{stroke:#9af7ed;stroke-width:1.1;stroke-dasharray:2 12;opacity:0}
+        .scene-electric-mist-halo{stroke:#35d8e8;stroke-width:5;filter:drop-shadow(0 0 1px rgba(53,216,232,.16));opacity:0}
+        .scene-electric-mist-core{stroke:#55e8ef;stroke-width:1.6;filter:drop-shadow(0 0 1px rgba(85,232,239,.22));opacity:0}
+        .scene-electric-filament{stroke:#9af7ed;stroke-width:.7;stroke-dasharray:2 16;opacity:0}
         .scene-electric-filament.filament-b{stroke:#8affb7;stroke-width:1.8;stroke-dasharray:2 11}
-        .scene-electric-particle{fill:#eaffff;stroke:#19f6b6;stroke-width:2;filter:drop-shadow(0 0 5px #00f5b5);opacity:0}
-        .state-charging .scene-electric-mist-halo{opacity:.2;animation:ct-mist-breathe 3.2s ease-in-out infinite}
-        .state-charging .scene-electric-mist-core{opacity:.42;stroke-dasharray:8 15;animation:ct-energy-travel 1.8s linear infinite}
-        .state-charging .scene-electric-filament{opacity:.34;animation:ct-energy-travel 2.2s linear infinite}
+        .scene-electric-particle{fill:#eaffff;stroke:#19f6b6;stroke-width:1;filter:drop-shadow(0 0 2px rgba(0,245,181,.55));opacity:0}
+        .state-charging .scene-electric-mist-halo{opacity:.08;animation:ct-mist-breathe 4.2s ease-in-out infinite}
+        .state-charging .scene-electric-mist-core{opacity:.24;stroke-dasharray:5 18;animation:ct-energy-travel 2.4s linear infinite}
+        .state-charging .scene-electric-filament{opacity:.16;animation:ct-energy-travel 2.8s linear infinite}
         
-        .state-charging .scene-electric-particle{opacity:.82}
+        .state-charging .scene-electric-particle{opacity:.48}
         @keyframes ct-energy-travel{to{stroke-dashoffset:-54}}
-        @keyframes ct-mist-breathe{0%,100%{opacity:.42}50%{opacity:.86}}
+        @keyframes ct-mist-breathe{0%,100%{opacity:.18}50%{opacity:.32}}
         @keyframes ct-ambient-breathe{0%,100%{opacity:.12}50%{opacity:.23}}
         @keyframes ct-ambient-alert{0%,100%{opacity:.12}50%{opacity:.28}}
         @keyframes ct-ambient-complete{0%,100%{opacity:.12}50%{opacity:.2}}
@@ -375,7 +381,7 @@ class EVChargeTrackerCard extends HTMLElement {
         @keyframes ct-ambient-sweep{0%{transform:translateX(-65%);opacity:0}18%{opacity:.22}78%{opacity:.22}100%{transform:translateX(65%);opacity:0}}
         .charger-caption{position:absolute;left:2%;right:2%;bottom:4px;z-index:3;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center;text-shadow:0 1px 3px var(--card-background-color)}
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
-        .state-pending_finalization .charger-caption,.state-connected .charger-caption{color:#d98200}
+        .state-pending_finalization .charger-caption{color:#d98200}.state-connected .charger-caption{color:#3b9cff}
         .state-error .charger-caption{color:#ff334f}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
         @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-electric-mist-halo{animation:none!important;opacity:.58}.state-charging .scene-electric-mist-core,.state-charging .scene-electric-filament{animation:none!important;opacity:.72}.state-charging .scene-electric-particle{display:none!important}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
@@ -425,7 +431,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .ring:before { content:""; position:absolute; inset:6px; border-radius:50%; background:var(--secondary-background-color); }
         .ring span { z-index:1; font-size:21px; font-weight:700; letter-spacing:-.04em; }
         .soc-label { font-size:12px; color:var(--secondary-text-color); }
-        .metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+        .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
         .metric { min-width:0; padding:12px 10px; border-radius:13px; background:var(--card-background-color); }
         .metric strong { display:block; font-size:19px; font-weight:680; letter-spacing:-.04em; overflow-wrap:anywhere; }
         .metric span { display:block; margin-top:4px; color:var(--secondary-text-color); font-size:11px; }
@@ -476,7 +482,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .cost-badge.provisional,.cost-badge.partial{background:color-mix(in srgb,var(--warning-color) 14%,var(--card-background-color));color:var(--warning-color)}
         .cost-badge.final{background:color-mix(in srgb,var(--success-color) 14%,var(--card-background-color));color:var(--success-color)}
         .tariff-metric strong{font-size:clamp(11px,1.8vw,16px)}
-        @media(max-width:520px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:11px 10px}.metric strong{font-size:clamp(14px,4vw,18px)}}
+        @media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:11px 10px}.metric strong{font-size:clamp(14px,4vw,18px)}}
         .charts{margin-top:14px}
       </style>
       <ha-card>
@@ -511,7 +517,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
             <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
-            <div class="soc-progress-wrap"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso hacia el objetivo de carga" : "Progreso de batería"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div><div class="soc-progress-label">${targetProgressAvailable ? `SOC actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%` : "Objetivo de carga no disponible"}</div></div>
+            <div class="soc-progress-wrap"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div><div class="soc-progress-label">${this._escape(targetProgressLabel)}</div></div>
             <div class="metrics">
               <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + "%"}</strong><span>Aumento batería</span></div>
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
@@ -543,7 +549,7 @@ class EVChargeTrackerCard extends HTMLElement {
                 const height = Math.max(4, value / maxCost * 72);
                 const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"short" }).format(new Date(item.started_at)) : "—";
                 const partial = item.cost == null && item.known_cost != null;
-                return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " " + currency + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label">${this._escape(label)}</span></div>`;
+                return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label">${this._escape(label)}</span></div>`;
               }).join("")}</div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
               <div class="chart-legend">Los costes parciales se muestran atenuados</div>
             </section>
@@ -552,8 +558,8 @@ class EVChargeTrackerCard extends HTMLElement {
           ${completedSessions.length ? `<section class="history-summary" aria-label="Resumen del histórico">
             <div class="history-summary-stats">
               <div><span>Energía total</span><strong>${this._fmt(totalHistoryEnergy,1)} kWh</strong></div>
-              <div><span>Coste total</span><strong>${fullyPricedSessions.length ? this._fmt(totalHistoryCost,2) + " " + currency : "—"}</strong></div>
-              <div><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currency + "/kWh"}</strong></div>
+              <div><span>Coste total</span><strong>${fullyPricedSessions.length ? this._fmt(totalHistoryCost,2) + " " + currencyLabel : "—"}</strong></div>
+              <div><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currencyLabel + "/kWh"}</strong></div>
             </div>
             
           </section>` : ""}
@@ -566,7 +572,7 @@ class EVChargeTrackerCard extends HTMLElement {
             return `
             <div class="row">
               <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"%" : "Progreso de batería no disponible"}</div></div>
-              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(item.currency || currency) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
+              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
               <div class="row-energy"><span style="width:${energyValid && maxEnergy > 0 ? Math.max(0,Math.min(100,itemEnergy/maxEnergy*100)) : 0}%"></span></div>
             </div>`;
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
