@@ -868,3 +868,40 @@ test("cost chart labels EUR as the euro symbol", () => {
   assert.match(html, /Coste por carga <span class="chart-subtitle">€ · últimas 1/);
   assert.doesNotMatch(html, /Coste por carga <span class="chart-subtitle">EUR/);
 });
+
+
+test("physical cable disconnection overrides completed badge text and color", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "binary_sensor.plugged": { state: "off", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed", ended_at: "2026-12-08T10:00:00Z" } } },
+  });
+  assert.match(html, /class="status disconnected"/);
+  assert.match(html, />Cable desconectado</);
+  assert.doesNotMatch(html, /class="status completed"/);
+});
+
+test("completed-session target progress uses its final SOC, not the vehicle's later live SOC", () => {
+  const html = createCard({ entities: {
+    status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start",
+    soc_end: "sensor.end", soc_target: "sensor.target", history: "sensor.history",
+  } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "sensor.soc": { state: "95", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.end": { state: "75", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+    "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed" } } },
+  });
+  assert.match(html, /Inicio 40% · Final 75% · Objetivo 80%/);
+  assert.doesNotMatch(html, /Actual 95%/);
+});
+
+test("battery capacity editor persists the optional field and allows clearing it", () => {
+  assert.match(source, /\["name","display_mode","theme_mode","max_history","battery_capacity_kwh"\]\.forEach/);
+  assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
+});
+
+test("electric particle travels from charger-side left to vehicle-side right", () => {
+  assert.match(source, /animateMotion dur="1\.8s" repeatCount="indefinite" path="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/);
+});
