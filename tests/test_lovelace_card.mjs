@@ -233,7 +233,7 @@ test("renders the actual cost from each tariff breakdown bucket", () => {
       },
     },
   );
-  assert.match(html, /Detalle de tarifa: Valle · 0,123 €/kWh · 10 kWh · 1,23 EUR/);
+  assert.ok(html.includes("Detalle de tarifa: Valle · 0,123 €/kWh · 10 kWh · 1,23 EUR"));
 });
 
 test("shows estimated tariff allocation and missing tariff data distinctly", () => {
@@ -312,7 +312,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
     },
   );
   assert.match(html, /Precio fijo/);
-  assert.match(html, /0,22 €/kWh/);
+  assert.ok(html.includes("0,22 €/kWh"));
   assert.doesNotMatch(html, />Medido</);
 });
 
