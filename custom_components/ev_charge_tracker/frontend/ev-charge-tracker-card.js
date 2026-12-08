@@ -226,8 +226,8 @@ class EVChargeTrackerCard extends HTMLElement {
       (hasPluggedReading && cableDisconnected ? "disconnected" :
       (charging ? "charging" :
       status === "pending_finalization" ? "pending_finalization" :
-      ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableConnected ? "connected" : "unavailable")))));
+      (hasPluggedReading && cableConnected ? "connected" :
+      ((status === "completed" || lastChargeCompleted) ? "completed" : "unavailable")))));
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Cable conectado · En espera",
       charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
@@ -486,7 +486,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2><div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div></div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : ""}">
+            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : status === "idle" ? (cableConnected ? "connected" : "idle") : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : visualState === "disconnected" ? "disconnected" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
