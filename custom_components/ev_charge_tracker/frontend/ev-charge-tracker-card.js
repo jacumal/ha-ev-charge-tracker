@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.26";
+const CARD_VERSION = "0.1.0-beta.19.27";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -193,6 +193,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const history = this._attr(e.history, "sessions", []);
     const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
+    // A live/paused session has no final SOC until it is committed to history.
+    const displaySocEnd = current ? null : socEnd;
     const pluggedState = this._state(e.plugged);
     const hasPluggedSensor = Boolean(e.plugged);
     const hasPluggedReading = Boolean(
@@ -481,8 +483,8 @@ class EVChargeTrackerCard extends HTMLElement {
               <span class="session-state">${current ? "EN CURSO" : (costStatus === "partial" ? "COSTE PARCIAL" : "RESUMEN")}</span>
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
-            <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(socEnd, "Batería final")}</div>
-            <div class="soc-progress" role="img" aria-label="Progreso de batería">${socStart !== null && socEnd !== null && socStart >= 0 && socStart <= 100 && socEnd >= socStart && socEnd <= 100 ? `<span style="width:${Math.max(0,Math.min(100,socEnd-socStart))}%"></span>` : ""}</div>
+            <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
+            <div class="soc-progress" role="img" aria-label="Progreso de batería">${socStart !== null && displaySocEnd !== null && socStart >= 0 && socStart <= 100 && displaySocEnd >= socStart && displaySocEnd <= 100 ? `<span style="width:${Math.max(0,Math.min(100,displaySocEnd-socStart))}%"></span>` : ""}</div>
             <div class="metrics">
               <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + "%"}</strong><span>Aumento batería</span></div>
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
