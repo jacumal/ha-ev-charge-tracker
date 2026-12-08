@@ -601,7 +601,7 @@ test("Beta 19.26 gives the active charging status a green pulsing indicator", ()
   assert.match(source, /ct-status-charge-pulse/);
 });
 
-test("Beta 19.27 renders subtle flowing green energy mist only during charging", () => {
+test("Beta 19.27 renders freely drifting subtle green energy mist only during charging", () => {
   const charging = createCard(
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "charging", attributes: {} } },
@@ -610,25 +610,23 @@ test("Beta 19.27 renders subtle flowing green energy mist only during charging",
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(charging, /class="scene-mist-halo"/);
-  assert.match(charging, /class="scene-mist-flow mist-wide"/);
-  assert.match(charging, /class="scene-mist-flow mist-core"/);
-  assert.match(charging, /class="scene-mist-flow mist-trail"/);
-  assert.match(source, /stroke:#45ed83;stroke-width:8;opacity:0;filter:blur\(4px\)/);
-  assert.match(source, /stroke:#c8ffda;stroke-width:3\.5;opacity:0;filter:blur\(1\.8px\)/);
-  assert.match(source, /scene-mist-drift 3\.8s linear infinite/);
-  assert.match(source, /scene-mist-drift 3\.1s linear infinite/);
-  assert.match(source, /scene-mist-breathe 3\.2s ease-in-out infinite/);
+  for (const cloud of ["mist-cloud-a", "mist-cloud-b", "mist-cloud-c", "mist-cloud-d"]) {
+    assert.match(charging, new RegExp("scene-mist-cloud " + cloud));
+  }
+  assert.match(source, /filter:blur\(10px\)/);
+  assert.match(source, /filter:blur\(7px\)/);
+  assert.match(source, /scene-mist-drift 5\.2s ease-in-out infinite alternate/);
+  assert.match(source, /transform:translate\(-66px,-18px\) scale\(1\.2\)/);
+  assert.doesNotMatch(source, /stroke-dasharray:18 34|scene-cable-flow/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
-  assert.match(source, /\.state-charging \.scene-mist-flow\{animation:none!important;stroke-dashoffset:-42;opacity:\.28\}/);
-  assert.doesNotMatch(source, /scene-energy-pulse|scene-cable-flow/);
+  assert.match(source, /\.state-charging \.scene-mist-cloud\{animation:none!important;transform:none;opacity:\.18\}/);
 });
 
-test("Beta 19.27 aligns the flowing energy mist to the 3:1 scene image coordinate system", () => {
+test("Beta 19.27 keeps the free-floating energy mist within the scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91/);
-  assert.match(source, /scene-mist-flow/);
+  assert.match(source, /scene-mist-cloud/);
+
 });
 
 test("Beta 19.24 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
