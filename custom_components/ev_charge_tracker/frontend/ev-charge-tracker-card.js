@@ -229,9 +229,9 @@ class EVChargeTrackerCard extends HTMLElement {
       (hasPluggedReading && cableConnected ? "connected" :
       ((status === "completed" || lastChargeCompleted) ? "completed" : "unavailable")))));
     const visualStateLabels = {
-      disconnected:"Cable desconectado", connected:"Cable conectado · En espera",
+      disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado",
       charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
-      completed:"Listo para cargar · Cable conectado",
+      completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       not_configured:"Sin configurar · Faltan sensores",
@@ -247,13 +247,10 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
       '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      '<defs><linearGradient id="ct-electric-mist" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#35ff83" stop-opacity=".95"/><stop offset=".48" stop-color="#20e9c2" stop-opacity=".72"/><stop offset="1" stop-color="#48dfff" stop-opacity=".08"/></linearGradient><filter id="ct-electric-glow" x="-80%" y="-120%" width="260%" height="340%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>' +
       '<path class="scene-electric-mist-halo" d="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/>' +
       '<path class="scene-electric-mist-core" d="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/>' +
-      '<path class="scene-electric-filament filament-a" d="M557 108 Q535 91 518 110 T480 128 T444 132"/>' +
-      '<path class="scene-electric-filament filament-b" d="M550 130 Q527 119 510 132 T476 145 T449 139"/>' +
-      '<circle class="scene-electric-particle particle-a" r="3.2"><animateMotion dur="1.25s" repeatCount="indefinite" path="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/></circle>' +
-      '<circle class="scene-electric-particle particle-b" r="2.2"><animateMotion dur="1.05s" begin="-.48s" repeatCount="indefinite" path="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/></circle>' +
+      '<path class="scene-electric-filament" d="M557 108 Q535 91 518 110 T480 128 T444 132"/>' +
+      '<circle class="scene-electric-particle" r="2.1"><animateMotion dur="1.8s" repeatCount="indefinite" path="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/></circle>' +
       '</svg><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -457,8 +454,8 @@ class EVChargeTrackerCard extends HTMLElement {
         .history-summary-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
         .history-summary-stats span{display:block;color:var(--secondary-text-color);font-size:10px;line-height:1.3}
         .history-summary-stats strong{display:block;margin-top:5px;font-size:clamp(12px,2.2vw,17px);font-weight:700;overflow-wrap:anywhere}
-        .history-sparkline{display:none}
-        .history-sparkline i{display:block;flex:1;max-width:18px;min-width:5px;border-radius:4px 4px 1px 1px;background:color-mix(in srgb,var(--success-color) 60%,var(--card-background-color))}
+        
+        
         @media(max-width:520px){.history-summary{grid-template-columns:1fr}.history-sparkline{height:42px;justify-content:flex-start}.history-sparkline i{max-width:24px}}
         .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:center;padding:13px 14px;margin:8px 0;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:15px;background:var(--secondary-background-color)}
         .row-main{min-width:0}.row-date{font-size:12px;font-weight:700}.row-sub{margin-top:4px;font-size:10px;color:var(--secondary-text-color)}.row-stats{display:flex;gap:14px;justify-content:flex-end}.row-value{text-align:right;font-size:13px;font-weight:700;white-space:nowrap}.row-value small{display:block;margin-top:3px;color:var(--secondary-text-color);font-size:9px;font-weight:500}.row-energy{grid-column:1/-1;height:3px;border-radius:5px;background:var(--divider-color);overflow:hidden}.row-energy span{display:block;height:100%;background:var(--primary-color);border-radius:inherit}.cost-partial{color:var(--warning-color)!important}.history-empty{padding:24px 16px;text-align:center;border:1px dashed var(--divider-color);border-radius:15px;color:var(--secondary-text-color);font-size:12px;line-height:1.5}
