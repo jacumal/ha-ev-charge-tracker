@@ -614,9 +614,14 @@ test("Beta 19.26 strengthens moving green energy pulses only during charging", (
   assert.match(charging, /class="scene-energy-pulse delayed"/);
   assert.match(source, /scene-pulse \.56s ease-in-out infinite alternate/);
   assert.match(source, /stroke:#00ff55/);
+  assert.match(source, /stroke-width:2\.8/);
+  assert.match(source, /drop-shadow\(0 0 7px #00ff55\)/);
+  assert.match(source, /scene-flow \.52s linear infinite/);
+  assert.match(source, /scene-pulse \.56s ease-in-out infinite alternate/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
-  assert.match(source, /\.state-charging \.scene-energy-pulse\{animation:none!important;opacity:1\}/);
+  assert.match(source, /\.state-charging \.scene-energy-pulse\{animation:none!important;opacity:1;filter:drop-shadow/);
+  assert.doesNotMatch(source, /\.scene-energy-pulse\{display:none!important\}/);
 });
 
 test("Beta 19.24 aligns cable pulses to the 3:1 scene image coordinate system", () => {
