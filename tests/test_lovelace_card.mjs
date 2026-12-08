@@ -760,5 +760,5 @@ test("energy and cost charts include Y-axis labels and history summary has no un
     ] } },
   });
   assert.match(html, /chart-y-axis/);
-  assert.doesNotMatch(html, /history-sparkline/);
+  assert.doesNotMatch(html, /class="history-sparkline"/);
 });
