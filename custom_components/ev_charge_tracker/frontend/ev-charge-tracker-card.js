@@ -628,7 +628,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     const fields = [
       ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
-      ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo de carga"],
+      ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],
       ["odometer","Odómetro"],["range","Autonomía"],["plugged","Cable conectado"],
       ["duration","Duración"],["history","Histórico"],
     ];
@@ -740,6 +740,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
+      if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor"];
     });
   }
 
