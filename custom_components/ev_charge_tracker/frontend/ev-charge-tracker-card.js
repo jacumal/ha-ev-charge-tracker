@@ -210,7 +210,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status));
+    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)));
     const vehicle = this.config.vehicle_visual || {};
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
@@ -247,10 +247,10 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
       '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      '<path class="scene-electric-mist-halo" d="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/>' +
-      '<path class="scene-electric-mist-core" d="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/>' +
-      '<path class="scene-electric-filament" d="M557 108 Q535 91 518 110 T480 128 T444 132"/>' +
-      '<circle class="scene-electric-particle" r="2.1"><animateMotion dur="1.8s" repeatCount="indefinite" path="M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137"/></circle>' +
+      '<path class="scene-electric-mist-halo" d="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/>' +
+      '<path class="scene-electric-mist-core" d="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/>' +
+      '<path class="scene-electric-filament" d="M444 132 T480 128 T518 110 Q535 91 557 108"/>' +
+      '<circle class="scene-electric-particle" r="2.1"><animateMotion dur="1.8s" repeatCount="indefinite" path="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/></circle>' +
       '</svg><span class="charger-caption">' + this._escape(visualStateLabels[visualState]) + '</span></div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
@@ -315,12 +315,13 @@ class EVChargeTrackerCard extends HTMLElement {
       return value != null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
     });
     const maxCost = niceChartMax(Math.max(0, ...costRows.map(item => Number(item.cost ?? item.known_cost))));
-    const targetProgressAvailable = validTargetSoc && validSoc && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
-    const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (currentSoc - socStart) / (targetSoc - socStart) * 100)) : null;
+    const progressSoc = current ? (validSoc ? currentSoc : null) : socEnd;
+    const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
+    const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
     const targetProgressLabel = targetProgressAvailable
-      ? (currentSoc >= targetSoc
-        ? `Objetivo alcanzado · Inicio ${this._fmt(socStart,1)}% · Actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`
-        : `Inicio ${this._fmt(socStart,1)}% · Actual ${this._fmt(currentSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`)
+      ? (progressSoc >= targetSoc
+        ? `Objetivo alcanzado · Inicio ${this._fmt(socStart,1)}% · ${current ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`
+        : `Inicio ${this._fmt(socStart,1)}% · ${current ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`)
       : "Progreso hacia el objetivo no disponible";
     // Battery-side energy is an estimate, never part of the EVSE energy/cost ledger.
     // It is only shown when the user explicitly configures usable battery capacity.
@@ -498,7 +499,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2><div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div></div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : visualState === "connected" ? "connected" : status === "idle" ? "idle" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : visualState === "disconnected" ? "disconnected" : ""}">
+            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : visualState === "connected" ? "connected" : visualState === "disconnected" ? "disconnected" : status === "idle" ? "idle" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
@@ -779,7 +780,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","max_history"].forEach(id => {
+    ["name","display_mode","theme_mode","max_history","battery_capacity_kwh"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
