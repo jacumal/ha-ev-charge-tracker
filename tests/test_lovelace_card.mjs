@@ -847,3 +847,24 @@ test("battery-side energy comparison stays hidden unless usable battery capacity
   assert.doesNotMatch(html, /Batería: .*kWh estimados/);
   assert.match(source, /Capacidad útil de batería \(kWh\) · Opcional/);
 });
+
+test("waiting without a connected cable is neutral rather than green", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "binary_sensor.plugged": { state: "off", attributes: {} },
+  });
+  assert.match(html, /class="status idle"/);
+  assert.match(source, /\.status\.idle \.dot\{background:#8b929b\}/);
+});
+
+test("cost chart labels EUR as the euro symbol", () => {
+  const html = createCard({ entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.cost": { state: "0.12", attributes: { currency: "EUR" } },
+    "sensor.history": { state: "1", attributes: { sessions: [
+      { energy_kwh: 10, cost: 1.2, currency: "EUR", started_at: "2026-12-01T10:00:00Z" },
+    ] } },
+  });
+  assert.match(html, /Coste por carga <span class="chart-subtitle">€ · últimas 1/);
+  assert.doesNotMatch(html, /Coste por carga <span class="chart-subtitle">EUR/);
+});
