@@ -601,7 +601,7 @@ test("Beta 19.26 gives the active charging status a green pulsing indicator", ()
   assert.match(source, /ct-status-charge-pulse/);
 });
 
-test("Beta 19.26 strengthens moving green energy pulses only during charging", () => {
+test("Beta 19.27 renders subtle flowing green energy mist only during charging", () => {
   const charging = createCard(
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "charging", attributes: {} } },
@@ -610,18 +610,19 @@ test("Beta 19.26 strengthens moving green energy pulses only during charging", (
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(charging, /class="scene-energy-pulse"/);
-  assert.match(charging, /class="scene-energy-pulse delayed"/);
-  assert.match(source, /scene-pulse \.56s ease-in-out infinite alternate/);
-  assert.match(source, /stroke:#00ff55/);
-  assert.match(source, /stroke-width:2\.8/);
-  assert.match(source, /drop-shadow\(0 0 7px #00ff55\)/);
-  assert.match(source, /scene-flow \.52s linear infinite/);
-  assert.match(source, /scene-pulse \.56s ease-in-out infinite alternate/);
+  assert.match(charging, /class="scene-mist-halo"/);
+  assert.match(charging, /class="scene-mist-flow mist-wide"/);
+  assert.match(charging, /class="scene-mist-flow mist-core"/);
+  assert.match(charging, /class="scene-mist-flow mist-trail"/);
+  assert.match(source, /stroke:#45ed83;stroke-width:8;opacity:0;filter:blur\(4px\)/);
+  assert.match(source, /stroke:#c8ffda;stroke-width:3\.5;opacity:0;filter:blur\(1\.8px\)/);
+  assert.match(source, /scene-mist-drift 3\.8s linear infinite/);
+  assert.match(source, /scene-mist-drift 3\.1s linear infinite/);
+  assert.match(source, /scene-mist-breathe 3\.2s ease-in-out infinite/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
-  assert.match(source, /\.state-charging \.scene-energy-pulse\{animation:none!important;opacity:1;filter:drop-shadow/);
-  assert.doesNotMatch(source, /\.scene-energy-pulse\{display:none!important\}/);
+  assert.match(source, /\.state-charging \.scene-mist-flow\{animation:none!important;stroke-dashoffset:-42;opacity:\.28\}/);
+  assert.doesNotMatch(source, /scene-energy-pulse|scene-cable-flow/);
 });
 
 test("Beta 19.24 aligns cable pulses to the 3:1 scene image coordinate system", () => {
