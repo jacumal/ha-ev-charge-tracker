@@ -135,6 +135,17 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._finalize.assert_called_once()
         self.assertEqual(self.session["finalization_reason"], "vehicle_complete")
 
+    def test_vehicle_complete_finalizes_with_fresh_energy_even_when_soc_is_stale(self):
+        self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
+            state="on", last_updated=self.now,
+        )
+        self.coordinator._read_soc.return_value = None
+        self.coordinator._soc_is_fresh.return_value = False
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_called_once()
+        self.assertEqual(self.session["finalization_reason"], "vehicle_complete")
+
     def test_target_soc_finalizes_when_all_available_charging_sources_are_off(self):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
