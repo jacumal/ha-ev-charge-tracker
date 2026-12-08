@@ -728,3 +728,37 @@ test("Beta 19.24 restores the eight-state charger illustration legend in the con
     assert.ok(source.includes("/ev_charge_tracker/charger-images/" + asset), "missing charger illustration " + asset);
   }
 });
+
+test("waiting with a connected cable uses a blue neutral indicator and ready caption", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "binary_sensor.plugged": { state: "on", attributes: {} },
+  });
+  assert.match(html, /Listo para cargar · Cable conectado/);
+  assert.match(html, /status connected/);
+  assert.match(source, /\.status\.connected \.dot/);
+});
+
+test("charging view exposes target SOC and a progress indicator", () => {
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "sensor.target" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "55", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+  });
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /Objetivo 80%/);
+  assert.match(html, /soc-progress-fill/);
+});
+
+test("energy and cost charts include Y-axis labels and history summary has no unlabeled sparkline", () => {
+  const html = createCard({ entities: { status: "sensor.status", history: "sensor.history" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { sessions: [
+      { energy_kwh: 12, cost: 2.4, started_at: "2026-12-01T10:00:00Z", status: "completed" },
+      { energy_kwh: 8, cost: 1.6, started_at: "2026-12-02T10:00:00Z", status: "completed" },
+    ] } },
+  });
+  assert.match(html, /chart-y-axis/);
+  assert.doesNotMatch(html, /history-sparkline/);
+});
