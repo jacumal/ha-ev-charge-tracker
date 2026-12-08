@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.27";
+const CARD_VERSION = "0.1.0-beta.19.28";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -210,13 +210,18 @@ class EVChargeTrackerCard extends HTMLElement {
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
     const lastChargeCompleted = Boolean(!current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at));
+    // The cable sensor reports the physical connector state and must take
+    // precedence over historical session status. A completed session remains
+    // in the summary, but it must not make a physically unplugged vehicle look
+    // connected. Contradictory live charging + unplugged readings remain an error.
     const visualState = status === "not_configured" ? "not_configured" :
       status === "unavailable" ? "unavailable" :
-      (statusWarning || inconsistentConnection ? "error" : charging ? "charging" :
+      (statusWarning || inconsistentConnection ? "error" :
+      (hasPluggedReading && cableDisconnected ? "disconnected" :
+      (charging ? "charging" :
       status === "pending_finalization" ? "pending_finalization" :
       ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (hasPluggedReading && cableConnected ? "connected" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unavailable"))));
+      (hasPluggedReading && cableConnected ? "connected" : "unavailable")))));
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Cable conectado · En espera",
       charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
