@@ -210,7 +210,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (statusLabels[status] || status);
+    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status));
     const vehicle = this.config.vehicle_visual || {};
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
@@ -489,7 +489,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2><div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div></div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : status === "idle" ? (cableConnected ? "connected" : "idle") : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : visualState === "disconnected" ? "disconnected" : ""}">
+            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : visualState === "connected" ? "connected" : status === "idle" ? "idle" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : visualState === "disconnected" ? "disconnected" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
