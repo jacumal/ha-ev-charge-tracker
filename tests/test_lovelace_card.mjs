@@ -625,10 +625,10 @@ test("Beta 19.27 renders subtle flowing green energy mist only during charging",
   assert.doesNotMatch(source, /scene-energy-pulse|scene-cable-flow/);
 });
 
-test("Beta 19.24 aligns cable pulses to the 3:1 scene image coordinate system", () => {
+test("Beta 19.27 aligns the flowing energy mist to the 3:1 scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
   assert.match(source, /M553 115 C550 131 543 148 529 154 C514 161 502 151 493 135 C487 124 484 108 482 91/);
-  assert.match(source, /scene-energy-pulse/);
+  assert.match(source, /scene-mist-flow/);
 });
 
 test("Beta 19.24 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
