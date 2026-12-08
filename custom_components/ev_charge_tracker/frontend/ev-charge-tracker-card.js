@@ -316,13 +316,14 @@ class EVChargeTrackerCard extends HTMLElement {
       return value != null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
     });
     const maxCost = niceChartMax(Math.max(0, ...costRows.map(item => Number(item.cost ?? item.known_cost))));
-    const progressSoc = current ? (validSoc ? currentSoc : null) : socEnd;
+    const liveSession = Boolean(current || charging);
+    const progressSoc = liveSession ? (validSoc ? currentSoc : null) : socEnd;
     const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
     const targetProgressLabel = targetProgressAvailable
       ? (progressSoc >= targetSoc
-        ? `Objetivo alcanzado · Inicio ${this._fmt(socStart,1)}% · ${current ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`
-        : `Inicio ${this._fmt(socStart,1)}% · ${current ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`)
+        ? `Objetivo alcanzado · Inicio ${this._fmt(socStart,1)}% · ${liveSession ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`
+        : `Inicio ${this._fmt(socStart,1)}% · ${liveSession ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}% · Objetivo ${this._fmt(targetSoc,0)}%`)
       : "Progreso hacia el objetivo no disponible";
     // Battery-side energy is an estimate, never part of the EVSE energy/cost ledger.
     // It is only shown when the user explicitly configures usable battery capacity.
