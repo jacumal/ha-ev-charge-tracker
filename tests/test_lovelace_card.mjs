@@ -87,9 +87,42 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
       "binary_sensor.plugged": { state: "off", attributes: {} },
     },
   );
-  assert.match(html, /state-pending_finalization/);
-  assert.match(html, /Pendiente de confirmar · Validando fin/);
+  // Physical cable state wins visually; pending finalization remains available
+  // in the session status elsewhere in the card.
+  assert.match(html, /state-disconnected/);
+  assert.match(html, /Cable desconectado/);
   assert.doesNotMatch(html, /class="[^"]*state-error/);
+});
+
+test("Beta 19.28 gives physical cable disconnection priority over a completed latest session", () => {
+  const disconnected = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(disconnected, /class="vehicle-stage state-disconnected"/);
+  assert.match(disconnected, /Cable desconectado/);
+  assert.doesNotMatch(disconnected, /state-completed/);
+
+  const connected = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(connected, /class="vehicle-stage state-completed"/);
+  assert.match(connected, /Carga finalizada · Cable conectado/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
