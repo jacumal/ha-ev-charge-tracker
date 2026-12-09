@@ -905,3 +905,42 @@ test("battery capacity editor persists the optional field and allows clearing it
 test("electric particle travels from charger-side left to vehicle-side right", () => {
   assert.match(source, /animateMotion dur="1\.8s" repeatCount="indefinite" path="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/);
 });
+
+
+test("target SOC accepts an adjustable input_number helper and renders target progress", () => {
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "input_number.soc_objetivo" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "55", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "20", attributes: {} },
+    "input_number.soc_objetivo": { state: "90", attributes: { min: 0, max: 100 } },
+  });
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /Objetivo 90%/);
+  assert.match(html, /Inicio 20% · Actual 55% · Objetivo 90%/);
+});
+
+test("history rows show SOC delta and identify the progress bar as battery increase", () => {
+  const html = createCard({ display_mode: "complete", entities: { status: "sensor.status", history: "sensor.history" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { sessions: [
+      { energy_kwh: 73.15, cost: 16.09, soc_start: 20, soc_end: 91.6, started_at: "2026-12-09T20:38:00Z", status: "completed" },
+    ] } },
+  });
+  assert.match(html, /20,0% → 91,6% · \+71,6 puntos/);
+  assert.match(html, /Incremento de batería · \+71,6 puntos/);
+  assert.match(html, /aria-label="Incremento de batería 71,6 puntos"/);
+});
+
+test("energy and cost charts use five Y-axis ticks and angled compact date labels", () => {
+  const html = createCard({ entities: { status: "sensor.status", history: "sensor.history" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { sessions: [
+      { energy_kwh: 12, cost: 2.4, started_at: "2026-12-01T10:00:00Z", status: "completed" },
+      { energy_kwh: 8, cost: 1.6, started_at: "2026-12-02T10:00:00Z", status: "completed" },
+    ] } },
+  });
+  assert.equal((html.match(/class="chart-y-axis"/g) || []).length, 2);
+  assert.match(source, /maxEnergy\*0\\.75/);
+  assert.match(source, /maxCost\*0\\.25/);
+  assert.match(source, /rotate\\(-40deg\\)/);
+});
