@@ -708,7 +708,7 @@ test("Beta 19.28 renders the electric mist only during charging and preserves re
 
 test("Beta 19.28 keeps the one-way electric mist path inside the scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137/);
+  assert.match(source, /M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119/);
   assert.match(source, /animateMotion/);
   assert.doesNotMatch(source, /scene-mist-cloud/);
 });
