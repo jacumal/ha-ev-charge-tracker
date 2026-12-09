@@ -940,7 +940,7 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
     ] } },
   });
   assert.equal((html.match(/class="chart-y-axis"/g) || []).length, 2);
-  assert.match(source, /maxEnergy\*0\\.75/);
-  assert.match(source, /maxCost\*0\\.25/);
-  assert.match(source, /rotate\\(-40deg\\)/);
+  assert.ok(source.includes("maxEnergy*0.75"));
+  assert.ok(source.includes("maxCost*0.25"));
+  assert.ok(source.includes("rotate(-40deg)"));
 });
