@@ -98,7 +98,7 @@ test("Beta 19.28 ambient lighting and one-way electric mist stay integrated and 
     assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: scene must retain dimensions`);
     assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete scene image must load`);
     assert.ok(result.effects, `card ${cardWidth}px: SVG effects layer must exist`);
-    assert.deepEqual(result.electricEffectCounts, { halo:1, core:1, filaments:2, particles:2 },
+    assert.deepEqual(result.electricEffectCounts, { halo:1, core:1, filaments:1, particles:1 },
       `card ${cardWidth}px: electric mist halo, core, filaments and moving particles must be present`);
     assert.ok(result.chargingEffectStyles.haloOpacity > 0 && result.chargingEffectStyles.coreOpacity > 0 &&
       result.chargingEffectStyles.filamentOpacity > 0 && result.chargingEffectStyles.particleOpacity > 0,

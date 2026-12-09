@@ -121,8 +121,8 @@ test("Beta 19.28 gives physical cable disconnection priority over a completed la
       } },
     },
   );
-  assert.match(connected, /class="vehicle-stage state-completed"/);
-  assert.match(connected, /Carga finalizada · Cable conectado/);
+  assert.match(connected, /class="vehicle-stage state-connected"/);
+  assert.match(connected, /Listo para cargar · Cable conectado/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
@@ -233,7 +233,7 @@ test("renders the actual cost from each tariff breakdown bucket", () => {
       },
     },
   );
-  assert.match(html, /Detalle de tarifa: Valle · 0,123 EUR\/kWh · 10 kWh · 1,23 EUR/);
+  assert.ok(html.includes("Detalle de tarifa: Valle · 0,123 €/kWh · 10 kWh · 1,23 €"));
 });
 
 test("shows estimated tariff allocation and missing tariff data distinctly", () => {
@@ -312,7 +312,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
     },
   );
   assert.match(html, /Precio fijo/);
-  assert.match(html, /0,22 EUR\/kWh/);
+  assert.ok(html.includes("0,22 €/kWh"));
   assert.doesNotMatch(html, />Medido</);
 });
 
@@ -708,7 +708,7 @@ test("Beta 19.28 renders the electric mist only during charging and preserves re
 
 test("Beta 19.28 keeps the one-way electric mist path inside the scene image coordinate system", () => {
   assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /M566 119 C540 105 520 107 499 119 C478 131 460 143 438 137/);
+  assert.match(source, /M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119/);
   assert.match(source, /animateMotion/);
   assert.doesNotMatch(source, /scene-mist-cloud/);
 });
@@ -727,4 +727,181 @@ test("Beta 19.24 restores the eight-state charger illustration legend in the con
   for (const asset of ["Cable_desconectado.png", "Cable_en_espera.png", "Cable_cargando.png", "Cable_Finalizado.png", "Cable_aviso.png"]) {
     assert.ok(source.includes("/ev_charge_tracker/charger-images/" + asset), "missing charger illustration " + asset);
   }
+});
+
+test("waiting with a connected cable uses a blue neutral indicator and ready caption", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "binary_sensor.plugged": { state: "on", attributes: {} },
+  });
+  assert.match(html, /Listo para cargar · Cable conectado/);
+  assert.match(html, /status connected/);
+  assert.match(source, /\.status\.connected \.dot/);
+});
+
+test("charging view exposes target SOC and a progress indicator", () => {
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "sensor.target" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "55", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+  });
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /Objetivo 80%/);
+  assert.match(html, /soc-progress-fill/);
+});
+
+test("energy and cost charts include Y-axis labels and history summary has no unlabeled sparkline", () => {
+  const html = createCard({ entities: { status: "sensor.status", history: "sensor.history" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { sessions: [
+      { energy_kwh: 12, cost: 2.4, started_at: "2026-12-01T10:00:00Z", status: "completed" },
+      { energy_kwh: 8, cost: 1.6, started_at: "2026-12-02T10:00:00Z", status: "completed" },
+    ] } },
+  });
+  assert.match(html, /chart-y-axis/);
+  assert.doesNotMatch(html, /class="history-sparkline"/);
+});
+
+test("ready state is physically accurate after a completed session and uses neutral blue", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "binary_sensor.plugged": { state: "on", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed", ended_at: "2026-12-08T10:00:00Z" } } },
+  });
+  assert.match(html, /status connected/);
+  assert.match(html, /Listo para cargar · Cable conectado/);
+  assert.doesNotMatch(html, /status active/);
+});
+
+test("target SOC progress clamps at 100 percent when the vehicle exceeds its target", () => {
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "sensor.target" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "82", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+  });
+  assert.match(html, /soc-progress-fill" style="width:100%/);
+  assert.match(html, /Objetivo alcanzado/);
+  assert.match(html, /Inicio 40% · Actual 82% · Objetivo 80%/);
+});
+
+test("target SOC progress is hidden when current SOC is stale", () => {
+  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "sensor.target" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "55", last_updated: staleAt, attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+  });
+  assert.match(html, /Progreso hacia el objetivo no disponible/);
+  assert.match(html, /soc-progress-fill" style="width:0%/);
+});
+
+test("four session metrics reflow from four desktop columns to two narrow columns", () => {
+  const html = createCard({ entities: { status: "sensor.status" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+  });
+  assert.match(html, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media\(max-width:900px\)\{.metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+});
+
+test("EUR tariff and historical cost labels use the euro symbol and euro per kWh", () => {
+  const html = createCard({ entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.cost": { state: "0.12", attributes: { currency: "EUR", price_per_kwh: 0.12 } },
+    "sensor.history": { state: "1", attributes: { sessions: [
+      { energy_kwh: 10, cost: 1.2, currency: "EUR", cost_status: "complete", started_at: "2026-12-01T10:00:00Z" },
+    ] } },
+  });
+  assert.match(html, /€/);
+  assert.match(html, /€/);
+  assert.doesNotMatch(html, /EUR\/kWh/);
+});
+
+test("optional battery capacity estimates stored energy without changing delivered energy", () => {
+  const html = createCard({ battery_capacity_kwh: 80, entities: {
+    status: "sensor.status", energy: "sensor.energy", current_soc: "sensor.soc",
+    soc_start: "sensor.start", history: "sensor.history",
+  } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
+    "sensor.soc": { state: "55", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.history": { state: "1", attributes: { current_session: { started_at: "2026-12-08T10:00:00Z", soc_start: 40 } } },
+  });
+  assert.match(html, /Batería: 12 kWh estimados/);
+  assert.match(html, /Cargador: 14 kWh/);
+  assert.match(html, /Diferencia: 2 kWh/);
+  assert.match(html, /Rendimiento estimado 85,7%/);
+  assert.match(html, /ENERGÍA/);
+});
+
+test("battery-side energy comparison stays hidden unless usable battery capacity is configured", () => {
+  const html = createCard({ entities: { status: "sensor.status", energy: "sensor.energy", soc_start: "sensor.start", soc_end: "sensor.end" } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.end": { state: "55", attributes: {} },
+  });
+  assert.doesNotMatch(html, /Batería: .*kWh estimados/);
+  assert.match(source, /Capacidad útil de batería \(kWh\) · Opcional/);
+});
+
+test("waiting without a connected cable is neutral rather than green", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "binary_sensor.plugged": { state: "off", attributes: {} },
+  });
+  assert.match(html, /class="status idle"/);
+  assert.match(source, /\.status\.idle \.dot\{background:#8b929b\}/);
+});
+
+test("cost chart labels EUR as the euro symbol", () => {
+  const html = createCard({ entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.cost": { state: "0.12", attributes: { currency: "EUR" } },
+    "sensor.history": { state: "1", attributes: { sessions: [
+      { energy_kwh: 10, cost: 1.2, currency: "EUR", started_at: "2026-12-01T10:00:00Z" },
+    ] } },
+  });
+  assert.match(html, /Coste por carga <span class="chart-subtitle">€ · últimas 1/);
+  assert.doesNotMatch(html, /Coste por carga <span class="chart-subtitle">EUR/);
+});
+
+
+test("physical cable disconnection overrides completed badge text and color", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "binary_sensor.plugged": { state: "off", attributes: {} },
+    "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed", ended_at: "2026-12-08T10:00:00Z" } } },
+  });
+  assert.match(html, /class="status disconnected"/);
+  assert.match(html, />Cable desconectado</);
+  assert.doesNotMatch(html, /class="status completed"/);
+});
+
+test("completed-session target progress uses its final SOC, not the vehicle's later live SOC", () => {
+  const html = createCard({ entities: {
+    status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start",
+    soc_end: "sensor.end", soc_target: "sensor.target", history: "sensor.history",
+  } }, {
+    "sensor.status": { state: "completed", attributes: {} },
+    "sensor.soc": { state: "95", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "40", attributes: {} },
+    "sensor.end": { state: "75", attributes: {} },
+    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+    "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed" } } },
+  });
+  assert.match(html, /Inicio 40% · Final 75% · Objetivo 80%/);
+  assert.doesNotMatch(html, /Actual 95%/);
+});
+
+test("battery capacity editor persists the optional field and allows clearing it", () => {
+  assert.match(source, /\["name","display_mode","theme_mode","max_history","battery_capacity_kwh"\]\.forEach/);
+  assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
+});
+
+test("electric particle travels from charger-side left to vehicle-side right", () => {
+  assert.match(source, /animateMotion dur="1\.8s" repeatCount="indefinite" path="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/);
 });
