@@ -988,7 +988,7 @@ test("Beta 19.32 charts only available autonomy statistics and retains charging 
 
 test("Beta 19.33 keeps only the two external autonomy sources in manual card configuration", () => {
   assert.match(source, /\["range","Autonomía indicada"\]/);
-  assert.match(source, /\["range_cltc","Autonomía CLTC \\(opcional\\)"\]/);
+  assert.match(source, /\["range_cltc","Autonomía CLTC \(opcional\)"\]/);
   assert.doesNotMatch(source, /\["range_estimated","Autonomía real estimada/);
   assert.doesNotMatch(source, /\["range_cltc_estimated","Autonomía real estimada CLTC/);
   assert.match(source, /range_estimated/);
