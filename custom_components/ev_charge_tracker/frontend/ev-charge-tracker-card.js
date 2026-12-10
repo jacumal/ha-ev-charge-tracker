@@ -550,7 +550,6 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="live-label">BATERÍA ACTUAL</div>
               <div class="live-reading">${validSoc ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
               <div class="battery-track"><span style="width:${validSoc ? currentSoc : 0}%"></span></div>
-              ${targetSocEntity ? `<div class="target-soc"><span>OBJETIVO DE CARGA</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div>` : ""}
             </div>
             <div class="live-divider" aria-hidden="true"></div>
             ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? "Indicada por el vehículo" : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
