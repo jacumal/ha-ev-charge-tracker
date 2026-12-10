@@ -16,7 +16,7 @@ from .const import (
     CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
     CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
-    CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_PLUGGED_ENTITY,
+    CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_PLUGGED_ENTITY,
 )
 from .coordinator import EVChargeCoordinator
 from .units import convert_unit
@@ -39,6 +39,8 @@ async def async_setup_entry(
             EVChargeSocIncreaseSensor(coordinator, entry),
             EVChargeDurationSensor(coordinator, entry),
             EVChargeHistorySensor(coordinator, entry),
+            EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"),
+            EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_CLTC_ENTITY, "range_cltc_estimated", "Autonomía real estimada CLTC"),
         ]
     )
 
@@ -298,6 +300,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             (CONF_ODOMETER_ENTITY, "odometer", "odometer"),
             (CONF_PRICE_ENTITY, "electricity_price", "price"),
             (CONF_RANGE_ENTITY, "vehicle_range", "number"),
+            (CONF_RANGE_CLTC_ENTITY, "vehicle_range_cltc", "number"),
             (CONF_PLUGGED_ENTITY, "plugged_state", "binary"),
         )
         now = dt_util.utcnow()
@@ -423,3 +426,43 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "configured_source_diagnostics": self._configured_source_diagnostics(),
             **self._energy_source_diagnostic(),
         }
+
+
+class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
+    """Estimate 100% range from the vehicle range and current battery SOC."""
+
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "km"
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, coordinator, entry, range_config_key, unique_key, name):
+        super().__init__(coordinator, entry, unique_key, name, "mdi:map-marker-distance")
+        self._range_config_key = range_config_key
+
+    @property
+    def native_value(self):
+        """Return a live 100%-SOC range estimate, without persisting duplicate data."""
+        soc_entity = self.coordinator.config.get(CONF_SOC_ENTITY)
+        range_entity = self.coordinator.config.get(self._range_config_key)
+        if not soc_entity or not range_entity:
+            return None
+
+        soc_state = self.coordinator.hass.states.get(soc_entity)
+        range_state = self.coordinator.hass.states.get(range_entity)
+        if soc_state is None or range_state is None:
+            return None
+        if soc_state.state in ("unknown", "unavailable", "none") or range_state.state in ("unknown", "unavailable", "none"):
+            return None
+
+        try:
+            soc = float(soc_state.state)
+            remaining = float(range_state.state)
+            unit = str(range_state.attributes.get("unit_of_measurement") or "")
+            if not 0 < soc <= 100 or remaining <= 0:
+                return None
+            remaining_km = convert_unit(remaining, "distance", unit, "km")
+        except (TypeError, ValueError):
+            return None
+
+        return round(remaining_km / (soc / 100), 0)
