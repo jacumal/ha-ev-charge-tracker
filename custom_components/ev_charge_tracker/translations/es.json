@@ -41,7 +41,7 @@
           "finalization": "Elige cuándo se cierra y se guarda una sesión. El cierre automático exige que todos los sensores de carga estén en OFF, una evidencia fiable de finalización y una lectura de energía reciente y estable durante al menos 2 minutos. Si hay un sensor de potencia configurado, también debe indicar menos de 0,05 kW. La opción inmediata conserva una espera mínima de 60 segundos, pero nunca cierra mientras la energía siga cambiando. El modo manual espera a que pulses «Consolidar última carga».",
           "power_entity": "Sensor opcional de potencia instantánea en W o kW. Mejora el reparto de energía entre periodos tarifarios; el contador de energía sigue siendo la referencia del total entregado. Si no está disponible, se utiliza el reparto temporal y se marca como estimación.",
           "plugged_entity": "OPCIONAL · Sensor binario que indica que el cable está conectado al vehículo. Se usa solo para distinguir conectado sin cargar de desconectado; no sustituye al sensor de carga activa.",
-          "range_entity": "OPCIONAL · Sensor de autonomía indicado por el propio vehículo, normalmente en km o mi. Solo se muestra como dato adicional; no se calcula ni se deduce a partir del SOC o del consumo.",
+          "range_entity": "OPCIONAL · Sensor de autonomía restante indicado por el vehículo, normalmente en km o mi. ChargeTrack lo utiliza junto con el SOC para calcular una proyección de autonomía a batería completa y para la gráfica histórica.",
           "soc_target_entity": "OPCIONAL · Sensor de objetivo de batería en %. Si se configura, tiene prioridad sobre el valor manual. Debe estar actualizado; si queda obsoleto, no se sustituye silenciosamente por el valor manual.",
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
           "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el EVSE. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
@@ -125,7 +125,8 @@
           "soc_target_entity": "Sensor de batería objetivo (opcional)",
           "soc_target": "Batería objetivo manual (%)",
           "charging_confirm_entity": "Segundo estado de carga (vehículo o EVSE)",
-          "charge_complete_entity": "Sensor de carga completada del vehículo"
+          "charge_complete_entity": "Sensor de carga completada del vehículo",
+          "range_cltc_entity": "Autonomía restante CLTC (opcional)"
         },
         "data_description": {
           "charging_entity": "OBLIGATORIO · Selecciona un binary_sensor que esté ON mientras el cargador entrega energía y OFF cuando se detiene. No uses sensores de disponibilidad, conexión Wi-Fi ni estado general del vehículo. unknown/unavailable no equivalen a OFF ni cierran una sesión.",
@@ -136,12 +137,13 @@
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
           "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el EVSE. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes.",
-          "range_entity": "OPCIONAL · Selecciona un sensor numérico de autonomía estimada publicada por el propio vehículo, normalmente en km o mi. Solo se muestra como dato informativo; no se calcula a partir del SOC.",
+          "range_entity": "OPCIONAL · Sensor de autonomía restante indicado por el vehículo, normalmente en km o mi. ChargeTrack lo utiliza junto con el SOC para calcular una proyección de autonomía a batería completa y para la gráfica histórica.",
           "odometer_entity": "OPCIONAL salvo que elijas cierre por odómetro · Selecciona un sensor de distancia total recorrida por el vehículo, normalmente km o mi. No selecciones autonomía. Se usa para confirmar movimiento después de cargar.",
           "odometer_unit": "Selecciona la unidad real que publica el sensor de odómetro: kilómetros o millas. ChargeTrack normaliza internamente la distancia.",
           "finalization": "Elige cuándo consolidar la sesión. El cierre automático espera señales de parada coherentes y energía estable; el cierre inmediato mantiene una espera mínima y nunca cierra mientras siga fluyendo energía; el cierre manual espera tu confirmación.",
           "power_entity": "OPCIONAL · Selecciona un sensor numérico de potencia instantánea del cargador, en W o kW. Sirve para detectar flujo activo y mejorar el reparto horario. No lo uses como sustituto del contador de energía.",
-          "plugged_entity": "OPCIONAL · Selecciona un binary_sensor que esté ON cuando el conector esté físicamente enchufado al coche y OFF al retirarlo. Permite distinguir conectado en espera de desconectado; no indica por sí solo que esté cargando."
+          "plugged_entity": "OPCIONAL · Selecciona un binary_sensor que esté ON cuando el conector esté físicamente enchufado al coche y OFF al retirarlo. Permite distinguir conectado en espera de desconectado; no indica por sí solo que esté cargando.",
+          "range_cltc_entity": "OPCIONAL · Sensor de autonomía restante del vehículo expresada según el ciclo de homologación CLTC (China). No todos los fabricantes ofrecen este dato. Déjalo vacío si tu vehículo no dispone de él; ChargeTrack seguirá funcionando y ocultará las métricas CLTC."
         }
       },
       "tariffs": {
