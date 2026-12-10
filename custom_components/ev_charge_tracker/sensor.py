@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import math
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
@@ -460,10 +461,13 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
             soc = float(soc_state.state)
             remaining = float(range_state.state)
             unit = str(range_state.attributes.get("unit_of_measurement") or "")
-            if not 0 < soc <= 100 or remaining <= 0:
+            if not math.isfinite(soc) or not math.isfinite(remaining) or not 0 < soc <= 100 or remaining <= 0:
                 return None
             remaining_km = convert_unit(remaining, "distance", unit, "km")
-        except (TypeError, ValueError):
+            if not math.isfinite(remaining_km) or remaining_km <= 0:
+                return None
+        except (TypeError, ValueError, OverflowError):
             return None
 
-        return round(remaining_km / (soc / 100), 0)
+        estimate = remaining_km / (soc / 100)
+        return round(estimate, 0) if math.isfinite(estimate) else None
