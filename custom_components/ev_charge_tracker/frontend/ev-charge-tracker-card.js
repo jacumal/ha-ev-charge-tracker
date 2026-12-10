@@ -341,7 +341,7 @@ class EVChargeTrackerCard extends HTMLElement {
       // Match the 94px bar plot exactly: 88px of data range plus
       // the same 6px top inset used by the bar height calculation.
       const y = value => 94 - (Math.max(0, Math.min(chartMax, value)) / chartMax * 88);
-      return `<svg class="chart-trendline" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true"><line stroke="${color}" x1="${50 / n}" y1="${y(intercept)}" x2="${100 - 50 / n}" y2="${y(intercept + slope * (n - 1))}"/></svg>`;
+      return `<svg class="chart-trendline" style="--trendline-color:${color}" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true"><line stroke="${color}" x1="${50 / n}" y1="${y(intercept)}" x2="${100 - 50 / n}" y2="${y(intercept + slope * (n - 1))}"/></svg>`;
     };
     const liveSession = Boolean(current || charging);
     const progressSoc = liveSession ? (validSoc ? currentSoc : null) : socEnd;
