@@ -959,7 +959,7 @@ test("Beta 19.32 adds a configurable autonomy history period with seven supporte
 
 test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
   assert.match(source, /Autonomía indicada/);
-  assert.match(source, /Real estimada CLTC/);
+  assert.match(source, /real estimada CLTC/i);
   assert.match(source, /range_cltc_estimated/);
   assert.match(source, /started_at/);
   assert.match(source, /Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo/);
