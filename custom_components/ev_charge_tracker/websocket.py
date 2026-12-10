@@ -18,6 +18,8 @@ SENSOR_KEYS = (
     "soc_increase",
     "duration",
     "history",
+    "range_estimated",
+    "range_cltc_estimated",
 )
 
 
@@ -37,6 +39,7 @@ async def websocket_get_profiles(hass, connection, msg):
         # entities. These are existing HA entities, not new tracker sensors.
         entities["current_soc"] = profile.get("soc_entity")
         entities["range"] = profile.get("range_entity")
+        entities["range_cltc"] = profile.get("range_cltc_entity")
         entities["odometer"] = profile.get("odometer_entity")
         entities["plugged"] = profile.get("plugged_entity")
         entities["power"] = profile.get("power_entity")
