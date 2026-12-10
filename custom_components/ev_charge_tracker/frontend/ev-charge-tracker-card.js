@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.30";
+const CARD_VERSION = "0.1.0-beta.19.32";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -193,6 +193,10 @@ class EVChargeTrackerCard extends HTMLElement {
     const telemetryFreshness = freshnessParts.join(" · ") || "Sin telemetría configurada";
     const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
+    const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
+    this._loadRangeHistory(e, rangePeriod);
+    const rangeChartMarkup = displayMode !== "compact" ? this._rangeChartMarkup(e, rangePeriod, history) : "";
+
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
@@ -553,6 +557,7 @@ class EVChargeTrackerCard extends HTMLElement {
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
             ${validBatteryCapacity ? (batteryStoredEnergyKwh === null || energy === null ? '<div class="session-footnote">Comparación batería/cargador no disponible: faltan lecturas válidas de SOC o energía.</div>' : `<div class="session-footnote battery-energy-comparison">Batería: ${this._fmt(batteryStoredEnergyKwh,2)} kWh estimados · Cargador: ${this._fmt(energy,2)} kWh · Diferencia: ${this._fmt(batteryEnergyDifferenceKwh,2)} kWh${batteryEnergyEfficiency === null ? "" : " · Rendimiento estimado " + this._fmt(batteryEnergyEfficiency,1) + "%"}. <span>Estimación basada en una capacidad útil configurada de ${this._fmt(batteryCapacityKwh,1)} kWh; no modifica la energía ni el coste contabilizados.</span></div>`) : ""}
           </div>
+          ${rangeChartMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
@@ -618,6 +623,43 @@ class EVChargeTrackerCard extends HTMLElement {
     }
   }
 
+  async _loadRangeHistory(entities, period) {
+    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    const ids = ["range", "range_estimated", "range_cltc", "range_cltc_estimated"].map(key => entities[key]).filter((id, index, all) => id && all.indexOf(id) === index);
+    if (!ids.length) return;
+    const key = period + "|" + ids.join("|");
+    if (this._rangeHistoryKey === key || this._rangeHistoryLoading === key) return;
+    this._rangeHistoryLoading = key;
+    const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
+    const end = new Date();
+    const start = period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
+    try {
+      const result = await this._hass.callWS({type:"recorder/statistics_during_period",start_time:start.toISOString(),end_time:end.toISOString(),statistic_ids:ids,period:"day",types:["mean"]});
+      this._rangeHistory = result || {};
+      this._rangeHistoryKey = key;
+      this._rangeHistoryError = false;
+      if (this.isConnected && this.config) this._render();
+    } catch (error) {
+      this._rangeHistory = {};
+      this._rangeHistoryKey = key;
+      this._rangeHistoryError = true;
+    } finally { this._rangeHistoryLoading = null; }
+  }
+
+  _rangeChartMarkup(entities, period, sessions) {
+    const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
+    const defs = [["range","Autonomía indicada","#2196F3"],["range_estimated","Real estimada","#4CAF50"],["range_cltc","Autonomía CLTC","#FF9800"],["range_cltc_estimated","Real estimada CLTC","#9C27B0"]].filter(item => entities[item[0]] && this._rangeHistory?.[entities[item[0]]]);
+    const rows = defs.map(item => ({key:item[0],name:item[1],color:item[2],points:(this._rangeHistory[entities[item[0]]] || []).filter(p => Number.isFinite(Number(p.mean))).map(p => ({time:Date.parse(p.start),value:Number(p.mean)})).filter(p => Number.isFinite(p.time))}));
+    const all = rows.flatMap(r => r.points);
+    if (!all.length) return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="chart-empty">${this._rangeHistoryError ? "No se pudieron consultar las estadísticas de Home Assistant." : "Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo."}</div></section>`;
+    const minX = Math.min(...all.map(p=>p.time)), maxX = Math.max(...all.map(p=>p.time));
+    const minY = Math.floor(Math.min(...all.map(p=>p.value))/10)*10, maxY = Math.ceil(Math.max(...all.map(p=>p.value))/10)*10 || minY+10;
+    const px = t => 42 + (t-minX)/Math.max(1,maxX-minX)*650, py = v => 12+(maxY-v)/Math.max(1,maxY-minY)*170;
+    const markers = (Array.isArray(sessions)?sessions:[]).map(s=>Date.parse(s.started_at||"")).filter(t=>Number.isFinite(t)&&t>=minX&&t<=maxX).map(t=>`<line x1="${px(t)}" y1="8" x2="${px(t)}" y2="184" stroke="var(--warning-color)" stroke-dasharray="3 4" opacity=".8"/>`).join("");
+    const lines = rows.map(r=>{const points=r.points.map(p=>px(p.time).toFixed(1)+","+py(p.value).toFixed(1)).join(" ");return points?`<polyline points="${points}" fill="none" stroke="${r.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`:"";}).join("");
+    const legend = rows.map(r=>`<span style="color:${r.color}">● ${this._escape(r.name)}</span>`).join("");
+    return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="range-chart-scroll"><svg viewBox="0 0 710 196" role="img" aria-label="Evolución histórica de autonomía en kilómetros"><line x1="42" y1="12" x2="42" y2="182" stroke="var(--divider-color)"/><line x1="42" y1="182" x2="695" y2="182" stroke="var(--divider-color)"/><text x="36" y="16" text-anchor="end" fill="var(--secondary-text-color)" font-size="10">${this._fmt(maxY,0)}</text><text x="36" y="182" text-anchor="end" fill="var(--secondary-text-color)" font-size="10">${this._fmt(minY,0)}</text>${markers}${lines}</svg></div><div class="range-chart-legend">${legend}<span>┆ Cargas</span></div><div class="chart-legend">Autonomía restante proyectada al 100 % de batería. Las cargas se marcan con líneas verticales.</div></section>`;
+  }
   _createFallbackVehicle(markup) {
     const template = document.createElement("template");
     template.innerHTML = markup;
