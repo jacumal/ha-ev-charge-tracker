@@ -163,6 +163,7 @@ test("shows configured target SOC in the main vehicle overview", () => {
     },
   );
   assert.match(html, /BATERÍA ACTUAL/);
+  assert.match(html, /class="target-soc"/);
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /<strong>80%<\/strong>/);
 });
@@ -185,6 +186,7 @@ test("does not display a target SOC reference that is not present in Home Assist
     { "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} } },
   );
   assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
+  assert.doesNotMatch(html, /class="target-soc"/);
 });
 
 test("configuration editor allows sensor and adjustable SOC helper entities", () => {
@@ -201,6 +203,7 @@ test("does not display an invalid target SOC value", () => {
       "sensor.soc_target": { state: "unknown", attributes: { unit_of_measurement: "%" } },
     },
   );
+  assert.match(html, /class="target-soc"/);
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /<strong>—<\/strong>/);
 });
@@ -748,7 +751,7 @@ test("charging view exposes target SOC and a progress indicator", () => {
     "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
   });
   assert.match(html, /OBJETIVO DE CARGA/);
-  assert.match(html, /Objetivo 80%/);
+  assert.match(html, /class="soc-progress-target">80%/);
   assert.match(html, /soc-progress-fill/);
 });
 
@@ -784,7 +787,7 @@ test("target SOC progress clamps at 100 percent when the vehicle exceeds its tar
   });
   assert.match(html, /soc-progress-fill" style="width:100%/);
   assert.match(html, /Objetivo alcanzado/);
-  assert.match(html, /Inicio 40% · Actual 82% · Objetivo 80%/);
+  assert.match(html, /Objetivo alcanzado · Inicio 40% · Actual 82%/);
 });
 
 test("target SOC progress is hidden when current SOC is stale", () => {
@@ -894,12 +897,13 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
     "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
     "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed" } } },
   });
-  assert.match(html, /Inicio 40% · Final 75% · Objetivo 80%/);
+  assert.match(html, /Inicio 40% · Final 75%/);
+  assert.match(html, /class="soc-progress-target">80%/);
   assert.doesNotMatch(html, /Actual 95%/);
 });
 
 test("battery capacity editor persists the optional field and allows clearing it", () => {
-  assert.match(source, /\["name","display_mode","theme_mode","max_history","battery_capacity_kwh"\]\.forEach/);
+  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","max_history","battery_capacity_kwh"\]\.forEach/);
   assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
 });
 
@@ -916,8 +920,20 @@ test("target SOC accepts an adjustable input_number helper and renders target pr
     "input_number.soc_objetivo": { state: "90", attributes: { min: 0, max: 100 } },
   });
   assert.match(html, /OBJETIVO DE CARGA/);
-  assert.match(html, /Objetivo 90%/);
-  assert.match(html, /Inicio 20% · Actual 55% · Objetivo 90%/);
+  assert.match(html, /class="soc-progress-target">90%/);
+  assert.match(html, /Inicio 20% · Actual 55%/);
+  assert.match(html, /class="soc-progress-target">90%/);
+});
+
+test("manual SOC target from the selected profile drives the live progress and endpoint label", () => {
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target_manual: 85 } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "63", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "30", attributes: {} },
+  });
+  assert.match(html, /class="soc-progress-target">85%/);
+  assert.match(html, /soc-progress-fill" style="width:60%/);
+  assert.match(html, /Inicio 30% · Actual 63%/);
 });
 
 test("history rows show SOC delta and identify the progress bar as battery increase", () => {
@@ -927,7 +943,8 @@ test("history rows show SOC delta and identify the progress bar as battery incre
       { energy_kwh: 73.15, cost: 16.09, soc_start: 20, soc_end: 91.6, started_at: "2026-12-09T20:38:00Z", status: "completed" },
     ] } },
   });
-  assert.match(html, /20,0% → 91,6% · \+71,6 puntos/);
+  assert.match(html, /20,0% → 91,6%/);
+  assert.doesNotMatch(html, /20,0% → 91,6% · \+71,6 puntos/);
   assert.match(html, /Incremento de batería · \+71,6 puntos/);
   assert.match(html, /aria-label="Incremento de batería 71,6 puntos"/);
 });
@@ -944,4 +961,75 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
   assert.ok(source.includes("maxEnergy*0.75"));
   assert.ok(source.includes("maxCost*0.25"));
   assert.ok(source.includes("rotate(-40deg)"));
+  assert.equal((html.match(/class="chart-trendline"/g) || []).length, 2);
+  assert.match(html, /viewBox="0 0 100 94"/);
+  assert.match(source, /const y = value => 94 - \(Math\.max\(0, Math\.min\(chartMax, value\)\) \/ chartMax \* 88\)/);
+  assert.match(html, /Línea discontinua: tendencia lineal/);
+});
+
+
+test("Beta 19.32 adds a configurable autonomy history period with seven supported ranges", () => {
+  for (const [value, label] of [["30d","30 días"],["3m","3 meses"],["9m","9 meses"],["1y","1 año"],["2y","2 años"],["3y","3 años"],["all","Todo el histórico"]]) {
+    assert.ok(source.includes("value='" + value + "'"), "missing period " + value);
+    assert.ok(source.includes(label), "missing label " + label);
+  }
+  assert.match(source, /range_history_period/);
+  assert.match(source, /_loadRangeHistory/);
+  assert.match(source, /recorder\/statistics_during_period/);
+});
+
+test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
+  assert.match(source, /Autonomía restante indicada/);
+  assert.match(source, /real estimada CLTC/i);
+  assert.match(source, /range_cltc_estimated/);
+  assert.match(source, /started_at/);
+  assert.match(source, /Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo/);
+});
+
+test("Beta 19.32 exposes calculated range sensors and optional CLTC telemetry in profile mappings", () => {
+  assert.match(source, /Autonomía real estimada \(ChargeTrack\)/);
+  assert.match(source, /Autonomía restante CLTC \(opcional\)/);
+  assert.match(source, /Autonomía real estimada CLTC \(ChargeTrack\)/);
+});
+
+
+test("Beta 19.32 autonomy chart renders readable date and distance axes with series-specific colors", () => {
+  assert.match(source, /toLocaleDateString\("es-ES"/);
+  assert.match(source, /Autonomía real estimada/);
+  assert.match(source, /#FF9800/);
+  assert.match(source, /#4CAF50/);
+  assert.match(source, /viewBox="0 0 710 216"/);
+  assert.match(source, /stroke="var\(--divider-color\)"/);
+  assert.match(source, /km/);
+});
+
+test("Beta 19.32 autonomy history ignores stale requests after the selected period changes", () => {
+  assert.match(source, /this\._rangeHistoryLoading !== key/);
+  assert.match(source, /Consultando el histórico de Home Assistant/);
+});
+
+
+test("Beta 19.32 retries failed autonomy history requests and rerenders the error state", () => {
+  assert.match(source, /this\._rangeHistoryError = true;[\s\S]*?this\._rangeHistoryLoading = null;[\s\S]*?this\._render\(\)/);
+  assert.match(source, /_rangeHistoryRetryTimer/);
+  assert.match(source, /}, 30000\)/);
+  assert.match(source, /this\._rangeHistoryKey = null/);
+});
+
+test("Beta 19.32 queries autonomy statistics independently so missing external statistics do not block other curves", () => {
+  assert.match(source, /Promise\.allSettled\(ids\.map/);
+  assert.match(source, /statistic_ids: \[statisticId\]/);
+  assert.match(source, /Object\.fromEntries\(available\.map/);
+});
+
+test("Beta 19.32 does not request autonomy history in compact display mode", () => {
+  assert.match(source, /if \(displayMode !== "compact"\) this\._loadRangeHistory\(e, rangePeriod\)/);
+});
+
+test("Beta 19.32 distinguishes remaining autonomy from full-battery projections", () => {
+  assert.match(source, /Autonomía restante indicada/);
+  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Autonomía restante CLTC/);
+  assert.match(source, /Proyección CLTC al 100 %/);
+  assert.match(source, /Azul y verde: autonomía restante indicada[\s\S]*Naranja y morado: proyección al 100 %/);
 });

@@ -29,6 +29,7 @@ from .const import (
     CONF_SOC_ENTITY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY,
+    CONF_RANGE_CLTC_ENTITY,
     CONF_VEHICLE_NAME,
     DOMAIN,
     ENERGY_MODE_SESSION,
@@ -130,6 +131,9 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     selector.EntitySelectorConfig(domain="binary_sensor")
                 ),
                 vol.Optional(CONF_RANGE_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_RANGE_CLTC_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
                 vol.Optional(CONF_ODOMETER_ENTITY): selector.EntitySelector(
@@ -269,6 +273,9 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain=["binary_sensor", "input_boolean"])
             ),
             vol.Optional(CONF_RANGE_ENTITY, default=current.get(CONF_RANGE_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor")
+            ),
+            vol.Optional(CONF_RANGE_CLTC_ENTITY, default=current.get(CONF_RANGE_CLTC_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
             vol.Optional(CONF_ODOMETER_ENTITY, default=current.get(CONF_ODOMETER_ENTITY)): selector.EntitySelector(

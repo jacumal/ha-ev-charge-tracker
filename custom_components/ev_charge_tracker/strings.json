@@ -23,7 +23,8 @@
           "finalization": "Cuándo consolidar una carga",
           "power_entity": "Potencia instantánea de carga (W/kW, opcional)",
           "plugged_entity": "Sensor de cable conectado (opcional)",
-          "range_entity": "Autonomía indicada por el vehículo (sensor opcional)"
+          "range_entity": "Autonomía indicada por el vehículo (sensor opcional)",
+          "range_cltc_entity": "Remaining CLTC range (optional sensor)"
         },
         "data_description": {
           "vehicle_name": "Nombre identificativo del vehículo. Ejemplo: Leapmotor C10. Se usará en el dispositivo y en los nombres de las entidades creadas por esta integración.",
@@ -44,7 +45,8 @@
           "finalization": "Modo automático recomendado: finaliza con la primera evidencia fiable entre batería objetivo alcanzada y estado de carga detenido, vehículo declara carga completada u odómetro aumentado. unknown/unavailable nunca se interpretan como OFF. El odómetro es opcional si se utilizan las otras evidencias.",
           "power_entity": "Sensor opcional de potencia instantánea en W o kW. Mejora el reparto de energía entre periodos tarifarios; el contador de energía sigue siendo la referencia del total entregado. Si no está disponible, se utiliza el reparto temporal y se marca como estimación.",
           "plugged_entity": "OPCIONAL · Sensor binario que indica que el cable está conectado al vehículo. Se usa solo para distinguir conectado sin cargar de desconectado; no sustituye al sensor de carga activa.",
-          "range_entity": "OPCIONAL · Sensor de autonomía indicado por el propio vehículo, normalmente en km o mi. Solo se muestra como dato adicional; no se calcula ni se deduce a partir del SOC o del consumo."
+          "range_entity": "OPCIONAL · Sensor de autonomía indicado por el propio vehículo, normalmente en km o mi. Solo se muestra como dato adicional; no se calcula ni se deduce a partir del SOC o del consumo.",
+          "range_cltc_entity": "OPTIONAL · Vehicle remaining-range sensor reported using the China Light-Duty Vehicle Test Cycle (CLTC). Not all manufacturers expose this value. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide CLTC metrics."
         }
       }
     },
@@ -123,7 +125,8 @@
           "soc_target_entity": "Target battery sensor (optional)",
           "soc_target": "Manual target battery (%)",
           "charging_confirm_entity": "Secondary charging state (vehicle or EVSE)",
-          "charge_complete_entity": "Vehicle charge-complete sensor"
+          "charge_complete_entity": "Vehicle charge-complete sensor",
+          "range_cltc_entity": "Remaining CLTC range (optional)"
         },
         "data_description": {
           "charging_entity": "Required binary sensor that is ON while charging and OFF when charging stops. Unknown/unavailable values are ignored.",
@@ -139,7 +142,8 @@
           "soc_target_entity": "OPTIONAL · Target battery sensor in %. When configured, it takes precedence over the manual value. It must be current; stale readings are not silently replaced by the manual value.",
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
           "charging_confirm_entity": "OPTIONAL · Independent secondary binary_sensor for charging state, for example from the EVSE. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
-          "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings."
+          "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
+          "range_cltc_entity": "OPTIONAL · Vehicle remaining-range sensor reported using the China Light-Duty Vehicle Test Cycle (CLTC). Not all manufacturers expose this value. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide CLTC metrics."
         }
       },
       "tariffs": {
