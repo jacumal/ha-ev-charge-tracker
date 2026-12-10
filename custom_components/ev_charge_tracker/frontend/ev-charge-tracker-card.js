@@ -928,7 +928,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         const value = event.detail.value;
         if (key === "soc_target" && value && (!/^(sensor|input_number|number)\./.test(value) || !this._hass?.states?.[value])) {
           const feedback = this.shadowRoot.getElementById("editorFeedback");
-          if (feedback) feedback.textContent = "El SOC objetivo debe ser un sensor existente del vehículo o del cargador (sensor.*).";
+          if (feedback) feedback.textContent = "El SOC objetivo debe ser una entidad existente del vehículo o del cargador (sensor.*, input_number.* o number.*).";
           picker.value = this._config.entities?.soc_target || "";
           return;
         }
@@ -1003,7 +1003,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","range_history_period","max_history","battery_capacity_kwh"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
       else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
