@@ -431,7 +431,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .history-head { margin-top:22px; padding-top:16px; border-top:1px solid var(--divider-color); }
         .latest { margin-top:20px; padding:18px; border-radius:20px; background:var(--secondary-background-color); }
         .charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:18px; }
-        .range-history-chart{grid-column:1/-1}.range-chart-scroll{width:100%;overflow-x:auto}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{white-space:nowrap}
+        .range-history-chart{grid-column:1/-1}.range-chart-scroll{width:100%;overflow-x:auto}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}
         .chart-card { min-width:0; padding:14px; border-radius:17px; background:var(--secondary-background-color); }
         .chart-title { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:12px; font-weight:700; }
         .chart-subtitle { color:var(--secondary-text-color); font-size:10px; font-weight:400; }
@@ -626,41 +626,137 @@ class EVChargeTrackerCard extends HTMLElement {
 
   async _loadRangeHistory(entities, period) {
     if (!this._hass || typeof this._hass.callWS !== "function") return;
-    const ids = ["range", "range_estimated", "range_cltc", "range_cltc_estimated"].map(key => entities[key]).filter((id, index, all) => id && all.indexOf(id) === index);
+    const ids = ["range", "range_estimated", "range_cltc", "range_cltc_estimated"]
+      .map(key => entities[key])
+      .filter((id, index, all) => id && all.indexOf(id) === index);
     if (!ids.length) return;
     const key = period + "|" + ids.join("|");
     if (this._rangeHistoryKey === key || this._rangeHistoryLoading === key) return;
+
     this._rangeHistoryLoading = key;
     const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
     const end = new Date();
-    const start = period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
+    const start = period === "all"
+      ? new Date("2000-01-01T00:00:00Z")
+      : new Date(end.getTime() - days[period] * 86400000);
+
     try {
-      const result = await this._hass.callWS({type:"recorder/statistics_during_period",start_time:start.toISOString(),end_time:end.toISOString(),statistic_ids:ids,period:period === "all" ? "month" : "day",types:["mean"]});
+      const result = await this._hass.callWS({
+        type: "recorder/statistics_during_period",
+        start_time: start.toISOString(),
+        end_time: end.toISOString(),
+        statistic_ids: ids,
+        period: period === "all" ? "month" : "day",
+        types: ["mean"]
+      });
+      // A slower request for an old period/profile must never overwrite a newer selection.
+      if (this._rangeHistoryLoading !== key) return;
       this._rangeHistory = result || {};
       this._rangeHistoryKey = key;
       this._rangeHistoryError = false;
       if (this.isConnected && this.config) this._render();
     } catch (error) {
+      if (this._rangeHistoryLoading !== key) return;
       this._rangeHistory = {};
       this._rangeHistoryKey = key;
       this._rangeHistoryError = true;
-    } finally { this._rangeHistoryLoading = null; }
+    } finally {
+      if (this._rangeHistoryLoading === key) this._rangeHistoryLoading = null;
+    }
   }
 
   _rangeChartMarkup(entities, period, sessions) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
     if (!["range","range_estimated","range_cltc","range_cltc_estimated"].some(key => entities[key])) return "";
-    const defs = [["range","Autonomía indicada","#2196F3"],["range_estimated","Real estimada","#4CAF50"],["range_cltc","Autonomía CLTC","#FF9800"],["range_cltc_estimated","Real estimada CLTC","#9C27B0"]].filter(item => entities[item[0]] && this._rangeHistory?.[entities[item[0]]]);
-    const rows = defs.map(item => { const unit = this._hass?.states?.[entities[item[0]]]?.attributes?.unit_of_measurement; const factor = unit === "mi" || unit === "mile" ? 1.609344 : (unit === "m" ? 0.001 : 1); return {key:item[0],name:item[1],color:item[2],points:(this._rangeHistory[entities[item[0]]] || []).filter(p => Number.isFinite(Number(p.mean))).map(p => ({time:new Date(p.start).getTime(),value:Number(p.mean)*factor})).filter(p => Number.isFinite(p.time) && p.value > 0)}; });
+
+    const defs = [
+      ["range","Autonomía indicada","#2196F3"],
+      ["range_estimated","Autonomía real estimada","#FF9800"],
+      ["range_cltc","Autonomía CLTC","#4CAF50"],
+      ["range_cltc_estimated","Autonomía real estimada CLTC","#9C27B0"]
+    ].filter(item => entities[item[0]] && this._rangeHistory?.[entities[item[0]]]);
+
+    const rows = defs.map(item => {
+      const unit = this._hass?.states?.[entities[item[0]]]?.attributes?.unit_of_measurement;
+      const factor = unit === "mi" || unit === "mile" ? 1.609344 : (unit === "m" ? 0.001 : 1);
+      const points = (this._rangeHistory[entities[item[0]]] || [])
+        .filter(p => Number.isFinite(Number(p.mean)))
+        .map(p => ({time:new Date(p.start).getTime(),value:Number(p.mean)*factor}))
+        .filter(p => Number.isFinite(p.time) && p.value > 0)
+        .sort((a,b) => a.time-b.time);
+      return {key:item[0],name:item[1],color:item[2],points};
+    });
     const all = rows.flatMap(r => r.points);
-    if (!all.length) return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="chart-empty">${this._rangeHistoryError ? "No se pudieron consultar las estadísticas de Home Assistant." : "Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo."}</div></section>`;
-    const minX = Math.min(...all.map(p=>p.time)), maxX = Math.max(...all.map(p=>p.time));
-    const minY = Math.floor(Math.min(...all.map(p=>p.value))/10)*10, rawMaxY = Math.ceil(Math.max(...all.map(p=>p.value))/10)*10, maxY = rawMaxY > minY ? rawMaxY : minY + 10;
-    const px = t => 42 + (t-minX)/Math.max(1,maxX-minX)*650, py = v => 12+(maxY-v)/Math.max(1,maxY-minY)*170;
-    const markers = (Array.isArray(sessions)?sessions:[]).map(s=>Date.parse(s.started_at||"")).filter(t=>Number.isFinite(t)&&t>=minX&&t<=maxX).map(t=>`<line x1="${px(t)}" y1="8" x2="${px(t)}" y2="184" stroke="var(--warning-color)" stroke-dasharray="3 4" opacity=".8"/>`).join("");
-    const lines = rows.map(r=>{const points=r.points.map(p=>px(p.time).toFixed(1)+","+py(p.value).toFixed(1)).join(" ");return points?`<polyline points="${points}" fill="none" stroke="${r.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`:"";}).join("");
-    const legend = rows.map(r=>`<span style="color:${r.color}">● ${this._escape(r.name)}</span>`).join("");
-    return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="range-chart-scroll"><svg viewBox="0 0 710 196" role="img" aria-label="Evolución histórica de autonomía en kilómetros"><line x1="42" y1="12" x2="42" y2="182" stroke="var(--divider-color)"/><line x1="42" y1="182" x2="695" y2="182" stroke="var(--divider-color)"/><text x="36" y="16" text-anchor="end" fill="var(--secondary-text-color)" font-size="10">${this._fmt(maxY,0)}</text><text x="36" y="182" text-anchor="end" fill="var(--secondary-text-color)" font-size="10">${this._fmt(minY,0)}</text>${markers}${lines}</svg></div><div class="range-chart-legend">${legend}<span>┆ Cargas</span></div><div class="chart-legend">Autonomía restante proyectada al 100 % de batería. Las cargas se marcan con líneas verticales.</div></section>`;
+    if (!all.length) {
+      const loading = this._rangeHistoryLoading ? "Consultando el histórico de Home Assistant…" : "";
+      const message = this._rangeHistoryError
+        ? "No se pudieron consultar las estadísticas de Home Assistant."
+        : "Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo.";
+      return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="chart-empty">${loading || message}</div></section>`;
+    }
+
+    const now = Date.now();
+    const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
+    let domainStart = period === "all" ? Math.min(...all.map(p=>p.time)) : now - days[period] * 86400000;
+    let domainEnd = period === "all" ? Math.max(...all.map(p=>p.time)) : now;
+    if (domainEnd - domainStart < 86400000) {
+      domainStart -= 43200000;
+      domainEnd += 43200000;
+    }
+
+    const minY = Math.max(0, Math.floor(Math.min(...all.map(p=>p.value))/10)*10);
+    const rawMaxY = Math.ceil(Math.max(...all.map(p=>p.value))/10)*10;
+    const maxY = rawMaxY > minY ? rawMaxY : minY + 10;
+    const left=54, right=692, top=18, bottom=184;
+    const px = t => left + (t-domainStart)/Math.max(1,domainEnd-domainStart)*(right-left);
+    const py = v => top + (maxY-v)/Math.max(1,maxY-minY)*(bottom-top);
+
+    const yGrid = Array.from({length:5},(_,i)=>{
+      const value=minY+(maxY-minY)*i/4, y=py(value);
+      return `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="var(--divider-color)" opacity=".55"/><text x="${left-9}" y="${y+3}" text-anchor="end" fill="var(--secondary-text-color)" font-size="10">${this._fmt(value,0)}</text>`;
+    }).join("");
+    const xLabels = Array.from({length:4},(_,i)=>{
+      const time=domainStart+(domainEnd-domainStart)*i/3, x=px(time);
+      const label=new Date(time).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});
+      return `<line x1="${x}" y1="${bottom}" x2="${x}" y2="${bottom+4}" stroke="var(--secondary-text-color)"/><text x="${x}" y="202" text-anchor="middle" fill="var(--secondary-text-color)" font-size="10">${label}</text>`;
+    }).join("");
+
+    const markers = (Array.isArray(sessions)?sessions:[])
+      .map(session=>({time:Date.parse(session.started_at||""),label:session.started_at||""}))
+      .filter(item=>Number.isFinite(item.time)&&item.time>=domainStart&&item.time<=domainEnd)
+      .map(item=>{
+        const x=px(item.time), label=new Date(item.time).toLocaleString("es-ES");
+        return `<line x1="${x}" y1="${top}" x2="${x}" y2="${bottom}" stroke="var(--warning-color)" stroke-dasharray="3 4" opacity=".8"><title>Carga · ${label}</title></line>`;
+      }).join("");
+
+    const lines = rows.map(row=>{
+      const visible=row.points.filter(p=>p.time>=domainStart&&p.time<=domainEnd);
+      if(!visible.length) return "";
+      const points=visible.map(p=>px(p.time).toFixed(1)+","+py(p.value).toFixed(1)).join(" ");
+      const dots=visible.map(p=>{
+        const x=px(p.time), y=py(p.value), date=new Date(p.time).toLocaleString("es-ES");
+        return `<circle cx="${x}" cy="${y}" r="2.7" fill="${row.color}"><title>${this._escape(row.name)} · ${date}: ${this._fmt(p.value,1)} km</title></circle>`;
+      }).join("");
+      return `<polyline points="${points}" fill="none" stroke="${row.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
+    }).join("");
+    const legend=rows.filter(row=>row.points.some(p=>p.time>=domainStart&&p.time<=domainEnd))
+      .map(row=>`<span><i style="background:${row.color}"></i>${this._escape(row.name)}</span>`).join("");
+    const chargingLegend=(Array.isArray(sessions)?sessions:[]).some(session=>{
+      const t=Date.parse(session.started_at||""); return Number.isFinite(t)&&t>=domainStart&&t<=domainEnd;
+    }) ? '<span><i class="charge-marker"></i>Cargas</span>' : "";
+
+    return `<section class="chart-card range-history-chart">
+      <div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]} · km</span></div>
+      <div class="range-chart-scroll">
+        <svg viewBox="0 0 710 216" role="img" aria-label="Evolución histórica de autonomía en kilómetros">
+          ${yGrid}
+          <line x1="${left}" y1="${bottom}" x2="${right}" y2="${bottom}" stroke="var(--divider-color)"/>
+          ${markers}${lines}${xLabels}
+        </svg>
+      </div>
+      <div class="range-chart-legend">${legend}${chargingLegend}</div>
+      <div class="chart-legend">Autonomía proyectada al 100 % de batería. Las marcas verticales indican el inicio de una sesión de carga.</div>
+    </section>`;
   }
   _createFallbackVehicle(markup) {
     const template = document.createElement("template");
