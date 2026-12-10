@@ -945,3 +945,28 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
   assert.ok(source.includes("maxCost*0.25"));
   assert.ok(source.includes("rotate(-40deg)"));
 });
+
+
+test("Beta 19.32 adds a configurable autonomy history period with seven supported ranges", () => {
+  for (const [value, label] of [["30d","30 días"],["3m","3 meses"],["9m","9 meses"],["1y","1 año"],["2y","2 años"],["3y","3 años"],["all","Todo el histórico"]]) {
+    assert.ok(source.includes("value='" + value + "'"), "missing period " + value);
+    assert.ok(source.includes(label), "missing label " + label);
+  }
+  assert.match(source, /range_history_period/);
+  assert.match(source, /_loadRangeHistory/);
+  assert.match(source, /recorder\/statistics_during_period/);
+});
+
+test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
+  assert.match(source, /Autonomía indicada/);
+  assert.match(source, /Real estimada CLTC/);
+  assert.match(source, /range_cltc_estimated/);
+  assert.match(source, /started_at/);
+  assert.match(source, /Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo/);
+});
+
+test("Beta 19.32 exposes calculated range sensors and optional CLTC telemetry in profile mappings", () => {
+  assert.match(source, /Autonomía real estimada \(ChargeTrack\)/);
+  assert.match(source, /Autonomía restante CLTC \(opcional\)/);
+  assert.match(source, /Autonomía real estimada CLTC \(ChargeTrack\)/);
+});
