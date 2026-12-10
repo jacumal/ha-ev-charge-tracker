@@ -1041,7 +1041,7 @@ test("Beta 19.32 distinguishes remaining autonomy from full-battery projections"
 test("Beta 19.33 places the target immediately above the session progress bar and removes the duplicate top metric", () => {
   assert.match(source, /progress-target-heading/);
   assert.match(source, /OBJETIVO DE CARGA/);
-  assert.doesNotMatch(source, /<span>Aumento batería<\\/span>/);
+  assert.doesNotMatch(source, /Aumento batería/);
   assert.match(source, /Incremento de batería · \+/);
 });
 
