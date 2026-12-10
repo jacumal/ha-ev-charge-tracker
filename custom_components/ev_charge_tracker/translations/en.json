@@ -23,7 +23,8 @@
           "price_entity": "Price sensor (€/kWh)",
           "finalization": "When to finalize a charge",
           "power_entity": "Instantaneous charging power (W/kW, optional)",
-          "plugged_entity": "Cable connected sensor (optional)"
+          "plugged_entity": "Cable connected sensor (optional)",
+          "range_cltc_entity": "Remaining CLTC range (optional sensor)"
         },
         "data_description": {
           "vehicle_name": "Vehicle identifier, e.g. Leapmotor C10. Used for the integration device and generated entity names.",
@@ -44,7 +45,8 @@
           "finalization": "Automatic finalization requires every configured charging-state sensor to be OFF, reliable completion evidence, and a fresh energy reading stable for at least 2 minutes. If an instantaneous power sensor is configured, it must also report less than 0.05 kW. unknown/unavailable are never treated as OFF. Odometer is optional when target-SOC or vehicle-completion evidence is configured.",
           "power_entity": "Optional instantaneous power sensor in W or kW. It improves tariff-period energy allocation; the energy counter remains authoritative for total delivered energy. If unavailable, time-based allocation is used and marked as an estimate.",
           "plugged_entity": "OPTIONAL · Binary sensor indicating that the cable is physically connected to the vehicle. It distinguishes connected-but-idle from disconnected; it does not replace the charging-state sensor.",
-          "range_entity": "Optional vehicle-reported range sensor, usually in km or mi. Display only; range is never calculated or inferred from SOC or consumption."
+          "range_entity": "Optional vehicle-reported range sensor, usually in km or mi. Display only; range is never calculated or inferred from SOC or consumption.",
+          "range_cltc_entity": "OPTIONAL · Vehicle remaining-range sensor reported using the China Light-Duty Vehicle Test Cycle (CLTC). Not all manufacturers expose this value. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide CLTC metrics."
         }
       }
     },
