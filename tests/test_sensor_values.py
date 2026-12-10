@@ -18,13 +18,37 @@ class SensorValueTests(unittest.TestCase):
         sensor = object.__new__(EVChargeSocIncreaseSensor)
         self.assertEqual(sensor.native_unit_of_measurement, "%")
 
-    def test_live_soc_end_sensor_uses_latest_soc_during_charging(self):
+    def test_soc_end_sensor_is_empty_during_active_session(self):
         sensor = object.__new__(EVChargeSocEndSensor)
         sensor.coordinator = SimpleNamespace(data={
             "session": {"status": "charging", "soc_start": 65.2, "soc_last": 65.7, "soc_end": None},
             "latest": None,
         })
-        self.assertEqual(sensor.native_value, 65.7)
+        self.assertIsNone(sensor.native_value)
+
+    def test_soc_end_sensor_is_empty_during_paused_session(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": {"status": "paused", "soc_start": 65.2, "soc_last": 65.7, "soc_end": None},
+            "latest": None,
+        })
+        self.assertIsNone(sensor.native_value)
+
+    def test_soc_end_sensor_uses_only_consolidated_completed_record(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": None,
+            "latest": {"status": "completed", "soc_start": 65.2, "soc_end": 66.1},
+        })
+        self.assertEqual(sensor.native_value, 66.1)
+
+    def test_soc_end_sensor_ignores_non_completed_latest_record(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": None,
+            "latest": {"status": "paused", "soc_start": 65.2, "soc_end": 65.7},
+        })
+        self.assertIsNone(sensor.native_value)
 
     def test_live_soc_increase_uses_latest_soc_during_charging(self):
         sensor = object.__new__(EVChargeSocIncreaseSensor)
