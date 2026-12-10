@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.29";
+const CARD_VERSION = "0.1.0-beta.19.30";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -161,9 +161,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const socEnd = this._number(e.soc_end);
     const increase = this._number(e.soc_increase);
     const currentSoc = this._number(e.current_soc);
-    // Only a real Home Assistant sensor entity may supply the target SOC.
-    // Ignore helpers, custom IDs and stale references that are not in HA state.
-    const targetSocEntity = typeof e.soc_target === "string" && e.soc_target.startsWith("sensor.") && this._state(e.soc_target)
+    // Accept sensor entities and adjustable Home Assistant helpers as target SOC sources.
+    const targetSocEntity = typeof e.soc_target === "string" && /^(sensor|input_number|number)\./.test(e.soc_target) && this._state(e.soc_target)
       ? e.soc_target : null;
     const targetSoc = this._number(targetSocEntity);
     const validTargetSoc = targetSoc !== null && targetSoc >= 0 && targetSoc <= 100;
@@ -497,6 +496,15 @@ class EVChargeTrackerCard extends HTMLElement {
         .tariff-metric strong{font-size:clamp(11px,1.8vw,16px)}
         @media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:11px 10px}.metric strong{font-size:clamp(14px,4vw,18px)}}
         .charts{margin-top:14px}
+        .chart-y-axis{height:126px;padding:0 0 34px;justify-content:space-between;font-size:9px}
+        .bars{height:126px;overflow:visible;align-items:flex-end}
+        .bar-wrap{position:relative;overflow:visible;min-width:0}
+        .bar-label{position:absolute;top:calc(100% + 6px);left:50%;width:48px;max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap;transform:translateX(-2px) rotate(-40deg);transform-origin:top left;font-size:8px;line-height:1}
+        .row-energy-label{grid-column:1/-1;margin-top:1px;color:var(--secondary-text-color);font-size:9px;line-height:1.2}
+        .row-energy{grid-column:1/-1;height:5px;border-radius:5px;background:var(--divider-color);overflow:hidden}
+        .row-energy span{display:block;height:100%;background:linear-gradient(90deg,var(--primary-color),var(--success-color));border-radius:inherit}
+        @media(max-width:520px){.chart-y-axis{height:112px;padding-bottom:30px}.bars{height:112px}.bar-label{font-size:7px;width:42px}}
+        .charts,.chart-card{overflow:visible}
       </style>
       <ha-card>
         <div class="wrap" data-theme="${themeMode}">
@@ -548,20 +556,20 @@ class EVChargeTrackerCard extends HTMLElement {
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
-              ${chartRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxEnergy,1)}</span><span>${this._fmt(maxEnergy/2,1)}</span><span>0</span></div><div class="bars">${chartRows.map(item => {
+              ${chartRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxEnergy,1)}</span><span>${this._fmt(maxEnergy*0.75,1)}</span><span>${this._fmt(maxEnergy*0.5,1)}</span><span>${this._fmt(maxEnergy*0.25,1)}</span><span>0</span></div><div class="bars">${chartRows.map(item => {
                 const value = Number(item.energy_kwh);
-                const height = Math.max(4, value / maxEnergy * 72);
-                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"short" }).format(new Date(item.started_at)) : "—";
+                const height = Math.max(4, value / maxEnergy * 88);
+                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit" }).format(new Date(item.started_at)) : "—";
                 return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " kWh")}"><div class="bar" style="height:${height}px"></div><span class="bar-label">${this._escape(label)}</span></div>`;
               }).join("")}</div></div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
               <div class="chart-legend">Consumo energético de cada sesión registrada</div>
             </section>
             <section class="chart-card" aria-label="Coste por carga">
               <div class="chart-title">Coste por carga <span class="chart-subtitle">${this._escape(currencyLabel)} · últimas ${costRows.length}</span></div>
-              ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost/2,2)}</span><span>0</span></div><div class="bars">${costRows.map(item => {
+              ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost*0.75,2)}</span><span>${this._fmt(maxCost*0.5,2)}</span><span>${this._fmt(maxCost*0.25,2)}</span><span>0</span></div><div class="bars">${costRows.map(item => {
                 const value = Number(item.cost ?? item.known_cost);
-                const height = Math.max(4, value / maxCost * 72);
-                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"short" }).format(new Date(item.started_at)) : "—";
+                const height = Math.max(4, value / maxCost * 88);
+                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit" }).format(new Date(item.started_at)) : "—";
                 const partial = item.cost == null && item.known_cost != null;
                 return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label">${this._escape(label)}</span></div>`;
               }).join("")}</div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
@@ -583,11 +591,13 @@ class EVChargeTrackerCard extends HTMLElement {
             const energyValid = item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
             const costValid = itemCost !== null && Number.isFinite(itemCost) && itemCost >= 0;
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
+            const socDelta = socValid ? Number(item.soc_end) - Number(item.soc_start) : null;
+            const socDeltaValid = socDelta !== null && Number.isFinite(socDelta) && socDelta >= 0;
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"%" : "Progreso de batería no disponible"}</div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"% · "+(socDelta >= 0 ? "+" : "")+this._fmt(socDelta,1,true)+" puntos" : "Progreso de batería no disponible"}</div></div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
-              <div class="row-energy"><span style="width:${energyValid && maxEnergy > 0 ? Math.max(0,Math.min(100,itemEnergy/maxEnergy*100)) : 0}%"></span></div>
+              <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + " puntos" : "Incremento de batería no disponible"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + " puntos" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
           ${diagnostic ? `<div class="diagnostic">${this._escape(diagnostic)}</div>` : ""}
@@ -708,7 +718,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         if (event.detail?.value !== picker.value) return;
         const key = picker.dataset.key;
         const value = event.detail.value;
-        if (key === "soc_target" && value && (!value.startsWith("sensor.") || !this._hass?.states?.[value])) {
+        if (key === "soc_target" && value && (!/^(sensor|input_number|number)\./.test(value) || !this._hass?.states?.[value])) {
           const feedback = this.shadowRoot.getElementById("editorFeedback");
           if (feedback) feedback.textContent = "El SOC objetivo debe ser un sensor existente del vehículo o del cargador (sensor.*).";
           picker.value = this._config.entities?.soc_target || "";
@@ -777,7 +787,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
-      if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor"];
+      if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor", "input_number", "number"];
     });
   }
 
