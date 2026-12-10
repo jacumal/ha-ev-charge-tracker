@@ -185,6 +185,7 @@ test("does not display a target SOC reference that is not present in Home Assist
     { "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} } },
   );
   assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
+  assert.doesNotMatch(html, /class="target-soc"/);
 });
 
 test("configuration editor allows sensor and adjustable SOC helper entities", () => {
