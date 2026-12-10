@@ -163,9 +163,9 @@ test("shows configured target SOC in the main vehicle overview", () => {
     },
   );
   assert.match(html, /BATERÍA ACTUAL/);
-  assert.match(html, /class="target-soc"/);
+  assert.match(html, /class="[^"]*\btarget-soc\b[^"]*"/);
   assert.match(html, /OBJETIVO DE CARGA/);
-  assert.match(html, /<strong>80%<\/strong>/);
+  assert.match(html, /<strong[^>]*>80%<\/strong>/);
 });
 
 test("accepts an input_number helper configured as target SOC", () => {
@@ -177,7 +177,7 @@ test("accepts an input_number helper configured as target SOC", () => {
     },
   );
   assert.match(html, /OBJETIVO DE CARGA/);
-  assert.match(html, /<strong>80%<\/strong>/);
+  assert.match(html, /<strong[^>]*>80%<\/strong>/);
 });
 
 test("does not display a target SOC reference that is not present in Home Assistant states", () => {
@@ -186,7 +186,7 @@ test("does not display a target SOC reference that is not present in Home Assist
     { "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} } },
   );
   assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
-  assert.doesNotMatch(html, /class="target-soc"/);
+  assert.doesNotMatch(html, /class="[^"]*\btarget-soc\b[^"]*"/);
 });
 
 test("configuration editor allows sensor and adjustable SOC helper entities", () => {
@@ -203,9 +203,9 @@ test("does not display an invalid target SOC value", () => {
       "sensor.soc_target": { state: "unknown", attributes: { unit_of_measurement: "%" } },
     },
   );
-  assert.match(html, /class="target-soc"/);
+  assert.match(html, /class="[^"]*\btarget-soc\b[^"]*"/);
   assert.match(html, /OBJETIVO DE CARGA/);
-  assert.match(html, /<strong>—<\/strong>/);
+  assert.match(html, /<strong[^>]*>—<\/strong>/);
 });
 
 test("labels a calculated fixed-price cost as applied, not measured", () => {
@@ -546,7 +546,8 @@ test("redesigned latest charge summary highlights delivered energy and SOC progr
   assert.match(html, /soc-progress/);
   assert.match(html, /65,2%/);
   assert.match(html, /65,7%/);
-  assert.match(html, /\+0,5%/);
+  // The duplicate SOC-increase metric was intentionally removed from the latest-session summary.
+  assert.doesNotMatch(html, /Incremento de batería · \+0,5%/);
   assert.doesNotMatch(html, /\+0,5\s*pp/);
   assert.match(html, /Tarifa no disponible/);
 });
@@ -903,7 +904,7 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
 });
 
 test("battery capacity editor persists the optional field and allows clearing it", () => {
-  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","max_history","battery_capacity_kwh"\]\.forEach/);
+  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"\]\.forEach/);
   assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
 });
 
@@ -945,8 +946,8 @@ test("history rows show SOC delta and identify the progress bar as battery incre
   });
   assert.match(html, /20,0% → 91,6%/);
   assert.doesNotMatch(html, /20,0% → 91,6% · \+71,6 puntos/);
-  assert.match(html, /Incremento de batería · \+71,6 puntos/);
-  assert.match(html, /aria-label="Incremento de batería 71,6 puntos"/);
+  assert.match(html, /Incremento de batería · \+71,6%/);
+  assert.match(html, /aria-label="Incremento de batería 71,6%"/);
 });
 
 test("energy and cost charts use five Y-axis ticks and angled compact date labels", () => {
@@ -980,22 +981,25 @@ test("Beta 19.32 adds a configurable autonomy history period with seven supporte
 
 test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
   assert.match(source, /Autonomía restante indicada/);
-  assert.match(source, /real estimada CLTC/i);
+  assert.match(source, /Proyección CLTC al 100 %/);
   assert.match(source, /range_cltc_estimated/);
   assert.match(source, /started_at/);
   assert.match(source, /Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo/);
 });
 
-test("Beta 19.32 exposes calculated range sensors and optional CLTC telemetry in profile mappings", () => {
-  assert.match(source, /Autonomía real estimada \(ChargeTrack\)/);
-  assert.match(source, /Autonomía restante CLTC \(opcional\)/);
-  assert.match(source, /Autonomía real estimada CLTC \(ChargeTrack\)/);
+test("Beta 19.33 keeps only the two external autonomy sources in manual card configuration", () => {
+  assert.match(source, /\["range","Autonomía indicada"\]/);
+  assert.match(source, /\["range_cltc","Autonomía CLTC \(opcional\)"\]/);
+  assert.doesNotMatch(source, /\["range_estimated","Autonomía real estimada/);
+  assert.doesNotMatch(source, /\["range_cltc_estimated","Autonomía real estimada CLTC/);
+  assert.match(source, /range_estimated/);
+  assert.match(source, /range_cltc_estimated/);
 });
 
 
 test("Beta 19.32 autonomy chart renders readable date and distance axes with series-specific colors", () => {
   assert.match(source, /toLocaleDateString\("es-ES"/);
-  assert.match(source, /Autonomía real estimada/);
+  assert.match(source, /Proyección real al 100 %/);
   assert.match(source, /#FF9800/);
   assert.match(source, /#4CAF50/);
   assert.match(source, /viewBox="0 0 710 216"/);
@@ -1023,7 +1027,7 @@ test("Beta 19.32 queries autonomy statistics independently so missing external s
 });
 
 test("Beta 19.32 does not request autonomy history in compact display mode", () => {
-  assert.match(source, /if \(displayMode !== "compact"\) this\._loadRangeHistory\(e, rangePeriod\)/);
+  assert.match(source, /displayMode !== "compact" && showRangeHistory && e\.range/);
 });
 
 test("Beta 19.32 distinguishes remaining autonomy from full-battery projections", () => {
@@ -1032,4 +1036,25 @@ test("Beta 19.32 distinguishes remaining autonomy from full-battery projections"
   assert.match(source, /Autonomía restante CLTC/);
   assert.match(source, /Proyección CLTC al 100 %/);
   assert.match(source, /Azul y verde: autonomía restante indicada[\s\S]*Naranja y morado: proyección al 100 %/);
+});
+
+
+test("Beta 19.33 places the target immediately above the session progress bar and removes the duplicate top metric", () => {
+  assert.match(source, /progress-target-heading/);
+  assert.match(source, /OBJETIVO DE CARGA/);
+  assert.doesNotMatch(source, /Aumento batería/);
+  assert.match(source, /Incremento de batería · \+/);
+});
+
+test("Beta 19.33 exposes an autonomy chart visibility option and defaults it on when the indicated range sensor is configured", () => {
+  assert.match(source, /show_range_history/);
+  assert.match(source, /this\.config\.show_range_history !== false/);
+  assert.match(source, /showRangeHistory && e\.range/);
+  assert.match(source, /Mostrar gráfica de evolución de autonomía/);
+});
+
+test("Beta 19.33 uses high-contrast independent trendline colors for energy and cost", () => {
+  assert.match(source, /trendlineMarkup\(chartRows, item => Number\(item\.energy_kwh\), maxEnergy, "#0a84ff"\)/);
+  assert.match(source, /trendlineMarkup\(costRows, item => Number\(item\.cost \?\? item\.known_cost\), maxCost, "#30d158"\)/);
+  assert.match(source, /stroke-width:2\.8/);
 });
