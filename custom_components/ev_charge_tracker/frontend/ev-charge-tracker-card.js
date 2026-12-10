@@ -635,7 +635,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const end = new Date();
     const start = period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
     try {
-      const result = await this._hass.callWS({type:"recorder/statistics_during_period",start_time:start.toISOString(),end_time:end.toISOString(),statistic_ids:ids,period:"day",types:["mean"]});
+      const result = await this._hass.callWS({type:"recorder/statistics_during_period",start_time:start.toISOString(),end_time:end.toISOString(),statistic_ids:ids,period:period === "all" ? "month" : "day",types:["mean"]});
       this._rangeHistory = result || {};
       this._rangeHistoryKey = key;
       this._rangeHistoryError = false;
@@ -649,8 +649,9 @@ class EVChargeTrackerCard extends HTMLElement {
 
   _rangeChartMarkup(entities, period, sessions) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
+    if (!["range","range_estimated","range_cltc","range_cltc_estimated"].some(key => entities[key])) return "";
     const defs = [["range","Autonomía indicada","#2196F3"],["range_estimated","Real estimada","#4CAF50"],["range_cltc","Autonomía CLTC","#FF9800"],["range_cltc_estimated","Real estimada CLTC","#9C27B0"]].filter(item => entities[item[0]] && this._rangeHistory?.[entities[item[0]]]);
-    const rows = defs.map(item => ({key:item[0],name:item[1],color:item[2],points:(this._rangeHistory[entities[item[0]]] || []).filter(p => Number.isFinite(Number(p.mean))).map(p => ({time:Date.parse(p.start),value:Number(p.mean)})).filter(p => Number.isFinite(p.time))}));
+    const rows = defs.map(item => ({key:item[0],name:item[1],color:item[2],points:(this._rangeHistory[entities[item[0]]] || []).filter(p => Number.isFinite(Number(p.mean))).map(p => ({time:new Date(p.start).getTime(),value:Number(p.mean)})).filter(p => Number.isFinite(p.time))}));
     const all = rows.flatMap(r => r.points);
     if (!all.length) return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="chart-empty">${this._rangeHistoryError ? "No se pudieron consultar las estadísticas de Home Assistant." : "Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo."}</div></section>`;
     const minX = Math.min(...all.map(p=>p.time)), maxX = Math.max(...all.map(p=>p.time));
