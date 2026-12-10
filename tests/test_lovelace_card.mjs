@@ -188,10 +188,9 @@ test("does not display a target SOC reference that is not present in Home Assist
 });
 
 test("configuration editor allows sensor and adjustable SOC helper entities", () => {
-  assert.match(source, /picker\\.includeDomains = \\["sensor", "input_number", "number"\\]/);
-  assert.match(source, /input_number/);
-  assert.match(source, /number\\./);
-  assert.match(source, /key === "soc_target" \\? "" : " allow-custom-entity"/);
+  assert.ok(source.includes('picker.includeDomains = ["sensor", "input_number", "number"]'));
+  assert.ok(source.includes('^(sensor|input_number|number)\\\\.'));
+  assert.ok(source.includes('key === "soc_target" ? "" : " allow-custom-entity"'));
 });
 
 test("does not display an invalid target SOC value", () => {
