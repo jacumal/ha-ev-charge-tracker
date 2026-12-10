@@ -94,6 +94,8 @@ def build_profile_registry(config_entries: Iterable[object]) -> dict[str, dict]:
             "charging_entity": config.get("charging_entity"),
             "energy_entity": config.get("energy_entity"),
             "soc_entity": config.get("soc_entity"),
+            "soc_target_entity": config.get("soc_target_entity"),
+            "soc_target": config.get("soc_target"),
             "range_entity": config.get("range_entity"),
             "range_cltc_entity": config.get("range_cltc_entity"),
             "odometer_entity": config.get("odometer_entity"),
