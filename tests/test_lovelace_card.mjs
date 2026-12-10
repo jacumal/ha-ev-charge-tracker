@@ -958,7 +958,7 @@ test("Beta 19.32 adds a configurable autonomy history period with seven supporte
 });
 
 test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
-  assert.match(source, /Autonomía indicada/);
+  assert.match(source, /Autonomía restante indicada/);
   assert.match(source, /real estimada CLTC/i);
   assert.match(source, /range_cltc_estimated/);
   assert.match(source, /started_at/);
@@ -989,7 +989,7 @@ test("Beta 19.32 autonomy history ignores stale requests after the selected peri
 
 
 test("Beta 19.32 retries failed autonomy history requests and rerenders the error state", () => {
-  assert.match(source, /this\._rangeHistoryError = true;[\s\S]*?this\._render\(\)/);
+  assert.match(source, /this\._rangeHistoryError = true;[\s\S]*?this\._rangeHistoryLoading = null;[\s\S]*?this\._render\(\)/);
   assert.match(source, /_rangeHistoryRetryTimer/);
   assert.match(source, /}, 30000\)/);
   assert.match(source, /this\._rangeHistoryKey = null/);
