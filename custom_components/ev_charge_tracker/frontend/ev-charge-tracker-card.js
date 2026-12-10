@@ -706,7 +706,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],
-      ["odometer","Odómetro"],["range","Autonomía"],["plugged","Cable conectado"],
+      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_estimated","Autonomía real estimada (ChargeTrack)"],["range_cltc","Autonomía restante CLTC (opcional)"],["range_cltc_estimated","Autonomía real estimada CLTC (ChargeTrack)"],["plugged","Cable conectado"],
       ["duration","Duración"],["history","Histórico"],
     ];
     this.shadowRoot.innerHTML = [
@@ -734,6 +734,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
       "<label class='field'>Densidad de información<select id='display_mode'><option value='compact'>Compacto · esencial</option><option value='balanced'>Equilibrado · resumen</option><option value='complete'>Completo · histórico</option></select></label>",
       "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
+      "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
       "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
@@ -752,7 +753,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","max_history","battery_capacity_kwh"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","max_history","battery_capacity_kwh"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -820,6 +821,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("name").value = this._config.name || "";
     get("display_mode").value = this._config.display_mode || "balanced";
     get("theme_mode").value = this._config.theme_mode || "auto";
+    get("range_history_period").value = this._config.range_history_period || "30d";
     get("max_history").value = this._config.max_history || 8;
     get("battery_capacity_kwh").value = this._config.battery_capacity_kwh ?? "";
     const profileSelect = get("profileSelect");
@@ -835,9 +837,10 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","max_history","battery_capacity_kwh"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","max_history","battery_capacity_kwh"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
+      else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
       else if (id === "battery_capacity_kwh") next[id] = Math.min(500, Math.max(1, Number(value) || 0));
       else next[id] = value;
