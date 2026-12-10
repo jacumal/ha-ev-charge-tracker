@@ -163,7 +163,7 @@ test("shows configured target SOC in the main vehicle overview", () => {
     },
   );
   assert.match(html, /BATERÍA ACTUAL/);
-  assert.match(html, /class="target-soc"/);
+  assert.match(html, /class="[^"]*\\btarget-soc\\b[^"]*"/);
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /<strong>80%<\/strong>/);
 });
@@ -186,7 +186,7 @@ test("does not display a target SOC reference that is not present in Home Assist
     { "sensor.soc": { state: "41.5", last_updated: new Date().toISOString(), attributes: {} } },
   );
   assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
-  assert.doesNotMatch(html, /class="target-soc"/);
+  assert.doesNotMatch(html, /class="[^"]*\\btarget-soc\\b[^"]*"/);
 });
 
 test("configuration editor allows sensor and adjustable SOC helper entities", () => {
@@ -203,7 +203,7 @@ test("does not display an invalid target SOC value", () => {
       "sensor.soc_target": { state: "unknown", attributes: { unit_of_measurement: "%" } },
     },
   );
-  assert.match(html, /class="target-soc"/);
+  assert.match(html, /class="[^"]*\\btarget-soc\\b[^"]*"/);
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /<strong>—<\/strong>/);
 });
