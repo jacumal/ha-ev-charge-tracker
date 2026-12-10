@@ -167,7 +167,7 @@ test("shows configured target SOC in the main vehicle overview", () => {
   assert.match(html, /<strong>80%<\/strong>/);
 });
 
-test("ignores a helper entity configured as target SOC", () => {
+test("accepts an input_number helper configured as target SOC", () => {
   const html = createCard(
     { entities: { current_soc: "sensor.soc", soc_target: "input_number.soc_target" } },
     {
@@ -175,7 +175,8 @@ test("ignores a helper entity configured as target SOC", () => {
       "input_number.soc_target": { state: "80", attributes: { min: 0, max: 100, step: 1 } },
     },
   );
-  assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /OBJETIVO DE CARGA/);
+  assert.match(html, /<strong>80%<\/strong>/);
 });
 
 test("does not display a target SOC reference that is not present in Home Assistant states", () => {
@@ -186,10 +187,11 @@ test("does not display a target SOC reference that is not present in Home Assist
   assert.doesNotMatch(html, /OBJETIVO DE CARGA/);
 });
 
-test("configuration editor restricts target SOC to existing sensor entities", () => {
-  assert.match(source, /picker\.includeDomains = \["sensor"\]/);
-  assert.match(source, /key === "soc_target" && value && \(!value\.startsWith\("sensor\."\) \|\| !this\._hass\?\.states\?\.\[value\]\)/);
-  assert.match(source, /key === "soc_target" \? "" : " allow-custom-entity"/);
+test("configuration editor allows sensor and adjustable SOC helper entities", () => {
+  assert.match(source, /picker\\.includeDomains = \\["sensor", "input_number", "number"\\]/);
+  assert.match(source, /input_number/);
+  assert.match(source, /number\\./);
+  assert.match(source, /key === "soc_target" \\? "" : " allow-custom-entity"/);
 });
 
 test("does not display an invalid target SOC value", () => {
