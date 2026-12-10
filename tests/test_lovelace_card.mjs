@@ -980,7 +980,7 @@ test("Beta 19.32 adds a configurable autonomy history period with seven supporte
 
 test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
   assert.match(source, /Autonomía restante indicada/);
-  assert.match(source, /real estimada CLTC/i);
+  assert.match(source, /Proyección CLTC al 100 %/);
   assert.match(source, /range_cltc_estimated/);
   assert.match(source, /started_at/);
   assert.match(source, /Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo/);
@@ -998,7 +998,7 @@ test("Beta 19.33 keeps only the two external autonomy sources in manual card con
 
 test("Beta 19.32 autonomy chart renders readable date and distance axes with series-specific colors", () => {
   assert.match(source, /toLocaleDateString\("es-ES"/);
-  assert.match(source, /Autonomía real estimada/);
+  assert.match(source, /Proyección real al 100 %/);
   assert.match(source, /#FF9800/);
   assert.match(source, /#4CAF50/);
   assert.match(source, /viewBox="0 0 710 216"/);
