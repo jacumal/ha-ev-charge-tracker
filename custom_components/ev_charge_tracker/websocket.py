@@ -38,6 +38,8 @@ async def websocket_get_profiles(hass, connection, msg):
         # Expose the source telemetry selected in the profile as read-only card
         # entities. These are existing HA entities, not new tracker sensors.
         entities["current_soc"] = profile.get("soc_entity")
+        entities["soc_target"] = profile.get("soc_target_entity")
+        entities["soc_target_manual"] = profile.get("soc_target")
         entities["range"] = profile.get("range_entity")
         entities["range_cltc"] = profile.get("range_cltc_entity")
         entities["odometer"] = profile.get("odometer_entity")
