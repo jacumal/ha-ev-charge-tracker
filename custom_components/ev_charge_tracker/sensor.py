@@ -460,7 +460,10 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
         try:
             soc = float(soc_state.state)
             remaining = float(range_state.state)
+            soc_unit = str(soc_state.attributes.get("unit_of_measurement") or "")
             unit = str(range_state.attributes.get("unit_of_measurement") or "")
+            if soc_unit != "%":
+                return None
             if not math.isfinite(soc) or not math.isfinite(remaining) or not 0 < soc <= 100 or remaining <= 0:
                 return None
             remaining_km = convert_unit(remaining, "distance", unit, "km")
