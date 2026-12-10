@@ -945,8 +945,8 @@ test("history rows show SOC delta and identify the progress bar as battery incre
   });
   assert.match(html, /20,0% → 91,6%/);
   assert.doesNotMatch(html, /20,0% → 91,6% · \+71,6 puntos/);
-  assert.match(html, /Incremento de batería · \+71,6 puntos/);
-  assert.match(html, /aria-label="Incremento de batería 71,6 puntos"/);
+  assert.match(html, /Incremento de batería · \\+71,6%/);
+  assert.match(html, /aria-label="Incremento de batería 71,6%"/);
 });
 
 test("energy and cost charts use five Y-axis ticks and angled compact date labels", () => {
