@@ -748,7 +748,7 @@ test("charging view exposes target SOC and a progress indicator", () => {
     "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
   });
   assert.match(html, /OBJETIVO DE CARGA/);
-  assert.match(html, /Objetivo 80%/);
+  assert.match(html, /class="soc-progress-target">80%/);
   assert.match(html, /soc-progress-fill/);
 });
 
@@ -784,7 +784,7 @@ test("target SOC progress clamps at 100 percent when the vehicle exceeds its tar
   });
   assert.match(html, /soc-progress-fill" style="width:100%/);
   assert.match(html, /Objetivo alcanzado/);
-  assert.match(html, /Inicio 40% · Actual 82% · Objetivo 80%/);
+  assert.match(html, /Objetivo alcanzado · Inicio 40% · Actual 82%/);
 });
 
 test("target SOC progress is hidden when current SOC is stale", () => {
@@ -917,7 +917,7 @@ test("target SOC accepts an adjustable input_number helper and renders target pr
     "input_number.soc_objetivo": { state: "90", attributes: { min: 0, max: 100 } },
   });
   assert.match(html, /OBJETIVO DE CARGA/);
-  assert.match(html, /Objetivo 90%/);
+  assert.match(html, /class="soc-progress-target">90%/);
   assert.match(html, /Inicio 20% · Actual 55%/);
   assert.match(html, /class="soc-progress-target">90%/);
 });
@@ -925,12 +925,12 @@ test("target SOC accepts an adjustable input_number helper and renders target pr
 test("manual SOC target from the selected profile drives the live progress and endpoint label", () => {
   const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target_manual: 85 } }, {
     "sensor.status": { state: "charging", attributes: {} },
-    "sensor.soc": { state: "60", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.soc": { state: "63", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
     "sensor.start": { state: "30", attributes: {} },
   });
   assert.match(html, /class="soc-progress-target">85%/);
-  assert.match(html, /soc-progress-fill" style="width:55%/);
-  assert.match(html, /Inicio 30% · Actual 60%/);
+  assert.match(html, /soc-progress-fill" style="width:60%/);
+  assert.match(html, /Inicio 30% · Actual 63%/);
 });
 
 test("history rows show SOC delta and identify the progress bar as battery increase", () => {
