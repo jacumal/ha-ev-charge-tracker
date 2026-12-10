@@ -1033,3 +1033,24 @@ test("Beta 19.32 distinguishes remaining autonomy from full-battery projections"
   assert.match(source, /Proyección CLTC al 100 %/);
   assert.match(source, /Azul y verde: autonomía restante indicada[\s\S]*Naranja y morado: proyección al 100 %/);
 });
+
+
+test("Beta 19.33 places the target immediately above the session progress bar and removes the duplicate top metric", () => {
+  assert.match(source, /progress-target-heading/);
+  assert.match(source, /OBJETIVO DE CARGA/);
+  assert.doesNotMatch(source, /<span>Aumento batería<\\/span>/);
+  assert.match(source, /Incremento de batería · \+/);
+});
+
+test("Beta 19.33 exposes an autonomy chart visibility option and defaults it on when the indicated range sensor is configured", () => {
+  assert.match(source, /show_range_history/);
+  assert.match(source, /this\.config\.show_range_history !== false/);
+  assert.match(source, /showRangeHistory && e\.range/);
+  assert.match(source, /Mostrar gráfica de evolución de autonomía/);
+});
+
+test("Beta 19.33 uses high-contrast independent trendline colors for energy and cost", () => {
+  assert.match(source, /trendlineMarkup\(chartRows, item => Number\(item\.energy_kwh\), maxEnergy, "#0a84ff"\)/);
+  assert.match(source, /trendlineMarkup\(costRows, item => Number\(item\.cost \?\? item\.known_cost\), maxCost, "#30d158"\)/);
+  assert.match(source, /stroke-width:2\.8/);
+});
