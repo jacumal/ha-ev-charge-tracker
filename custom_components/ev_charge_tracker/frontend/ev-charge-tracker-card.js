@@ -718,7 +718,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         if (event.detail?.value !== picker.value) return;
         const key = picker.dataset.key;
         const value = event.detail.value;
-        if (key === "soc_target" && value && (!value.startsWith("sensor.") || !this._hass?.states?.[value])) {
+        if (key === "soc_target" && value && (!/^(sensor|input_number|number)\./.test(value) || !this._hass?.states?.[value])) {
           const feedback = this.shadowRoot.getElementById("editorFeedback");
           if (feedback) feedback.textContent = "El SOC objetivo debe ser un sensor existente del vehículo o del cargador (sensor.*).";
           picker.value = this._config.entities?.soc_target || "";
@@ -787,7 +787,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
-      if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor"];
+      if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor", "input_number", "number"];
     });
   }
 
