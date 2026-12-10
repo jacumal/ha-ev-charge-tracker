@@ -217,5 +217,20 @@ class SensorValueTests(unittest.TestCase):
         self.assertEqual(sensor.native_unit_of_measurement, "km")
 
 
+    def test_estimated_range_requires_soc_percentage_unit(self):
+        from custom_components.ev_charge_tracker.sensor import EVChargeEstimatedRangeSensor
+        states = {
+            "sensor.soc": SimpleNamespace(state="50", attributes={"unit_of_measurement": "kWh"}),
+            "sensor.range": SimpleNamespace(state="200", attributes={"unit_of_measurement": "km"}),
+        }
+        sensor = object.__new__(EVChargeEstimatedRangeSensor)
+        sensor.coordinator = SimpleNamespace(
+            config={"soc_entity": "sensor.soc", "range_entity": "sensor.range"},
+            hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
+        )
+        sensor._range_config_key = "range_entity"
+        self.assertIsNone(sensor.native_value)
+
+
 if __name__ == "__main__":
     unittest.main()
