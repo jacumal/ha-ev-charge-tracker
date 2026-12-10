@@ -666,6 +666,7 @@ class EVChargeTrackerCard extends HTMLElement {
       this._rangeHistory = Object.fromEntries(available.map(item => item.value));
       this._rangeHistoryKey = key;
       this._rangeHistoryError = available.length === 0;
+      this._rangeHistoryLoading = null;
       if (available.length === 0) {
         // Keep the error visible and retry later instead of caching a permanent failure.
         if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
@@ -689,6 +690,7 @@ class EVChargeTrackerCard extends HTMLElement {
       this._rangeHistory = {};
       this._rangeHistoryKey = key;
       this._rangeHistoryError = true;
+      this._rangeHistoryLoading = null;
       if (this.isConnected && this.config) this._render();
       if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
         window.clearTimeout(this._rangeHistoryRetryTimer);
