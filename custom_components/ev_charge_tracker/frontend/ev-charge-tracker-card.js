@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.32";
+const CARD_VERSION = "0.1.0-beta.19.33";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -202,12 +202,13 @@ class EVChargeTrackerCard extends HTMLElement {
     const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
-    if (displayMode !== "compact") this._loadRangeHistory(e, rangePeriod);
+    const showRangeHistory = this.config.show_range_history !== false;
+    if (displayMode !== "compact" && showRangeHistory && e.range) this._loadRangeHistory(e, rangePeriod);
 
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
-    const rangeChartMarkup = displayMode !== "compact" ? this._rangeChartMarkup(e, rangePeriod, history) : "";
+    const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history) : "";
     const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
     // A live/paused session has no final SOC until it is committed to history.
@@ -552,7 +553,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="live-label">BATERÍA ACTUAL</div>
               <div class="live-reading">${validSoc ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
               <div class="battery-track"><span style="width:${validSoc ? currentSoc : 0}%"></span></div>
-              ${targetSocConfigured ? `<div class="target-soc"><span>OBJETIVO DE CARGA</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div>` : ""}
+              
             </div>
             <div class="live-divider" aria-hidden="true"></div>
             ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? "Indicada por el vehículo" : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
@@ -570,9 +571,8 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
             <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
-            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-label">${this._escape(targetProgressLabel)}</div></div>` : ""}
+            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-label">${this._escape(targetProgressLabel)}</div></div>` : ""}
             <div class="metrics">
-              <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + "%"}</strong><span>Aumento batería</span></div>
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
               <div class="metric">
                 <div class="metric-value-row"><strong>${cost !== null ? this._fmt(cost,2) + " " + (currency === "EUR" ? "€" : currency) : (hasKnownCost ? this._fmt(knownCost,2) + " " + (currency === "EUR" ? "€" : currency) : "—")}</strong><em class="cost-badge ${record.status === "completed" && cost !== null ? "final" : hasKnownCost ? (costStatus === "partial" ? "partial" : "provisional") : "unknown"}">${record.status === "completed" && cost !== null ? "Final" : hasKnownCost ? (costStatus === "partial" ? "Parcial" : "Provisional") : "Sin cálculo"}</em></div>
@@ -870,7 +870,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],
-      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_estimated","Autonomía real estimada (ChargeTrack)"],["range_cltc","Autonomía restante CLTC (opcional)"],["range_cltc_estimated","Autonomía real estimada CLTC (ChargeTrack)"],["plugged","Cable conectado"],
+      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
       ["duration","Duración"],["history","Histórico"],
     ];
     this.shadowRoot.innerHTML = [
@@ -898,6 +898,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
       "<label class='field'>Densidad de información<select id='display_mode'><option value='compact'>Compacto · esencial</option><option value='balanced'>Equilibrado · resumen</option><option value='complete'>Completo · histórico</option></select></label>",
       "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
+      "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
       "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
       "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
@@ -917,7 +918,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","range_history_period","max_history","battery_capacity_kwh"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -986,6 +987,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("display_mode").value = this._config.display_mode || "balanced";
     get("theme_mode").value = this._config.theme_mode || "auto";
     get("range_history_period").value = this._config.range_history_period || "30d";
+    get("show_range_history").value = this._config.show_range_history === false ? "false" : "true";
     get("max_history").value = this._config.max_history || 8;
     get("battery_capacity_kwh").value = this._config.battery_capacity_kwh ?? "";
     const profileSelect = get("profileSelect");
@@ -1005,6 +1007,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
       else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
+      else if (id === "show_range_history") next[id] = value !== "false";
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
       else if (id === "battery_capacity_kwh") next[id] = Math.min(500, Math.max(1, Number(value) || 0));
       else next[id] = value;
