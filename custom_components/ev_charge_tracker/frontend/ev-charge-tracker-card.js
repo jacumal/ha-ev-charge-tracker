@@ -337,8 +337,10 @@ class EVChargeTrackerCard extends HTMLElement {
       const denominator = values.reduce((sum, _, index) => sum + (index - meanX) ** 2, 0);
       const slope = denominator ? values.reduce((sum, value, index) => sum + (index - meanX) * (value - meanY), 0) / denominator : 0;
       const intercept = meanY - slope * meanX;
-      const y = value => Math.max(0, Math.min(126, 126 - Math.max(0, Math.min(chartMax, value)) / chartMax * 88));
-      return `<svg class="chart-trendline" viewBox="0 0 100 126" preserveAspectRatio="none" aria-hidden="true"><line x1="${50 / n}" y1="${y(intercept)}" x2="${100 - 50 / n}" y2="${y(intercept + slope * (n - 1))}"/></svg>`;
+      // Match the 94px bar plot exactly: 88px of data range plus
+      // the same 6px top inset used by the bar height calculation.
+      const y = value => 94 - (Math.max(0, Math.min(chartMax, value)) / chartMax * 88);
+      return `<svg class="chart-trendline" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true"><line x1="${50 / n}" y1="${y(intercept)}" x2="${100 - 50 / n}" y2="${y(intercept + slope * (n - 1))}"/></svg>`;
     };
     const liveSession = Boolean(current || charging);
     const progressSoc = liveSession ? (validSoc ? currentSoc : null) : socEnd;
