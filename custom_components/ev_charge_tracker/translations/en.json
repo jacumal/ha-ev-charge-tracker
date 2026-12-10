@@ -45,7 +45,7 @@
           "finalization": "Automatic finalization requires every configured charging-state sensor to be OFF, reliable completion evidence, and a fresh energy reading stable for at least 2 minutes. If an instantaneous power sensor is configured, it must also report less than 0.05 kW. unknown/unavailable are never treated as OFF. Odometer is optional when target-SOC or vehicle-completion evidence is configured.",
           "power_entity": "Optional instantaneous power sensor in W or kW. It improves tariff-period energy allocation; the energy counter remains authoritative for total delivered energy. If unavailable, time-based allocation is used and marked as an estimate.",
           "plugged_entity": "OPTIONAL · Binary sensor indicating that the cable is physically connected to the vehicle. It distinguishes connected-but-idle from disconnected; it does not replace the charging-state sensor.",
-          "range_entity": "Optional vehicle-reported range sensor, usually in km or mi. Display only; range is never calculated or inferred from SOC or consumption.",
+          "range_entity": "OPTIONAL · Vehicle-reported remaining range, usually in km or mi. ChargeTrack combines it with SOC to calculate a full-battery range estimate and display historical statistics.",
           "range_cltc_entity": "OPTIONAL · Vehicle remaining-range sensor reported using the China Light-Duty Vehicle Test Cycle (CLTC). Not all manufacturers expose this value. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide CLTC metrics."
         }
       }
@@ -125,14 +125,15 @@
           "soc_target_entity": "Target battery sensor (optional)",
           "soc_target": "Manual target battery (%)",
           "charging_confirm_entity": "Secondary charging state (vehicle or EVSE)",
-          "charge_complete_entity": "Vehicle charge-complete sensor"
+          "charge_complete_entity": "Vehicle charge-complete sensor",
+          "range_cltc_entity": "Remaining CLTC range (optional)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
           "energy_entity": "Delivered energy sensor in Wh or kWh, not power.",
           "energy_mode": "Select whether the counter resets each charge or is cumulative.",
           "soc_entity": "Optional percentage sensor (0–100).",
-          "range_entity": "Optional range sensor reporting the vehicle estimate. Range is never calculated or inferred from SOC.",
+          "range_entity": "OPTIONAL · Vehicle-reported remaining range, usually in km or mi. ChargeTrack combines it with SOC to calculate a full-battery range estimate and display historical statistics.",
           "odometer_entity": "Required when odometer-based finalization is selected.",
           "odometer_unit": "Distance unit reported by the sensor.",
           "finalization": "Choose evidence-based automatic finalization, automatic finalization with a minimum 60-second delay and stable energy, or manual finalization.",
@@ -141,7 +142,8 @@
           "soc_target_entity": "OPTIONAL · Target battery sensor in %. When configured, it takes precedence over the manual value. It must be current; stale readings are not silently replaced by the manual value.",
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
           "charging_confirm_entity": "OPTIONAL · Independent secondary binary_sensor for charging state, for example from the EVSE. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
-          "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings."
+          "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
+          "range_cltc_entity": "OPTIONAL · Vehicle remaining-range sensor reported using the China Light-Duty Vehicle Test Cycle (CLTC). Not all manufacturers expose this value. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide CLTC metrics."
         }
       },
       "tariffs": {
