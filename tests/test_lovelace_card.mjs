@@ -986,3 +986,29 @@ test("Beta 19.32 autonomy history ignores stale requests after the selected peri
   assert.match(source, /this\._rangeHistoryLoading !== key/);
   assert.match(source, /Consultando el histórico de Home Assistant/);
 });
+
+
+test("Beta 19.32 retries failed autonomy history requests and rerenders the error state", () => {
+  assert.match(source, /this\._rangeHistoryError = true;[\s\S]*?this\._render\(\)/);
+  assert.match(source, /_rangeHistoryRetryTimer/);
+  assert.match(source, /}, 30000\)/);
+  assert.match(source, /this\._rangeHistoryKey = null/);
+});
+
+test("Beta 19.32 queries autonomy statistics independently so missing external statistics do not block other curves", () => {
+  assert.match(source, /Promise\.allSettled\(ids\.map/);
+  assert.match(source, /statistic_ids: \[statisticId\]/);
+  assert.match(source, /Object\.fromEntries\(available\.map/);
+});
+
+test("Beta 19.32 does not request autonomy history in compact display mode", () => {
+  assert.match(source, /if \(displayMode !== "compact"\) this\._loadRangeHistory\(e, rangePeriod\)/);
+});
+
+test("Beta 19.32 distinguishes remaining autonomy from full-battery projections", () => {
+  assert.match(source, /Autonomía restante indicada/);
+  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Autonomía restante CLTC/);
+  assert.match(source, /Proyección CLTC al 100 %/);
+  assert.match(source, /Azul y verde: autonomía restante indicada[\s\S]*Naranja y morado: proyección al 100 %/);
+});
