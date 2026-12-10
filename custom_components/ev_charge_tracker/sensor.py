@@ -29,20 +29,21 @@ async def async_setup_entry(
 ) -> None:
     """Set up profile sensors."""
     coordinator: EVChargeCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        [
-            EVChargeStatusSensor(coordinator, entry),
-            EVChargeEnergySensor(coordinator, entry),
-            EVChargeCostSensor(coordinator, entry),
-            EVChargeSocStartSensor(coordinator, entry),
-            EVChargeSocEndSensor(coordinator, entry),
-            EVChargeSocIncreaseSensor(coordinator, entry),
-            EVChargeDurationSensor(coordinator, entry),
-            EVChargeHistorySensor(coordinator, entry),
-            EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"),
-            EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_CLTC_ENTITY, "range_cltc_estimated", "Autonomía real estimada CLTC"),
-        ]
-    )
+    entities = [
+        EVChargeStatusSensor(coordinator, entry),
+        EVChargeEnergySensor(coordinator, entry),
+        EVChargeCostSensor(coordinator, entry),
+        EVChargeSocStartSensor(coordinator, entry),
+        EVChargeSocEndSensor(coordinator, entry),
+        EVChargeSocIncreaseSensor(coordinator, entry),
+        EVChargeDurationSensor(coordinator, entry),
+        EVChargeHistorySensor(coordinator, entry),
+    ]
+    if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_ENTITY):
+        entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"))
+    if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_CLTC_ENTITY):
+        entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_CLTC_ENTITY, "range_cltc_estimated", "Autonomía real estimada CLTC"))
+    async_add_entities(entities)
 
 
 class EVChargeBaseSensor(CoordinatorEntity, SensorEntity):
