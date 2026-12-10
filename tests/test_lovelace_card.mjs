@@ -1023,7 +1023,7 @@ test("Beta 19.32 queries autonomy statistics independently so missing external s
 });
 
 test("Beta 19.32 does not request autonomy history in compact display mode", () => {
-  assert.match(source, /if \(displayMode !== "compact"\) this\._loadRangeHistory\(e, rangePeriod\)/);
+  assert.match(source, /displayMode !== "compact" && showRangeHistory && e\.range/);
 });
 
 test("Beta 19.32 distinguishes remaining autonomy from full-battery projections", () => {
