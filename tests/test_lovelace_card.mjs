@@ -163,6 +163,7 @@ test("shows configured target SOC in the main vehicle overview", () => {
     },
   );
   assert.match(html, /BATERÍA ACTUAL/);
+  assert.match(html, /class="target-soc"/);
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /<strong>80%<\/strong>/);
 });
@@ -202,6 +203,7 @@ test("does not display an invalid target SOC value", () => {
       "sensor.soc_target": { state: "unknown", attributes: { unit_of_measurement: "%" } },
     },
   );
+  assert.match(html, /class="target-soc"/);
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /<strong>—<\/strong>/);
 });
