@@ -171,7 +171,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const manualTargetRaw = e.soc_target_manual ?? this.config.soc_target_manual ?? this.config.soc_target;
     const hasManualTarget = !targetSocEntity && manualTargetRaw !== null && manualTargetRaw !== undefined && manualTargetRaw !== "";
     const manualTarget = hasManualTarget ? Number(manualTargetRaw) : null;
-    const targetSocConfigured = Boolean(targetSocEntity) || hasManualTarget;
+    const targetSocConfigured = Boolean(targetSocEntity && this._state(targetSocEntity)) || hasManualTarget;
     const targetSoc = targetSocEntity ? this._number(targetSocEntity) : manualTarget;
     const validTargetSoc = targetSocConfigured && targetSoc !== null && Number.isFinite(targetSoc) && targetSoc >= 0 && targetSoc <= 100;
     const odometer = this._number(e.odometer);
