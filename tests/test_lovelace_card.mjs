@@ -894,7 +894,8 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
     "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
     "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed" } } },
   });
-  assert.match(html, /Inicio 40% · Final 75% · Objetivo 80%/);
+  assert.match(html, /Inicio 40% · Final 75%/);
+  assert.match(html, /class="soc-progress-target">80%/);
   assert.doesNotMatch(html, /Actual 95%/);
 });
 
@@ -917,7 +918,19 @@ test("target SOC accepts an adjustable input_number helper and renders target pr
   });
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /Objetivo 90%/);
-  assert.match(html, /Inicio 20% · Actual 55% · Objetivo 90%/);
+  assert.match(html, /Inicio 20% · Actual 55%/);
+  assert.match(html, /class="soc-progress-target">90%/);
+});
+
+test("manual SOC target from the selected profile drives the live progress and endpoint label", () => {
+  const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target_manual: 85 } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.soc": { state: "60", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.start": { state: "30", attributes: {} },
+  });
+  assert.match(html, /class="soc-progress-target">85%/);
+  assert.match(html, /soc-progress-fill" style="width:55%/);
+  assert.match(html, /Inicio 30% · Actual 60%/);
 });
 
 test("history rows show SOC delta and identify the progress bar as battery increase", () => {
@@ -927,7 +940,8 @@ test("history rows show SOC delta and identify the progress bar as battery incre
       { energy_kwh: 73.15, cost: 16.09, soc_start: 20, soc_end: 91.6, started_at: "2026-12-09T20:38:00Z", status: "completed" },
     ] } },
   });
-  assert.match(html, /20,0% → 91,6% · \+71,6 puntos/);
+  assert.match(html, /20,0% → 91,6%/);
+  assert.doesNotMatch(html, /20,0% → 91,6% · \+71,6 puntos/);
   assert.match(html, /Incremento de batería · \+71,6 puntos/);
   assert.match(html, /aria-label="Incremento de batería 71,6 puntos"/);
 });
@@ -944,6 +958,8 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
   assert.ok(source.includes("maxEnergy*0.75"));
   assert.ok(source.includes("maxCost*0.25"));
   assert.ok(source.includes("rotate(-40deg)"));
+  assert.equal((html.match(/class="chart-trendline"/g) || []).length, 2);
+  assert.match(html, /Línea discontinua: tendencia lineal/);
 });
 
 
