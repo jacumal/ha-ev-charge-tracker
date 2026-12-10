@@ -37,6 +37,10 @@ class EVChargeTrackerCard extends HTMLElement {
       window.clearInterval(this._profileSyncTimer);
       this._profileSyncTimer = null;
     }
+    if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+      window.clearTimeout(this._rangeHistoryRetryTimer);
+      this._rangeHistoryRetryTimer = null;
+    }
   }
 
   async _syncSelectedProfile(force = false) {
@@ -194,7 +198,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
-    this._loadRangeHistory(e, rangePeriod);
+    if (displayMode !== "compact") this._loadRangeHistory(e, rangePeriod);
 
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
@@ -639,27 +643,64 @@ class EVChargeTrackerCard extends HTMLElement {
     const start = period === "all"
       ? new Date("2000-01-01T00:00:00Z")
       : new Date(end.getTime() - days[period] * 86400000);
+    const request = statisticId => this._hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: start.toISOString(),
+      end_time: end.toISOString(),
+      statistic_ids: [statisticId],
+      period: period === "all" ? "month" : "day",
+      types: ["mean"]
+    });
 
     try {
-      const result = await this._hass.callWS({
-        type: "recorder/statistics_during_period",
-        start_time: start.toISOString(),
-        end_time: end.toISOString(),
-        statistic_ids: ids,
-        period: period === "all" ? "month" : "day",
-        types: ["mean"]
-      });
+      // Query each entity independently: an external sensor without long-term
+      // statistics must not prevent the other autonomy curves from rendering.
+      const settled = await Promise.allSettled(ids.map(async id => {
+        const result = await request(id);
+        return [id, result?.[id] || []];
+      }));
       // A slower request for an old period/profile must never overwrite a newer selection.
       if (this._rangeHistoryLoading !== key) return;
-      this._rangeHistory = result || {};
+
+      const available = settled.filter(item => item.status === "fulfilled");
+      this._rangeHistory = Object.fromEntries(available.map(item => item.value));
       this._rangeHistoryKey = key;
-      this._rangeHistoryError = false;
+      this._rangeHistoryError = available.length === 0;
+      if (available.length === 0) {
+        // Keep the error visible and retry later instead of caching a permanent failure.
+        if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+          window.clearTimeout(this._rangeHistoryRetryTimer);
+        }
+        if (typeof window?.setTimeout === "function") {
+          this._rangeHistoryRetryTimer = window.setTimeout(() => {
+            this._rangeHistoryRetryTimer = null;
+            if (!this.isConnected || this.config?.display_mode === "compact") return;
+            this._rangeHistoryKey = null;
+            this._render();
+          }, 30000);
+        }
+      } else if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+        window.clearTimeout(this._rangeHistoryRetryTimer);
+        this._rangeHistoryRetryTimer = null;
+      }
       if (this.isConnected && this.config) this._render();
     } catch (error) {
       if (this._rangeHistoryLoading !== key) return;
       this._rangeHistory = {};
       this._rangeHistoryKey = key;
       this._rangeHistoryError = true;
+      if (this.isConnected && this.config) this._render();
+      if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+        window.clearTimeout(this._rangeHistoryRetryTimer);
+      }
+      if (typeof window?.setTimeout === "function") {
+        this._rangeHistoryRetryTimer = window.setTimeout(() => {
+          this._rangeHistoryRetryTimer = null;
+          if (!this.isConnected || this.config?.display_mode === "compact") return;
+          this._rangeHistoryKey = null;
+          this._render();
+        }, 30000);
+      }
     } finally {
       if (this._rangeHistoryLoading === key) this._rangeHistoryLoading = null;
     }
@@ -670,10 +711,10 @@ class EVChargeTrackerCard extends HTMLElement {
     if (!["range","range_estimated","range_cltc","range_cltc_estimated"].some(key => entities[key])) return "";
 
     const defs = [
-      ["range","Autonomía indicada","#2196F3"],
-      ["range_estimated","Autonomía real estimada","#FF9800"],
-      ["range_cltc","Autonomía CLTC","#4CAF50"],
-      ["range_cltc_estimated","Autonomía real estimada CLTC","#9C27B0"]
+      ["range","Autonomía restante indicada","#2196F3"],
+      ["range_estimated","Proyección real al 100 %","#FF9800"],
+      ["range_cltc","Autonomía restante CLTC","#4CAF50"],
+      ["range_cltc_estimated","Proyección CLTC al 100 %","#9C27B0"]
     ].filter(item => entities[item[0]] && this._rangeHistory?.[entities[item[0]]]);
 
     const rows = defs.map(item => {
@@ -755,7 +796,7 @@ class EVChargeTrackerCard extends HTMLElement {
         </svg>
       </div>
       <div class="range-chart-legend">${legend}${chargingLegend}</div>
-      <div class="chart-legend">Autonomía proyectada al 100 % de batería. Las marcas verticales indican el inicio de una sesión de carga.</div>
+      <div class="chart-legend">Azul y verde: autonomía restante indicada por el vehículo. Naranja y morado: proyección al 100 % de batería calculada por ChargeTrack. Las marcas verticales indican el inicio de una sesión de carga.</div>
     </section>`;
   }
   _createFallbackVehicle(markup) {
