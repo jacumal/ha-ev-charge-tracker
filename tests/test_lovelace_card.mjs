@@ -986,10 +986,13 @@ test("Beta 19.32 charts only available autonomy statistics and retains charging 
   assert.match(source, /Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo/);
 });
 
-test("Beta 19.32 exposes calculated range sensors and optional CLTC telemetry in profile mappings", () => {
-  assert.match(source, /Autonomía real estimada \(ChargeTrack\)/);
-  assert.match(source, /Autonomía restante CLTC \(opcional\)/);
-  assert.match(source, /Autonomía real estimada CLTC \(ChargeTrack\)/);
+test("Beta 19.33 keeps only the two external autonomy sources in manual card configuration", () => {
+  assert.match(source, /\["range","Autonomía indicada"\]/);
+  assert.match(source, /\["range_cltc","Autonomía CLTC \\(opcional\\)"\]/);
+  assert.doesNotMatch(source, /\["range_estimated","Autonomía real estimada/);
+  assert.doesNotMatch(source, /\["range_cltc_estimated","Autonomía real estimada CLTC/);
+  assert.match(source, /range_estimated/);
+  assert.match(source, /range_cltc_estimated/);
 });
 
 
