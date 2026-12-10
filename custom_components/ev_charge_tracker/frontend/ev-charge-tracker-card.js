@@ -195,11 +195,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
     this._loadRangeHistory(e, rangePeriod);
-    const rangeChartMarkup = displayMode !== "compact" ? this._rangeChartMarkup(e, rangePeriod, history) : "";
 
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
+    const rangeChartMarkup = displayMode !== "compact" ? this._rangeChartMarkup(e, rangePeriod, history) : "";
     const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
     // A live/paused session has no final SOC until it is committed to history.
