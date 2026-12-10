@@ -970,3 +970,19 @@ test("Beta 19.32 exposes calculated range sensors and optional CLTC telemetry in
   assert.match(source, /Autonomía restante CLTC \(opcional\)/);
   assert.match(source, /Autonomía real estimada CLTC \(ChargeTrack\)/);
 });
+
+
+test("Beta 19.32 autonomy chart renders readable date and distance axes with series-specific colors", () => {
+  assert.match(source, /toLocaleDateString\("es-ES"/);
+  assert.match(source, /Autonomía real estimada/);
+  assert.match(source, /#FF9800/);
+  assert.match(source, /#4CAF50/);
+  assert.match(source, /viewBox="0 0 710 216"/);
+  assert.match(source, /stroke="var\(--divider-color\)"/);
+  assert.match(source, /km/);
+});
+
+test("Beta 19.32 autonomy history ignores stale requests after the selected period changes", () => {
+  assert.match(source, /this\._rangeHistoryLoading !== key/);
+  assert.match(source, /Consultando el histórico de Home Assistant/);
+});
