@@ -1210,6 +1210,15 @@ test("Beta 19.34 autonomy chart exposes accessible pointer and touch tooltips wi
   assert.match(source, /range-chart-tooltip/);
 });
 
+test("autonomy chart tooltip measures itself and stays inside the visible scroll viewport", () => {
+  const interaction = source.slice(source.indexOf("_bindRangeChartInteractions()"), source.indexOf("_createFallbackVehicle("));
+  assert.ok(interaction.indexOf('tooltip.classList.add("visible")') < interaction.indexOf("const tooltipWidth = tooltip.offsetWidth"));
+  assert.match(interaction, /viewport\.clientWidth - tooltipWidth/);
+  assert.match(interaction, /viewport\.clientHeight - tooltipHeight/);
+  assert.match(interaction, /const leftCandidate = x - tooltipWidth - 12/);
+  assert.match(interaction, /const rightCandidate = x \+ 12/);
+});
+
 test("Beta 19.34 autonomy explanation only describes series that are configured and available", () => {
   assert.match(source, /Qué muestra cada línea/);
   assert.match(source, /rows\.some\(row=>row\.key==="range_cltc"\)/);
