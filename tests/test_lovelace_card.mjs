@@ -1096,7 +1096,7 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
   assert.equal((html.match(/class="chart-trendline"/g) || []).length, 2);
   assert.match(html, /viewBox="0 0 100 94"/);
   assert.match(source, /const y = value => 94 - \(Math\.max\(0, Math\.min\(chartMax, value\)\) \/ chartMax \* 88\)/);
-  assert.match(html, /Línea discontinua: tendencia lineal/);
+  assert.match(source, /La línea discontinua muestra la tendencia lineal/);
 });
 
 
