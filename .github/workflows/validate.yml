@@ -102,9 +102,15 @@ jobs:
           assert manifest.get("config_flow") is True
           frontend = root / "custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js"
           assert frontend.is_file() and frontend.stat().st_size > 0
-          import re
           card_source = frontend.read_text()
-          card_version = re.search(r'^const CARD_VERSION = "([^"]+)";          package = Path(f"dist/charge-track-{version}.zip")
+          card_version_line = next(
+              (line for line in card_source.splitlines() if line.startswith("const CARD_VERSION = ")),
+              "",
+          )
+          assert card_version_line == f'const CARD_VERSION = "{version}";', (
+              f"Card version line {card_version_line!r} does not match manifest version {version}"
+          )
+          package = Path(f"dist/charge-track-{version}.zip")
           package.parent.mkdir(exist_ok=True)
           with ZipFile(package, "w", ZIP_DEFLATED) as archive:
               for path in (root / "custom_components/ev_charge_tracker").rglob("*"):
@@ -114,6 +120,7 @@ jobs:
               names = set(archive.namelist())
               assert "custom_components/ev_charge_tracker/manifest.json" in names
               assert "custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js" in names
+              assert not any("/charger-images/" in name or "/state-gifs/" in name for name in names)
               assert archive.testzip() is None
           print(f"Validated HACS package structure: {package}")
           PY
