@@ -74,6 +74,22 @@ test("uses dedicated artwork for charging, idle, unavailable and unconfigured st
   }
 });
 
+test("uses distinct artwork for a connection anomaly and a charger error", () => {
+  const anomaly = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+    },
+  );
+  const chargerError = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "needs_attention", attributes: {} } },
+  );
+  assert.match(anomaly, /\/ev_charge_tracker\/pixel-art\/alerta_anomalia_ochentera\.gif/);
+  assert.match(chargerError, /\/ev_charge_tracker\/pixel-art\/cargador_error_ochentero\.gif/);
+});
+
 test("maps each physical charging state to its correct visual CSS state", () => {
   const cases = [
     ["charging", { status: "charging" }, "state-charging"],
