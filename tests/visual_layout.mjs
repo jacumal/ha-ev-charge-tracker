@@ -46,7 +46,7 @@ async function startBrowser(t, viewportWidth = 1664) {
   return page;
 }
 
-test("Beta 19.28 ambient lighting and one-way electric mist stay integrated and responsive at common card widths", async t => {
+test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and responsive at common card widths", async t => {
   await mkdir(artifacts, { recursive: true });
   const page = await startBrowser(t, 1664);
   for (const cardWidth of [320, 390, 590, 768, 1024, 1280]) {
@@ -57,7 +57,6 @@ test("Beta 19.28 ambient lighting and one-way electric mist stay integrated and 
       const visual = root.querySelector(".vehicle-visual");
       const stage = root.querySelector(".vehicle-stage");
       const scene = root.querySelector(".state-scene-image");
-      const effects = root.querySelector(".scene-effects");
       const rect = element => {
         const r = element.getBoundingClientRect();
         return { x:r.x, y:r.y, width:r.width, height:r.height, right:r.right, bottom:r.bottom };
@@ -70,45 +69,14 @@ test("Beta 19.28 ambient lighting and one-way electric mist stay integrated and 
           beforeAnimation:before.animationName, afterAnimation:after.animationName };
       });
       return { visual:rect(visual), stage:rect(stage), sceneLoaded:scene.complete && scene.naturalWidth > 0,
-        effects:Boolean(effects),
-        electricEffectCounts:{
-          halo:effects?.querySelectorAll(".scene-electric-mist-halo").length ?? 0,
-          core:effects?.querySelectorAll(".scene-electric-mist-core").length ?? 0,
-          filaments:effects?.querySelectorAll(".scene-electric-filament").length ?? 0,
-          particles:effects?.querySelectorAll(".scene-electric-particle animateMotion").length ?? 0
-        },
-        chargingEffectStyles:(() => {
-          stage.className = "vehicle-stage state-charging";
-          const halo = effects?.querySelector(".scene-electric-mist-halo");
-          const core = effects?.querySelector(".scene-electric-mist-core");
-          const filament = effects?.querySelector(".scene-electric-filament");
-          const particle = effects?.querySelector(".scene-electric-particle");
-          return {
-            haloOpacity:Number(getComputedStyle(halo).opacity),
-            haloAnimation:getComputedStyle(halo).animationName,
-            coreOpacity:Number(getComputedStyle(core).opacity),
-            coreAnimation:getComputedStyle(core).animationName,
-            filamentOpacity:Number(getComputedStyle(filament).opacity),
-            filamentAnimation:getComputedStyle(filament).animationName,
-            particleOpacity:Number(getComputedStyle(particle).opacity)
-          };
-        })(),
+        sceneSource:scene.getAttribute("src"),
+        obsoleteEffects:Boolean(root.querySelector(".scene-effects, .scene-electric-mist-halo, .scene-electric-mist-core")),
         states, scrollWidth:document.documentElement.scrollWidth, viewportWidth:innerWidth };
     });
     assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: scene must retain dimensions`);
-    assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete scene image must load`);
-    assert.ok(result.effects, `card ${cardWidth}px: SVG effects layer must exist`);
-    assert.deepEqual(result.electricEffectCounts, { halo:1, core:1, filaments:1, particles:1 },
-      `card ${cardWidth}px: electric mist halo, core, filaments and moving particles must be present`);
-    assert.ok(result.chargingEffectStyles.haloOpacity > 0 && result.chargingEffectStyles.coreOpacity > 0 &&
-      result.chargingEffectStyles.filamentOpacity > 0 && result.chargingEffectStyles.particleOpacity > 0,
-      `card ${cardWidth}px: electric mist must be visible while charging`);
-    assert.equal(result.chargingEffectStyles.haloAnimation, "ct-mist-breathe",
-      `card ${cardWidth}px: electric halo must breathe during charging`);
-    assert.equal(result.chargingEffectStyles.coreAnimation, "ct-energy-travel",
-      `card ${cardWidth}px: electric core must travel during charging`);
-    assert.equal(result.chargingEffectStyles.filamentAnimation, "ct-energy-travel",
-      `card ${cardWidth}px: electric filaments must travel during charging`);
+    assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete pixel-art scene image must load`);
+    assert.match(result.sceneSource, /\\.gif(?:\\?|$)/i, `card ${cardWidth}px: scene must use the animated pixel-art GIF`);
+    assert.equal(result.obsoleteEffects, false, `card ${cardWidth}px: obsolete SVG effects must not be reintroduced over the GIF`);
     const expected = {
       "state-connected":{before:"ct-ambient-breathe",after:"none"},
       "state-pending_finalization":{before:"ct-ambient-breathe",after:"none"},
@@ -125,8 +93,8 @@ test("Beta 19.28 ambient lighting and one-way electric mist stay integrated and 
     const expectedHeight = Math.max(154, Math.min(250, result.visual.width * 0.38));
     assert.ok(Math.abs(result.stage.height - expectedHeight) <= 1, `card ${cardWidth}px: stage height should follow container width`);
     assert.ok(result.scrollWidth <= result.viewportWidth, `card ${cardWidth}px: page must not overflow horizontally`);
-    await page.screenshot({ path:join(artifacts, `beta-19-28-card-${cardWidth}.png`), fullPage:true });
-    console.log(`Validated Beta 19.28 ambient scene at ${cardWidth}px card width`, JSON.stringify(result.stage));
+    await page.screenshot({ path:join(artifacts, `beta-19-34-card-${cardWidth}.png`), fullPage:true });
+    console.log(`Validated Beta 19.34 pixel-art scene at ${cardWidth}px card width`, JSON.stringify(result.stage));
   }
 });
 test("actual scene layout follows its own container across responsive boundary widths", async t => {
