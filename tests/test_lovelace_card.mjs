@@ -767,13 +767,14 @@ test("Beta 19.24 keeps the eight-state pixel-art GIF legend in the configuration
     "coche_carga_fondo_transparente.gif",
     "carga_completa_ochentera.gif",
     "cargador_error_ochentero.gif",
+    "idle.gif",
     "unavailable.gif",
     "not_configured.gif",
   ]) {
     assert.ok(legend.includes("/ev_charge_tracker/pixel-art/" + asset), "missing pixel-art legend GIF " + asset);
     assert.equal(legend.split("/ev_charge_tracker/pixel-art/" + asset).length - 1, 1, asset + " must represent exactly one legend state");
   }
-  assert.doesNotMatch(legend, /\\/ev_charge_tracker\\/charger-images\\//);
+  assert.equal(legend.includes("/ev_charge_tracker/charger-images/"), false);
 });
 
 test("waiting with a connected cable uses a blue neutral indicator and ready caption", () => {
