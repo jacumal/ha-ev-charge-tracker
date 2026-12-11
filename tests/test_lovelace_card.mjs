@@ -114,6 +114,10 @@ test("maps each physical charging state to its correct visual CSS state", () => 
     }
     const html = createCard({ entities }, states);
     assert.ok(html.includes(expectedClass), name + " state should render " + expectedClass);
+    if (name === "disconnected") {
+      assert.ok(html.includes("/ev_charge_tracker/pixel-art/idle.gif"), "disconnected state must use the idle pixel-art GIF");
+      assert.ok(!html.includes("/ev_charge_tracker/charger-images/"), "main scene must not load a static charger image");
+    }
   }
 });
 
