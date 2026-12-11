@@ -645,7 +645,7 @@ test("Beta 19.34 serves the charging-state scenes and retains the charger legend
   assert.match(source, /Estados visuales del cargador \(8\)/);
   const sceneAssets = [
     "cargador_error_ochentero.gif",
-    "cargador_cargando_ochentero.gif",
+    "coche_carga_fondo_transparente.gif",
     "cargador_esperando_ochentero.gif",
     "carga_completa_ochentera.gif"
   ];
