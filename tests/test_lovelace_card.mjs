@@ -623,7 +623,7 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 ;
 
 test("Beta 19.34 serves the five animated pixel-art scenes and retains the charger legend", () => {
-  assert.match(source, /PIXEL_ART_URL = "\/ev_charge_tracker\/pixel-art"/);
+  assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(source, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
   assert.match(source, /Estados visuales del cargador \(8\)/);
@@ -702,24 +702,16 @@ test("Beta 19.28 renders the electric mist only during charging and preserves re
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(charging, /scene-effects/);
-  assert.match(charging, /scene-electric-mist-halo/);
-  assert.match(charging, /scene-electric-mist-core/);
-  assert.match(charging, /scene-electric-filament/);
-  assert.match(charging, /scene-electric-particle/);
-  assert.match(source, /@keyframes ct-energy-travel/);
-  assert.match(source, /@keyframes ct-mist-breathe/);
+  assert.match(charging, /cargador_cargando_ochentero\.gif/);
+  assert.doesNotMatch(charging, /scene-effects|scene-electric-mist/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
-  assert.match(source, /\.state-charging \.scene-electric-mist-halo/);
-  assert.match(source, /\.state-charging \.scene-electric-mist-core/);
+
 });
 
-test("Beta 19.28 keeps the one-way electric mist path inside the scene image coordinate system", () => {
-  assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119/);
-  assert.match(source, /animateMotion/);
-  assert.doesNotMatch(source, /scene-mist-cloud/);
+test("Beta 19.34 uses the animated charging GIF instead of a duplicate SVG energy overlay", () => {
+  assert.match(source, /cargador_cargando_ochentero\.gif/);
+  assert.doesNotMatch(source, /scene-effects|animateMotion|scene-electric-particle/);
 });
 
 test("Beta 19.24 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
