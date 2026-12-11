@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.1.0-beta.19.35";
+const CARD_VERSION = "0.1.0-beta.19.36";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -275,9 +275,9 @@ class EVChargeTrackerCard extends HTMLElement {
       idle: "idle.gif",
       unavailable: "unavailable.gif",
       not_configured: "not_configured.gif",
-      disconnected: null,
+      disconnected: "idle.gif",
     };
-    const sceneUrl = visualState === "disconnected" ? "/ev_charge_tracker/charger-images/Cable_desconectado.png" : "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
+    const sceneUrl = "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
       '</div></div>';
