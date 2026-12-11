@@ -7,9 +7,9 @@ PACKAGE = ROOT / "custom_components/ev_charge_tracker"
 FRONTEND = PACKAGE / "frontend"
 
 
-def test_manifest_declares_beta_19_32():
+def test_manifest_declares_beta_19_34():
     manifest = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.1.0-beta.19.32"
+    assert manifest["version"] == "0.1.0-beta.19.34"
 
 
 def test_all_ten_state_scenes_exist_and_are_valid_pngs():
@@ -60,7 +60,7 @@ def test_brand_assets_keep_marketplace_ready_dimensions():
     dark_icon = (brand / "dark_icon.png").read_bytes()
     dark_logo = (PACKAGE / "frontend" / "branding-assets" / "dark_logo.png").read_bytes()
     for image in (icon, logo, dark_icon, dark_logo):
-        assert image[:8] == b"\x89PNG\r\n\x1a\n"
+        assert image[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
     assert struct.unpack(">II", icon[16:24]) == (256, 256)
     assert struct.unpack(">II", dark_icon[16:24]) == (256, 256)
     logo_width, logo_height = struct.unpack(">II", logo[16:24])
