@@ -953,24 +953,23 @@ test("EUR tariff and historical cost labels use the euro symbol and euro per kWh
   assert.doesNotMatch(html, /EUR\/kWh/);
 });
 
-test("optional battery capacity estimates stored energy without changing delivered energy", () => {
+test("completed session summary hides redundant battery-side energy estimates", () => {
   const html = createCard({ battery_capacity_kwh: 80, entities: {
     status: "sensor.status", energy: "sensor.energy", current_soc: "sensor.soc",
     soc_start: "sensor.start", history: "sensor.history",
   } }, {
-    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.status": { state: "completed", attributes: {} },
     "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
-    "sensor.soc": { state: "55", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.soc": { state: "55", attributes: { unit_of_measurement: "%" } },
     "sensor.start": { state: "40", attributes: {} },
-    "sensor.history": { state: "1", attributes: { current_session: { started_at: "2026-12-08T10:00:00Z", soc_start: 40 } } },
+    "sensor.history": { state: "1", attributes: { latest_session: {
+      started_at: "2026-12-08T10:00:00Z", ended_at: "2026-12-08T10:13:00Z", soc_start: 40, soc_end: 55,
+    } } },
   });
-  assert.match(html, /Energía estimada en batería<\/small><strong>12 kWh<\/strong>/);
-  assert.match(html, /Energía entregada por cargador<\/small><strong>14 kWh<\/strong>/);
-  assert.match(html, /Diferencia estimada<\/small><strong>2 kWh<\/strong>/);
-  assert.match(html, /No representa una medición de eficiencia/);
-  assert.match(html, /Energía estimada en batería/);
-  assert.match(html, /Energía entregada por cargador/);
-  assert.match(html, /ENERGÍA/);
+  assert.match(html, /14,00/);
+  assert.match(html, /Inicio/);
+  assert.match(html, /Fin/);
+  assert.doesNotMatch(html, /Energía estimada en batería|Energía entregada por cargador|Diferencia estimada|No representa una medición de eficiencia/);
 });
 
 test("battery-side energy comparison stays hidden unless usable battery capacity is configured", () => {
