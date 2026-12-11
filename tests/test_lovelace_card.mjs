@@ -59,6 +59,21 @@ test("distinguishes unavailable status from a real idle state", () => {
 
 
 
+test("uses dedicated artwork for charging, idle, unavailable and unconfigured states", () => {
+  const cases = [
+    [{ status: "charging" }, "coche_carga_fondo_transparente.gif"],
+    [{ status: "idle" }, "idle.gif"],
+    [{ status: "unavailable" }, "unavailable.gif"],
+    [{}, "not_configured.gif"],
+  ];
+  for (const [values, asset] of cases) {
+    const entities = values.status === undefined ? {} : { status: "sensor.status" };
+    const states = values.status === undefined ? {} : { "sensor.status": { state: values.status, attributes: {} } };
+    const html = createCard({ entities }, states);
+    assert.ok(html.includes("/ev_charge_tracker/pixel-art/" + asset), asset + " should be selected for its state");
+  }
+});
+
 test("maps each physical charging state to its correct visual CSS state", () => {
   const cases = [
     ["charging", { status: "charging" }, "state-charging"],
