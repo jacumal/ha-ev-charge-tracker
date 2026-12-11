@@ -212,6 +212,68 @@ test("accepts an input_number helper configured as target SOC", () => {
   assert.match(html, /<strong[^>]*>80%<\/strong>/);
 });
 
+test("estimates remaining time to target SOC from battery capacity and live charging power", () => {
+  const now = new Date().toISOString();
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: {
+        status: "sensor.status", history: "sensor.history", soc_start: "sensor.soc_start",
+        current_soc: "sensor.soc", soc_target: "sensor.soc_target", power: "sensor.power",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.history": { state: "1", attributes: { current_session: { status: "charging" } } },
+      "sensor.soc_start": { state: "20", attributes: {} },
+      "sensor.soc": { state: "40", last_updated: now, attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.power": { state: "11000", attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /2 h 59 min restantes/);
+  assert.match(html, /live-countdown/);
+  assert.doesNotMatch(html, /Inicio 20% · Actual 40%/);
+});
+
+test("shows paused instead of a countdown when a session is not actively charging", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: { status: "sensor.status", history: "sensor.history", current_soc: "sensor.soc", soc_target: "sensor.target", power: "sensor.power" },
+    },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "sensor.history": { state: "1", attributes: { current_session: { status: "paused" } } },
+      "sensor.soc": { state: "40", last_updated: new Date().toISOString(), attributes: {} },
+      "sensor.target": { state: "80", attributes: {} },
+      "sensor.power": { state: "0", attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, />En pausa</);
+  assert.doesNotMatch(html, /restantes/);
+});
+
+test("keeps completed-session target progress without an active countdown", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", soc_start: "sensor.start", soc_end: "sensor.end", soc_target: "sensor.target" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: { latest_session: { status: "completed" }, sessions: [] } },
+      "sensor.start": { state: "20", attributes: {} },
+      "sensor.end": { state: "60", attributes: {} },
+      "sensor.target": { state: "80", attributes: {} },
+    },
+  );
+  assert.match(html, /Progreso registrado: 50%/);
+  assert.doesNotMatch(html, /restantes|Calculando tiempo restante/);
+});
+
+test("exposes an optional power sensor in the configuration editor", () => {
+  assert.match(source, /\["power","Potencia instantánea de carga \(W o kW\)"\]/);
+  assert.match(source, /picker\.dataset\.key === "power"\) picker\.includeDomains = \["sensor"\]/);
+});
+
 test("does not display a target SOC reference that is not present in Home Assistant states", () => {
   const html = createCard(
     { entities: { current_soc: "sensor.soc", soc_target: "sensor.missing_target" } },
