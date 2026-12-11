@@ -747,7 +747,7 @@ test("Beta 19.34 serves the charging-state scenes and retains the charger legend
   assert.match(source, /state-scene-image/);
 });
 
-test("configuration legend previews all eight pixel-art GIF states", () => {
+test("configuration legend uses enlarged GIF previews without legacy red or blue LEDs", () => {
   const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
   for (const asset of [
     "alerta_anomalia_ochentera.gif",
@@ -763,6 +763,9 @@ test("configuration legend previews all eight pixel-art GIF states", () => {
   }
   assert.doesNotMatch(legend, /\/ev_charge_tracker\/charger-images\//);
   assert.doesNotMatch(legend, /state-legend-effects/);
+  assert.doesNotMatch(legend, /state-legend-led/);
+  assert.match(source, /\.state-legend-visual\{position:relative;width:156px;height:110px/);
+  assert.match(source, /max-width:156px/);
 });
 
 test("Beta 19.24 maps charging states to the matching complete scene", () => {
