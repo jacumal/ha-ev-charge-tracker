@@ -665,7 +665,6 @@ test("configuration legend previews all eight pixel-art GIF states", () => {
     "coche_carga_fondo_transparente.gif",
     "carga_completa_ochentera.gif",
     "cargador_error_ochentero.gif",
-    "idle.gif",
     "unavailable.gif",
     "not_configured.gif",
   ]) {
@@ -759,11 +758,20 @@ test("Beta 19.24 retains the shared responsive layout profiles and reduced-motio
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
 
-test("Beta 19.24 restores the eight-state charger illustration legend in the configuration editor", () => {
-  assert.ok(source.includes("Estados visuales del cargador (8)"));
-  for (const asset of ["Cable_desconectado.png", "Cable_en_espera.png", "Cable_cargando.png", "Cable_Finalizado.png", "Cable_aviso.png"]) {
-    assert.ok(source.includes("/ev_charge_tracker/charger-images/" + asset), "missing charger illustration " + asset);
+test("Beta 19.24 keeps the eight-state pixel-art GIF legend in the configuration editor", () => {
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+  for (const asset of [
+    "alerta_anomalia_ochentera.gif",
+    "cargador_esperando_ochentero.gif",
+    "coche_carga_fondo_transparente.gif",
+    "carga_completa_ochentera.gif",
+    "cargador_error_ochentero.gif",
+    "unavailable.gif",
+    "not_configured.gif",
+  ]) {
+    assert.ok(legend.includes("/ev_charge_tracker/pixel-art/" + asset), "missing pixel-art legend GIF " + asset);
   }
+  assert.doesNotMatch(legend, /\\/ev_charge_tracker\\/charger-images\\//);
 });
 
 test("waiting with a connected cable uses a blue neutral indicator and ready caption", () => {
