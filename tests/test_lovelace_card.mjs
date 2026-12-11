@@ -728,9 +728,11 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.34 serves the charging-state scenes and retains the charger legend", () => {
+test("Beta 19.37 serves only the current pixel-art and state-scene assets", () => {
   assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(integrationSource, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
+  assert.doesNotMatch(integrationSource, /charger-images|state-gifs/);
+  assert.match(source, /const CARD_VERSION = "0\.1\.0-beta\.19\.37"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
   assert.match(source, /Estados visuales del cargador \(8\)/);
   const sceneAssets = [
