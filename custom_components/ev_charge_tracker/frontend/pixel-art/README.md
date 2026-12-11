@@ -2,7 +2,7 @@
 
 Animated GIF illustrations used by the Lovelace card for the five visual charging states:
 
-- `alerta_anomalia_ochentera.gif` — cable disconnected.
+- `Cable_desconectado.png` — cable disconnected (static, no alert animation).
 - `cargador_error_ochentero.gif` — charger error or attention required.
 - `carga_completa_ochentera.gif` — charging session completed.
 - `cargador_cargando_ochentero.gif` — actively charging.
