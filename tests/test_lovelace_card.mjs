@@ -30,6 +30,12 @@ function createCard(config = {}, states = {}) {
   return card.shadowRoot.innerHTML;
 }
 
+test("shows the latest charge date only in the session details", () => {
+  assert.ok(source.includes('${current ? "Sesión en curso" : "Última carga"}'));
+  assert.ok(source.includes('class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>'));
+  assert.doesNotMatch(source, /Última carga[^\n]*record\.started_at/);
+});
+
 test("registers the ChargeTrack Lovelace card and its configuration editor", () => {
   assert.match(source, /customElements\.define\("ev-charge-tracker-card"/);
   assert.match(source, /customElements\.define\("ev-charge-tracker-card-editor"/);
@@ -58,6 +64,37 @@ test("distinguishes unavailable status from a real idle state", () => {
 });
 
 
+
+test("uses dedicated artwork for charging, idle, unavailable and unconfigured states", () => {
+  const cases = [
+    [{ status: "charging" }, "coche_carga_fondo_transparente.gif"],
+    [{ status: "idle" }, "idle.gif"],
+    [{ status: "unavailable" }, "unavailable.gif"],
+    [{}, "not_configured.gif"],
+  ];
+  for (const [values, asset] of cases) {
+    const entities = values.status === undefined ? {} : { status: "sensor.status" };
+    const states = values.status === undefined ? {} : { "sensor.status": { state: values.status, attributes: {} } };
+    const html = createCard({ entities }, states);
+    assert.ok(html.includes("/ev_charge_tracker/pixel-art/" + asset), asset + " should be selected for its state");
+  }
+});
+
+test("uses distinct artwork for a connection anomaly and a charger error", () => {
+  const anomaly = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+    },
+  );
+  const chargerError = createCard(
+    { entities: { status: "sensor.status" } },
+    { "sensor.status": { state: "needs_attention", attributes: {} } },
+  );
+  assert.match(anomaly, /\/ev_charge_tracker\/pixel-art\/alerta_anomalia_ochentera\.gif/);
+  assert.match(chargerError, /\/ev_charge_tracker\/pixel-art\/cargador_error_ochentero\.gif/);
+});
 
 test("maps each physical charging state to its correct visual CSS state", () => {
   const cases = [
@@ -181,6 +218,68 @@ test("accepts an input_number helper configured as target SOC", () => {
   assert.match(html, /<strong[^>]*>80%<\/strong>/);
 });
 
+test("estimates remaining time to target SOC from battery capacity and live charging power", () => {
+  const now = new Date().toISOString();
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: {
+        status: "sensor.status", history: "sensor.history", soc_start: "sensor.soc_start",
+        current_soc: "sensor.soc", soc_target: "sensor.soc_target", power: "sensor.power",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.history": { state: "1", attributes: { current_session: { status: "charging" } } },
+      "sensor.soc_start": { state: "20", attributes: {} },
+      "sensor.soc": { state: "40", last_updated: now, attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.power": { state: "11000", attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, /2 h 59 min restantes/);
+  assert.match(html, /live-countdown/);
+  assert.doesNotMatch(html, /Inicio 20% · Actual 40%/);
+});
+
+test("shows paused instead of a countdown when a session is not actively charging", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: { status: "sensor.status", history: "sensor.history", current_soc: "sensor.soc", soc_target: "sensor.target", power: "sensor.power" },
+    },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "sensor.history": { state: "1", attributes: { current_session: { status: "paused" } } },
+      "sensor.soc": { state: "40", last_updated: new Date().toISOString(), attributes: {} },
+      "sensor.target": { state: "80", attributes: {} },
+      "sensor.power": { state: "0", attributes: { unit_of_measurement: "W" } },
+    },
+  );
+  assert.match(html, />En pausa</);
+  assert.doesNotMatch(html, /restantes/);
+});
+
+test("keeps completed-session target progress without an active countdown", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", soc_start: "sensor.start", soc_end: "sensor.end", soc_target: "sensor.target" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: { latest_session: { status: "completed" }, sessions: [] } },
+      "sensor.start": { state: "20", attributes: {} },
+      "sensor.end": { state: "60", attributes: {} },
+      "sensor.target": { state: "80", attributes: {} },
+    },
+  );
+  assert.match(html, /Progreso registrado: 67%/);
+  assert.doesNotMatch(html, /restantes|Calculando tiempo restante/);
+});
+
+test("exposes an optional power sensor in the configuration editor", () => {
+  assert.match(source, /\["power","Potencia instantánea de carga \(W o kW\)"\]/);
+  assert.match(source, /picker\.dataset\.key === "power"\) picker\.includeDomains = \["sensor"\]/);
+});
+
 test("does not display a target SOC reference that is not present in Home Assistant states", () => {
   const html = createCard(
     { entities: { current_soc: "sensor.soc", soc_target: "sensor.missing_target" } },
@@ -238,7 +337,9 @@ test("renders the actual cost from each tariff breakdown bucket", () => {
       },
     },
   );
-  assert.ok(html.includes("Detalle de tarifa: Valle · 0,123 €/kWh · 10 kWh · 1,23 €"));
+  assert.ok(html.includes("0,123 €/kWh"));
+  assert.match(html, /Valle/);
+  assert.doesNotMatch(html, /Detalle de tarifa/);
 });
 
 test("shows estimated tariff allocation and missing tariff data distinctly", () => {
@@ -623,25 +724,45 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.34 serves the five animated pixel-art scenes and retains the charger legend", () => {
+test("Beta 19.34 serves the charging-state scenes and retains the charger legend", () => {
   assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(integrationSource, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
   assert.match(source, /Estados visuales del cargador \(8\)/);
   const sceneAssets = [
     "cargador_error_ochentero.gif",
-    "cargador_cargando_ochentero.gif",
+    "coche_carga_fondo_transparente.gif",
     "cargador_esperando_ochentero.gif",
-    "carga_completa_ochentera.gif",
-    "alerta_anomalia_ochentera.gif"
+    "carga_completa_ochentera.gif"
   ];
   for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
-  assert.match(source, /sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.match(source, /visualState === "disconnected" \? "\/ev_charge_tracker\/charger-images\/Cable_desconectado\.png"/);
+  assert.match(source, /cargador_error_ochentero\.gif/);
+  assert.match(source, /disconnected:\s*null/);
+  assert.match(source, /: "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(source, /state-scene-image/);
 });
 
+test("configuration legend previews all eight pixel-art GIF states", () => {
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+  for (const asset of [
+    "alerta_anomalia_ochentera.gif",
+    "cargador_error_ochentero.gif",
+    "coche_carga_fondo_transparente.gif",
+    "cargador_esperando_ochentero.gif",
+    "carga_completa_ochentera.gif",
+    "idle.gif",
+    "unavailable.gif",
+    "not_configured.gif",
+  ]) {
+    assert.ok(legend.includes("/ev_charge_tracker/pixel-art/" + asset), asset + " should appear in the configuration legend");
+  }
+  assert.doesNotMatch(legend, /\/ev_charge_tracker\/charger-images\//);
+  assert.doesNotMatch(legend, /state-legend-effects/);
+});
+
 test("Beta 19.24 maps charging states to the matching complete scene", () => {
-  assert.match(source, /visualState === "error" \? "alert"/);
+  assert.match(source, /visualState === "error" \? \(inconsistentConnection \? "alert" : "charger_error"\)/);
   assert.match(source, /visualState === "charging" \? "charging"/);
   assert.match(source, /visualState === "completed" \? "completed"/);
   assert.match(source, /visualState === "pending_finalization" \|\| visualState === "connected"\) \? "pending"/);
@@ -703,15 +824,15 @@ test("Beta 19.28 renders the electric mist only during charging and preserves re
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(charging, /cargador_cargando_ochentero\.gif/);
+  assert.match(charging, /coche_carga_fondo_transparente\.gif/);
   assert.doesNotMatch(charging, /class="scene-effects"|scene-electric-mist/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 
 });
 
-test("Beta 19.34 uses the animated charging GIF instead of a duplicate SVG energy overlay", () => {
-  assert.match(source, /cargador_cargando_ochentero\.gif/);
+test("Beta 19.34 uses the transparent charging GIF instead of a duplicate SVG energy overlay", () => {
+  assert.match(source, /coche_carga_fondo_transparente\.gif/);
   assert.doesNotMatch(source, /<svg class="scene-effects"/);
 });
 
@@ -724,11 +845,22 @@ test("Beta 19.24 retains the shared responsive layout profiles and reduced-motio
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
 
-test("Beta 19.24 restores the eight-state charger illustration legend in the configuration editor", () => {
-  assert.ok(source.includes("Estados visuales del cargador (8)"));
-  for (const asset of ["Cable_desconectado.png", "Cable_en_espera.png", "Cable_cargando.png", "Cable_Finalizado.png", "Cable_aviso.png"]) {
-    assert.ok(source.includes("/ev_charge_tracker/charger-images/" + asset), "missing charger illustration " + asset);
+test("Beta 19.24 keeps the eight-state pixel-art GIF legend in the configuration editor", () => {
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+  for (const asset of [
+    "alerta_anomalia_ochentera.gif",
+    "cargador_esperando_ochentero.gif",
+    "coche_carga_fondo_transparente.gif",
+    "carga_completa_ochentera.gif",
+    "cargador_error_ochentero.gif",
+    "idle.gif",
+    "unavailable.gif",
+    "not_configured.gif",
+  ]) {
+    assert.ok(legend.includes("/ev_charge_tracker/pixel-art/" + asset), "missing pixel-art legend GIF " + asset);
+    assert.equal(legend.split("/ev_charge_tracker/pixel-art/" + asset).length - 1, 1, asset + " must represent exactly one legend state");
   }
+  assert.equal(legend.includes("/ev_charge_tracker/charger-images/"), false);
 });
 
 test("waiting with a connected cable uses a blue neutral indicator and ready caption", () => {
@@ -785,7 +917,7 @@ test("target SOC progress clamps at 100 percent when the vehicle exceeds its tar
   });
   assert.match(html, /soc-progress-fill" style="width:100%/);
   assert.match(html, /Objetivo alcanzado/);
-  assert.match(html, /Objetivo alcanzado · Inicio 40% · Actual 82%/);
+  assert.match(html, /Objetivo alcanzado/);
 });
 
 test("target SOC progress is hidden when current SOC is stale", () => {
@@ -821,27 +953,25 @@ test("EUR tariff and historical cost labels use the euro symbol and euro per kWh
   assert.doesNotMatch(html, /EUR\/kWh/);
 });
 
-test("optional battery capacity estimates stored energy without changing delivered energy", () => {
+test("completed session summary hides redundant battery-side energy estimates", () => {
   const html = createCard({ battery_capacity_kwh: 80, entities: {
     status: "sensor.status", energy: "sensor.energy", current_soc: "sensor.soc",
     soc_start: "sensor.start", history: "sensor.history",
   } }, {
-    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.status": { state: "completed", attributes: {} },
     "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
-    "sensor.soc": { state: "55", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    "sensor.soc": { state: "55", attributes: { unit_of_measurement: "%" } },
     "sensor.start": { state: "40", attributes: {} },
-    "sensor.history": { state: "1", attributes: { current_session: { started_at: "2026-12-08T10:00:00Z", soc_start: 40 } } },
+    "sensor.history": { state: "1", attributes: { latest_session: {
+      started_at: "2026-12-08T10:00:00Z", ended_at: "2026-12-08T10:13:00Z", soc_start: 40, soc_end: 55,
+    } } },
   });
-  assert.match(html, /Energía estimada en batería<\/small><strong>12 kWh<\/strong>/);
-  assert.match(html, /Energía entregada por cargador<\/small><strong>14 kWh<\/strong>/);
-  assert.match(html, /Diferencia estimada<\/small><strong>2 kWh<\/strong>/);
-  assert.match(html, /No representa una medición de eficiencia/);
-  assert.match(html, /Energía estimada en batería/);
-  assert.match(html, /Energía entregada por cargador/);
-  assert.match(html, /ENERGÍA/);
+  assert.match(html, /Inicio/);
+  assert.match(html, /Fin/);
+  assert.doesNotMatch(html, /Energía estimada en batería|Energía entregada por cargador|Diferencia estimada|No representa una medición de eficiencia/);
 });
 
-test("battery-side energy comparison stays hidden unless usable battery capacity is configured", () => {
+test("battery-side energy comparison is not rendered in session summaries", () => {
   const html = createCard({ entities: { status: "sensor.status", energy: "sensor.energy", soc_start: "sensor.start", soc_end: "sensor.end" } }, {
     "sensor.status": { state: "completed", attributes: {} },
     "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
@@ -897,7 +1027,7 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
     "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
     "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed" } } },
   });
-  assert.match(html, /Inicio 40% · Final 75%/);
+  assert.match(html, /Progreso registrado: 88%/);
   assert.match(html, /class="soc-progress-target">80%/);
   assert.doesNotMatch(html, /Actual 95%/);
 });
@@ -907,8 +1037,9 @@ test("battery capacity editor persists the optional field and allows clearing it
   assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
 });
 
-test("charging scene is provided by the original animated pixel-art GIF", () => {
-  assert.match(source, /cargador_cargando_ochentero\.gif/);
+test("charging scene uses the new transparent car-and-charger animation", () => {
+  assert.match(source, /coche_carga_fondo_transparente\.gif/);
+  assert.doesNotMatch(source, /cargador_cargando_ochentero\.gif/);
   assert.doesNotMatch(source, /<svg class="scene-effects"/);
 });
 
@@ -922,7 +1053,7 @@ test("target SOC accepts an adjustable input_number helper and renders target pr
   });
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /class="soc-progress-target">90%/);
-  assert.match(html, /Inicio 20% · Actual 55%/);
+  assert.match(html, /Calculando tiempo restante…/);
   assert.match(html, /class="soc-progress-target">90%/);
 });
 
@@ -934,7 +1065,7 @@ test("manual SOC target from the selected profile drives the live progress and e
   });
   assert.match(html, /class="soc-progress-target">85%/);
   assert.match(html, /soc-progress-fill" style="width:60%/);
-  assert.match(html, /Inicio 30% · Actual 63%/);
+  assert.match(html, /Calculando tiempo restante…/);
 });
 
 test("history rows show SOC delta and identify the progress bar as battery increase", () => {
@@ -965,7 +1096,7 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
   assert.equal((html.match(/class="chart-trendline"/g) || []).length, 2);
   assert.match(html, /viewBox="0 0 100 94"/);
   assert.match(source, /const y = value => 94 - \(Math\.max\(0, Math\.min\(chartMax, value\)\) \/ chartMax \* 88\)/);
-  assert.match(html, /Línea discontinua: tendencia lineal/);
+  assert.match(source, /La línea discontinua muestra la tendencia lineal/);
 });
 
 
@@ -1079,6 +1210,18 @@ test("Beta 19.34 autonomy chart exposes accessible pointer and touch tooltips wi
   assert.match(source, /range-chart-tooltip/);
 });
 
+test("autonomy chart tooltip measures itself and stays inside the visible scroll viewport", () => {
+  const interactionStart = source.indexOf("  _bindRangeChartInteractions() {");
+  const interactionEnd = source.indexOf("  _createFallbackVehicle(", interactionStart);
+  assert.ok(interactionStart >= 0 && interactionEnd > interactionStart, "tooltip interaction method must be present");
+  const interaction = source.slice(interactionStart, interactionEnd);
+  assert.ok(interaction.indexOf('tooltip.classList.add("visible")') < interaction.indexOf("const tooltipWidth = tooltip.offsetWidth"));
+  assert.match(interaction, /viewport\.clientWidth - tooltipWidth/);
+  assert.match(interaction, /viewport\.clientHeight - tooltipHeight/);
+  assert.match(interaction, /const leftCandidate = x - tooltipWidth - 12/);
+  assert.match(interaction, /const rightCandidate = x \+ 12/);
+});
+
 test("Beta 19.34 autonomy explanation only describes series that are configured and available", () => {
   assert.match(source, /Qué muestra cada línea/);
   assert.match(source, /rows\.some\(row=>row\.key==="range_cltc"\)/);
@@ -1091,15 +1234,28 @@ test("Beta 19.34 removes duplicate vehicle subtitle and repeated status under th
   assert.doesNotMatch(source, /<span class="charger-caption">/);
 });
 
-test("Beta 19.34 battery comparison clearly separates estimates from charger energy without claiming measured efficiency", () => {
-  assert.match(source, /Energía estimada en batería/);
-  assert.match(source, /Energía entregada por cargador/);
-  assert.match(source, /Diferencia estimada/);
-  assert.match(source, /No representa una medición de eficiencia/);
-  assert.doesNotMatch(source, /Rendimiento estimado /);
+test("completed session summaries omit redundant battery-side energy comparison", () => {
+  assert.doesNotMatch(source, /Energía estimada en batería/);
+  assert.doesNotMatch(source, /Energía entregada por cargador/);
+  assert.doesNotMatch(source, /Diferencia estimada/);
+  assert.doesNotMatch(source, /No representa una medición de eficiencia/);
+  assert.doesNotMatch(source, /battery-energy-comparison/);
 });
 
 test("Beta 19.34 historical sessions use concise wording when SOC is unavailable", () => {
   assert.match(source, /SOC no registrado/);
   assert.match(source, /Incremento no calculable/);
+});
+
+test("Beta 19.35 keeps chart explanations optional in accessible info popovers", () => {
+  assert.match(source, /<details class="chart-info range-chart-info">/);
+  assert.match(source, /aria-label="Información sobre la gráfica de autonomía"/);
+  assert.match(source, /aria-label="Información sobre energía por carga"/);
+  assert.match(source, /aria-label="Información sobre coste por carga"/);
+  assert.match(source, /class="chart-info-popup"/);
+  assert.match(source, /Qué muestra cada línea/);
+  assert.match(source, /Consumo energético de cada sesión registrada/);
+  assert.match(source, /Los costes parciales se muestran atenuados/);
+  assert.ok(source.includes(".chart-info[open]>summary"));
+  assert.doesNotMatch(source, /class="range-chart-help"/);
 });

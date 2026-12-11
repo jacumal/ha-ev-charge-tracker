@@ -57,6 +57,9 @@ test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and respo
       const visual = root.querySelector(".vehicle-visual");
       const stage = root.querySelector(".vehicle-stage");
       const scene = root.querySelector(".state-scene-image");
+      // The fixture starts with the cable disconnected; reset this before each viewport pass.
+      stage.className = "vehicle-stage state-disconnected";
+      const initialSceneState = stage.className;
       const rect = element => {
         const r = element.getBoundingClientRect();
         return { x:r.x, y:r.y, width:r.width, height:r.height, right:r.right, bottom:r.bottom };
@@ -69,13 +72,14 @@ test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and respo
           beforeAnimation:before.animationName, afterAnimation:after.animationName };
       });
       return { visual:rect(visual), stage:rect(stage), sceneLoaded:scene.complete && scene.naturalWidth > 0,
-        sceneSource:scene.getAttribute("src"),
+        sceneSource:scene.getAttribute("src"), sceneState:initialSceneState,
         obsoleteEffects:Boolean(root.querySelector(".scene-effects, .scene-electric-mist-halo, .scene-electric-mist-core")),
         states, scrollWidth:document.documentElement.scrollWidth, viewportWidth:innerWidth };
     });
     assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: scene must retain dimensions`);
     assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete pixel-art scene image must load`);
-    assert.match(result.sceneSource, /\.gif(?:\?|$)/i, `card ${cardWidth}px: scene must use the animated pixel-art GIF`);
+    assert.match(result.sceneState, /state-disconnected/, `card ${cardWidth}px: fixture must represent a disconnected cable`);
+    assert.match(result.sceneSource, /Cable_desconectado\.png(?:\?|$)/i, `card ${cardWidth}px: disconnected state must use the static cable illustration`);
     assert.equal(result.obsoleteEffects, false, `card ${cardWidth}px: obsolete SVG effects must not be reintroduced over the GIF`);
     const expected = {
       "state-connected":{before:"ct-ambient-breathe",after:"none"},
