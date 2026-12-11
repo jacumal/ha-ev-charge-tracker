@@ -972,7 +972,7 @@ test("completed session summary hides redundant battery-side energy estimates", 
   assert.doesNotMatch(html, /Energía estimada en batería|Energía entregada por cargador|Diferencia estimada|No representa una medición de eficiencia/);
 });
 
-test("battery-side energy comparison stays hidden unless usable battery capacity is configured", () => {
+test("battery-side energy comparison is not rendered in session summaries", () => {
   const html = createCard({ entities: { status: "sensor.status", energy: "sensor.energy", soc_start: "sensor.start", soc_end: "sensor.end" } }, {
     "sensor.status": { state: "completed", attributes: {} },
     "sensor.energy": { state: "14", attributes: { unit_of_measurement: "kWh" } },
