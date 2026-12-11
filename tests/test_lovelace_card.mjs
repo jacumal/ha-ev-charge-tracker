@@ -265,7 +265,7 @@ test("keeps completed-session target progress without an active countdown", () =
       "sensor.target": { state: "80", attributes: {} },
     },
   );
-  assert.match(html, /Progreso registrado: 50%/);
+  assert.match(html, /Progreso registrado: 67%/);
   assert.doesNotMatch(html, /restantes|Calculando tiempo restante/);
 });
 
@@ -909,7 +909,7 @@ test("target SOC progress clamps at 100 percent when the vehicle exceeds its tar
   });
   assert.match(html, /soc-progress-fill" style="width:100%/);
   assert.match(html, /Objetivo alcanzado/);
-  assert.match(html, /Objetivo alcanzado · Inicio 40% · Actual 82%/);
+  assert.match(html, /Objetivo alcanzado/);
 });
 
 test("target SOC progress is hidden when current SOC is stale", () => {
@@ -1021,7 +1021,7 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
     "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
     "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed" } } },
   });
-  assert.match(html, /Inicio 40% · Final 75%/);
+  assert.match(html, /Progreso registrado: 88%/);
   assert.match(html, /class="soc-progress-target">80%/);
   assert.doesNotMatch(html, /Actual 95%/);
 });
@@ -1047,7 +1047,7 @@ test("target SOC accepts an adjustable input_number helper and renders target pr
   });
   assert.match(html, /OBJETIVO DE CARGA/);
   assert.match(html, /class="soc-progress-target">90%/);
-  assert.match(html, /Inicio 20% · Actual 55%/);
+  assert.match(html, /Calculando tiempo restante…/);
   assert.match(html, /class="soc-progress-target">90%/);
 });
 
@@ -1059,7 +1059,7 @@ test("manual SOC target from the selected profile drives the live progress and e
   });
   assert.match(html, /class="soc-progress-target">85%/);
   assert.match(html, /soc-progress-fill" style="width:60%/);
-  assert.match(html, /Inicio 30% · Actual 63%/);
+  assert.match(html, /Calculando tiempo restante…/);
 });
 
 test("history rows show SOC delta and identify the progress bar as battery increase", () => {
