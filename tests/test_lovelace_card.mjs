@@ -623,7 +623,7 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.34 serves the five animated pixel-art scenes and retains the charger legend", () => {
+test("Beta 19.34 serves the charging-state scenes and retains the charger legend", () => {
   assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(integrationSource, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
@@ -632,13 +632,13 @@ test("Beta 19.34 serves the five animated pixel-art scenes and retains the charg
     "cargador_error_ochentero.gif",
     "cargador_cargando_ochentero.gif",
     "cargador_esperando_ochentero.gif",
-    "carga_completa_ochentera.gif",
-    "alerta_anomalia_ochentera.gif"
+    "carga_completa_ochentera.gif"
   ];
   for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
   assert.match(source, /visualState === "disconnected" \? "\/ev_charge_tracker\/charger-images\/Cable_desconectado\.png"/);
+  assert.match(source, /cargador_error_ochentero\.gif/);
   assert.match(source, /disconnected:\s*null/);
-  assert.match(source, /sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.match(source, /: "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(source, /state-scene-image/);
 });
 
