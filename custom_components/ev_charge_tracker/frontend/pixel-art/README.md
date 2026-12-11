@@ -11,4 +11,4 @@ Animated GIF illustrations used by the Lovelace card and its configuration legen
 - `unavailable.gif` — connection or sensor state unavailable.
 - `not_configured.gif` — required sensors are not configured.
 
-The disconnected state in the main card uses the dedicated static illustration from `charger-images/Cable_desconectado.png`; the configuration legend previews the animated pixel-art GIFs for all eight visual states.
+The configuration legend previews the matching pixel-art GIF for each of the eight visual states.
