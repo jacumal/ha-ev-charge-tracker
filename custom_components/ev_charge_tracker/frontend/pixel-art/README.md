@@ -1,14 +1,14 @@
 # ChargeTrack Pixel Art Assets
 
-Animated GIF illustrations used by the Lovelace card and its configuration legend:
+Animated GIF illustrations used by the Lovelace card and its configuration legend. Each GIF represents one distinct visual state:
 
-- `alerta_anomalia_ochentera.gif` — cable disconnected.
-- `cargador_error_ochentero.gif` — error or inconsistent connection state.
+- `alerta_anomalia_ochentera.gif` — alert or anomaly.
+- `cargador_error_ochentero.gif` — charger error.
 - `coche_carga_fondo_transparente.gif` — actively charging.
-- `cargador_esperando_ochentero.gif` — cable connected and ready / pending finalization.
+- `cargador_esperando_ochentero.gif` — cable connected and waiting.
 - `carga_completa_ochentera.gif` — charging session completed.
-- `idle.gif` — configured, available, but not charging and no cable connected.
-- `unavailable.gif` — connection or sensor state unavailable.
+- `idle.gif` — available, not charging, and no cable connected.
+- `unavailable.gif` — charger or sensor state unavailable.
 - `not_configured.gif` — required sensors are not configured.
 
-The configuration legend previews the matching pixel-art GIF for each of the eight visual states.
+The configuration legend displays all eight GIFs exactly once, with a distinct label for each visual state. The disconnected scene in the main card continues to use its dedicated static illustration.
