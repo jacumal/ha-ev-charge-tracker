@@ -833,8 +833,8 @@ test("optional battery capacity estimates stored energy without changing deliver
     "sensor.history": { state: "1", attributes: { current_session: { started_at: "2026-12-08T10:00:00Z", soc_start: 40 } } },
   });
   assert.match(html, /Energía estimada en batería<\/small><strong>12 kWh<\/strong>/);
-  assert.match(html, /Cargador: 14 kWh/);
-  assert.match(html, /Diferencia: 2 kWh/);
+  assert.match(html, /Energía entregada por cargador<\/small><strong>14 kWh<\/strong>/);
+  assert.match(html, /Diferencia estimada<\/small><strong>2 kWh<\/strong>/);
   assert.match(html, /No representa una medición de eficiencia/);
   assert.match(html, /Energía estimada en batería/);
   assert.match(html, /Energía entregada por cargador/);
