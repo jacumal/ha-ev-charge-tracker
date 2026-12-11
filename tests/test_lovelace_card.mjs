@@ -966,7 +966,6 @@ test("completed session summary hides redundant battery-side energy estimates", 
       started_at: "2026-12-08T10:00:00Z", ended_at: "2026-12-08T10:13:00Z", soc_start: 40, soc_end: 55,
     } } },
   });
-  assert.match(html, /14,00/);
   assert.match(html, /Inicio/);
   assert.match(html, /Fin/);
   assert.doesNotMatch(html, /Energía estimada en batería|Energía entregada por cargador|Diferencia estimada|No representa una medición de eficiencia/);
@@ -1223,12 +1222,12 @@ test("Beta 19.34 removes duplicate vehicle subtitle and repeated status under th
   assert.doesNotMatch(source, /<span class="charger-caption">/);
 });
 
-test("Beta 19.34 battery comparison clearly separates estimates from charger energy without claiming measured efficiency", () => {
-  assert.match(source, /Energía estimada en batería/);
-  assert.match(source, /Energía entregada por cargador/);
-  assert.match(source, /Diferencia estimada/);
-  assert.match(source, /No representa una medición de eficiencia/);
-  assert.doesNotMatch(source, /Rendimiento estimado /);
+test("completed session summaries omit redundant battery-side energy comparison", () => {
+  assert.doesNotMatch(source, /Energía estimada en batería/);
+  assert.doesNotMatch(source, /Energía entregada por cargador/);
+  assert.doesNotMatch(source, /Diferencia estimada/);
+  assert.doesNotMatch(source, /No representa una medición de eficiencia/);
+  assert.doesNotMatch(source, /battery-energy-comparison/);
 });
 
 test("Beta 19.34 historical sessions use concise wording when SOC is unavailable", () => {
