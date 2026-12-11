@@ -75,7 +75,7 @@ test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and respo
     });
     assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: scene must retain dimensions`);
     assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete pixel-art scene image must load`);
-    assert.match(result.sceneSource, /\\.gif(?:\\?|$)/i, `card ${cardWidth}px: scene must use the animated pixel-art GIF`);
+    assert.match(result.sceneSource, /\.gif(?:\?|$)/i, `card ${cardWidth}px: scene must use the animated pixel-art GIF`);
     assert.equal(result.obsoleteEffects, false, `card ${cardWidth}px: obsolete SVG effects must not be reintroduced over the GIF`);
     const expected = {
       "state-connected":{before:"ct-ambient-breathe",after:"none"},
