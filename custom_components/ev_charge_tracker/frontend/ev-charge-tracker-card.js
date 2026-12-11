@@ -477,7 +477,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .ring:before { content:""; position:absolute; inset:6px; border-radius:50%; background:var(--secondary-background-color); }
         .ring span { z-index:1; font-size:21px; font-weight:700; letter-spacing:-.04em; }
         .soc-label { font-size:12px; color:var(--secondary-text-color); }
-        .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
+        .metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
         .metric { min-width:0; padding:12px 10px; border-radius:13px; background:var(--card-background-color); }
         .metric strong { display:block; font-size:19px; font-weight:680; letter-spacing:-.04em; overflow-wrap:anywhere; }
         .metric span { display:block; margin-top:4px; color:var(--secondary-text-color); font-size:11px; }
@@ -527,7 +527,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .cost-badge.provisional,.cost-badge.partial{background:color-mix(in srgb,var(--warning-color) 14%,var(--card-background-color));color:var(--warning-color)}
         .cost-badge.final{background:color-mix(in srgb,var(--success-color) 14%,var(--card-background-color));color:var(--success-color)}
         .tariff-metric strong{font-size:clamp(11px,1.8vw,16px)}
-        @media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:11px 10px}.metric strong{font-size:clamp(14px,4vw,18px)}}
+        @media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tariff-metric{grid-column:1/-1}}@media(max-width:520px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:11px 10px}.metric strong{font-size:clamp(14px,4vw,18px)}}
         .charts{margin-top:14px}
         .chart-y-axis{height:126px;padding:0 0 34px;justify-content:space-between;font-size:9px}
         .bars{height:126px;overflow:visible;align-items:flex-end}
