@@ -255,14 +255,16 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
     const sceneName = visualState === "error" ? "alert" : visualState === "charging" ? "charging" :
       (visualState === "pending_finalization" || visualState === "connected") ? "pending" :
-      visualState === "completed" ? "completed" : "disconnected";
+      visualState === "completed" ? "completed" : visualState;
     const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
     const sceneGifNames = {
       alert: "cargador_error_ochentero.gif",
-      charging: "cargador_cargando_ochentero.gif",
+      charging: "coche_carga_fondo_transparente.gif",
       pending: "cargador_esperando_ochentero.gif",
       completed: "carga_completa_ochentera.gif",
-      disconnected: null,
+      idle: "idle.gif",
+      unavailable: "unavailable.gif",
+      not_configured: "not_configured.gif",
     };
     const sceneUrl = visualState === "disconnected" ? "/ev_charge_tracker/charger-images/Cable_desconectado.png" : "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
