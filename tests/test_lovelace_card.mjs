@@ -636,8 +636,8 @@ test("Beta 19.34 serves the five animated pixel-art scenes and retains the charg
     "alerta_anomalia_ochentera.gif"
   ];
   for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
-  assert.match(source, /disconnected:\s*"cargador_desconectado_ochentero\.gif"/);
-  assert.doesNotMatch(source, /disconnected:\s*"alerta_anomalia_ochentera\.gif"/);
+  assert.match(source, /visualState === "disconnected" \? "\/ev_charge_tracker\/charger-images\/Cable_desconectado\.png"/);
+  assert.match(source, /disconnected:\s*null/);
   assert.match(source, /sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(source, /state-scene-image/);
 });
