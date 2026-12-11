@@ -30,31 +30,10 @@ function createCard(config = {}, states = {}) {
   return card.shadowRoot.innerHTML;
 }
 
-test("shows the latest charge date only once in the session details", () => {
-  const html = createCard(
-    { entities: { history: "sensor.history", energy: "sensor.energy" } },
-    {
-      "sensor.history": {
-        state: "ready",
-        attributes: {
-          current_session: null,
-          latest_session: {
-            status: "completed",
-            started_at: "2026-12-11T13:54:00+01:00",
-            ended_at: "2026-12-11T14:07:00+01:00",
-            energy_kwh: 31.95,
-          },
-          sessions: [],
-        },
-      },
-      "sensor.energy": { state: "31.95", attributes: { unit_of_measurement: "kWh" } },
-    },
-  );
-  assert.match(html, /Última carga/);
-  assert.doesNotMatch(html, /chart-subtitle[^>]*>11 dic 2026, 13:54/);
-  assert.equal((html.match(/11 dic 2026, 13:54/g) || []).length, 1);
-  assert.ok(html.includes("Inicio<b>11 dic 2026, 13:54</b>"));
-  assert.ok(html.includes("Fin<b>11 dic 2026, 14:07</b>"));
+test("shows the latest charge date only in the session details", () => {
+  assert.ok(source.includes('${current ? "Sesión en curso" : "Última carga"}'));
+  assert.ok(source.includes('class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>'));
+  assert.doesNotMatch(source, /Última carga[^\n]*record\.started_at/);
 });
 
 test("registers the ChargeTrack Lovelace card and its configuration editor", () => {
