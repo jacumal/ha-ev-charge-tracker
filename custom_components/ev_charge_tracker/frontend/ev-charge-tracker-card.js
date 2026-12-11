@@ -157,6 +157,12 @@ class EVChargeTrackerCard extends HTMLElement {
     const charging = status === "charging";
     const statusWarning = status === "needs_attention";
     const energy = this._number(e.energy);
+    const chargingPower = this._number(e.power);
+    const chargingPowerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
+    const chargingPowerKw = chargingPower !== null && chargingPower > 0
+      ? (["w", "watt", "watts"].includes(chargingPowerUnit) ? chargingPower / 1000
+        : ["kw", "kilowatt", "kilowatts"].includes(chargingPowerUnit) ? chargingPower : null)
+      : null;
     const cost = this._number(e.cost);
     const rawKnownCost = this._attr(e.cost, "known_cost", null);
     const knownCost = rawKnownCost === null || rawKnownCost === undefined ? null : Number(rawKnownCost);
@@ -360,15 +366,24 @@ class EVChargeTrackerCard extends HTMLElement {
       ? ""
       : !validTargetSoc
         ? "Objetivo de batería no disponible"
-        : targetProgressAvailable
-          ? (progressSoc >= targetSoc
-            ? `Objetivo alcanzado · Inicio ${this._fmt(socStart,1)}% · ${liveSession ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}%`
-            : `Inicio ${this._fmt(socStart,1)}% · ${liveSession ? "Actual" : "Final"} ${this._fmt(progressSoc,1)}%`)
-          : `Progreso hacia el objetivo no disponible · Objetivo ${this._fmt(targetSoc,0)}%`;
+        : liveSession
+          ? (validSoc && currentSoc >= targetSoc ? "Objetivo alcanzado" : "Progreso hacia el objetivo")
+          : targetProgressAvailable
+            ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
+            : "Progreso registrado no disponible";
     // Battery-side energy is an estimate, never part of the EVSE energy/cost ledger.
     // It is only shown when the user explicitly configures usable battery capacity.
     const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
     const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
+    const countdownActive = charging && validSoc && validTargetSoc && targetSoc > currentSoc && validBatteryCapacity && chargingPowerKw !== null;
+    const countdownMinutes = countdownActive
+      ? (batteryCapacityKwh * (targetSoc - currentSoc) / 100) / chargingPowerKw * 60
+      : null;
+    const countdownLabel = countdownActive && Number.isFinite(countdownMinutes)
+      ? `⏱ ${this._duration(countdownMinutes)} restantes`
+      : current && !charging ? "En pausa"
+        : charging && validSoc && validTargetSoc && currentSoc >= targetSoc ? "Objetivo alcanzado"
+          : charging ? "Calculando tiempo restante…" : "";
     const batterySocEnd = current ? (validSoc ? currentSoc : null) : displaySocEnd;
     const validBatterySocEnd = batterySocEnd !== null && Number.isFinite(batterySocEnd) && batterySocEnd >= 0 && batterySocEnd <= 100;
     const batteryStoredEnergyKwh = validBatteryCapacity && socStart !== null && socStart >= 0 && socStart <= 100 && validBatterySocEnd && batterySocEnd >= socStart
@@ -495,7 +510,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .latest { margin-top:20px; padding:18px; border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent); border-radius:22px; background:linear-gradient(155deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 78%,var(--secondary-background-color))); }
         .latest-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.latest-heading .section-title{margin-bottom:5px}.session-state{font-size:10px;font-weight:700;letter-spacing:.04em;padding:5px 9px;border-radius:20px;background:color-mix(in srgb,var(--success-color) 13%,var(--card-background-color));color:var(--success-color)}
         .session-energy{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:15px 0 4px}.session-energy strong{font-size:clamp(28px,6vw,38px);line-height:1;font-weight:760;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.session-energy strong small{font-size:13px;letter-spacing:0;color:var(--secondary-text-color)}.session-energy span{font-size:10px;color:var(--secondary-text-color);text-align:right}
-        .soc-progress-wrap{margin:12px 0 16px}.soc-progress-line{display:flex;align-items:center;gap:10px}.soc-progress{position:relative;flex:1;min-width:0;height:9px;border-radius:20px;overflow:hidden;background:var(--divider-color);margin:0}.soc-progress-fill{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primary-color),var(--success-color));transition:width .5s ease}.soc-progress-target{flex:none;color:var(--primary-text-color);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}.soc-progress-label{margin-top:6px;color:var(--secondary-text-color);font-size:10px;font-variant-numeric:tabular-nums}
+        .soc-progress-wrap{margin:12px 0 16px}.soc-progress-line{display:flex;align-items:center;gap:10px}.soc-progress{position:relative;flex:1;min-width:0;height:9px;border-radius:20px;overflow:hidden;background:var(--divider-color);margin:0}.soc-progress-fill{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primary-color),var(--success-color));transition:width .5s ease}.soc-progress-target{flex:none;color:var(--primary-text-color);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}.soc-progress-label{margin-top:6px;color:var(--secondary-text-color);font-size:10px;font-variant-numeric:tabular-nums}.soc-progress-label.live-countdown{display:flex;justify-content:flex-end;color:var(--success-color);font-weight:700;font-size:11px}
         .session-footnote{margin-top:10px;font-size:10px;color:var(--secondary-text-color);line-height:1.4}
         .history-head{display:flex;justify-content:space-between;align-items:center;margin:24px 0 12px;padding-top:17px;border-top:1px solid var(--divider-color)}.history-head h3{margin:0;font-size:15px;font-weight:700}.count{font-size:11px;color:var(--secondary-text-color);padding:4px 8px;border-radius:20px;background:var(--secondary-background-color)}
         .history-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:end;padding:14px 12px;margin:0 0 12px;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:17px;background:var(--secondary-background-color)}
@@ -567,7 +582,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
             <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
-            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label">${this._escape(targetProgressLabel)}</div></div>` : ""}
+            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(liveSession ? countdownLabel : targetProgressLabel)}</div></div>` : ""}
             <div class="metrics">
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
               <div class="metric">
@@ -911,7 +926,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     const fields = [
       ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
-      ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],
+      ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
       ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
       ["duration","Duración"],["history","Histórico"],
     ];
