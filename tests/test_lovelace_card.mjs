@@ -1246,3 +1246,16 @@ test("Beta 19.34 historical sessions use concise wording when SOC is unavailable
   assert.match(source, /SOC no registrado/);
   assert.match(source, /Incremento no calculable/);
 });
+
+test("Beta 19.35 keeps chart explanations optional in accessible info popovers", () => {
+  assert.match(source, /<details class="chart-info range-chart-info">/);
+  assert.match(source, /aria-label="Información sobre la gráfica de autonomía"/);
+  assert.match(source, /aria-label="Información sobre energía por carga"/);
+  assert.match(source, /aria-label="Información sobre coste por carga"/);
+  assert.match(source, /class="chart-info-popup"/);
+  assert.match(source, /Qué muestra cada línea/);
+  assert.match(source, /Consumo energético de cada sesión registrada/);
+  assert.match(source, /Los costes parciales se muestran atenuados/);
+  assert.match(source, /\.chart-info\[open\] > summary/);
+  assert.doesNotMatch(source, /class="range-chart-help"/);
+});
