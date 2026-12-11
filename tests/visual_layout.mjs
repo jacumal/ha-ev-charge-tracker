@@ -77,9 +77,9 @@ test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and respo
     assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: scene must retain dimensions`);
     assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete pixel-art scene image must load`);
     if (result.sceneState.includes("state-disconnected")) {
-      assert.match(result.sceneSource, /Cable_desconectado\\.png(?:\\?|$)/i, `card ${cardWidth}px: disconnected state must use the static cable illustration`);
+      assert.match(result.sceneSource, /Cable_desconectado\.png(?:\\?|$)/i, `card ${cardWidth}px: disconnected state must use the static cable illustration`);
     } else {
-      assert.match(result.sceneSource, /\\.gif(?:\\?|$)/i, `card ${cardWidth}px: connected charging states must use the animated pixel-art GIF`);
+      assert.match(result.sceneSource, /\.gif(?:\\?|$)/i, `card ${cardWidth}px: connected charging states must use the animated pixel-art GIF`);
     }
     assert.equal(result.obsoleteEffects, false, `card ${cardWidth}px: obsolete SVG effects must not be reintroduced over the GIF`);
     const expected = {
