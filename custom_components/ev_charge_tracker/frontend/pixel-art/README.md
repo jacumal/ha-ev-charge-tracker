@@ -2,8 +2,8 @@
 
 Animated GIF illustrations used by the Lovelace card and its configuration legend. Each GIF represents one distinct visual state:
 
-- `alerta_anomalia_ochentera.gif` — alert or anomaly.
-- `cargador_error_ochentero.gif` — charger error.
+- `alerta_anomalia_ochentera.gif` — contradictory live charging and disconnected-cable readings (connection anomaly).
+- `cargador_error_ochentero.gif` — charger/data status requiring attention.
 - `coche_carga_fondo_transparente.gif` — actively charging.
 - `cargador_esperando_ochentero.gif` — cable connected and waiting.
 - `carga_completa_ochentera.gif` — charging session completed.
