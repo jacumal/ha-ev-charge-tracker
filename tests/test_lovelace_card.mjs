@@ -736,10 +736,10 @@ test("Beta 19.34 serves the charging-state scenes and retains the charger legend
     "carga_completa_ochentera.gif"
   ];
   for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
-  assert.match(source, /visualState === "disconnected" \? "\/ev_charge_tracker\/charger-images\/Cable_desconectado\.png"/);
   assert.match(source, /cargador_error_ochentero\.gif/);
-  assert.match(source, /disconnected:\s*null/);
-  assert.match(source, /: "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.match(source, /disconnected:\s*"idle\.gif"/);
+  assert.match(source, /const sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.doesNotMatch(source, /charger-images\/Cable_desconectado\.png/);
   assert.match(source, /state-scene-image/);
 });
 
