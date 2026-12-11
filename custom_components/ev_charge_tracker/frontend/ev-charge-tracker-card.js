@@ -262,7 +262,7 @@ class EVChargeTrackerCard extends HTMLElement {
       charging: "cargador_cargando_ochentero.gif",
       pending: "cargador_esperando_ochentero.gif",
       completed: "carga_completa_ochentera.gif",
-      disconnected: "alerta_anomalia_ochentera.gif",
+      disconnected: "cargador_desconectado_ochentero.gif",
     };
     const sceneUrl = "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
