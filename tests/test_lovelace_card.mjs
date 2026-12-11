@@ -657,6 +657,24 @@ test("Beta 19.34 serves the charging-state scenes and retains the charger legend
   assert.match(source, /state-scene-image/);
 });
 
+test("configuration legend previews all eight pixel-art GIF states", () => {
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+  for (const asset of [
+    "alerta_anomalia_ochentera.gif",
+    "cargador_esperando_ochentero.gif",
+    "coche_carga_fondo_transparente.gif",
+    "carga_completa_ochentera.gif",
+    "cargador_error_ochentero.gif",
+    "idle.gif",
+    "unavailable.gif",
+    "not_configured.gif",
+  ]) {
+    assert.ok(legend.includes("/ev_charge_tracker/pixel-art/" + asset), asset + " should appear in the configuration legend");
+  }
+  assert.doesNotMatch(legend, /\/ev_charge_tracker\/charger-images\//);
+  assert.doesNotMatch(legend, /state-legend-effects/);
+});
+
 test("Beta 19.24 maps charging states to the matching complete scene", () => {
   assert.match(source, /visualState === "error" \? "alert"/);
   assert.match(source, /visualState === "charging" \? "charging"/);
