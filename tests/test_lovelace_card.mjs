@@ -8,6 +8,7 @@ const source = readFileSync(
   "utf8",
 );
 const studioSource = readFileSync(new URL("../design-studio/index.html", import.meta.url), "utf8");
+const integrationSource = readFileSync(new URL("../custom_components/ev_charge_tracker/__init__.py", import.meta.url), "utf8");
 
 function createCard(config = {}, states = {}) {
   const registry = new Map();
@@ -563,7 +564,7 @@ test("redesigned history distinguishes partial cost and never plots invalid valu
   assert.match(html, /row-energy/);
   assert.match(html, /Coste parcial/);
   assert.match(html, /cost-partial/);
-  assert.match(html, /Progreso de batería no disponible/);
+  assert.match(html, /SOC no registrado/);
   assert.match(html, /row-main/);
 });
 
@@ -622,16 +623,20 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.24 serves complete scenes and restores the legacy eight-state charger legend", () => {
-  assert.match(source, /STATE_SCENE_BASE = "\/ev_charge_tracker\/state-scenes\//);
+test("Beta 19.34 serves the five animated pixel-art scenes and retains the charger legend", () => {
+  assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.match(integrationSource, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
-  assert.match(source, /charger-images\/Cable_desconectado\.png/);
   assert.match(source, /Estados visuales del cargador \(8\)/);
-  for (const asset of ["Cable_desconectado.png","Cable_en_espera.png","Cable_cargando.png","Cable_Finalizado.png","Cable_aviso.png"]) assert.ok(source.includes(asset));
-  for (const scene of ["disconnected","pending","charging","completed","alert"]) {
-    assert.ok(source.includes(scene + "_light.png") || source.includes('sceneName + "_" + effectiveTheme + ".png'));
-  }
-  assert.match(source, /effectiveTheme = themeMode === "auto"/);
+  const sceneAssets = [
+    "cargador_error_ochentero.gif",
+    "cargador_cargando_ochentero.gif",
+    "cargador_esperando_ochentero.gif",
+    "carga_completa_ochentera.gif",
+    "alerta_anomalia_ochentera.gif"
+  ];
+  for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
+  assert.match(source, /sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(source, /state-scene-image/);
 });
 
@@ -698,24 +703,16 @@ test("Beta 19.28 renders the electric mist only during charging and preserves re
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(charging, /scene-effects/);
-  assert.match(charging, /scene-electric-mist-halo/);
-  assert.match(charging, /scene-electric-mist-core/);
-  assert.match(charging, /scene-electric-filament/);
-  assert.match(charging, /scene-electric-particle/);
-  assert.match(source, /@keyframes ct-energy-travel/);
-  assert.match(source, /@keyframes ct-mist-breathe/);
+  assert.match(charging, /cargador_cargando_ochentero\.gif/);
+  assert.doesNotMatch(charging, /class="scene-effects"|scene-electric-mist/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
-  assert.match(source, /\.state-charging \.scene-electric-mist-halo/);
-  assert.match(source, /\.state-charging \.scene-electric-mist-core/);
+
 });
 
-test("Beta 19.28 keeps the one-way electric mist path inside the scene image coordinate system", () => {
-  assert.match(source, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(source, /M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119/);
-  assert.match(source, /animateMotion/);
-  assert.doesNotMatch(source, /scene-mist-cloud/);
+test("Beta 19.34 uses the animated charging GIF instead of a duplicate SVG energy overlay", () => {
+  assert.match(source, /cargador_cargando_ochentero\.gif/);
+  assert.doesNotMatch(source, /<svg class="scene-effects"/);
 });
 
 test("Beta 19.24 retains the shared responsive layout profiles and reduced-motion accessibility fallback", () => {
@@ -808,7 +805,7 @@ test("four session metrics reflow from four desktop columns to two narrow column
     "sensor.status": { state: "idle", attributes: {} },
   });
   assert.match(html, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
-  assert.match(html, /@media\(max-width:900px\)\{.metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+  assert.match(html, /@media\(max-width:900px\)\{.metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 });
 
 test("EUR tariff and historical cost labels use the euro symbol and euro per kWh", () => {
@@ -835,10 +832,12 @@ test("optional battery capacity estimates stored energy without changing deliver
     "sensor.start": { state: "40", attributes: {} },
     "sensor.history": { state: "1", attributes: { current_session: { started_at: "2026-12-08T10:00:00Z", soc_start: 40 } } },
   });
-  assert.match(html, /Batería: 12 kWh estimados/);
-  assert.match(html, /Cargador: 14 kWh/);
-  assert.match(html, /Diferencia: 2 kWh/);
-  assert.match(html, /Rendimiento estimado 85,7%/);
+  assert.match(html, /Energía estimada en batería<\/small><strong>12 kWh<\/strong>/);
+  assert.match(html, /Energía entregada por cargador<\/small><strong>14 kWh<\/strong>/);
+  assert.match(html, /Diferencia estimada<\/small><strong>2 kWh<\/strong>/);
+  assert.match(html, /No representa una medición de eficiencia/);
+  assert.match(html, /Energía estimada en batería/);
+  assert.match(html, /Energía entregada por cargador/);
   assert.match(html, /ENERGÍA/);
 });
 
@@ -882,7 +881,7 @@ test("physical cable disconnection overrides completed badge text and color", ()
     "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed", ended_at: "2026-12-08T10:00:00Z" } } },
   });
   assert.match(html, /class="status disconnected"/);
-  assert.match(html, />Cable desconectado</);
+  assert.match(html, /Cable desconectado/);
   assert.doesNotMatch(html, /class="status completed"/);
 });
 
@@ -908,8 +907,9 @@ test("battery capacity editor persists the optional field and allows clearing it
   assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
 });
 
-test("electric particle travels from charger-side left to vehicle-side right", () => {
-  assert.match(source, /animateMotion dur="1\.8s" repeatCount="indefinite" path="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/);
+test("charging scene is provided by the original animated pixel-art GIF", () => {
+  assert.match(source, /cargador_cargando_ochentero\.gif/);
+  assert.doesNotMatch(source, /<svg class="scene-effects"/);
 });
 
 
@@ -1035,7 +1035,10 @@ test("Beta 19.32 distinguishes remaining autonomy from full-battery projections"
   assert.match(source, /Proyección real al 100 %/);
   assert.match(source, /Autonomía restante CLTC/);
   assert.match(source, /Proyección CLTC al 100 %/);
-  assert.match(source, /Azul y verde: autonomía restante indicada[\s\S]*Naranja y morado: proyección al 100 %/);
+  assert.match(source, /Autonomía indicada/);
+  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Qué muestra cada línea/);
+  assert.match(source, /Marcas verticales/);
 });
 
 
@@ -1057,4 +1060,46 @@ test("Beta 19.33 uses high-contrast independent trendline colors for energy and 
   assert.match(source, /trendlineMarkup\(chartRows, item => Number\(item\.energy_kwh\), maxEnergy, "#0a84ff"\)/);
   assert.match(source, /trendlineMarkup\(costRows, item => Number\(item\.cost \?\? item\.known_cost\), maxCost, "#30d158"\)/);
   assert.match(source, /stroke-width:2\.8/);
+});
+
+
+test("Beta 19.34 autonomy chart shows the live vehicle range independently of historical statistics", () => {
+  assert.match(source, /Autonomía actual indicada por el vehículo/);
+  assert.match(source, /_rangeChartMarkup\(e, rangePeriod, history, validRange \? rangeValue : null, rangeUnit\)/);
+  assert.match(source, /currentRange === null \? "—"/);
+});
+
+test("Beta 19.34 autonomy chart exposes accessible pointer and touch tooltips with same-timestamp series", () => {
+  assert.match(source, /class="range-data-point"/);
+  assert.match(source, /tabindex="0" role="button"/);
+  assert.match(source, /pointerdown/);
+  assert.match(source, /pointerover/);
+  assert.match(source, /focusin/);
+  assert.match(source, /querySelectorAll\("\.range-data-point"\)/);
+  assert.match(source, /range-chart-tooltip/);
+});
+
+test("Beta 19.34 autonomy explanation only describes series that are configured and available", () => {
+  assert.match(source, /Qué muestra cada línea/);
+  assert.match(source, /rows\.some\(row=>row\.key==="range_cltc"\)/);
+  assert.match(source, /rows\.some\(row=>row\.key==="range_cltc_estimated"\)/);
+  assert.doesNotMatch(source, /Azul y verde: autonomía restante/);
+});
+
+test("Beta 19.34 removes duplicate vehicle subtitle and repeated status under the scene", () => {
+  assert.match(source, /vehicleLabel !== title \|\| vehicleDetails/);
+  assert.doesNotMatch(source, /<span class="charger-caption">/);
+});
+
+test("Beta 19.34 battery comparison clearly separates estimates from charger energy without claiming measured efficiency", () => {
+  assert.match(source, /Energía estimada en batería/);
+  assert.match(source, /Energía entregada por cargador/);
+  assert.match(source, /Diferencia estimada/);
+  assert.match(source, /No representa una medición de eficiencia/);
+  assert.doesNotMatch(source, /Rendimiento estimado /);
+});
+
+test("Beta 19.34 historical sessions use concise wording when SOC is unavailable", () => {
+  assert.match(source, /SOC no registrado/);
+  assert.match(source, /Incremento no calculable/);
 });

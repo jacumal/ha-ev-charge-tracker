@@ -21,6 +21,7 @@ CARD_URL = "/ev_charge_tracker/ev-charge-tracker-card.js"
 STATE_SCENES_URL = "/ev_charge_tracker/state-scenes"
 CHARGER_IMAGES_URL = "/ev_charge_tracker/charger-images"
 STATE_GIFS_URL = "/ev_charge_tracker/state-gifs"
+PIXEL_ART_URL = "/ev_charge_tracker/pixel-art"
 
 
 def _refresh_profile_registry(hass: HomeAssistant) -> None:
@@ -38,6 +39,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     card_path = Path(__file__).parent / "frontend" / "ev-charge-tracker-card.js"
     state_scenes_path = Path(__file__).parent / "frontend" / "state-scenes"
     state_gifs_path = Path(__file__).parent / "frontend" / "state-gifs"
+    pixel_art_path = Path(__file__).parent / "frontend" / "pixel-art"
     charger_images_path = Path(__file__).parent / "frontend" / "charger-images"
     await hass.http.async_register_static_paths(
         [
@@ -45,6 +47,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             StaticPathConfig(STATE_SCENES_URL, str(state_scenes_path), cache_headers=False),
             StaticPathConfig(CHARGER_IMAGES_URL, str(charger_images_path), cache_headers=False),
             StaticPathConfig(STATE_GIFS_URL, str(state_gifs_path), cache_headers=False),
+            StaticPathConfig(PIXEL_ART_URL, str(pixel_art_path), cache_headers=False),
         ]
     )
     return True
