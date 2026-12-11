@@ -1256,6 +1256,6 @@ test("Beta 19.35 keeps chart explanations optional in accessible info popovers",
   assert.match(source, /Qué muestra cada línea/);
   assert.match(source, /Consumo energético de cada sesión registrada/);
   assert.match(source, /Los costes parciales se muestran atenuados/);
-  assert.match(source, /\.chart-info\[open\] > summary/);
+  assert.match(source, /\\.chart-info\\[open\\]>summary/);
   assert.doesNotMatch(source, /class="range-chart-help"/);
 });
