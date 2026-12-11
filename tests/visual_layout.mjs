@@ -14,6 +14,7 @@ const artifacts = join(root, "artifacts/charge-track-visual");
 function contentType(path) {
   if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
   if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".gif")) return "image/gif";
   if (path.endsWith(".webp")) return "image/webp";
   return "text/html; charset=utf-8";
 }
@@ -46,7 +47,7 @@ async function startBrowser(t, viewportWidth = 1664) {
   return page;
 }
 
-test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and responsive at common card widths", async t => {
+test("Beta 19.36 pixel-art scenes and ambient lighting stay integrated and responsive at common card widths", async t => {
   await mkdir(artifacts, { recursive: true });
   const page = await startBrowser(t, 1664);
   for (const cardWidth of [320, 390, 590, 768, 1024, 1280]) {
@@ -79,7 +80,7 @@ test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and respo
     assert.ok(result.visual.width > 0 && result.stage.width > 0 && result.stage.height > 0, `card ${cardWidth}px: scene must retain dimensions`);
     assert.ok(result.sceneLoaded, `card ${cardWidth}px: complete pixel-art scene image must load`);
     assert.match(result.sceneState, /state-disconnected/, `card ${cardWidth}px: fixture must represent a disconnected cable`);
-    assert.match(result.sceneSource, /Cable_desconectado\.png(?:\?|$)/i, `card ${cardWidth}px: disconnected state must use the static cable illustration`);
+    assert.match(result.sceneSource, /\/pixel-art\/idle\.gif(?:\?|$)/i, `card ${cardWidth}px: disconnected state must use the idle pixel-art GIF`);
     assert.equal(result.obsoleteEffects, false, `card ${cardWidth}px: obsolete SVG effects must not be reintroduced over the GIF`);
     const expected = {
       "state-connected":{before:"ct-ambient-breathe",after:"none"},
@@ -97,7 +98,7 @@ test("Beta 19.34 pixel-art scenes and ambient lighting stay integrated and respo
     const expectedHeight = Math.max(154, Math.min(250, result.visual.width * 0.38));
     assert.ok(Math.abs(result.stage.height - expectedHeight) <= 1, `card ${cardWidth}px: stage height should follow container width`);
     assert.ok(result.scrollWidth <= result.viewportWidth, `card ${cardWidth}px: page must not overflow horizontally`);
-    await page.screenshot({ path:join(artifacts, `beta-19-34-card-${cardWidth}.png`), fullPage:true });
+    await page.screenshot({ path:join(artifacts, `beta-19-36-card-${cardWidth}.png`), fullPage:true });
     console.log(`Validated Beta 19.34 pixel-art scene at ${cardWidth}px card width`, JSON.stringify(result.stage));
   }
 });
