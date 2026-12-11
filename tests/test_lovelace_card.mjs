@@ -720,15 +720,15 @@ test("Beta 19.28 renders the electric mist only during charging and preserves re
     { entities: { status: "sensor.status" } },
     { "sensor.status": { state: "idle", attributes: {} } },
   );
-  assert.match(charging, /cargador_cargando_ochentero\.gif/);
+  assert.match(charging, /coche_carga_fondo_transparente\.gif/);
   assert.doesNotMatch(charging, /class="scene-effects"|scene-electric-mist/);
   assert.doesNotMatch(idle, /class="vehicle-stage state-charging"/);
   assert.match(source, /prefers-reduced-motion:reduce/);
 
 });
 
-test("Beta 19.34 uses the animated charging GIF instead of a duplicate SVG energy overlay", () => {
-  assert.match(source, /cargador_cargando_ochentero\.gif/);
+test("Beta 19.34 uses the transparent charging GIF instead of a duplicate SVG energy overlay", () => {
+  assert.match(source, /coche_carga_fondo_transparente\.gif/);
   assert.doesNotMatch(source, /<svg class="scene-effects"/);
 });
 
