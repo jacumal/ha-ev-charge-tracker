@@ -846,13 +846,24 @@ class EVChargeTrackerCard extends HTMLElement {
       const date = new Date(time).toLocaleString(this._hass?.locale?.language || "es-ES", {day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
       const rows = points.map(item => `<div class="range-tooltip-row"><span class="range-tooltip-name"><i class="range-tooltip-dot" style="background:${item.dataset.color}"></i>${this._escape(item.dataset.series)}</span><b>${this._escape(item.dataset.value)} km</b></div>`).join("");
       tooltip.innerHTML = `<strong>${this._escape(date)}</strong>${rows}`;
+      // Make the tooltip measurable before positioning it; display:none reports a zero size.
+      tooltip.classList.add("visible");
       const rect = viewport.getBoundingClientRect();
       const pointRect = point.getBoundingClientRect();
       const x = pointRect.left - rect.left + pointRect.width / 2 + viewport.scrollLeft;
       const y = pointRect.top - rect.top + pointRect.height / 2 + viewport.scrollTop;
-      tooltip.style.left = Math.max(4, Math.min(viewport.scrollWidth - tooltip.offsetWidth - 4, x + 12)) + "px";
-      tooltip.style.top = Math.max(4, Math.min(viewport.scrollHeight - tooltip.offsetHeight - 4, y - tooltip.offsetHeight - 8)) + "px";
-      tooltip.classList.add("visible");
+      const tooltipWidth = tooltip.offsetWidth;
+      const tooltipHeight = tooltip.offsetHeight;
+      const minLeft = viewport.scrollLeft + 4;
+      const maxLeft = Math.max(minLeft, viewport.scrollLeft + viewport.clientWidth - tooltipWidth - 4);
+      const rightCandidate = x + 12;
+      const leftCandidate = x - tooltipWidth - 12;
+      const preferredLeft = rightCandidate + tooltipWidth <= viewport.scrollLeft + viewport.clientWidth - 4
+        ? rightCandidate : leftCandidate;
+      tooltip.style.left = Math.max(minLeft, Math.min(maxLeft, preferredLeft)) + "px";
+      const minTop = viewport.scrollTop + 4;
+      const maxTop = Math.max(minTop, viewport.scrollTop + viewport.clientHeight - tooltipHeight - 4);
+      tooltip.style.top = Math.max(minTop, Math.min(maxTop, y - tooltipHeight - 8)) + "px";
     };
     svg.addEventListener("pointerover", event => {
       const point = event.target.closest?.(".range-data-point");
