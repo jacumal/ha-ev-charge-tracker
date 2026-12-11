@@ -51,9 +51,10 @@ test("shows the latest charge date only once in the session details", () => {
     },
   );
   assert.match(html, /Última carga/);
-  assert.doesNotMatch(html, /Última carga<\\/div><div class="chart-subtitle">/);
-  assert.match(html, /Inicio<b>11 dic 2026, 13:54<\\/b>/);
-  assert.match(html, /Fin<b>11 dic 2026, 14:07<\\/b>/);
+  assert.doesNotMatch(html, /chart-subtitle[^>]*>11 dic 2026, 13:54/);
+  assert.equal((html.match(/11 dic 2026, 13:54/g) || []).length, 1);
+  assert.ok(html.includes("Inicio<b>11 dic 2026, 13:54</b>"));
+  assert.ok(html.includes("Fin<b>11 dic 2026, 14:07</b>"));
 });
 
 test("registers the ChargeTrack Lovelace card and its configuration editor", () => {
