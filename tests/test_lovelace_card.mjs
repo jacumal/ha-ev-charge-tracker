@@ -906,8 +906,9 @@ test("battery capacity editor persists the optional field and allows clearing it
   assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
 });
 
-test("electric particle travels from charger-side left to vehicle-side right", () => {
-  assert.match(source, /animateMotion dur="1\.8s" repeatCount="indefinite" path="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/);
+test("charging scene is provided by the original animated pixel-art GIF", () => {
+  assert.match(source, /cargador_cargando_ochentero\\.gif/);
+  assert.doesNotMatch(source, /animateMotion/);
 });
 
 
