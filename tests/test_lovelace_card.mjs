@@ -838,7 +838,7 @@ test("optional battery capacity estimates stored energy without changing deliver
   assert.match(html, /Batería: 12 kWh estimados/);
   assert.match(html, /Cargador: 14 kWh/);
   assert.match(html, /Diferencia: 2 kWh/);
-  assert.match(html, /Rendimiento estimado 85,7%/);
+  assert.match(html, /No representa una medición de eficiencia/);\n  assert.match(html, /Energía estimada en batería/);\n  assert.match(html, /Energía entregada por cargador/);
   assert.match(html, /ENERGÍA/);
 });
 
@@ -1035,7 +1035,7 @@ test("Beta 19.32 distinguishes remaining autonomy from full-battery projections"
   assert.match(source, /Proyección real al 100 %/);
   assert.match(source, /Autonomía restante CLTC/);
   assert.match(source, /Proyección CLTC al 100 %/);
-  assert.match(source, /Azul y verde: autonomía restante indicada[\s\S]*Naranja y morado: proyección al 100 %/);
+  assert.match(source, /Autonomía indicada/);\n  assert.match(source, /Proyección real al 100 %/);\n  assert.match(source, /Qué muestra cada línea/);\n  assert.match(source, /Marcas verticales/);
 });
 
 
@@ -1057,4 +1057,46 @@ test("Beta 19.33 uses high-contrast independent trendline colors for energy and 
   assert.match(source, /trendlineMarkup\(chartRows, item => Number\(item\.energy_kwh\), maxEnergy, "#0a84ff"\)/);
   assert.match(source, /trendlineMarkup\(costRows, item => Number\(item\.cost \?\? item\.known_cost\), maxCost, "#30d158"\)/);
   assert.match(source, /stroke-width:2\.8/);
+});
+
+
+test("Beta 19.34 autonomy chart shows the live vehicle range independently of historical statistics", () => {
+  assert.match(source, /Autonomía actual indicada por el vehículo/);
+  assert.match(source, /_rangeChartMarkup\(e, rangePeriod, history, validRange \? rangeValue : null, rangeUnit\)/);
+  assert.match(source, /currentRange === null \? "—"/);
+});
+
+test("Beta 19.34 autonomy chart exposes accessible pointer and touch tooltips with same-timestamp series", () => {
+  assert.match(source, /class="range-data-point"/);
+  assert.match(source, /tabindex="0" role="button"/);
+  assert.match(source, /pointerdown/);
+  assert.match(source, /pointerover/);
+  assert.match(source, /focusin/);
+  assert.match(source, /querySelectorAll\("\.range-data-point"\)/);
+  assert.match(source, /range-chart-tooltip/);
+});
+
+test("Beta 19.34 autonomy explanation only describes series that are configured and available", () => {
+  assert.match(source, /Qué muestra cada línea/);
+  assert.match(source, /rows\.some\(row=>row\.key==="range_cltc"\)/);
+  assert.match(source, /rows\.some\(row=>row\.key==="range_cltc_estimated"\)/);
+  assert.doesNotMatch(source, /Azul y verde: autonomía restante/);
+});
+
+test("Beta 19.34 removes duplicate vehicle subtitle and repeated status under the scene", () => {
+  assert.match(source, /vehicleLabel !== title \|\| vehicleDetails/);
+  assert.doesNotMatch(source, /<span class="charger-caption">/);
+});
+
+test("Beta 19.34 battery comparison clearly separates estimates from charger energy without claiming measured efficiency", () => {
+  assert.match(source, /Energía estimada en batería/);
+  assert.match(source, /Energía entregada por cargador/);
+  assert.match(source, /Diferencia estimada/);
+  assert.match(source, /No representa una medición de eficiencia/);
+  assert.doesNotMatch(source, /Rendimiento estimado /);
+});
+
+test("Beta 19.34 historical sessions use concise wording when SOC is unavailable", () => {
+  assert.match(source, /SOC no registrado/);
+  assert.match(source, /Incremento no calculable/);
 });
