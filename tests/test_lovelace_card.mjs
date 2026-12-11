@@ -838,7 +838,9 @@ test("optional battery capacity estimates stored energy without changing deliver
   assert.match(html, /Batería: 12 kWh estimados/);
   assert.match(html, /Cargador: 14 kWh/);
   assert.match(html, /Diferencia: 2 kWh/);
-  assert.match(html, /No representa una medición de eficiencia/);\n  assert.match(html, /Energía estimada en batería/);\n  assert.match(html, /Energía entregada por cargador/);
+  assert.match(html, /No representa una medición de eficiencia/);
+  assert.match(html, /Energía estimada en batería/);
+  assert.match(html, /Energía entregada por cargador/);
   assert.match(html, /ENERGÍA/);
 });
 
@@ -1035,7 +1037,10 @@ test("Beta 19.32 distinguishes remaining autonomy from full-battery projections"
   assert.match(source, /Proyección real al 100 %/);
   assert.match(source, /Autonomía restante CLTC/);
   assert.match(source, /Proyección CLTC al 100 %/);
-  assert.match(source, /Autonomía indicada/);\n  assert.match(source, /Proyección real al 100 %/);\n  assert.match(source, /Qué muestra cada línea/);\n  assert.match(source, /Marcas verticales/);
+  assert.match(source, /Autonomía indicada/);
+  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Qué muestra cada línea/);
+  assert.match(source, /Marcas verticales/);
 });
 
 
