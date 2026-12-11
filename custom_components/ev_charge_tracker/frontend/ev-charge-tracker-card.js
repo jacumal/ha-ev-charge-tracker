@@ -406,20 +406,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-completed::before{opacity:.16;animation:ct-ambient-complete 5s ease-in-out infinite}
         .state-charging::before{opacity:.12;animation:ct-ambient-charge 3.8s ease-in-out infinite}
         .state-charging::after{opacity:.08;animation:ct-ambient-sweep 6.5s cubic-bezier(.45,0,.35,1) infinite}
-        .scene-effects{position:absolute;z-index:2;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-        .scene-electric-mist-halo,.scene-electric-mist-core,.scene-electric-filament{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:0}
-        .scene-electric-mist-halo{stroke:#35d8e8;stroke-width:5;filter:drop-shadow(0 0 1px rgba(53,216,232,.16));opacity:0}
-        .scene-electric-mist-core{stroke:#55e8ef;stroke-width:1.6;filter:drop-shadow(0 0 1px rgba(85,232,239,.22));opacity:0}
-        .scene-electric-filament{stroke:#9af7ed;stroke-width:.7;stroke-dasharray:2 16;opacity:0}
-        .scene-electric-filament.filament-b{stroke:#8affb7;stroke-width:1.8;stroke-dasharray:2 11}
-        .scene-electric-particle{fill:#eaffff;stroke:#19f6b6;stroke-width:1;filter:drop-shadow(0 0 2px rgba(0,245,181,.55));opacity:0}
-        .state-charging .scene-electric-mist-halo{opacity:.08;animation:ct-mist-breathe 4.2s ease-in-out infinite}
-        .state-charging .scene-electric-mist-core{opacity:.24;stroke-dasharray:5 18;animation:ct-energy-travel 2.4s linear infinite}
-        .state-charging .scene-electric-filament{opacity:.16;animation:ct-energy-travel 2.8s linear infinite}
         
-        .state-charging .scene-electric-particle{opacity:.48}
-        @keyframes ct-energy-travel{to{stroke-dashoffset:-54}}
-        @keyframes ct-mist-breathe{0%,100%{opacity:.18}50%{opacity:.32}}
         @keyframes ct-ambient-breathe{0%,100%{opacity:.12}50%{opacity:.23}}
         @keyframes ct-ambient-alert{0%,100%{opacity:.12}50%{opacity:.28}}
         @keyframes ct-ambient-complete{0%,100%{opacity:.12}50%{opacity:.2}}
@@ -429,7 +416,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .state-charging .charger-caption{color:var(--success-color,#30a854)}
         .state-pending_finalization .charger-caption{color:#d98200}.state-connected .charger-caption{color:#3b9cff}
         .state-error .charger-caption{color:#ff334f}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
-        @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}.state-charging .scene-electric-mist-halo{animation:none!important;opacity:.58}.state-charging .scene-electric-mist-core,.state-charging .scene-electric-filament{animation:none!important;opacity:.72}.state-charging .scene-electric-particle{display:none!important}}
+        @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
