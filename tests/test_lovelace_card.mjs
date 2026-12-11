@@ -1211,7 +1211,10 @@ test("Beta 19.34 autonomy chart exposes accessible pointer and touch tooltips wi
 });
 
 test("autonomy chart tooltip measures itself and stays inside the visible scroll viewport", () => {
-  const interaction = source.slice(source.indexOf("_bindRangeChartInteractions()"), source.indexOf("_createFallbackVehicle("));
+  const interactionStart = source.indexOf("  _bindRangeChartInteractions() {");
+  const interactionEnd = source.indexOf("  _createFallbackVehicle(", interactionStart);
+  assert.ok(interactionStart >= 0 && interactionEnd > interactionStart, "tooltip interaction method must be present");
+  const interaction = source.slice(interactionStart, interactionEnd);
   assert.ok(interaction.indexOf('tooltip.classList.add("visible")') < interaction.indexOf("const tooltipWidth = tooltip.offsetWidth"));
   assert.match(interaction, /viewport\.clientWidth - tooltipWidth/);
   assert.match(interaction, /viewport\.clientHeight - tooltipHeight/);
