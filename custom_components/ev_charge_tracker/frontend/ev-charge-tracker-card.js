@@ -829,7 +829,8 @@ class EVChargeTrackerCard extends HTMLElement {
     </section>`;
   }
   _bindRangeChartInteractions() {
-    const chart = this.shadowRoot?.querySelector(".range-history-chart");
+    if (typeof this.shadowRoot?.querySelector !== "function") return;
+    const chart = this.shadowRoot.querySelector(".range-history-chart");
     const svg = chart?.querySelector("svg");
     const tooltip = chart?.querySelector(".range-chart-tooltip");
     const viewport = chart?.querySelector(".range-chart-scroll");
