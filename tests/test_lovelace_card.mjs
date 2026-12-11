@@ -907,7 +907,7 @@ test("battery capacity editor persists the optional field and allows clearing it
 });
 
 test("charging scene is provided by the original animated pixel-art GIF", () => {
-  assert.match(source, /cargador_cargando_ochentero\\.gif/);
+  assert.match(source, /cargador_cargando_ochentero\.gif/);
   assert.doesNotMatch(source, /animateMotion/);
 });
 
