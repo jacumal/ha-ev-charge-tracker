@@ -132,29 +132,3 @@ jobs:
         env:
           PYTHONPATH: .
         run: pytest -q
-, card_source, re.MULTILINE)
-          assert card_version and card_version.group(1) == version, (
-              f"Card version {card_version.group(1) if card_version else 'missing'} "
-              f"does not match manifest version {version}"
-          )
-          package = Path(f"dist/charge-track-{version}.zip")
-          package.parent.mkdir(exist_ok=True)
-          with ZipFile(package, "w", ZIP_DEFLATED) as archive:
-              for path in (root / "custom_components/ev_charge_tracker").rglob("*"):
-                  if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
-                      archive.write(path, path.relative_to(root))
-          with ZipFile(package) as archive:
-              names = set(archive.namelist())
-              assert "custom_components/ev_charge_tracker/manifest.json" in names
-              assert "custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js" in names
-              assert archive.testzip() is None
-          print(f"Validated HACS package structure: {package}")
-          PY
-      - name: Import integration modules
-        env:
-          PYTHONPATH: .
-        run: python -c "from custom_components.ev_charge_tracker import config_flow, coordinator, button, sensor"
-      - name: Run unit tests
-        env:
-          PYTHONPATH: .
-        run: pytest -q
