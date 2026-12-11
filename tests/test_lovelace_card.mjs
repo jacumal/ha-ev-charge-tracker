@@ -692,7 +692,7 @@ test("configuration legend previews all eight pixel-art GIF states", () => {
 });
 
 test("Beta 19.24 maps charging states to the matching complete scene", () => {
-  assert.match(source, /visualState === "error" \? "alert"/);
+  assert.match(source, /visualState === "error" \? \(inconsistentConnection \? "alert" : "charger_error"\)/);
   assert.match(source, /visualState === "charging" \? "charging"/);
   assert.match(source, /visualState === "completed" \? "completed"/);
   assert.match(source, /visualState === "pending_finalization" \|\| visualState === "connected"\) \? "pending"/);
