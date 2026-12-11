@@ -265,6 +265,7 @@ class EVChargeTrackerCard extends HTMLElement {
       idle: "idle.gif",
       unavailable: "unavailable.gif",
       not_configured: "not_configured.gif",
+      disconnected: null,
     };
     const sceneUrl = visualState === "disconnected" ? "/ev_charge_tracker/charger-images/Cable_desconectado.png" : "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
