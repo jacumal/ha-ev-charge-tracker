@@ -257,15 +257,17 @@ class EVChargeTrackerCard extends HTMLElement {
       (visualState === "pending_finalization" || visualState === "connected") ? "pending" :
       visualState === "completed" ? "completed" : "disconnected";
     const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
-    const sceneUrl = STATE_SCENE_BASE + sceneName + "_" + effectiveTheme + ".png";
+    const sceneGifNames = {
+      alert: "cargador_error_ochentero.gif",
+      charging: "cargador_cargando_ochentero.gif",
+      pending: "cargador_esperando_ochentero.gif",
+      completed: "carga_completa_ochentera.gif",
+      disconnected: "alerta_anomalia_ochentera.gif",
+    };
+    const sceneUrl = "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
       '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
-      '<svg class="scene-effects" viewBox="0 0 764 255" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      '<path class="scene-electric-mist-halo" d="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/>' +
-      '<path class="scene-electric-mist-core" d="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/>' +
-      '<path class="scene-electric-filament" d="M444 132 T480 128 T518 110 Q535 91 557 108"/>' +
-      '<circle class="scene-electric-particle" r="2.1"><animateMotion dur="1.8s" repeatCount="indefinite" path="M438 137 C460 143 478 131 499 119 C520 107 540 105 566 119"/></circle>' +
-      '</svg></div></div>';
+      '</div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
