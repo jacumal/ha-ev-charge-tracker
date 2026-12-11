@@ -622,16 +622,20 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.24 serves complete scenes and restores the legacy eight-state charger legend", () => {
-  assert.match(source, /STATE_SCENE_BASE = "\/ev_charge_tracker\/state-scenes\//);
+test("Beta 19.34 serves the five animated pixel-art scenes and retains the charger legend", () => {
+  assert.match(source, /PIXEL_ART_URL = "\/ev_charge_tracker\/pixel-art"/);
+  assert.match(source, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
-  assert.match(source, /charger-images\/Cable_desconectado\.png/);
   assert.match(source, /Estados visuales del cargador \(8\)/);
-  for (const asset of ["Cable_desconectado.png","Cable_en_espera.png","Cable_cargando.png","Cable_Finalizado.png","Cable_aviso.png"]) assert.ok(source.includes(asset));
-  for (const scene of ["disconnected","pending","charging","completed","alert"]) {
-    assert.ok(source.includes(scene + "_light.png") || source.includes('sceneName + "_" + effectiveTheme + ".png'));
-  }
-  assert.match(source, /effectiveTheme = themeMode === "auto"/);
+  const sceneAssets = [
+    "cargador_error_ochentero.gif",
+    "cargador_cargando_ochentero.gif",
+    "cargador_esperando_ochentero.gif",
+    "carga_completa_ochentera.gif",
+    "alerta_anomalia_ochentera.gif"
+  ];
+  for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
+  assert.match(source, /sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(source, /state-scene-image/);
 });
 
