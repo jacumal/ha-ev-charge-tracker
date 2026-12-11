@@ -960,7 +960,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
-      fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (key === "soc_target" ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
+      fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (["soc_target", "power"].includes(key) ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
       "</div>",
       "<label class='field'>Máximo de cargas históricas<input id='max_history' type='number' min='1' max='50'></label>",
       "<p id='editorFeedback' class='hint' role='status' aria-live='polite'></p>",
@@ -1055,6 +1055,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
       if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor", "input_number", "number"];
+      if (picker.dataset.key === "power") picker.includeDomains = ["sensor"];
     });
   }
 
