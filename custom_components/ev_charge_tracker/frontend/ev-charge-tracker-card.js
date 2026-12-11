@@ -384,12 +384,6 @@ class EVChargeTrackerCard extends HTMLElement {
       : current && !charging ? "En pausa"
         : charging && validSoc && validTargetSoc && currentSoc >= targetSoc ? "Objetivo alcanzado"
           : charging ? "Calculando tiempo restante…" : "";
-    const batterySocEnd = current ? (validSoc ? currentSoc : null) : displaySocEnd;
-    const validBatterySocEnd = batterySocEnd !== null && Number.isFinite(batterySocEnd) && batterySocEnd >= 0 && batterySocEnd <= 100;
-    const batteryStoredEnergyKwh = validBatteryCapacity && socStart !== null && socStart >= 0 && socStart <= 100 && validBatterySocEnd && batterySocEnd >= socStart
-      ? batteryCapacityKwh * (batterySocEnd - socStart) / 100 : null;
-    const batteryEnergyDifferenceKwh = energy !== null && batteryStoredEnergyKwh !== null ? energy - batteryStoredEnergyKwh : null;
-    const batteryEnergyEfficiency = energy !== null && energy > 0 && batteryStoredEnergyKwh !== null ? batteryStoredEnergyKwh / energy * 100 : null;
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -480,7 +474,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost { background:var(--success-color,var(--primary-color)); }
         .bar-label { max-width:100%; overflow:hidden; color:var(--secondary-text-color); font-size:9px; white-space:nowrap; text-overflow:ellipsis; }
         .chart-empty { display:flex; align-items:center; justify-content:center; height:94px; color:var(--secondary-text-color); font-size:12px; text-align:center; }
-        .chart-legend { margin-top:8px; color:var(--secondary-text-color); font-size:10px; }\n        .battery-energy-comparison{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.battery-energy-comparison>div{min-width:0}.battery-energy-comparison small{display:block;margin-bottom:3px;color:var(--secondary-text-color);font-size:9px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}.battery-energy-comparison strong{display:block;font-size:12px;font-weight:700;color:var(--primary-text-color);font-variant-numeric:tabular-nums}.battery-energy-comparison .estimate-note{grid-column:1/-1;font-size:10px;line-height:1.4;color:var(--secondary-text-color)}@media(max-width:520px){.battery-energy-comparison{grid-template-columns:1fr 1fr}.battery-energy-comparison>div:last-of-type{grid-column:1/-1}}
+        .chart-legend { margin-top:8px; color:var(--secondary-text-color); font-size:10px; }\n        
         .section-title { font-size:12px; color:var(--secondary-text-color); font-weight:650; letter-spacing:.04em; text-transform:uppercase; }
         .rings { display:flex; justify-content:space-around; align-items:center; gap:10px; padding:18px 0 14px; }
         .soc { display:flex; flex-direction:column; align-items:center; gap:8px; min-width:85px; }
@@ -594,7 +588,6 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
 
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
-            ${validBatteryCapacity ? (batteryStoredEnergyKwh === null || energy === null ? '<div class="session-footnote">Comparación batería/cargador no disponible: faltan lecturas válidas de SOC o energía.</div>' : `<div class="session-footnote battery-energy-comparison"><div><small>Energía estimada en batería</small><strong>${this._fmt(batteryStoredEnergyKwh,2)} kWh</strong></div><div><small>Energía entregada por cargador</small><strong>${this._fmt(energy,2)} kWh</strong></div><div><small>Diferencia estimada</small><strong>${this._fmt(batteryEnergyDifferenceKwh,2)} kWh</strong></div><div class="estimate-note">Estimación basada en una capacidad útil configurada de ${this._fmt(batteryCapacityKwh,1)} kWh y en la variación del SOC. No representa una medición de eficiencia ni modifica la energía o el coste contabilizados.</div></div>`) : ""}
           </div>
           ${rangeChartMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
