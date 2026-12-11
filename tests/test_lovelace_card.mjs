@@ -114,6 +114,10 @@ test("maps each physical charging state to its correct visual CSS state", () => 
     }
     const html = createCard({ entities }, states);
     assert.ok(html.includes(expectedClass), name + " state should render " + expectedClass);
+    if (name === "disconnected") {
+      assert.ok(html.includes("/ev_charge_tracker/pixel-art/idle.gif"), "disconnected state must use the idle pixel-art GIF");
+      assert.ok(!html.includes("/ev_charge_tracker/charger-images/"), "main scene must not load a static charger image");
+    }
   }
 });
 
@@ -736,14 +740,14 @@ test("Beta 19.34 serves the charging-state scenes and retains the charger legend
     "carga_completa_ochentera.gif"
   ];
   for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
-  assert.match(source, /visualState === "disconnected" \? "\/ev_charge_tracker\/charger-images\/Cable_desconectado\.png"/);
   assert.match(source, /cargador_error_ochentero\.gif/);
-  assert.match(source, /disconnected:\s*null/);
-  assert.match(source, /: "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.match(source, /disconnected:\s*"idle\.gif"/);
+  assert.match(source, /const sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.doesNotMatch(source, /charger-images\/Cable_desconectado\.png/);
   assert.match(source, /state-scene-image/);
 });
 
-test("configuration legend previews all eight pixel-art GIF states", () => {
+test("configuration legend uses enlarged GIF previews without legacy red or blue LEDs", () => {
   const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
   for (const asset of [
     "alerta_anomalia_ochentera.gif",
@@ -759,6 +763,9 @@ test("configuration legend previews all eight pixel-art GIF states", () => {
   }
   assert.doesNotMatch(legend, /\/ev_charge_tracker\/charger-images\//);
   assert.doesNotMatch(legend, /state-legend-effects/);
+  assert.doesNotMatch(legend, /state-legend-led/);
+  assert.match(source, /\.state-legend-visual\{position:relative;width:156px;height:110px/);
+  assert.match(source, /max-width:156px/);
 });
 
 test("Beta 19.24 maps charging states to the matching complete scene", () => {
