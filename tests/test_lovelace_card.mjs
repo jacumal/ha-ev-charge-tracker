@@ -331,7 +331,7 @@ test("renders the actual cost from each tariff breakdown bucket", () => {
       },
     },
   );
-  assert.match(html, /0,123 €/kWh/);
+  assert.ok(html.includes("0,123 €/kWh"));
   assert.match(html, /Valle/);
   assert.doesNotMatch(html, /Detalle de tarifa/);
 });
