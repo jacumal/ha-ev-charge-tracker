@@ -94,10 +94,14 @@ def test_brand_icon_masters_and_hidpi_assets_are_valid():
                 center_x = (min(xs) + max(xs)) / 2
                 center_y = (min(ys) + max(ys)) / 2
                 canvas_center = (expected_size[0] - 1) / 2
-                assert abs(center_x - canvas_center) <= 6, (
+                # Keep the same optical-centering tolerance in source pixels
+                # across the standard and 2x HiDPI assets.
+                scale = expected_size[0] / 256
+                tolerance = 6 * scale
+                assert abs(center_x - canvas_center) <= tolerance, (
                     f"{asset.name}: symbol is horizontally off-centre ({center_x:.1f})"
                 )
-                assert abs(center_y - canvas_center) <= 6, (
+                assert abs(center_y - canvas_center) <= tolerance, (
                     f"{asset.name}: symbol is vertically off-centre ({center_y:.1f})"
                 )
 
