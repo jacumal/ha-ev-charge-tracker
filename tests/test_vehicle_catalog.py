@@ -20,4 +20,6 @@ def test_legacy_vehicle_gallery_assets_are_not_referenced_by_card():
     assert "vehicle-images/" not in source
     assert "charger-images/" not in source
     assert (FRONTEND / "state-scenes").is_dir()
-    assert (FRONTEND / "charger-images").is_dir()
+    assert not (FRONTEND / "charger-images").exists()
+    assert not (FRONTEND / "state-gifs").exists()
+    assert (FRONTEND / "pixel-art").is_dir()

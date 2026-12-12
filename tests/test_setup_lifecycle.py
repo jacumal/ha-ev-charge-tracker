@@ -36,25 +36,27 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.async_config_entry_first_refresh = AsyncMock()
         self.coordinator.async_shutdown = AsyncMock()
 
-    async def test_setup_serves_the_six_bundled_state_gifs(self):
+    async def test_setup_serves_only_assets_used_by_the_card(self):
         await integration.async_setup(self.hass, {})
         self.hass.http.async_register_static_paths.assert_awaited_once()
         configs = self.hass.http.async_register_static_paths.await_args.args[0]
         urls = {item.url_path for item in configs}
-        self.assertIn("/ev_charge_tracker/state-gifs", urls)
-        self.assertIn("/ev_charge_tracker/charger-images", urls)
-        charger_config = next(item for item in configs if item.url_path == "/ev_charge_tracker/charger-images")
-        self.assertFalse(charger_config.cache_headers)
-        charger_assets = Path(integration.__file__).parent / "frontend" / "charger-images"
-        expected_chargers = {"Cable_desconectado.png", "Cable_en_espera.png", "Cable_cargando.png", "Cable_Finalizado.png", "Cable_aviso.png"}
-        self.assertTrue(expected_chargers.issubset({path.name for path in charger_assets.glob("*.png")}))
-        gif_config = next(item for item in configs if item.url_path == "/ev_charge_tracker/state-gifs")
-        self.assertFalse(gif_config.cache_headers)
-        assets = Path(integration.__file__).parent / "frontend" / "state-gifs"
-        expected = {"disconnected.gif", "connected.gif", "charging.gif", "completed.gif", "error.gif", "unavailable.gif"}
-        self.assertEqual({path.name for path in assets.glob("*.gif")}, expected)
-        for name in expected:
-            self.assertTrue((assets / name).read_bytes().startswith((b"GIF87a", b"GIF89a")))
+        self.assertEqual(
+            urls,
+            {
+                "/ev_charge_tracker/ev-charge-tracker-card.js",
+                "/ev_charge_tracker/state-scenes",
+                "/ev_charge_tracker/pixel-art",
+            },
+        )
+        # Keep Lovelace resource URLs stable across releases; do not require
+        # users to increment a cache-busting query in the Resources panel.
+        self.assertTrue(all(item.cache_headers is False for item in configs))
+        frontend = Path(integration.__file__).parent / "frontend"
+        self.assertFalse((frontend / "charger-images").exists())
+        self.assertFalse((frontend / "state-gifs").exists())
+        self.assertTrue((frontend / "state-scenes").is_dir())
+        self.assertTrue((frontend / "pixel-art").is_dir())
 
     async def test_state_change_saves_are_scheduled_through_store_debounce(self):
         coordinator = object.__new__(EVChargeCoordinator)
