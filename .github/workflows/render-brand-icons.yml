@@ -1,4 +1,4 @@
-name: Render ChargeTrack brand icons
+name: Validate ChargeTrack brand icons
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install image tools
-        run: python -m pip install --disable-pip-version-check cairosvg pillow
+        run: python -m pip install --disable-pip-version-check pillow
       - name: Render brand PNG assets
         run: python scripts/render_brand_icons.py
       - name: Commit generated PNG assets
@@ -54,5 +54,5 @@ jobs:
           python-version: "3.12"
       - name: Install image tools
         run: python -m pip install --disable-pip-version-check cairosvg pillow
-      - name: Verify committed PNG assets match SVG masters
+      - name: Validate committed PNG assets and dimensions
         run: python scripts/render_brand_icons.py --check
