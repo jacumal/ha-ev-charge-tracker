@@ -46,5 +46,7 @@ def validate_icons() -> None:
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="validate committed PNG assets")
+    parser.parse_args()
     validate_icons()
