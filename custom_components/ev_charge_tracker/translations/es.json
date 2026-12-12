@@ -46,7 +46,7 @@
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
           "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el cargador. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes.",
-          "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable, orientado a un uso urbano. Como referencia, suele situarse aproximadamente un 15–25 % por encima de la autonomía estimada habitual, aunque la diferencia depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica."
+          "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable, orientado a un uso urbano. La diferencia respecto a la autonomía estimada habitual depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica."
         }
       }
     },
@@ -143,7 +143,7 @@
           "finalization": "Elige cuándo consolidar la sesión. El cierre automático espera señales de parada coherentes y energía estable; el cierre inmediato mantiene una espera mínima y nunca cierra mientras siga fluyendo energía; el cierre manual espera tu confirmación.",
           "power_entity": "OPCIONAL · Selecciona un sensor numérico de potencia instantánea del cargador, en W o kW. Sirve para detectar flujo activo y mejorar el reparto horario. No lo uses como sustituto del contador de energía.",
           "plugged_entity": "OPCIONAL · Selecciona un binary_sensor que esté ON cuando el conector esté físicamente enchufado al coche y OFF al retirarlo. Permite distinguir conectado en espera de desconectado; no indica por sí solo que esté cargando.",
-          "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable, orientado a un uso urbano. Como referencia, suele situarse aproximadamente un 15–25 % por encima de la autonomía estimada habitual, aunque la diferencia depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica."
+          "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable, orientado a un uso urbano. La diferencia respecto a la autonomía estimada habitual depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica."
         }
       },
       "tariffs": {
