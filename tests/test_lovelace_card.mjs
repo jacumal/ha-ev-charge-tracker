@@ -732,7 +732,7 @@ test("v0.2.0 serves only the current pixel-art and state-scene assets", () => {
   assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(integrationSource, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(integrationSource, /charger-images|state-gifs/);
-  assert.match(source, /const CARD_VERSION = "0\\.2\\.0"/);
+  assert.match(source, /const CARD_VERSION = "0\.2\.0"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
   assert.match(source, /Estados visuales del cargador \(8\)/);
   const sceneAssets = [
