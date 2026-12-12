@@ -47,7 +47,7 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   _ensureTelemetryRefreshTimer() {
-    const needsRefresh = this._hasTimeDependentTelemetry();
+    const needsRefresh = Boolean(this._hass && this._hasTimeDependentTelemetry());
     if (needsRefresh && !this._telemetryRefreshTimer && typeof window?.setInterval === "function") {
       this._telemetryRefreshTimer = window.setInterval(() => {
         if (this.isConnected && this.config) this._render();
