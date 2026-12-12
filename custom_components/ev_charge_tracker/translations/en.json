@@ -24,7 +24,7 @@
           "finalization": "When to finalize a charge",
           "power_entity": "Instantaneous charging power (W/kW, optional)",
           "plugged_entity": "Cable connected sensor (optional)",
-          "range_cltc_entity": "Estimated urban range (optional sensor)"
+          "range_cltc_entity": "Favorable-condition range (optional sensor)"
         },
         "data_description": {
           "vehicle_name": "Vehicle identifier, e.g. Leapmotor C10. Used for the integration device and generated entity names.",
@@ -126,7 +126,7 @@
           "soc_target": "Manual target battery (%)",
           "charging_confirm_entity": "Second charging state (vehicle or charger)",
           "charge_complete_entity": "Vehicle charge-complete sensor",
-          "range_cltc_entity": "Estimated urban range (optional sensor)"
+          "range_cltc_entity": "Favorable-condition range (optional sensor)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
