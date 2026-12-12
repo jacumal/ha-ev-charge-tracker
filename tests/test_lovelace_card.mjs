@@ -136,7 +136,7 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
   assert.doesNotMatch(html, /class="[^"]*state-error/);
 });
 
-test("Beta 19.28 gives physical cable disconnection priority over a completed latest session", () => {
+test("completed latest session displays completed GIF while the status badge keeps the physical cable state", () => {
   const disconnected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
     {
@@ -148,9 +148,10 @@ test("Beta 19.28 gives physical cable disconnection priority over a completed la
       } },
     },
   );
-  assert.match(disconnected, /class="vehicle-stage state-disconnected"/);
+  assert.match(disconnected, /class="vehicle-stage state-completed"/);
+  assert.match(disconnected, /carga_completa_ochentera\.gif/);
+  assert.match(disconnected, /class="status disconnected"/);
   assert.match(disconnected, /Cable desconectado/);
-  assert.doesNotMatch(disconnected, /class="vehicle-stage state-completed"/);
 
   const connected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
@@ -163,7 +164,9 @@ test("Beta 19.28 gives physical cable disconnection priority over a completed la
       } },
     },
   );
-  assert.match(connected, /class="vehicle-stage state-connected"/);
+  assert.match(connected, /class="vehicle-stage state-completed"/);
+  assert.match(connected, /carga_completa_ochentera\.gif/);
+  assert.match(connected, /class="status connected"/);
   assert.match(connected, /Listo para cargar · Cable conectado/);
 });
 
@@ -919,6 +922,8 @@ test("ready state is physically accurate after a completed session and uses neut
   });
   assert.match(html, /status connected/);
   assert.match(html, /Listo para cargar · Cable conectado/);
+  assert.match(html, /class="vehicle-stage state-completed"/);
+  assert.match(html, /carga_completa_ochentera\.gif/);
   assert.doesNotMatch(html, /status active/);
 });
 
