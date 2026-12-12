@@ -550,7 +550,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2>${vehicleLabel !== title || vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div>` : ""}</div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : hasPluggedReading && cableDisconnected ? "disconnected" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "idle" && !cableConnected ? "idle" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
+            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
