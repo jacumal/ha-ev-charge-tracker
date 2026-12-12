@@ -136,7 +136,7 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
   assert.doesNotMatch(html, /class="[^"]*state-error/);
 });
 
-test("Beta 19.28 gives physical cable disconnection priority over a completed latest session", () => {
+test("completed session shows its completion animation while connected and idle artwork after unplugging", () => {
   const disconnected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
     {
@@ -151,6 +151,7 @@ test("Beta 19.28 gives physical cable disconnection priority over a completed la
   assert.match(disconnected, /class="vehicle-stage state-disconnected"/);
   assert.match(disconnected, /Cable desconectado/);
   assert.doesNotMatch(disconnected, /class="vehicle-stage state-completed"/);
+  assert.match(disconnected, /\/ev_charge_tracker\/pixel-art\/idle\.gif/);
 
   const connected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
@@ -163,8 +164,27 @@ test("Beta 19.28 gives physical cable disconnection priority over a completed la
       } },
     },
   );
-  assert.match(connected, /class="vehicle-stage state-connected"/);
-  assert.match(connected, /Listo para cargar · Cable conectado/);
+  assert.match(connected, /class="vehicle-stage state-completed"/);
+  assert.match(connected, /Carga finalizada/);
+  assert.match(connected, /\/ev_charge_tracker\/pixel-art\/carga_completa_ochentera\.gif/);
+  assert.match(connected, /class="status completed"/);
+});
+
+test("a new active session takes precedence over the previous completed session artwork", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "charging", started_at: "2026-12-12T14:00:00Z" },
+        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /class="vehicle-stage state-charging"/);
+  assert.match(html, /coche_carga_fondo_transparente\.gif/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
@@ -911,14 +931,15 @@ test("energy and cost charts include Y-axis labels and history summary has no un
   assert.doesNotMatch(html, /class="history-sparkline"/);
 });
 
-test("ready state is physically accurate after a completed session and uses neutral blue", () => {
+test("completed state remains visible after finalization while the cable is connected", () => {
   const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
-    "sensor.status": { state: "completed", attributes: {} },
+    "sensor.status": { state: "idle", attributes: {} },
     "binary_sensor.plugged": { state: "on", attributes: {} },
     "sensor.history": { state: "ready", attributes: { latest_session: { status: "completed", ended_at: "2026-12-08T10:00:00Z" } } },
   });
-  assert.match(html, /status connected/);
-  assert.match(html, /Listo para cargar · Cable conectado/);
+  assert.match(html, /status completed/);
+  assert.match(html, /Carga finalizada/);
+  assert.match(html, /state-completed/);
   assert.doesNotMatch(html, /status active/);
 });
 
