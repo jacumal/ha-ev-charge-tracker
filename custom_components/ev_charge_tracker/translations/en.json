@@ -24,7 +24,7 @@
           "finalization": "When to finalize a charge",
           "power_entity": "Instantaneous charging power (W/kW, optional)",
           "plugged_entity": "Cable connected sensor (optional)",
-          "range_cltc_entity": "Favorable-conditions range (optional sensor)"
+          "range_cltc_entity": "Estimated urban range (optional sensor)"
         },
         "data_description": {
           "vehicle_name": "Vehicle identifier, e.g. Leapmotor C10. Used for the integration device and generated entity names.",
@@ -46,7 +46,7 @@
           "power_entity": "Optional instantaneous power sensor in W or kW. It improves tariff-period energy allocation; the energy counter remains authoritative for total delivered energy. If unavailable, time-based allocation is used and marked as an estimate.",
           "plugged_entity": "OPTIONAL · Binary sensor indicating that the cable is physically connected to the vehicle. It distinguishes connected-but-idle from disconnected; it does not replace the charging-state sensor.",
           "range_entity": "OPTIONAL · Vehicle-reported remaining range, usually in km or mi. ChargeTrack combines it with SOC to calculate a full-battery range estimate and display historical statistics.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported alternative range based on a more favorable test or estimation cycle. It is usually higher than the primary estimated range; the difference depends on the vehicle and manufacturer. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. As a general guide, it may be around 15–25% higher than the vehicle's normal estimated range; the actual difference varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
         }
       }
     },
@@ -126,7 +126,7 @@
           "soc_target": "Manual target battery (%)",
           "charging_confirm_entity": "Second charging state (vehicle or charger)",
           "charge_complete_entity": "Vehicle charge-complete sensor",
-          "range_cltc_entity": "Favorable-conditions range (optional sensor)"
+          "range_cltc_entity": "Estimated urban range (optional sensor)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
@@ -143,7 +143,7 @@
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
           "charging_confirm_entity": "OPTIONAL · Independent secondary binary sensor for charging state, for example from the charger. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported alternative range based on a more favorable test or estimation cycle. It is usually higher than the primary estimated range; the difference depends on the vehicle and manufacturer. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. As a general guide, it may be around 15–25% higher than the vehicle's normal estimated range; the actual difference varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
         }
       },
       "tariffs": {
