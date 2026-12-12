@@ -1336,6 +1336,67 @@ test("refreshes time-dependent telemetry freshness once per minute and cleans up
   assert.match(source, /odometerAgeMinutes <= 15/);
   assert.match(source, /socAgeMinutes <= 180/);
   assert.match(source, /odometerAgeMinutes <= 180/);
-  assert.match(source, /_telemetryRefreshTimer = window\.setInterval\([\s\S]*?this\.isConnected && this\.config\) this\._render\(\);[\s\S]*?\}, 60000\)/);
-  assert.match(source, /if \(this\._telemetryRefreshTimer && typeof window\?\.clearInterval === "function"\)[\s\S]*?window\.clearInterval\(this\._telemetryRefreshTimer\);[\s\S]*?this\._telemetryRefreshTimer = null/);
+
+  const registry = new Map();
+  const timers = new Map();
+  const clearedTimers = [];
+  let nextTimerId = 1;
+  const window = {
+    setInterval(callback, delay) {
+      const id = nextTimerId++;
+      timers.set(id, { callback, delay });
+      return id;
+    },
+    clearInterval(id) {
+      clearedTimers.push(id);
+      timers.delete(id);
+    },
+  };
+  class HTMLElement {
+    attachShadow() {
+      this.shadowRoot = { innerHTML: "" };
+      return this.shadowRoot;
+    }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window,
+  });
+
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({ entities: { current_soc: "sensor.soc" } });
+  let renders = 0;
+  card._render = () => { renders += 1; };
+  card.isConnected = true;
+  card.hass = {
+    states: { "sensor.soc": { state: "50", attributes: {} } },
+    locale: { language: "es-ES" },
+  };
+
+  assert.equal(timers.size, 1, "the telemetry timer must be created once");
+  const [timerId, timer] = [...timers.entries()][0];
+  assert.equal(timer.delay, 60000, "freshness must be refreshed every 60 seconds");
+
+  // Further Home Assistant updates must not create duplicate minute timers.
+  card.hass = {
+    states: { "sensor.soc": { state: "51", attributes: {} } },
+    locale: { language: "es-ES" },
+  };
+  assert.equal(timers.size, 1, "only one telemetry timer may be active");
+
+  const beforeRefresh = renders;
+  timer.callback();
+  assert.equal(renders, beforeRefresh + 1, "the timer must execute a real card refresh");
+
+  card.isConnected = false;
+  const whileDisconnected = renders;
+  timer.callback();
+  assert.equal(renders, whileDisconnected, "the timer must not render a disconnected card");
+
+  card.disconnectedCallback();
+  assert.deepEqual(clearedTimers, [timerId], "disconnecting must clear the telemetry timer");
+  assert.equal(timers.size, 0, "no telemetry timer may remain after disconnect");
+  assert.equal(card._telemetryRefreshTimer, null, "the timer handle must be reset after cleanup");
 });
