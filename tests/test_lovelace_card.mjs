@@ -728,7 +728,7 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("Beta 19.37 serves only the current pixel-art and state-scene assets", () => {
+test("v0.2.0 serves only the current pixel-art and state-scene assets", () => {
   assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(integrationSource, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(integrationSource, /charger-images|state-gifs/);
