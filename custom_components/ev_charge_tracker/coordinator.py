@@ -432,7 +432,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "tariff_estimated": False,
             # The session counter's first valid observation is its baseline.
             # Never assume zero when the source was stale/unavailable at start.
-            "last_energy_sample_kwh": energy_reading,
+            "last_energy_sample_kwh": (
+                energy_reading
+                if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
+                else (0.0 if energy_reading is not None else None)
+            ),
             "last_energy_sample_at": now if energy_reading is not None else None,
             "power_samples": [],
             "price_samples": [],
