@@ -1,62 +1,52 @@
-"""Render or verify ChargeTrack's light/dark Home Assistant brand icons.
+"""Validate ChargeTrack's committed light/dark Home Assistant brand PNGs.
 
-The SVG masters are the source of truth. PNGs are committed to the repository;
-CI uses --check to ensure they are reproducible without writing to the PR branch.
+The supplied PNG artwork is the source of truth. Do not regenerate these assets
+from the legacy SVG artwork: that would silently restore the previous designs.
+CI verifies that all four committed PNGs are valid and have the expected sizes.
 """
 import argparse
-from io import BytesIO
 from pathlib import Path
 
-import cairosvg
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 BRAND = ROOT / "custom_components" / "ev_charge_tracker" / "brand"
-BRAND_MASTERS = ROOT / "custom_components" / "ev_charge_tracker" / "frontend" / "branding-assets"
-SIZES = (("", 256), ("@2x", 512))
+ASSETS = (
+    ("icon.png", (256, 256)),
+    ("icon@2x.png", (512, 512)),
+    ("dark_icon.png", (256, 256)),
+    ("dark_icon@2x.png", (512, 512)),
+)
 
 
-def render_icons(check: bool = False) -> None:
+def validate_icons() -> None:
     failed = []
-    for stem in ("icon", "dark_icon"):
-        source = BRAND_MASTERS / f"{stem}.svg"
-        svg = source.read_bytes()
-        for suffix, size in SIZES:
-            png_path = BRAND / f"{stem}{suffix}.png"
-            rendered = cairosvg.svg2png(
-                bytestring=svg, output_width=size, output_height=size
-            )
-            with Image.open(BytesIO(rendered)) as image:
-                if image.size != (size, size):
-                    raise ValueError(
-                        f"{png_path.name}: rendered size {image.size}, expected {(size, size)}"
-                    )
+    for filename, expected_size in ASSETS:
+        path = BRAND / filename
+        relative = path.relative_to(ROOT).as_posix()
+        if not path.is_file():
+            failed.append(f"{relative}: missing")
+            continue
+        try:
+            with Image.open(path) as image:
+                actual_size = image.size
                 image.verify()
-
-            if check:
-                if not png_path.is_file() or png_path.read_bytes() != rendered:
-                    failed.append(png_path.relative_to(ROOT).as_posix())
-                else:
-                    print(f"Verified {png_path.relative_to(ROOT)} ({size}x{size})")
+            if actual_size != expected_size:
+                failed.append(
+                    f"{relative}: expected {expected_size[0]}x{expected_size[1]}, "
+                    f"got {actual_size[0]}x{actual_size[1]}"
+                )
             else:
-                png_path.write_bytes(rendered)
-                print(f"Rendered {png_path.relative_to(ROOT)} ({size}x{size})")
+                print(f"Verified {relative} ({actual_size[0]}x{actual_size[1]})")
+        except Exception as error:
+            failed.append(f"{relative}: invalid PNG ({error})")
 
     if failed:
-        paths = "\n".join(f"- {path}" for path in failed)
-        raise SystemExit(
-            "Generated icon PNGs are missing or out of date. "
-            "Run python scripts/render_brand_icons.py and commit the results:\n"
-            + paths
-        )
+        raise SystemExit("Brand icon validation failed:\n- " + "\n- ".join(failed))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="verify committed PNGs match the SVG masters without modifying files",
-    )
-    args = parser.parse_args()
-    render_icons(check=args.check)
+    parser.add_argument("--check", action="store_true", help="validate committed PNG assets")
+    parser.parse_args()
+    validate_icons()
