@@ -261,6 +261,11 @@ test("shows paused instead of a countdown when a session is not actively chargin
     },
   );
   assert.match(html, />En pausa</);
+  assert.match(html, /Sesión pausada/);
+  assert.match(html, /EN PAUSA/);
+  assert.doesNotMatch(html, /EN CURSO/);
+  assert.match(html, /\.metrics\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(html, /\.metrics\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
   assert.doesNotMatch(html, /restantes/);
 });
 
