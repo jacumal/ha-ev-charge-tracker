@@ -229,16 +229,16 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)));
+    const lastChargeCompleted = Boolean(!current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at));
+    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (lastChargeCompleted && hasPluggedReading && cableConnected && !charging ? "Carga finalizada" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status))));
     const vehicle = this.config.vehicle_visual || {};
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
-    const lastChargeCompleted = Boolean(!current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at));
-    // The cable sensor reports the physical connector state and must take
-    // precedence over historical session status. A completed session remains
-    // in the summary, but it must not make a physically unplugged vehicle look
-    // connected. Contradictory live charging + unplugged readings remain an error.
+    // Physical disconnection and live charging/pending states take precedence.
+    // Once a session is consolidated, show its completion scene while the
+    // cable remains connected; unplugging immediately returns to the idle scene.
+    // A new active session suppresses the previous completed record via !current.
     const visualState = status === "not_configured" ? "not_configured" :
       status === "unavailable" ? "unavailable" :
       (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
@@ -246,9 +246,9 @@ class EVChargeTrackerCard extends HTMLElement {
       (hasPluggedReading && cableDisconnected ? "disconnected" :
       (charging ? "charging" :
       status === "pending_finalization" ? "pending_finalization" :
+      ((status === "completed" || lastChargeCompleted) ? "completed" :
       (hasPluggedReading && cableConnected ? "connected" :
-      status === "idle" ? "idle" :
-      ((status === "completed" || lastChargeCompleted) ? "completed" : "unavailable"))))));
+      status === "idle" ? "idle" : "unavailable"))))));
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado", idle:"En espera",
       charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
