@@ -1279,3 +1279,10 @@ test("Beta 19.35 keeps chart explanations optional in accessible info popovers",
   assert.ok(source.includes(".chart-info[open]>summary"));
   assert.doesNotMatch(source, /class="range-chart-help"/);
 });
+
+test("preserves the active animated state GIF across Home Assistant telemetry rerenders", () => {
+  assert.match(source, /previousStateSceneImage[\s\S]*?querySelector\("\.state-scene-image"\)/);
+  assert.match(source, /previousStateSceneImageSrc[\s\S]*?this\.shadowRoot\.innerHTML/);
+  assert.match(source, /stateSceneImage\.replaceWith\(previousStateSceneImage\)/);
+  assert.match(source, /previousStateSceneImageSrc === \(stateSceneImage\.getAttribute\?\.\("src"\) \|\| stateSceneImage\.src\)/);
+});
