@@ -391,6 +391,12 @@ class EVChargeTrackerCard extends HTMLElement {
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".vehicle-image.custom") : null;
     const previousVehicleImageSrc = previousVehicleImage?.getAttribute?.("src") || previousVehicleImage?.src || null;
+    // Keep the active animated scene node alive across Home Assistant telemetry
+    // refreshes. Recreating an animated GIF <img> restarts its timeline on every
+    // hass update, which looks like stutter or a frozen animation on real devices.
+    const previousStateSceneImage = typeof this.shadowRoot.querySelector === "function"
+      ? this.shadowRoot.querySelector(".state-scene-image") : null;
+    const previousStateSceneImageSrc = previousStateSceneImage?.getAttribute?.("src") || previousStateSceneImage?.src || null;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display:block; color:var(--primary-text-color); }
@@ -642,6 +648,12 @@ class EVChargeTrackerCard extends HTMLElement {
           ${diagnostic ? `<div class="diagnostic">${this._escape(diagnostic)}</div>` : ""}
         </div>` : ""}
       </ha-card>`;
+    const stateSceneImage = typeof this.shadowRoot.querySelector === "function"
+      ? this.shadowRoot.querySelector(".state-scene-image") : null;
+    if (previousStateSceneImage && stateSceneImage &&
+        previousStateSceneImageSrc === (stateSceneImage.getAttribute?.("src") || stateSceneImage.src)) {
+      stateSceneImage.replaceWith(previousStateSceneImage);
+    }
     let customVehicleImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".vehicle-image.custom") : null;
     if (previousVehicleImage && customVehicleImage &&
