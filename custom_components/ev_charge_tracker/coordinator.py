@@ -687,9 +687,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
 
     def _read_tariff_price(self, entity_id: str) -> float | None:
-        """Read a non-negative price sensor with an explicit profile currency unit."""
+        """Read a fresh, non-negative price sensor with an explicit profile currency unit."""
         state = self.hass.states.get(entity_id)
-        if state is None or state.state in ("unknown", "unavailable"):
+        # A stale retained value is not a valid price observation. This is
+        # especially important after HA restarts, when the current snapshot is
+        # timestamped for the new session but the underlying sensor may not
+        # have refreshed yet.
+        if not _state_is_fresh(state, dt_util.utcnow(), 600):
             return None
         unit = "".join(
             (state.attributes.get("unit_of_measurement") or "").lower().split()
@@ -852,7 +856,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if self.config.get(CONF_PRICE_MODE) == PRICE_MODE_SENSOR:
             entity_id = self.config.get(CONF_PRICE_ENTITY)
             state = self.hass.states.get(entity_id) if entity_id else None
-            if state is None:
+            # Do not freeze an old retained price into a new session. Require
+            # a recent Home Assistant report, just as for dynamic tariff prices.
+            if not _state_is_fresh(state, dt_util.utcnow(), 600):
                 return None
             unit = "".join(
                 (state.attributes.get("unit_of_measurement") or "").lower().split()
