@@ -22,7 +22,7 @@
           "plugged_entity": "Sensor de cable conectado (opcional)",
           "soc_target_entity": "Sensor de batería objetivo (opcional)",
           "soc_target": "Batería objetivo manual (%)",
-          "charging_confirm_entity": "Segundo estado de carga (vehículo o EVSE)",
+          "charging_confirm_entity": "Segundo estado de carga (vehículo o cargador)",
           "charge_complete_entity": "Sensor de carga completada del vehículo",
           "range_cltc_entity": "Autonomía restante CLTC (sensor opcional)"
         },
@@ -44,7 +44,7 @@
           "range_entity": "OPCIONAL · Sensor de autonomía restante indicado por el vehículo, normalmente en km o mi. ChargeTrack lo utiliza junto con el SOC para calcular una proyección de autonomía a batería completa y para la gráfica histórica.",
           "soc_target_entity": "OPCIONAL · Sensor de objetivo de batería en %. Si se configura, tiene prioridad sobre el valor manual. Debe estar actualizado; si queda obsoleto, no se sustituye silenciosamente por el valor manual.",
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
-          "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el EVSE. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
+          "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el del cargador. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes.",
           "range_cltc_entity": "OPCIONAL · Sensor de autonomía restante del vehículo expresada según el ciclo de homologación CLTC (China). No todos los fabricantes ofrecen este dato. Déjalo vacío si tu vehículo no dispone de él; ChargeTrack seguirá funcionando y ocultará las métricas CLTC."
         }
@@ -124,7 +124,7 @@
           "plugged_entity": "Sensor de cable conectado (opcional)",
           "soc_target_entity": "Sensor de batería objetivo (opcional)",
           "soc_target": "Batería objetivo manual (%)",
-          "charging_confirm_entity": "Segundo estado de carga (vehículo o EVSE)",
+          "charging_confirm_entity": "Segundo estado de carga (vehículo o cargador)",
           "charge_complete_entity": "Sensor de carga completada del vehículo",
           "range_cltc_entity": "Autonomía restante CLTC (opcional)"
         },
@@ -135,7 +135,7 @@
           "soc_entity": "OPCIONAL · Selecciona un sensor del vehículo cuyo valor sea el porcentaje de batería (0–100) y cuya unidad sea %. Se utiliza para registrar el SOC inicial y las lecturas observadas durante la carga; no calcula la energía ni el coste.",
           "soc_target_entity": "OPCIONAL · Sensor de objetivo de batería en %. Si se configura, tiene prioridad sobre el valor manual. Debe estar actualizado; si queda obsoleto, no se sustituye silenciosamente por el valor manual.",
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
-          "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el EVSE. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
+          "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el del cargador. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes.",
           "range_entity": "OPCIONAL · Sensor de autonomía restante indicado por el vehículo, normalmente en km o mi. ChargeTrack lo utiliza junto con el SOC para calcular una proyección de autonomía a batería completa y para la gráfica histórica.",
           "odometer_entity": "OPCIONAL salvo que elijas cierre por odómetro · Selecciona un sensor de distancia total recorrida por el vehículo, normalmente km o mi. No selecciones autonomía. Se usa para confirmar movimiento después de cargar.",
