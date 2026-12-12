@@ -33,6 +33,13 @@ class EVChargeTrackerCard extends HTMLElement {
     // language has changed; profile synchronization remains independent.
     if (this.config && shouldRender) this._render();
     this._syncSelectedProfile();
+    // Freshness labels are time-dependent. Refresh once per minute without
+    // waiting for another Home Assistant state update.
+    if (!this._telemetryRefreshTimer && typeof window?.setInterval === "function") {
+      this._telemetryRefreshTimer = window.setInterval(() => {
+        if (this.isConnected && this.config) this._render();
+      }, 60000);
+    }
     if (this.config?.profile_entry_id && !this._profileSyncTimer && typeof window?.setInterval === "function") {
       this._profileSyncTimer = window.setInterval(() => this._syncSelectedProfile(true), 30000);
     }
@@ -59,6 +66,10 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._telemetryRefreshTimer && typeof window?.clearInterval === "function") {
+      window.clearInterval(this._telemetryRefreshTimer);
+      this._telemetryRefreshTimer = null;
+    }
     if (this._profileSyncTimer && typeof window?.clearInterval === "function") {
       window.clearInterval(this._profileSyncTimer);
       this._profileSyncTimer = null;
