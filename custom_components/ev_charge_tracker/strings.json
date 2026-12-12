@@ -13,7 +13,7 @@
           "soc_entity": "Porcentaje de batería del vehículo (SOC, opcional)",
           "soc_target_entity": "Sensor de batería objetivo (opcional)",
           "soc_target": "Batería objetivo manual (%)",
-          "charging_confirm_entity": "Second charging state (vehicle or charger)",
+          "charging_confirm_entity": "Segundo estado de carga (vehículo o cargador)",
           "charge_complete_entity": "Sensor de carga completada del vehículo",
           "odometer_entity": "Distancia total recorrida (odómetro, opcional)",
           "odometer_unit": "Unidad del odómetro",
@@ -24,7 +24,7 @@
           "power_entity": "Potencia instantánea de carga (W/kW, opcional)",
           "plugged_entity": "Sensor de cable conectado (opcional)",
           "range_entity": "Autonomía indicada por el vehículo (sensor opcional)",
-          "range_cltc_entity": "Estimated urban range (optional sensor)"
+          "range_cltc_entity": "Autonomía en condiciones favorables (sensor opcional)"
         },
         "data_description": {
           "vehicle_name": "Nombre identificativo del vehículo. Ejemplo: Leapmotor C10. Se usará en el dispositivo y en los nombres de las entidades creadas por esta integración.",
@@ -46,7 +46,7 @@
           "power_entity": "Sensor opcional de potencia instantánea en W o kW. Mejora el reparto de energía entre periodos tarifarios; el contador de energía sigue siendo la referencia del total entregado. Si no está disponible, se utiliza el reparto temporal y se marca como estimación.",
           "plugged_entity": "OPCIONAL · Sensor binario que indica que el cable está conectado al vehículo. Se usa solo para distinguir conectado sin cargar de desconectado; no sustituye al sensor de carga activa.",
           "range_entity": "OPCIONAL · Sensor de autonomía indicado por el propio vehículo, normalmente en km o mi. Solo se muestra como dato adicional; no se calcula ni se deduce a partir del SOC o del consumo.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. As a general guide, it may be around 15–25% higher than the vehicle's normal estimated range; the actual difference varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable test cycle or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
         }
       }
     },
@@ -124,9 +124,9 @@
           "range_entity": "Vehicle-reported range (optional sensor)",
           "soc_target_entity": "Target battery sensor (optional)",
           "soc_target": "Manual target battery (%)",
-          "charging_confirm_entity": "Second charging state (vehicle or charger)",
+          "charging_confirm_entity": "Segundo estado de carga (vehículo o cargador)",
           "charge_complete_entity": "Vehicle charge-complete sensor",
-          "range_cltc_entity": "Estimated urban range (optional sensor)"
+          "range_cltc_entity": "Autonomía en condiciones favorables (sensor opcional)"
         },
         "data_description": {
           "charging_entity": "Required binary sensor that is ON while charging and OFF when charging stops. Unknown/unavailable values are ignored.",
@@ -143,7 +143,7 @@
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
           "charging_confirm_entity": "OPTIONAL · Independent secondary binary sensor for charging state, for example from the charger. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. As a general guide, it may be around 15–25% higher than the vehicle's normal estimated range; the actual difference varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable test cycle or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
         }
       },
       "tariffs": {
