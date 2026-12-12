@@ -22,7 +22,7 @@ jobs:
       - name: Install test dependencies and exact Home Assistant Core
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest "git+https://github.com/home-assistant/core.git@2026.11.1"
+          python -m pip install pytest "git+https://github.com/home-assistant/core.git@2026.12.2"
       - name: Confirm Home Assistant Core and Python versions
         run: |
           python - <<'PY'
@@ -31,8 +31,8 @@ jobs:
           installed = version("homeassistant")
           print(f"Testing against Home Assistant Core {installed}")
           print(f"Testing with Python {sys.version}")
-          assert installed == "2026.11.1", f"Expected Core 2026.11.1, got {installed}"
-          assert sys.version_info >= (3, 14, 2), f"Core 2026.11.1 requires Python >=3.14.2, got {sys.version}"
+          assert installed == "2026.12.2", f"Expected Core 2026.12.2, got {installed}"
+          assert sys.version_info >= (3, 14, 2), f"Core 2026.12.2 requires Python >=3.14.2, got {sys.version}"
           PY
       - name: Compile Python files
         run: python -m compileall -q custom_components tests
