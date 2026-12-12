@@ -1400,3 +1400,83 @@ test("refreshes time-dependent telemetry freshness once per minute and cleans up
   assert.equal(timers.size, 0, "no telemetry timer may remain after disconnect");
   assert.equal(card._telemetryRefreshTimer, null, "the timer handle must be reset after cleanup");
 });
+
+
+test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({
+    profile_entry_id: "profile-1",
+    entities: { status: "sensor.status" },
+    vehicle_visual: { visual_brand: "Leapmotor" },
+  });
+  card._hass = {
+    callWS: async () => ({
+      profiles: [{
+        entry_id: "profile-1",
+        entities: { status: "sensor.status" },
+        vehicle_visual: { visual_brand: "Leapmotor" },
+      }],
+    }),
+  };
+  let renders = 0;
+  card._render = () => { renders += 1; };
+
+  await card._syncSelectedProfile(true);
+  assert.equal(renders, 0, "an unchanged profile must not rebuild the card");
+
+  card._hass.callWS = async () => ({
+    profiles: [{
+      entry_id: "profile-1",
+      entities: { status: "sensor.status", current_soc: "sensor.soc" },
+      vehicle_visual: { visual_brand: "Leapmotor" },
+    }],
+  });
+  await card._syncSelectedProfile(true);
+  assert.equal(renders, 1, "a changed profile must rebuild the card");
+  assert.equal(card.config.entities.current_soc, "sensor.soc");
+});
+
+test("creates the minute freshness timer only when time-dependent telemetry is configured", () => {
+  const registry = new Map();
+  const timers = new Map();
+  let nextTimerId = 1;
+  const window = {
+    setInterval(callback, delay) {
+      const id = nextTimerId++;
+      timers.set(id, { callback, delay });
+      return id;
+    },
+    clearInterval(id) { timers.delete(id); },
+  };
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window,
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+
+  card.setConfig({ entities: { status: "sensor.status" } });
+  assert.equal(timers.size, 0, "cards without SOC, odometer or range must not schedule freshness renders");
+
+  card.setConfig({ entities: { status: "sensor.status", current_soc: "sensor.soc" } });
+  assert.equal(timers.size, 1, "a configured live telemetry source must schedule freshness renders");
+  assert.equal([...timers.values()][0].delay, 60000);
+
+  card.setConfig({ entities: { status: "sensor.status" } });
+  assert.equal(timers.size, 0, "removing all time-dependent telemetry must clear the timer");
+  assert.equal(card._telemetryRefreshTimer, null);
+});
