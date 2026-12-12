@@ -23,7 +23,8 @@
           "soc_target_entity": "Sensor de batería objetivo (opcional)",
           "soc_target": "Batería objetivo manual (%)",
           "charging_confirm_entity": "Segundo estado de carga (vehículo o EVSE)",
-          "charge_complete_entity": "Sensor de carga completada del vehículo"
+          "charge_complete_entity": "Sensor de carga completada del vehículo",
+          "range_cltc_entity": "Autonomía restante CLTC (sensor opcional)"
         },
         "data_description": {
           "vehicle_name": "Nombre identificativo del vehículo. Ejemplo: Leapmotor C10. Se usará en el dispositivo y en los nombres de las entidades creadas por esta integración.",
@@ -36,15 +37,16 @@
           "odometer_unit": "Unidad real que publica el sensor de odómetro. Se normaliza internamente a kilómetros. Si la unidad declarada por la entidad no coincide con tu selección, corrige la entidad o crea un sensor plantilla coherente.",
           "price_mode": "Define de dónde sale el precio de la electricidad. El precio se guarda en cada sesión para que cambiar la tarifa en el futuro no modifique el coste histórico.",
           "price_per_kwh": "Solo para precio manual fijo. Introduce el coste total por kWh en la moneda que corresponda, expresado por ahora como €/kWh. Ejemplo: 0.18. Si tu tarifa cambia por horas, no uses un precio medio como si fuera exacto: configura periodos horarios cuando esté disponible el editor de tarifas.",
-          "price_entity": "Solo para precio desde sensor. Debe ser un sensor numérico cuyo estado sea el precio por kWh y cuya unidad sea €/kWh (por ejemplo 0.18). No selecciones el coste acumulado de la factura, potencia contratada ni precio por MWh. Se toma una instantánea al inicio de la sesión; si el sensor está unavailable o la unidad no coincide, el coste puede quedar sin calcular. La lectura actual no reconstruye todavía cambios de precio dentro de una misma carga.",
+          "price_entity": "El precio del sensor se registra al inicio y cada vez que cambia durante la sesión. Si una lectura no está disponible o tiene una unidad no válida, la energía afectada queda sin precio; no se utiliza un precio manual como alternativa.",
           "finalization": "Elige cuándo se cierra y se guarda una sesión. El cierre automático exige que todos los sensores de carga estén en OFF, una evidencia fiable de finalización y una lectura de energía reciente y estable durante al menos 2 minutos. Si hay un sensor de potencia configurado, también debe indicar menos de 0,05 kW. La opción inmediata conserva una espera mínima de 60 segundos, pero nunca cierra mientras la energía siga cambiando. El modo manual espera a que pulses «Consolidar última carga».",
           "power_entity": "Sensor opcional de potencia instantánea en W o kW. Mejora el reparto de energía entre periodos tarifarios; el contador de energía sigue siendo la referencia del total entregado. Si no está disponible, se utiliza el reparto temporal y se marca como estimación.",
           "plugged_entity": "OPCIONAL · Sensor binario que indica que el cable está conectado al vehículo. Se usa solo para distinguir conectado sin cargar de desconectado; no sustituye al sensor de carga activa.",
-          "range_entity": "OPCIONAL · Sensor de autonomía indicado por el propio vehículo, normalmente en km o mi. Solo se muestra como dato adicional; no se calcula ni se deduce a partir del SOC o del consumo.",
+          "range_entity": "OPCIONAL · Sensor de autonomía restante indicado por el vehículo, normalmente en km o mi. ChargeTrack lo utiliza junto con el SOC para calcular una proyección de autonomía a batería completa y para la gráfica histórica.",
           "soc_target_entity": "OPCIONAL · Sensor de objetivo de batería en %. Si se configura, tiene prioridad sobre el valor manual. Debe estar actualizado; si queda obsoleto, no se sustituye silenciosamente por el valor manual.",
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
           "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el EVSE. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
-          "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes."
+          "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes.",
+          "range_cltc_entity": "OPCIONAL · Sensor de autonomía restante del vehículo expresada según el ciclo de homologación CLTC (China). No todos los fabricantes ofrecen este dato. Déjalo vacío si tu vehículo no dispone de él; ChargeTrack seguirá funcionando y ocultará las métricas CLTC."
         }
       }
     },
@@ -123,7 +125,8 @@
           "soc_target_entity": "Sensor de batería objetivo (opcional)",
           "soc_target": "Batería objetivo manual (%)",
           "charging_confirm_entity": "Segundo estado de carga (vehículo o EVSE)",
-          "charge_complete_entity": "Sensor de carga completada del vehículo"
+          "charge_complete_entity": "Sensor de carga completada del vehículo",
+          "range_cltc_entity": "Autonomía restante CLTC (opcional)"
         },
         "data_description": {
           "charging_entity": "OBLIGATORIO · Selecciona un binary_sensor que esté ON mientras el cargador entrega energía y OFF cuando se detiene. No uses sensores de disponibilidad, conexión Wi-Fi ni estado general del vehículo. unknown/unavailable no equivalen a OFF ni cierran una sesión.",
@@ -134,12 +137,13 @@
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
           "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el EVSE. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes.",
-          "range_entity": "OPCIONAL · Selecciona un sensor numérico de autonomía estimada publicada por el propio vehículo, normalmente en km o mi. Solo se muestra como dato informativo; no se calcula a partir del SOC.",
+          "range_entity": "OPCIONAL · Sensor de autonomía restante indicado por el vehículo, normalmente en km o mi. ChargeTrack lo utiliza junto con el SOC para calcular una proyección de autonomía a batería completa y para la gráfica histórica.",
           "odometer_entity": "OPCIONAL salvo que elijas cierre por odómetro · Selecciona un sensor de distancia total recorrida por el vehículo, normalmente km o mi. No selecciones autonomía. Se usa para confirmar movimiento después de cargar.",
           "odometer_unit": "Selecciona la unidad real que publica el sensor de odómetro: kilómetros o millas. ChargeTrack normaliza internamente la distancia.",
           "finalization": "Elige cuándo consolidar la sesión. El cierre automático espera señales de parada coherentes y energía estable; el cierre inmediato mantiene una espera mínima y nunca cierra mientras siga fluyendo energía; el cierre manual espera tu confirmación.",
           "power_entity": "OPCIONAL · Selecciona un sensor numérico de potencia instantánea del cargador, en W o kW. Sirve para detectar flujo activo y mejorar el reparto horario. No lo uses como sustituto del contador de energía.",
-          "plugged_entity": "OPCIONAL · Selecciona un binary_sensor que esté ON cuando el conector esté físicamente enchufado al coche y OFF al retirarlo. Permite distinguir conectado en espera de desconectado; no indica por sí solo que esté cargando."
+          "plugged_entity": "OPCIONAL · Selecciona un binary_sensor que esté ON cuando el conector esté físicamente enchufado al coche y OFF al retirarlo. Permite distinguir conectado en espera de desconectado; no indica por sí solo que esté cargando.",
+          "range_cltc_entity": "OPCIONAL · Sensor de autonomía restante del vehículo expresada según el ciclo de homologación CLTC (China). No todos los fabricantes ofrecen este dato. Déjalo vacío si tu vehículo no dispone de él; ChargeTrack seguirá funcionando y ocultará las métricas CLTC."
         }
       },
       "tariffs": {
@@ -184,41 +188,12 @@
           "price": "Introduce un precio numérico no negativo en la moneda del perfil por kWh, con IVA y demás impuestos incluidos. La integración no añade impuestos.",
           "price_entity": "Selecciona un sensor numérico que publique el precio final por kWh en la moneda del perfil (por ejemplo EUR/kWh). Si queda unavailable o publica un valor/unidad no válido, la energía afectada queda sin precio; no se utiliza el precio manual como fallback."
         }
-      },
-      "vehicle_visual": {
-        "title": "Identidad visual del vehículo",
-        "description": "Personaliza la identidad y miniatura del vehículo. La imagen debe ser PNG o WebP con fondo transparente y estar guardada localmente en www/ev-charge-tracker/.",
-        "data": {
-          "visual_brand": "Marca",
-          "visual_model": "Modelo",
-          "visual_generation": "Generación",
-          "visual_year": "Año / versión",
-          "visual_trim": "Acabado",
-          "visual_color": "Color de carrocería (HEX)",
-          "visual_body_style": "Tipo de carrocería",
-          "visual_image": "Imagen propia (ruta /local/…)",
-          "visual_port_x": "Posición horizontal del puerto (%)",
-          "visual_port_y": "Posición vertical del puerto (%)"
-        },
-        "data_description": {
-          "visual_brand": "Fabricante del vehículo.",
-          "visual_model": "Modelo comercial.",
-          "visual_generation": "Generación o código de plataforma.",
-          "visual_year": "Año-modelo o intervalo de producción.",
-          "visual_trim": "Acabado, batería o versión.",
-          "visual_color": "Color hexadecimal de la carrocería para la silueta de respaldo.",
-          "visual_body_style": "Define la silueta de respaldo cuando no se aporta una imagen propia.",
-          "visual_image": "Ruta local, por ejemplo /local/ev-charge-tracker/leapmotor-c10.webp. Guarda primero el archivo en la carpeta www/ev-charge-tracker.",
-          "visual_port_x": "Coordenada horizontal del centro de la toma sobre la imagen (0–100 %). Ajusta este punto para que el cable coincida con la ubicación real del puerto.",
-          "visual_port_y": "Coordenada vertical del centro de la toma sobre la imagen (0–100 %). Ajusta este punto para imágenes propias con otra perspectiva."
-        }
       }
     },
     "error": {
       "invalid_schedule": "El horario está incompleto o contiene periodos solapados. Revisa las horas, los días y los precios.",
       "invalid_currency": "Introduce un código de moneda de tres letras, por ejemplo EUR o USD.",
-      "invalid_vehicle_color": "Introduce un color hexadecimal válido, por ejemplo #71869A.",
-      "invalid_vehicle_image": "Usa una imagen PNG o WebP local dentro de /local/ev-charge-tracker/."
+      "invalid_vehicle_color": "Introduce un color hexadecimal válido, por ejemplo #71869A."
     }
   },
   "entity": {

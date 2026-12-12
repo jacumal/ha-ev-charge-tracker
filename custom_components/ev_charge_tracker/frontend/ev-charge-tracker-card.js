@@ -1,9 +1,18 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.9.0";
-const DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png";
-const DEFAULT_GENERIC_IMAGE_URL = "/ev_charge_tracker/vehicle-images/vehicle-generic.png";
+const CARD_VERSION = "0.2.0";
+const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
+  // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
+  // The approved mobile/iPhone composition is intentionally unchanged.
+  phone: Object.freeze({ carSize: 100, carX: 12, carY: 0, chargerSize: 43, chargerX: -17, chargerY: 88, stageHeight: 160, stageZoom: 100 }),
+  narrowDesktop: Object.freeze({ carSize: 100, carX: 0, carY: 0, chargerSize: 48, chargerX: -110, chargerY: 15, stageHeight: 160, stageZoom: 100 }),
+  tablet: Object.freeze({ carSize: 100, carX: 92, carY: 0, chargerSize: 70, chargerX: -122, chargerY: -1, stageHeight: 161, stageZoom: 100 }),
+  desktop: Object.freeze({ carSize: 98, carX: 35, carY: -1, chargerSize: 70, chargerX: -74, chargerY: -10, stageHeight: 207, stageZoom: 85 }),
+  wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 207, stageZoom: 86 }),
+});
+if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
+const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
     // Home Assistant calls setConfig with the stub while the user is still
@@ -28,6 +37,10 @@ class EVChargeTrackerCard extends HTMLElement {
       window.clearInterval(this._profileSyncTimer);
       this._profileSyncTimer = null;
     }
+    if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+      window.clearTimeout(this._rangeHistoryRetryTimer);
+      this._rangeHistoryRetryTimer = null;
+    }
   }
 
   async _syncSelectedProfile(force = false) {
@@ -50,19 +63,25 @@ class EVChargeTrackerCard extends HTMLElement {
     });
   }
 
-  getCardSize() { return 5; }
-
-  _validVehicleImage(value) {
-    if (typeof value !== "string" || value.includes("..")) return false;
-    if (/^\/local\/ev-charge-tracker\/(?:custom\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|webp)$/i.test(value)) return true;
-    if (/^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value)) return true;
-    try {
-      const url = new URL(value);
-      const commonsImage = url.protocol === "https:" && url.hostname === "upload.wikimedia.org" &&
-        /^\/wikipedia\/commons\/(?:thumb\/)?[A-Za-z0-9_./%()-]+\.(?:png|webp|jpe?g)(?:\/[^?#]+)?$/i.test(url.pathname);
-      return commonsImage;
-    } catch { return false; }
+  setDesignPreviewSettings(settings = {}) {
+    const stage = this.shadowRoot?.querySelector(".vehicle-stage");
+    if (!stage) return false;
+    const profile = { ...CHARGETRACK_LAYOUT_PROFILES.phone, ...settings };
+    const number = (key, fallback) => Number.isFinite(Number(profile[key])) ? Number(profile[key]) : fallback;
+    stage.style.setProperty("--ct-stage-height", number("stageHeight", 190) + "px");
+    stage.style.setProperty("--ct-stage-zoom", String(number("stageZoom", 100) / 100));
+    stage.style.setProperty("--ct-stage-bottom-gap", (number("stageHeight", 190) * (number("stageZoom", 100) / 100 - 1)) + "px");
+    stage.style.setProperty("--ct-car-size", String(number("carSize", 100) / 100));
+    stage.style.setProperty("--ct-car-x", number("carX", 0) + "px");
+    stage.style.setProperty("--ct-car-y", number("carY", 0) + "px");
+    stage.style.setProperty("--ct-charger-size", String(number("chargerSize", 100) / 100));
+    stage.style.setProperty("--ct-charger-x", number("chargerX", 0) + "px");
+    stage.style.setProperty("--ct-charger-y", number("chargerY", 0) + "px");
+    stage.dataset.designPreview = "true";
+    return true;
   }
+
+  getCardSize() { return 5; }
 
   _state(entityId) {
     return entityId && this._hass ? this._hass.states[entityId] : undefined;
@@ -84,9 +103,10 @@ class EVChargeTrackerCard extends HTMLElement {
     return Number.isFinite(value) ? value : null;
   }
 
-  _fmt(value, digits = 1) {
+  _fmt(value, digits = 1, fixed = false) {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
     return new Intl.NumberFormat(this._hass?.locale?.language || "es-ES", {
+      minimumFractionDigits: fixed ? digits : 0,
       maximumFractionDigits: digits,
     }).format(Number(value));
   }
@@ -113,7 +133,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const valid = value !== null && value >= 0 && value <= 100;
     const pct = valid ? value : 0;
     return `<div class="soc">
-      <div class="ring" style="--pct:${pct}"><span>${valid ? this._fmt(value, 0) + "%" : "—"}</span></div>
+      <div class="ring" style="--pct:${pct}"><span>${valid ? this._fmt(value, 1, true) + "%" : "—"}</span></div>
       <div class="soc-label">${label}</div>
     </div>`;
   }
@@ -129,32 +149,20 @@ class EVChargeTrackerCard extends HTMLElement {
         ? "unavailable"
         : statusState.state);
     const statusLabels = {
-      idle: "En espera", charging: "Cargando", finishing: "Finalizando",
-      pending_finalization: "Pendiente de confirmar", completed: "Completada",
+      idle: "En espera", charging: "Cargando",
+      pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
     };
-    const powerState = this._state(e.power);
-    const powerValue = this._number(e.power);
-    const powerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
-    const powerKw = powerValue === null ? null :
-      (powerUnit === "w" ? powerValue / 1000 : powerUnit === "kw" ? powerValue : null);
-    const hasPowerEntity = Boolean(e.power);
-    const powerReportedAt = Date.parse(powerState?.last_reported || powerState?.last_updated || "");
-    const powerAgeMs = Date.now() - powerReportedAt;
-    const powerFresh = Number.isFinite(powerReportedAt) && powerAgeMs >= 0 && powerAgeMs <= 180000;
-    const powerActive = hasPowerEntity && powerFresh && powerKw !== null && powerKw > 0.05;
-    const reportedCharging = status === "charging";
-    // Fresh positive power wins over a delayed status entity; stale, zero or
-    // unavailable configured power must never animate energy flow.
-    // A fresh positive power reading confirms charging. If a configured
-    // power sensor is temporarily stale/unavailable, fall back to the explicit
-    // charging status; a fresh zero reading still suppresses energy animation.
-    const powerExplicitlyZero = hasPowerEntity && powerKw !== null && powerKw <= 0.05;
-    const charging = powerActive || (reportedCharging && !powerExplicitlyZero &&
-      (!hasPowerEntity || !powerFresh || powerKw === null));
-    const statusWarning = ["pending_finalization", "needs_attention", "not_configured", "unavailable"].includes(status);
+    const charging = status === "charging";
+    const statusWarning = status === "needs_attention";
     const energy = this._number(e.energy);
+    const chargingPower = this._number(e.power);
+    const chargingPowerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
+    const chargingPowerKw = chargingPower !== null && chargingPower > 0
+      ? (["w", "watt", "watts"].includes(chargingPowerUnit) ? chargingPower / 1000
+        : ["kw", "kilowatt", "kilowatts"].includes(chargingPowerUnit) ? chargingPower : null)
+      : null;
     const cost = this._number(e.cost);
     const rawKnownCost = this._attr(e.cost, "known_cost", null);
     const knownCost = rawKnownCost === null || rawKnownCost === undefined ? null : Number(rawKnownCost);
@@ -163,6 +171,15 @@ class EVChargeTrackerCard extends HTMLElement {
     const socEnd = this._number(e.soc_end);
     const increase = this._number(e.soc_increase);
     const currentSoc = this._number(e.current_soc);
+    // Accept sensor entities and adjustable Home Assistant helpers as target SOC sources.
+    const targetSocEntity = typeof e.soc_target === "string" && /^(sensor|input_number|number)\./.test(e.soc_target)
+      ? e.soc_target : null;
+    const manualTargetRaw = e.soc_target_manual ?? this.config.soc_target_manual ?? this.config.soc_target;
+    const hasManualTarget = !targetSocEntity && manualTargetRaw !== null && manualTargetRaw !== undefined && manualTargetRaw !== "";
+    const manualTarget = hasManualTarget ? Number(manualTargetRaw) : null;
+    const targetSocConfigured = Boolean(targetSocEntity && this._state(targetSocEntity)) || hasManualTarget;
+    const targetSoc = targetSocEntity ? this._number(targetSocEntity) : manualTarget;
+    const validTargetSoc = targetSocConfigured && targetSoc !== null && Number.isFinite(targetSoc) && targetSoc >= 0 && targetSoc <= 100;
     const odometer = this._number(e.odometer);
     const odometerUnit = this._attr(e.odometer, "unit_of_measurement", "km") || "km";
     const rangeValue = this._number(e.range);
@@ -179,25 +196,29 @@ class EVChargeTrackerCard extends HTMLElement {
     const odometerAgeMinutes = sourceAgeMinutes(e.odometer);
     const rangeAgeMinutes = sourceAgeMinutes(e.range);
     const validSoc = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100 && socAgeMinutes !== null && socAgeMinutes <= 180;
-    // Odometer values are event-driven and commonly remain unchanged while
-    // a parked vehicle sleeps. A valid stored reading must not become an error
-    // merely because last_updated is old.
-    const validOdometer = odometer !== null && odometer >= 0;
+    const validOdometer = odometer !== null && odometer >= 0 && odometerAgeMinutes !== null && odometerAgeMinutes <= 180;
     const validRange = rangeValue !== null && rangeValue >= 0 && rangeAgeMinutes !== null && rangeAgeMinutes <= 180;
     const hasRangeSensor = Boolean(e.range);
-    const primaryAges = [e.current_soc ? socAgeMinutes : null].filter(age => age !== null);
+    const primaryAges = [e.current_soc ? socAgeMinutes : null, e.odometer ? odometerAgeMinutes : null].filter(age => age !== null);
     const telemetryAgeMinutes = primaryAges.length ? Math.max(...primaryAges) : null;
     const freshnessParts = [];
     if (e.current_soc) freshnessParts.push(validSoc ? (socAgeMinutes <= 15 ? "Batería actualizada" : "Batería antigua") : "Batería no disponible");
-    if (e.odometer) freshnessParts.push(validOdometer ? "Odómetro registrado" : "Odómetro no disponible");
+    if (e.odometer) freshnessParts.push(validOdometer ? (odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo") : "Odómetro no disponible");
     const telemetryFreshness = freshnessParts.join(" · ") || "Sin telemetría configurada";
-    const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range);
+    const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
+    const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
+    const showRangeHistory = this.config.show_range_history !== false;
+    if (displayMode !== "compact" && showRangeHistory && e.range) this._loadRangeHistory(e, rangePeriod);
+
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
+    const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
     const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
+    // A live/paused session has no final SOC until it is committed to history.
+    const displaySocEnd = current ? null : socEnd;
     const pluggedState = this._state(e.plugged);
     const hasPluggedSensor = Boolean(e.plugged);
     const hasPluggedReading = Boolean(
@@ -207,153 +228,87 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = inconsistentConnection ? "Señales contradictorias" :
-      (powerActive && status !== "charging" ? "Potencia activa · Revisar sesión" :
-      (reportedCharging && hasPowerEntity && powerKw === null ? "Potencia no disponible" :
-      (reportedCharging && hasPowerEntity && !powerFresh ? "Potencia sin actualizar · Revisar sensor" :
-      (reportedCharging && hasPowerEntity && powerKw <= 0.05 ? "Sin potencia · En espera" :
-      (statusLabels[status] || status)))));
+    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)));
     const vehicle = this.config.vehicle_visual || {};
-    const visualColor = /^#[0-9a-f]{6}$/i.test(vehicle.visual_color || "") ? vehicle.visual_color : "#71869A";
-    const bodyStyle = ["suv", "sedan", "hatchback", "van", "pickup"].includes(vehicle.visual_body_style) ? vehicle.visual_body_style : "suv";
-    const vehicleIdentityText = [
-      vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name,
-      this.config.vehicle, this.config.name,
-    ].filter(Boolean).join(" ");
+    const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
-    const usingDefaultC10Image = isLeapmotorC10 && !this._validVehicleImage(vehicle.visual_image);
-    const customImage = this._validVehicleImage(vehicle.visual_image) ? vehicle.visual_image : (isLeapmotorC10 ? DEFAULT_C10_IMAGE_URL : DEFAULT_GENERIC_IMAGE_URL);
-    const imageCredit = vehicle.visual_image_credit || (usingDefaultC10Image ? "Leapmotor" : "");
-    const imageLicense = vehicle.visual_image_license || "";
-    const imageLicenseUrl = typeof vehicle.visual_image_license_url === "string" && /^https:\/\/creativecommons\.org\/(?:licenses|publicdomain)\//i.test(vehicle.visual_image_license_url) ? vehicle.visual_image_license_url : "";
-    const imagePage = typeof vehicle.visual_image_page === "string" && /^https:\/\/commons\.wikimedia\.org\/wiki\//i.test(vehicle.visual_image_page) ? vehicle.visual_image_page : (usingDefaultC10Image ? "https://www.leapmotor.net/en-ie/other-products/offers/other-products-offers-offers-for-private-customers/c10---design---hybrid-ev-28_4kwh" : "");
-    const defaultPortX = isLeapmotorC10 ? 83 : 67;
-    const defaultPortY = isLeapmotorC10 ? 57 : 44;
-    const portXValue = vehicle.visual_port_x == null || vehicle.visual_port_x === "" ? defaultPortX : Number(vehicle.visual_port_x);
-    const portYValue = vehicle.visual_port_y == null || vehicle.visual_port_y === "" ? defaultPortY : Number(vehicle.visual_port_y);
-    const portX = Math.round((Number.isFinite(portXValue) ? Math.min(100, Math.max(0, portXValue)) : 67) * 3.2);
-    const portY = Math.round((Number.isFinite(portYValue) ? Math.min(100, Math.max(0, portYValue)) : 44) * 2);
-    // Wallbox position is fixed to the right of every normalized vehicle image.
-    // Only the user-adjustable vehicle port anchor changes; a cubic route adapts
-    // the cable length and curvature to that endpoint.
-    const plugDocked = hasPluggedReading && cableConnected;
-    const holsterX = 278;
-    const holsterY = 108;
-    const connectorX = plugDocked ? portX : holsterX;
-    const connectorY = plugDocked ? portY : holsterY;
-    const cablePath = plugDocked
-      ? (() => {
-          const endX = portX;
-          const endY = portY;
-          const lowerY = Math.min(184, Math.max(142, endY + 48));
-          const loopX = Math.max(112, Math.min(270, endX + 30));
-          const approachX = Math.max(90, endX + 14);
-          return "M286 111 C286 132 292 " + lowerY + " " + loopX + " " + lowerY +
-            " C" + (loopX - 30) + " " + lowerY + " " + (approachX - 8) + " " + (endY + 34) + " " +
-            approachX + " " + (endY + 20) + " Q" + (endX + 8) + " " + (endY + 8) + " " + endX + " " + endY;
-        })()
-      : "M286 111 C286 130 292 148 280 151 C267 154 262 139 270 128 C276 120 280 116 278 108";
-    const lastChargeCompleted = Boolean(
-      !current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at)
-    );
-    const sourceDiagnostics = Object.values(this._attr(e.history, "configured_source_diagnostics", {}) || {});
-    const staleAttention = status === "needs_attention" ||
-      sourceDiagnostics.some(item => item && typeof item === "object" &&
-        (item.status === "stale" || item.status === "unavailable_state"));
-    const visualState = inconsistentConnection ? "error" : charging ? "charging" :
-      ((status === "completed" || lastChargeCompleted) ? "completed" :
-      (staleAttention ? "stale" :
+    const lastChargeCompleted = Boolean(!current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at));
+    // The cable sensor reports the physical connector state and must take
+    // precedence over historical session status. A completed session remains
+    // in the summary, but it must not make a physically unplugged vehicle look
+    // connected. Contradictory live charging + unplugged readings remain an error.
+    const visualState = status === "not_configured" ? "not_configured" :
+      status === "unavailable" ? "unavailable" :
+      (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
+      (statusWarning || inconsistentConnection ? "error" :
+      (hasPluggedReading && cableDisconnected ? "disconnected" :
+      (charging ? "charging" :
+      status === "pending_finalization" ? "pending_finalization" :
       (hasPluggedReading && cableConnected ? "connected" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" : "unknown"))));
+      status === "idle" ? "idle" :
+      ((status === "completed" || lastChargeCompleted) ? "completed" : "unavailable"))))));
     const visualStateLabels = {
-      disconnected: "Cable desconectado",
-      unknown: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
-      connected: lastChargeCompleted ? "Carga finalizada · Cable conectado" : "Cable conectado · En espera",
-      charging: "Cargando · Flujo de energía activo",
-      completed: "Carga finalizada",
-      error: "Señales contradictorias",
-      stale: "Atención · Datos antiguos",
+      disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado", idle:"En espera",
+      charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
+      completed:"Carga finalizada",
+      error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
+      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
+      not_configured:"Sin configurar · Faltan sensores",
     };
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") ||
       this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
-    const bodyPaths = {
-      suv: "M24 65 L32 45 Q36 39 48 37 L66 22 Q72 17 88 17 L151 17 Q163 17 171 27 L190 43 Q204 47 211 56 L216 70 L209 78 L24 78 Z",
-      sedan: "M22 65 L31 49 Q36 43 52 41 L76 25 Q83 20 99 20 L151 22 Q165 23 174 35 L194 45 Q207 49 214 61 L214 77 L22 77 Z",
-      hatchback: "M25 65 L34 45 Q40 39 56 37 L73 22 Q80 17 97 17 L147 18 Q160 19 169 32 L190 43 Q207 49 213 62 L213 77 L25 77 Z",
-      van: "M23 64 L31 34 Q34 27 45 25 L174 25 Q188 25 196 39 L212 54 L215 77 L23 77 Z",
-      pickup: "M22 62 L32 43 Q37 36 53 35 L72 21 L132 21 L145 37 L187 37 L208 54 L214 77 L22 77 Z",
+    // A contradictory live charging + unplugged reading is a connection anomaly;
+    // needs_attention is a charger/data error. Keep their artwork distinct.
+    const sceneName = visualState === "error" ? (inconsistentConnection ? "alert" : "charger_error") :
+      visualState === "charging" ? "charging" :
+      (visualState === "pending_finalization" || visualState === "connected") ? "pending" :
+      visualState === "completed" ? "completed" : visualState;
+    const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
+    const sceneGifNames = {
+      alert: "alerta_anomalia_ochentera.gif",
+      charger_error: "cargador_error_ochentero.gif",
+      charging: "coche_carga_fondo_transparente.gif",
+      pending: "cargador_esperando_ochentero.gif",
+      completed: "carga_completa_ochentera.gif",
+      idle: "idle.gif",
+      unavailable: "unavailable.gif",
+      not_configured: "not_configured.gif",
+      disconnected: "idle.gif",
     };
-    const fallbackMarkup = '<div class="vehicle-image fallback" role="img" aria-label="' +
-      this._escape(vehicleLabel) + '"><span>Vehículo genérico</span></div>';
-    const vehicleMarkup = '<div class="vehicle-visual">' +
-      '<div class="vehicle-stage state-' + visualState + '" style="--vehicle-color:' + visualColor + '">' +
-      (customImage
-        ? '<img class="vehicle-image custom" src="' + this._escape(customImage) + '" alt="' + this._escape(vehicleLabel) + '" loading="lazy">'
-        : fallbackMarkup) +
-      '<svg class="cable-overlay" viewBox="0 0 320 200" preserveAspectRatio="none" aria-hidden="true">' +
-        '<defs><linearGradient id="ctCableSheath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#65717e"/><stop offset=".25" stop-color="#202a35"/><stop offset=".7" stop-color="#090f16"/><stop offset="1" stop-color="#303b47"/></linearGradient><filter id="ctGlow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.1" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>' +
-            '<g class="wallbox" transform="translate(270 64)">' +
-              '<rect class="wallbox-shadow" x="1" y="2" width="28" height="48" rx="8"/>' +
-              '<rect class="wallbox-shell" x="0" y="0" width="27" height="46" rx="7"/>' +
-              '<rect class="wallbox-face" x="2.2" y="2.2" width="22.6" height="41.6" rx="5.4"/>' +
-              '<rect class="wallbox-led-halo" x="12" y="9" width="3" height="25" rx="1.5"/>' +
-              '<rect class="wallbox-led-bar" x="13" y="10" width="1.5" height="23" rx=".75"/>' +
-              '<path class="wallbox-led-flow" d="M13.75 11 V32"/>' +
-              '<path class="wallbox-error-mark" d="M8 12 L19 23 M19 12 L8 23"/>' +
-              '<path class="wallbox-complete-mark" d="M7 18 L11 22 L20 12"/>' +
-              '<path class="wallbox-holster" d="M1 34 Q-4 35 -4 40 V43 Q-4 46 0 46 H5"/>' +
-            '</g>' +
-                        '<path class="cable-line" d="' + cablePath + '"/>' +
-            (charging
-              ? '<path id="chargeCablePath" class="energy-line" d="' + cablePath + '"/>' +
-                '<circle class="energy-particle" r="2.8"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>' +
-                '<circle class="energy-particle delay" r="2.2"><animateMotion dur="1.7s" begin="-0.85s" repeatCount="indefinite"><mpath href="#chargeCablePath"/></animateMotion></circle>'
-              : '') +
-            '<g class="connector connector-plug" transform="translate(' + connectorX + ' ' + connectorY + ') rotate(' + (plugDocked ? 90 : 180) + ') translate(-7 -14)">' +
-              '<path class="connector-strain" d="M7 17 V23"/>' +
-              '<path class="connector-grip" d="M2 8 Q2 5 5 5 H9 Q12 5 12 8 V16 Q12 19 9 19 H5 Q2 19 2 16Z"/>' +
-              '<path class="connector-grip-detail" d="M4 9 V15 M10 9 V15"/>' +
-              '<rect class="connector-collar" x="1" y="2" width="12" height="5" rx="2"/>' +
-              '<path class="connector-head" d="M2 2 V-7 Q2 -11 7 -11 Q12 -11 12 -7 V2Z"/>' +
-              '<path class="connector-face" d="M3 -7 Q3 -9.5 7 -9.5 Q11 -9.5 11 -7 V1 H3Z"/>' +
-              '<circle class="connector-contact" cx="5" cy="-5" r="1"/>' +
-              '<circle class="connector-contact" cx="9" cy="-5" r="1"/>' +
-              '<path class="connector-contact" d="M5 -1 H9"/>' +
-            '</g>' +
-      '</svg></div><div class="vehicle-state"><i></i>' + this._escape(visualStateLabels[visualState]) + '</div>' +
-      (imageCredit && (imageLicense || imagePage) ? '<div class="vehicle-image-credit">Imagen: ' + (imagePage ? '<a href="' + this._escape(imagePage) + '" target="_blank" rel="noopener noreferrer">' : '') + this._escape(imageCredit) + (imagePage ? '</a>' : '') + (imageLicense ? ' · ' : '') + (imageLicenseUrl ? '<a href="' + this._escape(imageLicenseUrl) + '" target="_blank" rel="noopener noreferrer">' + this._escape(imageLicense) + '</a>' : this._escape(imageLicense)) + '</div>' : '') +
-      '</div>';
+    const sceneUrl = "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
+    const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
+      '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
+      '</div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
-    const configuredSourceDiagnostics = this._attr(e.history, "configured_source_diagnostics", {}) || {};
-    const sourceStatusLabels = {
-      missing_entity: "Entidad inexistente",
-      unavailable_state: "No disponible",
-      stale: "Sin actualización reciente",
-      invalid_value: "Valor no válido",
-      invalid_value_or_unit: "Valor o unidad incompatible",
-      invalid_state: "Estado no válido",
-    };
-    const sourceIssues = Object.entries(configuredSourceDiagnostics)
-      .filter(([, item]) => item && item.status && item.status !== "valid")
-      .map(([entityId, item]) => ({ entityId, label: sourceStatusLabels[item.status] || item.status }));
-    const sourceIssuesMarkup = sourceIssues.length
-      ? '<div class="source-diagnostics"><strong>Fuentes a revisar (' + sourceIssues.length + ')</strong><ul>' +
-        sourceIssues.map(item => '<li><code>' + this._escape(item.entityId) + '</code><span>' + this._escape(item.label) + '</span></li>').join("") +
-        '</ul></div>'
-      : "";
     const record = current || latest || {};
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
     const costStatus = this._attr(e.cost, "cost_status", record.cost_status || "unknown");
     const tariffEstimated = this._attr(e.cost, "tariff_estimated", record.tariff_estimated || false);
     const tariffBreakdown = this._attr(e.cost, "tariff_breakdown", record.tariff_breakdown || {});
+    const tariffEntries = tariffBreakdown && typeof tariffBreakdown === "object" ? Object.entries(tariffBreakdown) : [];
+    const sessionPrice = this._attr(e.cost, "price_per_kwh", record.price_per_kwh);
     const hasTariffData = Boolean(
-      this._state(e.cost) &&
-      (cost !== null || hasKnownCost || (tariffBreakdown && Object.keys(tariffBreakdown).length))
+      tariffEntries.length ||
+      (sessionPrice !== null && sessionPrice !== undefined && Number.isFinite(Number(sessionPrice)) && Number(sessionPrice) >= 0) ||
+      tariffEstimated
     );
+    const priceSource = this._attr(e.cost, "price_source", record.price_source);
+    const tariffPriceValues = tariffEntries.map(([, value]) => Number(value?.price_per_kwh)).filter(value => Number.isFinite(value) && value >= 0);
+    const currencyLabel = currency === "EUR" ? "€" : currency;
+    const tariffPriceLabel = tariffPriceValues.length === 1
+      ? this._fmt(tariffPriceValues[0],3) + " " + currencyLabel + "/kWh"
+      : tariffPriceValues.length > 1
+        ? this._fmt(Math.min(...tariffPriceValues),3) + "–" + this._fmt(Math.max(...tariffPriceValues),3) + " " + currencyLabel + "/kWh"
+        : sessionPrice !== null && sessionPrice !== undefined && Number.isFinite(Number(sessionPrice))
+          ? this._fmt(Number(sessionPrice),3) + " " + currencyLabel + "/kWh"
+          : tariffEstimated ? "Estimado" : "—";
+    const tariffNameLabel = tariffEntries.length === 1
+      ? tariffEntries[0][0]
+      : tariffEntries.length > 1 ? "Varios periodos" : tariffEstimated ? "Precio estimado" : priceSource === "manual" ? "Precio fijo" : priceSource === "sensor" ? "Precio del sensor" : hasTariffData ? "Tarifa aplicada" : "Tarifa no disponible";
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
-    const title = this.config.name || this.config.vehicle || "ChargeTrack";
+    const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
     const end = this._date(record.ended_at || record.completed_at);
     const maxHistory = Math.min(50, Math.max(1, Math.trunc(Number(this.config.max_history) || 8)));
@@ -380,14 +335,55 @@ class EVChargeTrackerCard extends HTMLElement {
     const maxHistoryBar = Math.max(1, ...historyBars.map(item => Number(item.energy_kwh)));
     const recentRows = Array.isArray(history) ? history.slice(0, 8).slice().reverse() : [];
     const chartRows = recentRows.filter(item => item.energy_kwh != null && item.energy_kwh !== "" && Number.isFinite(Number(item.energy_kwh)) && Number(item.energy_kwh) >= 0);
-    const maxEnergy = Math.max(1, ...chartRows.map(item => Number(item.energy_kwh)));
+    const niceChartMax = value => { const safe = Math.max(0, Number(value) || 0); if (safe === 0) return 1; const magnitude = 10 ** Math.floor(Math.log10(safe)); const normalized = safe / magnitude; const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10; return step * magnitude; };
+    const maxEnergy = niceChartMax(Math.max(0, ...chartRows.map(item => Number(item.energy_kwh))));
     // Cost history is independent of energy display: a known cost can still
     // be useful when the energy reading for that session is unavailable.
     const costRows = recentRows.filter(item => {
       const value = item.cost ?? item.known_cost;
       return value != null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
     });
-    const maxCost = Math.max(1, ...costRows.map(item => Number(item.cost ?? item.known_cost)));
+    const maxCost = niceChartMax(Math.max(0, ...costRows.map(item => Number(item.cost ?? item.known_cost))));
+    const trendlineMarkup = (items, valueOf, chartMax, color) => {
+      const values = items.map(valueOf).filter(value => Number.isFinite(value) && value >= 0);
+      if (values.length < 2) return "";
+      const n = values.length;
+      const meanX = (n - 1) / 2;
+      const meanY = values.reduce((sum, value) => sum + value, 0) / n;
+      const denominator = values.reduce((sum, _, index) => sum + (index - meanX) ** 2, 0);
+      const slope = denominator ? values.reduce((sum, value, index) => sum + (index - meanX) * (value - meanY), 0) / denominator : 0;
+      const intercept = meanY - slope * meanX;
+      // Match the 94px bar plot exactly: 88px of data range plus
+      // the same 6px top inset used by the bar height calculation.
+      const y = value => 94 - (Math.max(0, Math.min(chartMax, value)) / chartMax * 88);
+      return `<svg class="chart-trendline" style="--trendline-color:${color}" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true"><line stroke="${color}" x1="${50 / n}" y1="${y(intercept)}" x2="${100 - 50 / n}" y2="${y(intercept + slope * (n - 1))}"/></svg>`;
+    };
+    const liveSession = Boolean(current || charging);
+    const progressSoc = liveSession ? (validSoc ? currentSoc : null) : socEnd;
+    const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
+    const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
+    const targetProgressLabel = !targetSocConfigured
+      ? ""
+      : !validTargetSoc
+        ? "Objetivo de batería no disponible"
+        : liveSession
+          ? (validSoc && currentSoc >= targetSoc ? "Objetivo alcanzado" : "Progreso hacia el objetivo")
+          : targetProgressAvailable
+            ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
+            : "Progreso registrado no disponible";
+    // Battery-side energy is an estimate, never part of the EVSE energy/cost ledger.
+    // It is only shown when the user explicitly configures usable battery capacity.
+    const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
+    const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
+    const countdownActive = charging && validSoc && validTargetSoc && targetSoc > currentSoc && validBatteryCapacity && chargingPowerKw !== null;
+    const countdownMinutes = countdownActive
+      ? (batteryCapacityKwh * (targetSoc - currentSoc) / 100) / chargingPowerKw * 60
+      : null;
+    const countdownLabel = countdownActive && Number.isFinite(countdownMinutes)
+      ? `⏱ ${this._duration(countdownMinutes)} restantes`
+      : current && !charging ? "En pausa"
+        : charging && validSoc && validTargetSoc && currentSoc >= targetSoc ? "Objetivo alcanzado"
+          : charging ? "Calculando tiempo restante…" : "";
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -403,78 +399,40 @@ class EVChargeTrackerCard extends HTMLElement {
         .top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
         .eyebrow { color:var(--secondary-text-color); font-size:11px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; }
         h2 { margin:5px 0 0; font-size:clamp(22px,4vw,30px); font-weight:700; letter-spacing:-.04em; }
-        .vehicle-subtitle{margin-top:3px;color:var(--secondary-text-color);font-size:13px}
+        .vehicle-subtitle{margin-top:3px;color:var(--secondary-text-color);font-size:13px}\n        .range-chart-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}.range-current{display:flex;flex-direction:column;gap:2px}.range-current strong{font-size:clamp(20px,4vw,27px);line-height:1.05;letter-spacing:-.04em;color:#2196F3;font-variant-numeric:tabular-nums}.range-current small{font-size:10px;color:var(--secondary-text-color)}
         .status { display:inline-flex; align-items:center; gap:7px; border-radius:30px; padding:7px 11px; background:var(--secondary-background-color); color:var(--secondary-text-color); font-size:12px; white-space:nowrap; }
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
-        .status .dot { background:var(--secondary-text-color); }
-        .status.active .dot { background:var(--success-color,#30a854); }
-        .status.waiting .dot { background:#0a84ff; }
+        .status.active .dot { background:#30d158; box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent),0 0 10px color-mix(in srgb,#30d158 70%,transparent); animation:ct-status-charge-pulse 1.15s ease-in-out infinite; }
+        @keyframes ct-status-charge-pulse { 0%,100% { opacity:.48; box-shadow:0 0 0 2px color-mix(in srgb,#30d158 12%,transparent),0 0 5px color-mix(in srgb,#30d158 48%,transparent); } 50% { opacity:1; box-shadow:0 0 0 5px color-mix(in srgb,#30d158 22%,transparent),0 0 13px color-mix(in srgb,#30d158 88%,transparent); } }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
-        .vehicle-visual { position:relative; display:block; margin-top:8px; padding:0 4px; min-width:0; }
-        .vehicle-stage { position:relative; min-width:0; width:100%; height:clamp(170px,35vw,230px); }
-        .vehicle-image.fallback { display:grid; place-items:center; color:var(--secondary-text-color); font-size:12px; text-align:center; }
-        .vehicle-image.fallback span { padding:12px 18px; border:1px dashed var(--divider-color); border-radius:14px; }
-        .vehicle-image { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
-        .vehicle-image.custom { width:82%; right:auto; object-position:left center; }
-        .vehicle-image-credit{margin-top:3px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
-        .vehicle-image-credit a{color:inherit;text-decoration:underline}
-        .cable-overlay { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
-        .cable-line,.energy-line { fill:none; stroke-linecap:round; stroke-linejoin:round; }
-        .cable-line { stroke:url(#ctCableSheath); stroke-width:5.2; }
-        .energy-line { stroke:#86efac; stroke-width:2.6; stroke-dasharray:5 7; opacity:0; filter:url(#ctGlow); }
-        .wallbox-shadow { fill:#020817; opacity:.2; filter:blur(2px); }
-        .wallbox-shell { fill:#151d26; stroke:#647180; stroke-width:.8; }
-        .wallbox-face { fill:#202a35; stroke:#344252; stroke-width:.55; }
-        .wallbox-led-halo { fill:#64748b; opacity:.16; filter:url(#ctGlow); }
-        .wallbox-led-bar { fill:#94a3b8; stroke:none; filter:url(#ctGlow); }
-        .wallbox-led-flow { fill:none; stroke:#fff; stroke-width:1.2; stroke-linecap:round; opacity:0; }
-        .wallbox-holster { fill:none; stroke:#202a35; stroke-width:3; stroke-linecap:round; }
-        .wallbox-error-mark,.wallbox-complete-mark { display:none; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-        .wallbox-error-mark { stroke:#fff; }
-        .wallbox-complete-mark { stroke:#fff; }
-        .wallbox-bolt { fill:#cbd5e1; opacity:.9; }
-        .connector-strain { fill:none; stroke:#101820; stroke-width:5; stroke-linecap:round; }
-        .connector-grip { fill:url(#ctCableSheath); stroke:#83909e; stroke-width:.9; }
-        .connector-grip-detail { fill:none; stroke:#647180; stroke-width:.7; stroke-linecap:round; opacity:.8; }
-        .connector-head { fill:#111923; stroke:#aeb9c5; stroke-width:1; }
-        .connector-face { fill:#263342; stroke:#c5ced8; stroke-width:.65; }
-        .connector-collar { fill:#667586; stroke:#d2dae2; stroke-width:.65; }
-        .connector-contact { fill:#e5e7eb; stroke:#64748b; stroke-width:.35; }
-        .state-disconnected .wallbox-holster { stroke:#64748b; }
-        .state-disconnected .connector-plug { opacity:1; }
-        .cable-line,.energy-line { transition:opacity .2s ease,stroke .2s ease; }
-        .state-disconnected .cable-line,.state-connected .cable-line,.state-charging .cable-line,.state-completed .cable-line,.state-error .cable-line,.state-stale .cable-line { stroke:url(#ctCableSheath); opacity:1; }
-        .state-disconnected .wallbox-led-bar { fill:#64748b; }
-        .state-connected .wallbox-led-bar { fill:#0a84ff; animation:wallbox-ready-pulse 2.2s ease-in-out infinite; }
-        .state-connected .wallbox-led-halo { fill:#0a84ff; opacity:.34; animation:wallbox-ready-halo 2.2s ease-in-out infinite; }
-        .state-connected .connector-plug { opacity:1; }
-        .state-charging .energy-line { opacity:1; animation:energy-flow 1s linear infinite; }
-        .state-charging .energy-particle { fill:var(--success-color,#42a66b); filter:url(#ctGlow); }
-        .state-charging .wallbox-led-bar { fill:#22c55e; }
-        .state-charging .wallbox-led-halo { fill:#22c55e; opacity:.48; }
-        .state-charging .wallbox-led-flow { opacity:1; stroke:#dcfce7; stroke-dasharray:4 5; animation:wallbox-flow .8s linear infinite; }
-        .state-completed .energy-line,.state-completed .energy-particle { opacity:0; }
-        .state-completed .wallbox-led-bar { fill:#22c55e; }
-        .state-completed .wallbox-led-halo { fill:#22c55e; opacity:.3; }
-        .state-completed .wallbox-complete-mark { display:none; }
-        .state-error .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert .8s steps(2,end) infinite; }
-        .state-error .wallbox-led-halo { fill:#f59e0b; opacity:.42; }
-        .state-error .wallbox-error-mark { display:block; stroke:#fff; }
-        .state-error .cable-line { stroke:#f59e0b; }
-        .state-error .wallbox-screen-mark { display:none; }
-        .state-stale .wallbox-led-bar { fill:#f59e0b; animation:wallbox-alert 1.2s steps(2,end) infinite; }
-        .state-stale .wallbox-led-halo { fill:#f59e0b; opacity:.4; }
-        .state-stale .vehicle-state i { background:#f59e0b; }
-        .vehicle-state { position:absolute; z-index:2; top:8px; right:10px; display:flex; align-items:center; gap:6px; max-width:112px; color:var(--secondary-text-color); font-size:11px; line-height:1.35; margin:0; padding:8px 10px; border-radius:18px; background:var(--secondary-background-color); white-space:normal; box-shadow:0 2px 10px #00000012; }
-        .vehicle-state i { width:6px; height:6px; flex:0 0 6px; border-radius:50%; background:var(--secondary-text-color); }
-        .state-charging + .vehicle-state i { background:var(--success-color,#42a66b); }
-        .state-error + .vehicle-state i { background:var(--warning-color,#d69b32); }
-        @keyframes energy-flow { to { stroke-dashoffset:-24; } }
-        @keyframes wallbox-flow { to { stroke-dashoffset:-18; } }
-        @keyframes wallbox-alert { 50% { opacity:.2; } }
-        @keyframes wallbox-ready-pulse { 50% { opacity:.58; } }
-        @keyframes wallbox-ready-halo { 50% { opacity:.12; } }
-        @media(prefers-reduced-motion:reduce) { .state-charging .energy-line { animation:none; opacity:.8; }.state-charging .energy-particle{display:none} .state-connected .wallbox-led-bar,.state-connected .wallbox-led-halo,.state-error .wallbox-led-bar,.state-stale .wallbox-led-bar { animation:none; }.connector,.battery-track span { transition:none!important; } }
+.status.idle .dot{background:#8b929b}.status.connected .dot{background:#3b9cff}.status.pending .dot,.status.stopped .dot{background:#e5a23b}.status.completed .dot{background:#3b9cff}.status.disconnected .dot{background:#8b929b}
+        .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
+        .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:var(--card-background-color,transparent)}
+        .state-scene-image{position:relative;z-index:0;display:block;width:100%;height:100%;object-fit:contain;object-position:center}
+        /* Ambient state lighting belongs to the scene surface, never to the wallbox geometry. */
+        .vehicle-stage::before,.vehicle-stage::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0;transition:opacity .7s cubic-bezier(.2,.8,.2,1);mix-blend-mode:screen}
+        .vehicle-stage::before{background:radial-gradient(ellipse at 76% 48%,var(--ct-ambient-color) 0%,color-mix(in srgb,var(--ct-ambient-color) 24%,transparent) 28%,transparent 68%)}
+        .vehicle-stage::after{background:linear-gradient(112deg,transparent 20%,color-mix(in srgb,var(--ct-ambient-color) 18%,transparent) 48%,transparent 76%);transform:translateX(-65%);opacity:0}
+        .state-connected{--ct-ambient-color:#3b9cff}.state-pending_finalization{--ct-ambient-color:#ff9f0a}
+        .state-error{--ct-ambient-color:#ff334f}
+        .state-completed{--ct-ambient-color:#168cff}
+        .state-charging{--ct-ambient-color:#30d158}
+        .state-connected::before{opacity:.10;animation:ct-ambient-breathe 4.8s ease-in-out infinite}.state-pending_finalization::before{opacity:.14;animation:ct-ambient-breathe 4.2s ease-in-out infinite}
+        .state-error::before{opacity:.22;animation:ct-ambient-alert 2.2s ease-in-out infinite}
+        .state-completed::before{opacity:.16;animation:ct-ambient-complete 5s ease-in-out infinite}
+        .state-charging::before{opacity:.12;animation:ct-ambient-charge 3.8s ease-in-out infinite}
+        .state-charging::after{opacity:.08;animation:ct-ambient-sweep 6.5s cubic-bezier(.45,0,.35,1) infinite}
+        
+        @keyframes ct-ambient-breathe{0%,100%{opacity:.12}50%{opacity:.23}}
+        @keyframes ct-ambient-alert{0%,100%{opacity:.12}50%{opacity:.28}}
+        @keyframes ct-ambient-complete{0%,100%{opacity:.12}50%{opacity:.2}}
+        @keyframes ct-ambient-charge{0%,100%{opacity:.18}50%{opacity:.34}}
+        @keyframes ct-ambient-sweep{0%{transform:translateX(-65%);opacity:0}18%{opacity:.22}78%{opacity:.22}100%{transform:translateX(65%);opacity:0}}
+        .charger-caption{position:absolute;left:2%;right:2%;bottom:4px;z-index:3;color:var(--secondary-text-color);font-size:10px;font-weight:600;line-height:1.3;text-align:center;text-shadow:0 1px 3px var(--card-background-color)}
+        .state-charging .charger-caption{color:var(--success-color,#30a854)}
+        .state-pending_finalization .charger-caption{color:#d98200}.state-connected .charger-caption{color:#3b9cff}
+        .state-error .charger-caption{color:#ff334f}.state-completed .charger-caption{color:var(--primary-color,#168cff)}
+        @media(prefers-reduced-motion:reduce){.status.active .dot{animation:none!important;opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent)}.state-charging .scene-energy-pulse{animation:none!important;opacity:1}.vehicle-stage::before,.vehicle-stage::after{animation:none!important;transition:none!important}.state-connected::before,.state-pending_finalization::before{opacity:.16}.state-error::before{opacity:.2}.state-completed::before{opacity:.14}.state-charging::before{opacity:.22}.state-charging::after{opacity:.12;transform:none}}
         .vehicle-telemetry{display:flex;justify-content:flex-end;gap:18px;margin:10px 4px 0;color:var(--secondary-text-color);font-size:11px}
         .vehicle-telemetry span{display:flex;gap:6px;align-items:baseline}.vehicle-telemetry small{font-size:10px}.vehicle-telemetry b{color:var(--primary-text-color);font-weight:650;font-variant-numeric:tabular-nums}
         .mode-compact .metrics .metric:nth-child(n+5),.mode-compact .dates{display:none}.mode-balanced .metrics .metric:nth-child(n+5){display:none}
@@ -483,6 +441,9 @@ class EVChargeTrackerCard extends HTMLElement {
         .live-range-column{min-width:0}.live-range-column .odo-reading{font-size:clamp(20px,4vw,29px)}
         @media(max-width:520px){.live-hero.with-range{gap:8px;padding:12px}.live-hero.with-range .odo-reading{font-size:19px}.live-hero.with-range .live-label{font-size:8px}.live-hero.with-range .live-foot{font-size:9px}}
         .live-battery,.live-odometer { min-width:0; }
+         .target-soc{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--divider-color) 75%,transparent)}
+         .target-soc span{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--secondary-text-color)}
+         .target-soc strong{font-size:15px;font-weight:750;color:var(--primary-color);font-variant-numeric:tabular-nums}
         .live-label { color:var(--secondary-text-color); font-size:10px; font-weight:750; letter-spacing:.14em; }
         .live-reading { margin-top:5px; font-size:clamp(34px,7vw,48px); line-height:1.05; font-weight:760; letter-spacing:-.065em; font-variant-numeric:tabular-nums; }
         .live-reading small { margin-left:3px; font-size:.48em; font-weight:650; letter-spacing:-.02em; }
@@ -502,16 +463,18 @@ class EVChargeTrackerCard extends HTMLElement {
         .history-head { margin-top:22px; padding-top:16px; border-top:1px solid var(--divider-color); }
         .latest { margin-top:20px; padding:18px; border-radius:20px; background:var(--secondary-background-color); }
         .charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:18px; }
+        .range-history-chart{grid-column:1/-1}.range-chart-scroll{position:relative;width:100%;overflow-x:auto;touch-action:pan-y}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}.range-chart-tooltip{position:absolute;z-index:5;display:none;min-width:145px;max-width:min(230px,80%);padding:9px 11px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);box-shadow:0 5px 18px rgba(0,0,0,.16);font-size:11px;line-height:1.45;pointer-events:none}.range-chart-tooltip.visible{display:block}.range-chart-tooltip strong{display:block;margin-bottom:5px;font-size:11px}.range-tooltip-row{display:flex;justify-content:space-between;gap:10px;white-space:nowrap}.range-tooltip-name{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}.range-tooltip-dot{width:7px;height:7px;border-radius:50%;flex:none}.chart-info{position:relative;display:flex;justify-content:center;margin-top:8px;z-index:4}.chart-info>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:25px;height:25px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:50%;color:var(--secondary-text-color);font-size:13px;font-weight:700;line-height:1;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease,border-color .18s ease}.chart-info>summary::-webkit-details-marker{display:none}.chart-info>summary:hover,.chart-info[open]>summary{background:var(--secondary-background-color);color:var(--primary-text-color);border-color:var(--primary-color)}.chart-info-popup{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);width:min(330px,calc(100vw - 64px));box-sizing:border-box;padding:12px 14px;border:1px solid var(--divider-color);border-radius:13px;background:var(--card-background-color);color:var(--secondary-text-color);box-shadow:0 8px 26px rgba(0,0,0,.24);font-size:11px;line-height:1.5;z-index:20;text-align:left}.chart-info-popup p{margin:5px 0}.chart-info-popup b{color:var(--primary-text-color);font-weight:650}.range-chart-info .chart-info-popup{width:min(390px,calc(100vw - 64px))}
         .chart-card { min-width:0; padding:14px; border-radius:17px; background:var(--secondary-background-color); }
         .chart-title { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:12px; font-weight:700; }
         .chart-subtitle { color:var(--secondary-text-color); font-size:10px; font-weight:400; }
-        .bars { display:flex; align-items:flex-end; gap:6px; height:94px; margin-top:13px; padding:0 2px; border-bottom:1px solid var(--divider-color); }
+        .chart-plot{display:grid;grid-template-columns:34px minmax(0,1fr);gap:5px;margin-top:12px;align-items:stretch}.chart-y-axis{height:94px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:var(--secondary-text-color);font-size:9px;font-variant-numeric:tabular-nums;padding:0 0 16px}.bars { position:relative; display:flex; align-items:flex-end; gap:6px; height:94px; margin:0; padding:0 2px; border-bottom:1px solid var(--divider-color); }
+        .chart-trendline{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:3}.chart-trendline line{stroke:var(--trendline-color,#0a84ff);stroke-width:2.8;stroke-dasharray:5 3;stroke-linecap:round;opacity:1;vector-effect:non-scaling-stroke}
         .bar-wrap { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:5px; }
         .bar { width:min(100%,22px); min-height:3px; border-radius:6px 6px 2px 2px; background:var(--primary-color); opacity:.82; }
         .bar.cost { background:var(--success-color,var(--primary-color)); }
         .bar-label { max-width:100%; overflow:hidden; color:var(--secondary-text-color); font-size:9px; white-space:nowrap; text-overflow:ellipsis; }
         .chart-empty { display:flex; align-items:center; justify-content:center; height:94px; color:var(--secondary-text-color); font-size:12px; text-align:center; }
-        .chart-legend { margin-top:8px; color:var(--secondary-text-color); font-size:10px; }
+        .chart-legend { margin-top:8px; color:var(--secondary-text-color); font-size:10px; }\n        
         .section-title { font-size:12px; color:var(--secondary-text-color); font-weight:650; letter-spacing:.04em; text-transform:uppercase; }
         .rings { display:flex; justify-content:space-around; align-items:center; gap:10px; padding:18px 0 14px; }
         .soc { display:flex; flex-direction:column; align-items:center; gap:8px; min-width:85px; }
@@ -536,56 +499,56 @@ class EVChargeTrackerCard extends HTMLElement {
         .row-value small { display:block; margin-top:3px; color:var(--secondary-text-color); font-size:10px; font-weight:400; }
         .empty { padding:18px 4px; color:var(--secondary-text-color); font-size:13px; }
         .diagnostic { margin-top:13px; color:var(--secondary-text-color); font-size:11px; line-height:1.4; }
-        .source-diagnostics{margin-top:10px;padding:12px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color);font-size:11px}
-        .source-diagnostics strong{display:block;margin-bottom:7px;color:var(--primary-text-color);font-size:12px}
-        .source-diagnostics ul{display:grid;gap:6px;margin:0;padding:0;list-style:none}
-        .source-diagnostics li{display:flex;justify-content:space-between;gap:12px;align-items:baseline;min-width:0}
-        .source-diagnostics code{overflow-wrap:anywhere;color:var(--primary-text-color);font-size:10px}
-        .source-diagnostics li span{flex:0 0 auto;color:var(--warning-color,#d69b32)}
         @media(max-width:520px) { .charts{grid-template-columns:1fr;gap:9px}.chart-card{padding:12px}.bars{height:78px}.live-hero{gap:12px;padding:16px}.live-reading{font-size:36px}.odo-reading{font-size:23px} }
-        @media(max-width:520px) { .vehicle-visual{gap:8px;padding:8px}.vehicle-caption{flex-basis:36%}.vehicle-stage{height:76px}.vehicle-state{font-size:9px} }
-        @media(max-width:420px) { .row{grid-template-columns:minmax(0,1fr);gap:8px}.row-stats{justify-content:space-between}.row-value{text-align:left}.row-energy{grid-column:1}.wrap{padding:15px}.ring{width:72px;height:72px}.ring span{font-size:19px}.metric{padding:10px 8px}.metric strong{font-size:17px}.row{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,.8fr)}.vehicle-caption{flex-basis:40%}.vehicle-stage{height:68px}.vehicle-state{font-size:8px}.live-hero{padding:14px;gap:10px}.live-reading{font-size:31px}.odo-reading{font-size:20px}.live-label{font-size:9px} }
+        @media(max-width:420px) { .row{grid-template-columns:minmax(0,1fr);gap:8px}.row-stats{justify-content:space-between}.row-value{text-align:left}.row-energy{grid-column:1}.wrap{padding:15px}.ring{width:72px;height:72px}.ring span{font-size:19px}.metric{padding:10px 8px}.metric strong{font-size:17px}.row{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,.8fr)}.live-hero{padding:14px;gap:10px}.live-reading{font-size:31px}.odo-reading{font-size:20px}.live-label{font-size:9px} }
         .latest { margin-top:20px; padding:18px; border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent); border-radius:22px; background:linear-gradient(155deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 78%,var(--secondary-background-color))); }
         .latest-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.latest-heading .section-title{margin-bottom:5px}.session-state{font-size:10px;font-weight:700;letter-spacing:.04em;padding:5px 9px;border-radius:20px;background:color-mix(in srgb,var(--success-color) 13%,var(--card-background-color));color:var(--success-color)}
         .session-energy{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:15px 0 4px}.session-energy strong{font-size:clamp(28px,6vw,38px);line-height:1;font-weight:760;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.session-energy strong small{font-size:13px;letter-spacing:0;color:var(--secondary-text-color)}.session-energy span{font-size:10px;color:var(--secondary-text-color);text-align:right}
-        .soc-progress{height:9px;border-radius:20px;overflow:hidden;background:var(--divider-color);margin:12px 0 16px}.soc-progress span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primary-color),var(--success-color))}
+        .soc-progress-wrap{margin:12px 0 16px}.soc-progress-line{display:flex;align-items:center;gap:10px}.soc-progress{position:relative;flex:1;min-width:0;height:9px;border-radius:20px;overflow:hidden;background:var(--divider-color);margin:0}.soc-progress-fill{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primary-color),var(--success-color));transition:width .5s ease}.soc-progress-target{flex:none;color:var(--primary-text-color);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}.soc-progress-label{margin-top:6px;color:var(--secondary-text-color);font-size:10px;font-variant-numeric:tabular-nums}.soc-progress-label.live-countdown{display:flex;justify-content:flex-end;color:var(--success-color);font-weight:700;font-size:11px}
         .session-footnote{margin-top:10px;font-size:10px;color:var(--secondary-text-color);line-height:1.4}
         .history-head{display:flex;justify-content:space-between;align-items:center;margin:24px 0 12px;padding-top:17px;border-top:1px solid var(--divider-color)}.history-head h3{margin:0;font-size:15px;font-weight:700}.count{font-size:11px;color:var(--secondary-text-color);padding:4px 8px;border-radius:20px;background:var(--secondary-background-color)}
-        .history-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,.55fr);gap:12px;align-items:end;padding:14px 12px;margin:0 0 12px;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:17px;background:var(--secondary-background-color)}
+        .history-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:end;padding:14px 12px;margin:0 0 12px;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:17px;background:var(--secondary-background-color)}
         .history-summary-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
         .history-summary-stats span{display:block;color:var(--secondary-text-color);font-size:10px;line-height:1.3}
         .history-summary-stats strong{display:block;margin-top:5px;font-size:clamp(12px,2.2vw,17px);font-weight:700;overflow-wrap:anywhere}
-        .history-sparkline{display:flex;align-items:end;justify-content:flex-end;gap:6px;height:62px;padding:0 2px}
-        .history-sparkline i{display:block;flex:1;max-width:18px;min-width:5px;border-radius:4px 4px 1px 1px;background:color-mix(in srgb,var(--success-color) 60%,var(--card-background-color))}
-        @media(max-width:520px){.history-summary{grid-template-columns:1fr}.history-sparkline{height:42px;justify-content:flex-start}.history-sparkline i{max-width:24px}}
+        
+        
         .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:center;padding:13px 14px;margin:8px 0;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:15px;background:var(--secondary-background-color)}
         .row-main{min-width:0}.row-date{font-size:12px;font-weight:700}.row-sub{margin-top:4px;font-size:10px;color:var(--secondary-text-color)}.row-stats{display:flex;gap:14px;justify-content:flex-end}.row-value{text-align:right;font-size:13px;font-weight:700;white-space:nowrap}.row-value small{display:block;margin-top:3px;color:var(--secondary-text-color);font-size:9px;font-weight:500}.row-energy{grid-column:1/-1;height:3px;border-radius:5px;background:var(--divider-color);overflow:hidden}.row-energy span{display:block;height:100%;background:var(--primary-color);border-radius:inherit}.cost-partial{color:var(--warning-color)!important}.history-empty{padding:24px 16px;text-align:center;border:1px dashed var(--divider-color);border-radius:15px;color:var(--secondary-text-color);font-size:12px;line-height:1.5}
         .chart-card{border-radius:19px;background:linear-gradient(155deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 84%,var(--secondary-background-color)));box-shadow:inset 0 1px color-mix(in srgb,var(--primary-text-color) 4%,transparent)}
         .chart-title{font-size:12px;font-weight:750;letter-spacing:-.01em}.chart-subtitle{font-size:10px;color:var(--secondary-text-color)}
-        .bars{height:104px;gap:8px;border-bottom:0;padding:8px 4px 0;background:repeating-linear-gradient(to bottom,transparent 0,transparent 24px,color-mix(in srgb,var(--divider-color) 55%,transparent) 25px)}
+        .bars{height:94px;gap:8px;border-bottom:1px solid var(--divider-color);padding:0 4px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 30px,color-mix(in srgb,var(--divider-color) 45%,transparent) 31px)}
         .bar{width:min(100%,24px);border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,var(--primary-color),color-mix(in srgb,var(--primary-color) 58%,var(--secondary-background-color)));box-shadow:0 2px 8px color-mix(in srgb,var(--primary-color) 15%,transparent)}
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
-        /* Beta 8: vehicle-led composition from the approved ChargeTrack reference. */
-        .vehicle-visual{grid-template-columns:minmax(0,1fr) 90px;grid-template-areas:"stage state";gap:8px;margin-top:8px;padding:0 4px;align-items:center}
-        .vehicle-stage{height:clamp(175px,36vw,250px);min-height:160px}
-        .vehicle-state{max-width:90px;font-size:10px;padding:7px 8px}
-        .vehicle-image-credit{grid-column:1/-1;grid-area:auto;text-align:right;font-size:9px}
-        .vehicle-image{object-fit:contain;object-position:center}
         .latest{margin-top:12px}
-        .metrics{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+        .metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
         .metric{padding:12px 9px;border-radius:16px}
-        .metric strong{font-size:clamp(14px,2.4vw,19px)}
+        .metric strong{font-size:clamp(12px,2vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .metric span{font-size:10px;line-height:1.35}
+        .metric-value-row{display:flex;align-items:flex-start;gap:5px;min-width:0;flex-wrap:wrap}
+        .metric-value-row strong{min-width:0;width:100%;font-size:clamp(13px,1.8vw,18px);white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+        .cost-badge{display:inline-flex;align-items:center;flex:none;padding:3px 6px;border-radius:20px;font-size:9px;font-style:normal;font-weight:700;line-height:1.2;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap}
+        .cost-badge.provisional,.cost-badge.partial{background:color-mix(in srgb,var(--warning-color) 14%,var(--card-background-color));color:var(--warning-color)}
+        .cost-badge.final{background:color-mix(in srgb,var(--success-color) 14%,var(--card-background-color));color:var(--success-color)}
+        .tariff-metric strong{font-size:clamp(11px,1.8vw,16px)}
+        @media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tariff-metric{grid-column:1/-1}}@media(max-width:520px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:11px 10px}.metric strong{font-size:clamp(14px,4vw,18px)}}
         .charts{margin-top:14px}
-        @media(max-width:600px){.vehicle-visual{grid-template-columns:minmax(0,1fr) 82px}.vehicle-stage{height:190px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric:last-child{grid-column:span 2}.live-hero{padding:15px;gap:12px}.vehicle-state{max-width:82px;font-size:9px;padding:7px 6px}}
-        @media(max-width:390px){.vehicle-stage{height:165px}.live-reading{font-size:30px}}
+        .chart-y-axis{height:126px;padding:0 0 34px;justify-content:space-between;font-size:9px}
+        .bars{height:126px;overflow:visible;align-items:flex-end}
+        .bar-wrap{position:relative;overflow:visible;min-width:0}
+        .bar-label{position:absolute;top:calc(100% + 6px);left:50%;width:48px;max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap;transform:translateX(-2px) rotate(-40deg);transform-origin:top left;font-size:8px;line-height:1}
+        .row-energy-label{grid-column:1/-1;margin-top:1px;color:var(--secondary-text-color);font-size:9px;line-height:1.2}
+        .row-energy{grid-column:1/-1;height:5px;border-radius:5px;background:var(--divider-color);overflow:hidden}
+        .row-energy span{display:block;height:100%;background:linear-gradient(90deg,var(--primary-color),var(--success-color));border-radius:inherit}
+        @media(max-width:520px){.chart-y-axis{height:112px;padding-bottom:30px}.bars{height:112px}.bar-label{font-size:7px;width:42px}}
+        .charts,.chart-card{overflow:visible}
       </style>
       <ha-card>
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
-            <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(vehicleLabel)}</h2>${vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleDetails)}</div>` : ""}</div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : status === "idle" ? "waiting" : ""}">
+            <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2>${vehicleLabel !== title || vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div>` : ""}</div>
+            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : status === "idle" && !cableConnected ? "idle" : visualState === "connected" ? "connected" : visualState === "disconnected" ? "disconnected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
@@ -595,6 +558,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="live-label">BATERÍA ACTUAL</div>
               <div class="live-reading">${validSoc ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
               <div class="battery-track"><span style="width:${validSoc ? currentSoc : 0}%"></span></div>
+              
             </div>
             <div class="live-divider" aria-hidden="true"></div>
             ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? "Indicada por el vehículo" : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
@@ -607,54 +571,56 @@ class EVChargeTrackerCard extends HTMLElement {
           <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo")) ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
           <div class="latest mode-${displayMode}">
             <div class="latest-heading">
-              <div><div class="section-title">${current ? "Sesión en curso" : "Última carga"}</div><div class="chart-subtitle">${current ? "Datos en actualización" : (record.started_at ? this._date(record.started_at) : "Resumen de sesión")}</div></div>
+              <div><div class="section-title">${current ? "Sesión en curso" : "Última carga"}</div>${current ? '<div class="chart-subtitle">Datos en actualización</div>' : ""}</div>
               <span class="session-state">${current ? "EN CURSO" : (costStatus === "partial" ? "COSTE PARCIAL" : "RESUMEN")}</span>
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
-            <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(socEnd, "Batería final")}</div>
-            <div class="soc-progress" role="img" aria-label="Progreso de batería">${socStart !== null && socEnd !== null && socStart >= 0 && socStart <= 100 && socEnd >= socStart && socEnd <= 100 ? `<span style="width:${Math.max(0,Math.min(100,socEnd-socStart))}%"></span>` : ""}</div>
+            <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
+            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(liveSession ? countdownLabel : targetProgressLabel)}</div></div>` : ""}
             <div class="metrics">
-              <div class="metric"><strong>${increase === null ? "—" : "+" + this._fmt(increase,1) + " pp"}</strong><span>Aumento batería</span></div>
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
-              <div class="metric"><strong>${cost !== null ? this._fmt(cost,2) + " " + currency : (hasKnownCost ? this._fmt(knownCost,2) + " " + currency : "—")}</strong><span>${cost !== null ? "Coste total" : (hasKnownCost ? "Coste conocido · parcial" : "Coste no disponible")}</span></div>
-              <div class="metric"><strong>${({ complete: "Completo", in_progress: "En curso", partial: "Parcial", unknown: "Sin datos" })[costStatus] || "Sin datos"}</strong><span>Estado del coste</span></div>
-              <div class="metric"><strong>${!hasTariffData ? "Sin datos" : (tariffEstimated ? "Estimado" : "Precio aplicado")}</strong><span>Asignación de tarifa</span></div>
+              <div class="metric">
+                <div class="metric-value-row"><strong>${cost !== null ? this._fmt(cost,2) + " " + (currency === "EUR" ? "€" : currency) : (hasKnownCost ? this._fmt(knownCost,2) + " " + (currency === "EUR" ? "€" : currency) : "—")}</strong><em class="cost-badge ${record.status === "completed" && cost !== null ? "final" : hasKnownCost ? (costStatus === "partial" ? "partial" : "provisional") : "unknown"}">${record.status === "completed" && cost !== null ? "Final" : hasKnownCost ? (costStatus === "partial" ? "Parcial" : "Provisional") : "Sin cálculo"}</em></div>
+                <span>Coste total</span>
+              </div>
+              <div class="metric tariff-metric"><strong>${tariffPriceLabel}</strong><span>${tariffNameLabel}</span></div>
             </div>
             <div class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
-            ${tariffBreakdown && Object.keys(tariffBreakdown).length ? `<div class="session-footnote">Desglose de tarifa: ${this._escape(Object.entries(tariffBreakdown).map(([period,value]) => period + " " + this._fmt(value,2) + " " + currency).join(" · "))}</div>` : ""}
+
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>
+          ${rangeChartMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
-              ${chartRows.length ? `<div class="bars">${chartRows.map(item => {
+              ${chartRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxEnergy,1)}</span><span>${this._fmt(maxEnergy*0.75,1)}</span><span>${this._fmt(maxEnergy*0.5,1)}</span><span>${this._fmt(maxEnergy*0.25,1)}</span><span>0</span></div><div class="bars">${chartRows.map(item => {
                 const value = Number(item.energy_kwh);
-                const height = Math.max(4, value / maxEnergy * 72);
-                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"short" }).format(new Date(item.started_at)) : "—";
+                const height = Math.max(4, value / maxEnergy * 88);
+                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit" }).format(new Date(item.started_at)) : "—";
                 return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " kWh")}"><div class="bar" style="height:${height}px"></div><span class="bar-label">${this._escape(label)}</span></div>`;
-              }).join("")}</div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
-              <div class="chart-legend">Consumo energético de cada sesión registrada</div>
+              }).join("")}${trendlineMarkup(chartRows, item => Number(item.energy_kwh), maxEnergy, "#0a84ff")}</div></div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
+              <details class="chart-info"><summary aria-label="Información sobre energía por carga" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup">Consumo energético de cada sesión registrada${chartRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}</div></details>
             </section>
             <section class="chart-card" aria-label="Coste por carga">
-              <div class="chart-title">Coste por carga <span class="chart-subtitle">${this._escape(currency)} · últimas ${costRows.length}</span></div>
-              ${costRows.length ? `<div class="bars">${costRows.map(item => {
+              <div class="chart-title">Coste por carga <span class="chart-subtitle">${this._escape(currencyLabel)} · últimas ${costRows.length}</span></div>
+              ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost*0.75,2)}</span><span>${this._fmt(maxCost*0.5,2)}</span><span>${this._fmt(maxCost*0.25,2)}</span><span>0</span></div><div class="bars">${costRows.map(item => {
                 const value = Number(item.cost ?? item.known_cost);
-                const height = Math.max(4, value / maxCost * 72);
-                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"short" }).format(new Date(item.started_at)) : "—";
+                const height = Math.max(4, value / maxCost * 88);
+                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit" }).format(new Date(item.started_at)) : "—";
                 const partial = item.cost == null && item.known_cost != null;
-                return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " " + currency + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label">${this._escape(label)}</span></div>`;
-              }).join("")}</div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
-              <div class="chart-legend">Los costes parciales se muestran atenuados</div>
+                return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label">${this._escape(label)}</span></div>`;
+              }).join("")}${trendlineMarkup(costRows, item => Number(item.cost ?? item.known_cost), maxCost, "#30d158")}</div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
+              <details class="chart-info"><summary aria-label="Información sobre coste por carga" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup">Los costes parciales se muestran atenuados${costRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}</div></details>
             </section>
           </div>` : ""}
           ${displayMode !== "compact" ? `<div class="history-head"><h3>Histórico de cargas</h3><span class="count">${rows.length} registros</span></div>
           ${completedSessions.length ? `<section class="history-summary" aria-label="Resumen del histórico">
             <div class="history-summary-stats">
               <div><span>Energía total</span><strong>${this._fmt(totalHistoryEnergy,1)} kWh</strong></div>
-              <div><span>Coste total</span><strong>${fullyPricedSessions.length ? this._fmt(totalHistoryCost,2) + " " + currency : "—"}</strong></div>
-              <div><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currency + "/kWh"}</strong></div>
+              <div><span>Coste total</span><strong>${fullyPricedSessions.length ? this._fmt(totalHistoryCost,2) + " " + currencyLabel : "—"}</strong></div>
+              <div><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currencyLabel + "/kWh"}</strong></div>
             </div>
-            <div class="history-sparkline" aria-hidden="true">${historyBars.map(item => `<i style="height:${Math.max(4,Number(item.energy_kwh)/maxHistoryBar*56)}px"></i>`).join("")}</div>
+            
           </section>` : ""}
           ${displayMode === "complete" && rows.length ? rows.map(item => {
             const itemEnergy = Number(item.energy_kwh);
@@ -662,15 +628,16 @@ class EVChargeTrackerCard extends HTMLElement {
             const energyValid = item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
             const costValid = itemCost !== null && Number.isFinite(itemCost) && itemCost >= 0;
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
+            const socDelta = socValid ? Number(item.soc_end) - Number(item.soc_start) : null;
+            const socDeltaValid = socDelta !== null && Number.isFinite(socDelta) && socDelta >= 0;
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,0)+"% → "+this._fmt(item.soc_end,0)+"%" : "Progreso de batería no disponible"}</div></div>
-              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(item.currency || currency) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
-              <div class="row-energy"><span style="width:${energyValid && maxEnergy > 0 ? Math.max(0,Math.min(100,itemEnergy/maxEnergy*100)) : 0}%"></span></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"%" : "SOC no registrado"}</div></div>
+              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
+              <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
           ${diagnostic ? `<div class="diagnostic">${this._escape(diagnostic)}</div>` : ""}
-          ${sourceIssuesMarkup}
         </div>` : ""}
       </ha-card>`;
     let customVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -680,12 +647,242 @@ class EVChargeTrackerCard extends HTMLElement {
       customVehicleImage.replaceWith(previousVehicleImage);
       customVehicleImage = previousVehicleImage;
     }
+    this._bindRangeChartInteractions();
     if (customVehicleImage && !customVehicleImage.dataset?.chargeTrackErrorHandler) {
       if (customVehicleImage.dataset) customVehicleImage.dataset.chargeTrackErrorHandler = "true";
       customVehicleImage.addEventListener("error", () => {
         customVehicleImage.replaceWith(this._createFallbackVehicle(fallbackMarkup));
       }, { once: true });
     }
+  }
+
+  async _loadRangeHistory(entities, period) {
+    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    const ids = ["range", "range_estimated", "range_cltc", "range_cltc_estimated"]
+      .map(key => entities[key])
+      .filter((id, index, all) => id && all.indexOf(id) === index);
+    if (!ids.length) return;
+    const key = period + "|" + ids.join("|");
+    if (this._rangeHistoryKey === key || this._rangeHistoryLoading === key) return;
+
+    this._rangeHistoryLoading = key;
+    const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
+    const end = new Date();
+    const start = period === "all"
+      ? new Date("2000-01-01T00:00:00Z")
+      : new Date(end.getTime() - days[period] * 86400000);
+    const request = statisticId => this._hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: start.toISOString(),
+      end_time: end.toISOString(),
+      statistic_ids: [statisticId],
+      period: period === "all" ? "month" : "day",
+      types: ["mean"]
+    });
+
+    try {
+      // Query each entity independently: an external sensor without long-term
+      // statistics must not prevent the other autonomy curves from rendering.
+      const settled = await Promise.allSettled(ids.map(async id => {
+        const result = await request(id);
+        return [id, result?.[id] || []];
+      }));
+      // A slower request for an old period/profile must never overwrite a newer selection.
+      if (this._rangeHistoryLoading !== key) return;
+
+      const available = settled.filter(item => item.status === "fulfilled");
+      this._rangeHistory = Object.fromEntries(available.map(item => item.value));
+      this._rangeHistoryKey = key;
+      this._rangeHistoryError = available.length === 0;
+      this._rangeHistoryLoading = null;
+      if (available.length === 0) {
+        // Keep the error visible and retry later instead of caching a permanent failure.
+        if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+          window.clearTimeout(this._rangeHistoryRetryTimer);
+        }
+        if (typeof window?.setTimeout === "function") {
+          this._rangeHistoryRetryTimer = window.setTimeout(() => {
+            this._rangeHistoryRetryTimer = null;
+            if (!this.isConnected || this.config?.display_mode === "compact") return;
+            this._rangeHistoryKey = null;
+            this._render();
+          }, 30000);
+        }
+      } else if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+        window.clearTimeout(this._rangeHistoryRetryTimer);
+        this._rangeHistoryRetryTimer = null;
+      }
+      if (this.isConnected && this.config) this._render();
+    } catch (error) {
+      if (this._rangeHistoryLoading !== key) return;
+      this._rangeHistory = {};
+      this._rangeHistoryKey = key;
+      this._rangeHistoryError = true;
+      this._rangeHistoryLoading = null;
+      if (this.isConnected && this.config) this._render();
+      if (this._rangeHistoryRetryTimer && typeof window?.clearTimeout === "function") {
+        window.clearTimeout(this._rangeHistoryRetryTimer);
+      }
+      if (typeof window?.setTimeout === "function") {
+        this._rangeHistoryRetryTimer = window.setTimeout(() => {
+          this._rangeHistoryRetryTimer = null;
+          if (!this.isConnected || this.config?.display_mode === "compact") return;
+          this._rangeHistoryKey = null;
+          this._render();
+        }, 30000);
+      }
+    } finally {
+      if (this._rangeHistoryLoading === key) this._rangeHistoryLoading = null;
+    }
+  }
+
+  _rangeChartMarkup(entities, period, sessions, currentRange = null, currentRangeUnit = "km") {
+    const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
+    if (!["range","range_estimated","range_cltc","range_cltc_estimated"].some(key => entities[key])) return "";
+
+    const defs = [
+      ["range","Autonomía restante indicada","#2196F3"],
+      ["range_estimated","Proyección real al 100 %","#FF9800"],
+      ["range_cltc","Autonomía restante CLTC","#4CAF50"],
+      ["range_cltc_estimated","Proyección CLTC al 100 %","#9C27B0"]
+    ].filter(item => entities[item[0]] && this._rangeHistory?.[entities[item[0]]]);
+
+    const rows = defs.map(item => {
+      const unit = this._hass?.states?.[entities[item[0]]]?.attributes?.unit_of_measurement;
+      const factor = unit === "mi" || unit === "mile" ? 1.609344 : (unit === "m" ? 0.001 : 1);
+      const points = (this._rangeHistory[entities[item[0]]] || [])
+        .filter(p => Number.isFinite(Number(p.mean)))
+        .map(p => ({time:new Date(p.start).getTime(),value:Number(p.mean)*factor}))
+        .filter(p => Number.isFinite(p.time) && p.value > 0)
+        .sort((a,b) => a.time-b.time);
+      return {key:item[0],name:item[1],color:item[2],points};
+    });
+    const all = rows.flatMap(r => r.points);
+    if (!all.length) {
+      const loading = this._rangeHistoryLoading ? "Consultando el histórico de Home Assistant…" : "";
+      const message = this._rangeHistoryError
+        ? "No se pudieron consultar las estadísticas de Home Assistant."
+        : "Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo.";
+      return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="range-current"><strong>${currentRange === null ? "—" : this._fmt(currentRange,0) + " " + this._escape(currentRangeUnit)}</strong><small>Autonomía actual indicada por el vehículo</small></div><div class="chart-empty">${loading || message}</div></section>`;
+    }
+
+    const now = Date.now();
+    const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
+    let domainStart = period === "all" ? Math.min(...all.map(p=>p.time)) : now - days[period] * 86400000;
+    let domainEnd = period === "all" ? Math.max(...all.map(p=>p.time)) : now;
+    if (domainEnd - domainStart < 86400000) {
+      domainStart -= 43200000;
+      domainEnd += 43200000;
+    }
+
+    const minY = Math.max(0, Math.floor(Math.min(...all.map(p=>p.value))/10)*10);
+    const rawMaxY = Math.ceil(Math.max(...all.map(p=>p.value))/10)*10;
+    const maxY = rawMaxY > minY ? rawMaxY : minY + 10;
+    const left=54, right=692, top=18, bottom=184;
+    const px = t => left + (t-domainStart)/Math.max(1,domainEnd-domainStart)*(right-left);
+    const py = v => top + (maxY-v)/Math.max(1,maxY-minY)*(bottom-top);
+
+    const yGrid = Array.from({length:5},(_,i)=>{
+      const value=minY+(maxY-minY)*i/4, y=py(value);
+      return `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="var(--divider-color)" opacity=".55"/><text x="${left-9}" y="${y+3}" text-anchor="end" fill="var(--secondary-text-color)" font-size="10">${this._fmt(value,0)}</text>`;
+    }).join("");
+    const xLabels = Array.from({length:4},(_,i)=>{
+      const time=domainStart+(domainEnd-domainStart)*i/3, x=px(time);
+      const label=new Date(time).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});
+      return `<line x1="${x}" y1="${bottom}" x2="${x}" y2="${bottom+4}" stroke="var(--secondary-text-color)"/><text x="${x}" y="202" text-anchor="middle" fill="var(--secondary-text-color)" font-size="10">${label}</text>`;
+    }).join("");
+
+    const markers = (Array.isArray(sessions)?sessions:[])
+      .map(session=>({time:Date.parse(session.started_at||""),label:session.started_at||""}))
+      .filter(item=>Number.isFinite(item.time)&&item.time>=domainStart&&item.time<=domainEnd)
+      .map(item=>{
+        const x=px(item.time), label=new Date(item.time).toLocaleString("es-ES");
+        return `<line x1="${x}" y1="${top}" x2="${x}" y2="${bottom}" stroke="var(--warning-color)" stroke-dasharray="3 4" opacity=".8"><title>Carga · ${label}</title></line>`;
+      }).join("");
+
+    const lines = rows.map(row=>{
+      const visible=row.points.filter(p=>p.time>=domainStart&&p.time<=domainEnd);
+      if(!visible.length) return "";
+      const points=visible.map(p=>px(p.time).toFixed(1)+","+py(p.value).toFixed(1)).join(" ");
+      const dots=visible.map(p=>{
+        const x=px(p.time), y=py(p.value), date=new Date(p.time).toLocaleString("es-ES");
+        return `<g><circle cx="${x}" cy="${y}" r="2.7" fill="${row.color}" pointer-events="none"/><circle class="range-data-point" data-time="${p.time}" data-series="${this._escape(row.name)}" data-value="${this._fmt(p.value,1)}" data-color="${row.color}" cx="${x}" cy="${y}" r="9" fill="${row.color}" fill-opacity=".001" tabindex="0" role="button" aria-label="${this._escape(row.name)} · ${date}: ${this._fmt(p.value,1)} km"><title>${this._escape(row.name)} · ${date}: ${this._fmt(p.value,1)} km</title></circle></g>`;
+      }).join("");
+      return `<polyline points="${points}" fill="none" stroke="${row.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
+    }).join("");
+    const legend=rows.filter(row=>row.points.some(p=>p.time>=domainStart&&p.time<=domainEnd))
+      .map(row=>`<span><i style="background:${row.color}"></i>${this._escape(row.name)}</span>`).join("");
+    const chargingLegend=(Array.isArray(sessions)?sessions:[]).some(session=>{
+      const t=Date.parse(session.started_at||""); return Number.isFinite(t)&&t>=domainStart&&t<=domainEnd;
+    }) ? '<span><i class="charge-marker"></i>Cargas</span>' : "";
+
+    return `<section class="chart-card range-history-chart">
+      <div class="range-chart-heading"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]} · km</span></div><div class="range-current"><strong>${currentRange === null ? "—" : this._fmt(currentRange,0) + " " + this._escape(currentRangeUnit)}</strong><small>Autonomía actual indicada por el vehículo</small></div></div>
+      <div class="range-chart-scroll">
+        <svg viewBox="0 0 710 216" role="img" aria-label="Evolución histórica de autonomía en kilómetros">
+          ${yGrid}
+          <line x1="${left}" y1="${bottom}" x2="${right}" y2="${bottom}" stroke="var(--divider-color)"/>
+          ${markers}${lines}${xLabels}
+        </svg>
+        <div class="range-chart-tooltip" role="status" aria-live="polite"></div>
+      </div>
+      <div class="range-chart-legend">${legend}${chargingLegend}</div>
+      <details class="chart-info range-chart-info"><summary aria-label="Información sobre la gráfica de autonomía" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup"><b>Qué muestra cada línea</b>${rows.some(row=>row.key==="range") ? "<p><b>Autonomía indicada:</b> kilómetros que estima el vehículo con la batería actual.</p>" : ""}${rows.some(row=>row.key==="range_estimated") ? "<p><b>Proyección real al 100 %:</b> autonomía estimada por ChargeTrack si la batería estuviera al 100 %, según el consumo real registrado.</p>" : ""}${rows.some(row=>row.key==="range_cltc") ? "<p><b>Autonomía CLTC:</b> kilómetros restantes según la estimación CLTC del vehículo.</p>" : ""}${rows.some(row=>row.key==="range_cltc_estimated") ? "<p><b>Proyección CLTC al 100 %:</b> autonomía calculada a partir de la referencia CLTC y del SOC.</p>" : ""}${chargingLegend ? "<p><b>Marcas verticales:</b> indican cuándo comenzó una sesión de carga.</p>" : ""}<p>Toca un punto (o pasa el ratón por encima) para consultar sus valores.</p></div></details>
+    </section>`;
+  }
+  _bindRangeChartInteractions() {
+    if (typeof this.shadowRoot?.querySelector !== "function") return;
+    const chart = this.shadowRoot.querySelector(".range-history-chart");
+    const svg = chart?.querySelector("svg");
+    const tooltip = chart?.querySelector(".range-chart-tooltip");
+    const viewport = chart?.querySelector(".range-chart-scroll");
+    if (!svg || !tooltip || !viewport || svg.dataset.interactionsBound === "true") return;
+    svg.dataset.interactionsBound = "true";
+    const hide = () => tooltip.classList.remove("visible");
+    const show = point => {
+      if (!point) return hide();
+      const time = Number(point.dataset.time);
+      const points = [...svg.querySelectorAll(".range-data-point")].filter(item => Number(item.dataset.time) === time);
+      const date = new Date(time).toLocaleString(this._hass?.locale?.language || "es-ES", {day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+      const rows = points.map(item => `<div class="range-tooltip-row"><span class="range-tooltip-name"><i class="range-tooltip-dot" style="background:${item.dataset.color}"></i>${this._escape(item.dataset.series)}</span><b>${this._escape(item.dataset.value)} km</b></div>`).join("");
+      tooltip.innerHTML = `<strong>${this._escape(date)}</strong>${rows}`;
+      // Make the tooltip measurable before positioning it; display:none reports a zero size.
+      tooltip.classList.add("visible");
+      const rect = viewport.getBoundingClientRect();
+      const pointRect = point.getBoundingClientRect();
+      const x = pointRect.left - rect.left + pointRect.width / 2 + viewport.scrollLeft;
+      const y = pointRect.top - rect.top + pointRect.height / 2 + viewport.scrollTop;
+      const tooltipWidth = tooltip.offsetWidth;
+      const tooltipHeight = tooltip.offsetHeight;
+      const minLeft = viewport.scrollLeft + 4;
+      const maxLeft = Math.max(minLeft, viewport.scrollLeft + viewport.clientWidth - tooltipWidth - 4);
+      const rightCandidate = x + 12;
+      const leftCandidate = x - tooltipWidth - 12;
+      const preferredLeft = rightCandidate + tooltipWidth <= viewport.scrollLeft + viewport.clientWidth - 4
+        ? rightCandidate : leftCandidate;
+      tooltip.style.left = Math.max(minLeft, Math.min(maxLeft, preferredLeft)) + "px";
+      const minTop = viewport.scrollTop + 4;
+      const maxTop = Math.max(minTop, viewport.scrollTop + viewport.clientHeight - tooltipHeight - 4);
+      tooltip.style.top = Math.max(minTop, Math.min(maxTop, y - tooltipHeight - 8)) + "px";
+    };
+    svg.addEventListener("pointerover", event => {
+      const point = event.target.closest?.(".range-data-point");
+      if (point) show(point);
+    });
+    svg.addEventListener("pointermove", event => {
+      const point = event.target.closest?.(".range-data-point");
+      if (point && event.pointerType !== "touch") show(point);
+    });
+    svg.addEventListener("pointerdown", event => {
+      const point = event.target.closest?.(".range-data-point");
+      if (point) { event.preventDefault(); show(point); }
+    });
+    svg.addEventListener("focusin", event => {
+      const point = event.target.closest?.(".range-data-point");
+      if (point) show(point);
+    });
+    svg.addEventListener("pointerleave", hide);
+    svg.addEventListener("focusout", hide);
   }
 
   _createFallbackVehicle(markup) {
@@ -705,34 +902,14 @@ class EVChargeTrackerCard extends HTMLElement {
 }
 
 class EVChargeTrackerCardEditor extends HTMLElement {
-  _validVehicleImage(value) {
-    if (typeof value !== "string" || value.includes("..")) return false;
-    if (/^\/local\/ev-charge-tracker\/(?:custom\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|webp)$/i.test(value)) return true;
-    if (/^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value)) return true;
-    try {
-      const url = new URL(value);
-      const commonsImage = url.protocol === "https:" && url.hostname === "upload.wikimedia.org" &&
-        /^\/wikipedia\/commons\/(?:thumb\/)?[A-Za-z0-9_./%()-]+\.(?:png|webp|jpe?g)(?:\/[^?#]+)?$/i.test(url.pathname);
-      return commonsImage;
-    } catch { return false; }
-  }
-
   constructor() {
     super();
     this._config = {};
     this._hass = null;
     this._profiles = [];
-    this._profilesLoaded = false;
-    this._profileRequest = false;
+
     this._built = false;
     this._manualMode = false;
-    this._galleryResults = [];
-    this._gallerySequence = 0;
-    this._galleryQueryEdited = false;
-    this._vehicleCatalog = [];
-    this._vehicleCatalogLoaded = false;
-    this._vehicleCatalogLoading = false;
-    this._vehicleCatalogAttempted = false;
   }
 
   setConfig(config) {
@@ -743,579 +920,169 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
-    this._ensureDom();
-    this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
-      picker.hass = hass;
-    });
+    this._build();
+    this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => { picker.hass = hass; });
     this._loadProfiles();
-    this._loadVehicleCatalog();
   }
 
-  async _loadVehicleCatalog() {
-    if (this._vehicleCatalogLoaded || this._vehicleCatalogLoading || this._vehicleCatalogAttempted || !this._hass) return;
-    this._vehicleCatalogAttempted = true;
-    this._vehicleCatalogLoading = true;
-    try {
-      const path = "/ev_charge_tracker/vehicle-catalog.json";
-      const url = typeof this._hass.hassUrl === "function" ? this._hass.hassUrl(path) : path;
-      const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const payload = await response.json();
-      if (!Array.isArray(payload.vehicles)) throw new Error("La galería local no tiene un formato válido");
-      this._vehicleCatalog = payload.vehicles.filter(item =>
-        item && typeof item.id === "string" && typeof item.brand === "string" &&
-        typeof item.model === "string" && this._validVehicleImage(item.image) &&
-        item.image.startsWith("/ev_charge_tracker/vehicle-images/")
-      );
-      this._vehicleCatalogLoaded = true;
-      this._syncControls();
-    } catch (error) {
-      console.warn("ChargeTrack: no se pudo cargar la galería local de imágenes.", error);
-      this._vehicleCatalog = [];
-      this._syncControls();
-    } finally {
-      this._vehicleCatalogLoading = false;
-    }
-  }
-
-  _ensureDom() {
+  _build() {
     if (this._built) return;
     const fields = [
-      ["status","Estado de carga"],["energy","Energía de la carga"],["cost","Coste de la carga"],
-      ["soc_start","Batería al inicio"],["soc_end","Batería al final"],["soc_increase","Aumento de batería"],
-      ["current_soc","Batería actual"],["odometer","Odómetro"],["range","Autonomía (sensor opcional)"],["plugged","Cable conectado"],
-      ["duration","Duración"],["history","Histórico de cargas"],
+      ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
+      ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
+      ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
+      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
+      ["duration","Duración"],["history","Histórico"],
     ];
-    this.shadowRoot.innerHTML = `<style>
-      :host{display:block;color:var(--primary-text-color)}
-      .field{display:block;margin:15px 0} label{display:block;margin-bottom:7px;font-size:13px;font-weight:600}
-      input,select{box-sizing:border-box;width:100%;padding:11px 12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color);color:var(--primary-text-color)}
-      ha-entity-picker{display:block;width:100%}
-      .hint{font-size:12px;color:var(--secondary-text-color);margin:7px 0 12px;line-height:1.45}
-      .profile{margin:12px 0 18px;padding:15px;border:1px solid var(--divider-color);border-radius:16px;background:var(--secondary-background-color)}
-      .vehicle-preview{display:flex;align-items:center;gap:12px;margin:12px 0;padding:12px;border-radius:14px;background:var(--card-background-color);min-height:62px}
-      .preview-stage{position:relative;width:112px;height:58px;flex:0 0 112px}.preview-stage img{width:100%;height:100%;object-fit:contain}.vehicle-actions{display:flex;gap:8px;flex-wrap:wrap}.secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}.charge-port-settings{margin-top:16px;padding-top:12px;border-top:1px solid var(--divider-color)}.charge-port-settings h3{font-size:14px;margin:0 0 6px}.state-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}.state-legend-item{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;padding:9px;border-radius:10px;background:var(--secondary-background-color);font-size:11px;color:var(--primary-text-color)}.state-legend-scene{display:block;width:100%;height:58px;overflow:visible}.state-legend-scene .mini-wallbox{fill:url(#ctMiniWallbox);stroke:#94a3b8;stroke-width:1}.state-legend-scene .mini-screen{fill:#0f172a;stroke:#64748b;stroke-width:.7}.state-legend-scene .mini-led{fill:#9ca3af}.state-legend-scene .mini-cable{fill:none;stroke:#64748b;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.state-legend-scene .mini-cable-glow{display:none}.state-legend-scene .mini-plug{fill:#334155;stroke:#94a3b8;stroke-width:1}.state-legend-scene .mini-pulse{fill:none;stroke:#86efac;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:5 7;opacity:0;filter:drop-shadow(0 0 2px #22c55e)}.state-legend-scene .mini-mark{display:none;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.legend-disconnected .mini-led{fill:#64748b}.legend-disconnected .mini-cable{stroke:#64748b}.legend-disconnected .mini-plug{transform:translate(-8px,7px) rotate(-25deg);transform-origin:76px 43px}.legend-connected .mini-led{fill:#0a84ff;animation:legend-blue-pulse 2.2s ease-in-out infinite}.legend-connected .mini-cable{stroke:#64748b}.legend-charging .mini-led{fill:#22c55e}.legend-charging .mini-cable{stroke:#64748b}.legend-charging .mini-pulse{opacity:1;animation:legend-pulse 1s linear infinite}.legend-completed .mini-led{fill:#22c55e}.legend-completed .mini-cable{stroke:#64748b}.legend-completed .mini-mark.check{display:block;stroke:#22c55e}.legend-error .mini-led{fill:#f59e0b;animation:legend-blink .8s steps(2,end) infinite}.legend-error .mini-cable{stroke:#f59e0b}.legend-error .mini-mark.cross{display:block;stroke:#f59e0b}.legend-stale .mini-led{fill:#f59e0b;animation:legend-blink 1.2s steps(2,end) infinite}.legend-stale .mini-cable{stroke:#64748b}.state-legend-label{font-weight:600;line-height:1.25}@keyframes legend-pulse{to{stroke-dashoffset:-24}}@keyframes legend-blink{50%{opacity:.2}}@keyframes legend-blue-pulse{50%{opacity:.58}}@media(prefers-reduced-motion:reduce){.state-legend-scene *{animation:none!important}}.port-preview{position:relative;height:130px;max-width:260px;margin:12px auto;background:var(--secondary-background-color);border-radius:12px;overflow:hidden}.port-preview img{width:100%;height:100%;object-fit:contain}.charge-port-settings output{float:right;color:var(--secondary-text-color);font-size:12px}.vehicle-preview .preview-fallback{width:100%;height:100%;border-radius:12px;background:linear-gradient(145deg,var(--secondary-background-color),var(--divider-color));display:grid;place-items:center;font-size:25px}.preview-port{position:absolute;width:9px;height:9px;border:2px solid var(--primary-color);border-radius:50%;background:var(--card-background-color);transform:translate(-50%,-50%);pointer-events:none}
-      .vehicle-preview strong{display:block;font-size:13px}.vehicle-preview small{display:block;margin-top:4px;color:var(--secondary-text-color);font-size:11px}
-      .hidden{display:none}
-      .gallery{margin:14px 0;padding:12px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color)}
-      .gallery-search{display:flex;gap:8px;align-items:center}.gallery-search input{min-width:0;flex:1}.gallery-search button{margin:0}
-      .gallery-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
-      .gallery-item{display:block;width:100%;padding:7px!important;text-align:left;background:var(--secondary-background-color)!important;color:var(--primary-text-color)!important;border:1px solid var(--divider-color)!important}
-      .gallery-item img{display:block;width:100%;height:92px;object-fit:contain;background:#f5f5f5;border-radius:8px}
-      .gallery-item strong,.gallery-item small{display:block;margin-top:5px;font-size:11px;line-height:1.3}.gallery-item small{color:var(--secondary-text-color);font-size:10px}
-      button{margin-top:10px;padding:9px 14px;border:0;border-radius:12px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-weight:600;cursor:pointer}
-      #entityFields{padding:4px 0 8px}
-      #entityFields:not(.hidden){border-top:1px solid var(--divider-color);margin-top:12px}
-      #max_history{max-width:140px}
-      details{margin:12px 0;padding:12px;border:1px solid var(--divider-color);border-radius:12px}
-      summary{cursor:pointer;font-size:13px;font-weight:650}
-      details .field{margin:10px 0}
-      #editorFeedback{min-height:18px;margin-top:8px}
-      button:disabled{opacity:.55;cursor:wait}
-      input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-    </style><div>
-      <div id="profileBox" class="profile hidden">
-        <label for="profileSelect">Perfil de carga</label>
-        <select id="profileSelect"></select>
-        <div id="profileHint" class="hint"></div>
-        <div id="vehiclePreview" class="vehicle-preview" aria-live="polite"></div>
-        <details id="vehicleEditor"><summary>Identidad visual y punto de carga</summary>
-          <p class="hint">Selecciona tu modelo para aplicar su imagen y la posición recomendada del puerto. También puedes utilizar una fotografía propia.</p>
-          <label class="field">Modelo del vehículo<select id="visual_catalog"><option value="">Selecciona un vehículo…</option></select></label>
-          <button id="choosePersonalVehicleImage" type="button">Usar imagen propia</button>
-          <button id="restoreVehicleImage" type="button" class="secondary">Usar imagen del catálogo</button>
-          <input id="personalVehicleImage" type="file" accept="image/png,image/webp" hidden>
-          <p class="hint">Imagen PNG o WebP con fondo transparente, máximo 8 MB. Se guarda únicamente en este Home Assistant.</p>
-          <div id="vehicleImageFeedback" class="hint" role="status" aria-live="polite"></div>
-          <input id="visual_brand" type="hidden"><input id="visual_model" type="hidden"><input id="visual_generation" type="hidden"><input id="visual_year" type="hidden"><input id="visual_trim" type="hidden"><input id="visual_color" type="hidden" value="#71869A"><input id="visual_body_style" type="hidden" value="suv"><input id="visual_image" type="hidden">
-          <section class="charge-port-settings">
-            <h3>Configuración del punto de carga</h3>
-            <p class="hint">Ajusta el punto exacto donde debe terminar el cable en el vehículo (puerto de carga). El wallbox permanece fijo y separado del coche; este ajuste solo mueve el conector del extremo del cable.</p>
-            <div id="portPreview" class="port-preview"></div>
-            <label class="field">Posición horizontal <output id="visual_port_x_value"></output><input id="visual_port_x" type="range" min="0" max="100" step="1"></label>
-            <label class="field">Posición vertical <output id="visual_port_y_value"></output><input id="visual_port_y" type="range" min="0" max="100" step="1"></label>
-            <p class="hint">Los modelos del catálogo incluyen una posición inicial recomendada. Puedes afinarla viendo el punto en la previsualización.</p>
-          </section>
-          <section class="charge-port-settings" aria-label="Leyenda de estados"><h3>Estados del wallbox y el cable</h3><p class="hint">Representación del cargador y su cable, sin el vehículo. Los colores y las animaciones indican el estado de la carga.</p><div class="state-legend"><div class="state-legend-item legend-disconnected"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Desconectado"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Desconectado</span></div><div class="state-legend-item legend-connected"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Conectado · En espera"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Conectado · En espera</span></div><div class="state-legend-item legend-charging"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Cargando · Energía fluyendo"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Cargando · Energía fluyendo</span></div><div class="state-legend-item legend-completed"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Carga finalizada"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Carga finalizada</span></div><div class="state-legend-item legend-error"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Error · Señales contradictorias"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Error · Señales contradictorias</span></div><div class="state-legend-item legend-stale"><svg class="state-legend-scene" viewBox="0 0 100 58" role="img" aria-label="Atención · Datos antiguos"><defs><linearGradient id="ctMiniWallbox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect class="mini-wallbox" x="5" y="5" width="23" height="43" rx="5"/><rect class="mini-screen" x="10" y="10" width="13" height="8" rx="2"/><rect class="mini-led" x="13" y="22" width="7" height="19" rx="3.5"/><path class="mini-cable" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><path class="mini-pulse" d="M17 44 C17 55 36 53 43 44 S57 28 72 35"/><g class="mini-plug" transform="translate(70 29)"><rect x="0" y="0" width="10" height="13" rx="2"/><path d="M3 0 V-4 M7 0 V-4" stroke="#cbd5e1" stroke-width="1.5"/></g><path class="mini-mark cross" d="M11 11 L22 22 M22 11 L11 22"/><path class="mini-mark check" d="M11 15 L15 19 L22 11"/></svg><span class="state-legend-label">Atención · Datos antiguos</span></div></div></section>
-        </details>
-        <div id="editorFeedback" class="hint" role="status" aria-live="polite"></div>
-        <button id="refreshProfiles" type="button">Actualizar perfiles</button>
-        <button id="manualToggle" type="button">Editar entidades manualmente</button>
-      </div>
-      <label class="field">Nombre visible<input id="name" placeholder="Mi vehículo"></label>
-      <label class="field">Densidad de información<select id="display_mode"><option value="compact">Compacto · esencial</option><option value="balanced">Equilibrado · gráficos y resumen</option><option value="complete">Completo · todo el histórico</option></select></label>\n      <label class="field">Apariencia<select id="theme_mode"><option value="auto">Automática · seguir Home Assistant</option><option value="light">Clara</option><option value="dark">Oscura</option></select></label>
-      <div id="entityFields" class="hidden">
-        ${fields.map(([key,label]) => `<label class="field">${label}<ha-entity-picker data-key="${key}" allow-custom-entity></ha-entity-picker></label>`).join("")}
-      </div>
-      <label class="field">Máximo de cargas históricas<input id="max_history" type="number" min="1" max="50"></label>
-    </div>`;
-    this.shadowRoot.getElementById("name").addEventListener("change", () => this._updateConfig());
-    this.shadowRoot.getElementById("max_history").addEventListener("change", () => this._updateConfig());
-    this.shadowRoot.getElementById("display_mode").addEventListener("change", () => this._updateConfig());
-    this.shadowRoot.getElementById("theme_mode").addEventListener("change", () => this._updateConfig());
-    ["brand","model","generation","year","trim","color","body_style","image","port_x","port_y"].forEach(key => {
-      const field = this.shadowRoot.getElementById("visual_" + key);
-      if (field) field.addEventListener(key === "color" || key === "body_style" ? "change" : "input", () => this._updateConfig());
-    });
+    this.shadowRoot.innerHTML = [
+      "<style>",
+      ":host{display:block;color:var(--primary-text-color)}",
+      ".field{display:block;margin:14px 0}label{display:block;margin-bottom:7px;font-size:13px;font-weight:600}",
+      "input,select{box-sizing:border-box;width:100%;padding:11px 12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color);color:var(--primary-text-color)}",
+      "ha-entity-picker{display:block;width:100%}.hint{font-size:12px;color:var(--secondary-text-color);line-height:1.45;margin:7px 0 12px}",
+      ".profile{padding:14px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color);margin:10px 0 16px}",
+
+      ".state-legend{margin:12px 0;padding:12px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color)}@media(max-width:520px){.state-legend-grid{gap:12px}.state-legend-item{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px}.state-legend-visual{margin-inline:auto;width:100%;max-width:156px}.state-legend-item{min-width:0}}.state-legend>strong{font-size:13px}.state-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.state-legend-item{display:flex;align-items:center;gap:8px;min-width:0;font-size:11px;color:var(--secondary-text-color)}.scene-preview{display:block;width:112px;max-width:100%;height:auto;object-fit:contain;flex:none}.state-legend-visual{position:relative;width:156px;height:110px;flex:none;overflow:hidden}.state-legend-visual>img{display:block;width:100%;height:100%;object-fit:contain}.state-legend-effects{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.state-legend-effects path{fill:none;stroke-linecap:round;stroke-width:7;stroke-dasharray:12 22;opacity:0}.state-legend-effects .energy-particle{fill:#effff2;stroke:#00f05a;stroke-width:5;opacity:0;filter:drop-shadow(0 0 12px #00ff55)}.state-legend-visual.state-charging .energy-particle{opacity:1;animation:particle-pulse .48s ease-in-out infinite alternate}.state-legend-visual.state-charging .legend-energy-flow{stroke:#00f05a;stroke-width:13;stroke-dasharray:14 18;opacity:1;filter:drop-shadow(0 0 9px #00ff55);animation:cable-energy-flow .32s linear infinite}.state-legend-visual.state-finishing .legend-finishing-flow{stroke:#55d9e8;opacity:.9;filter:drop-shadow(0 0 4px #55d9e8);stroke-dasharray:2 14;animation:finishing-pulse 1.8s ease-in-out infinite}@keyframes cable-energy-flow{to{stroke-dashoffset:-90}}@keyframes finishing-pulse{0%,100%{opacity:.35;stroke-width:4}50%{opacity:1;stroke-width:8}}.state-legend-visual.state-unavailable>img{opacity:.42;filter:grayscale(1)}.state-legend-visual.state-not-configured>img{filter:grayscale(.85);opacity:.72}@media(prefers-reduced-motion:reduce){.state-legend-visual .legend-energy-flow,.state-legend-visual .legend-finishing-flow,.state-legend-visual .energy-particle{display:none!important}}@media(max-width:420px){.state-legend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+      "button{margin:8px 8px 0 0;padding:9px 13px;border:0;border-radius:10px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-weight:600;cursor:pointer}",
+      ".secondary{background:var(--secondary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color)}",
+
+      ".hidden{display:none!important}#entityFields{border-top:1px solid var(--divider-color);padding-top:8px;margin-top:12px}",
+      "</style>",
+      "<div>",
+      "<div class='profile'>",
+      "<label for='profileSelect'>Perfil del vehículo y cargador</label>",
+      "<select id='profileSelect'><option value=''>Selecciona un perfil…</option></select>",
+      "<p id='profileHint' class='hint'>El perfil conecta ChargeTrack con las entidades de tu vehículo y cargador.</p>",
+      "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (8)</strong><div class='state-legend-grid'><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/alerta_anomalia_ochentera.gif' alt='Anomalía de conexión'></div><span>Anomalía de conexión</span></div><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero.gif' alt='Error del cargador'></div><span>Error del cargador</span></div><div class='state-legend-item'><div class='state-legend-visual state-charging'><img src='/ev_charge_tracker/pixel-art/coche_carga_fondo_transparente.gif' alt='Cargando'></div><span>Cargando</span></div><div class='state-legend-item'><div class='state-legend-visual state-connected'><img src='/ev_charge_tracker/pixel-art/cargador_esperando_ochentero.gif' alt='En espera con cable conectado'></div><span>En espera · Conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-completed'><img src='/ev_charge_tracker/pixel-art/carga_completa_ochentera.gif' alt='Carga completada'></div><span>Carga completada</span></div><div class='state-legend-item'><div class='state-legend-visual state-idle'><img src='/ev_charge_tracker/pixel-art/idle.gif' alt='Inactivo, sin cable conectado'></div><span>Inactivo · Sin cable</span></div><div class='state-legend-item'><div class='state-legend-visual state-unavailable'><img src='/ev_charge_tracker/pixel-art/unavailable.gif' alt='Estado no disponible'></div><span>No disponible</span></div><div class='state-legend-item'><div class='state-legend-visual state-not-configured'><img src='/ev_charge_tracker/pixel-art/not_configured.gif' alt='Sin configurar'></div><span>Sin configurar</span></div></div></div>",
+      "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
+      "</div>",
+      "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",
+      "<label class='field'>Densidad de información<select id='display_mode'><option value='compact'>Compacto · esencial</option><option value='balanced'>Equilibrado · resumen</option><option value='complete'>Completo · histórico</option></select></label>",
+      "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
+      "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
+      "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
+      "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
+      "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
+      "<div id='entityFields' class='hidden'>",
+      fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (["soc_target", "power"].includes(key) ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
+      "</div>",
+      "<label class='field'>Máximo de cargas históricas<input id='max_history' type='number' min='1' max='50'></label>",
+      "<p id='editorFeedback' class='hint' role='status' aria-live='polite'></p>",
+      "</div>",
+    ].join("");
     this.shadowRoot.getElementById("profileSelect").addEventListener("change", event => {
-      const selected = this._profiles.find(profile => profile.entry_id === event.target.value);
-      if (selected) this._applyProfile(selected);
+      const profile = this._profiles.find(item => item.entry_id === event.target.value);
+      if (profile) this._applyProfile(profile);
     });
     this.shadowRoot.getElementById("refreshProfiles").addEventListener("click", () => this._loadProfiles(true));
-    this.shadowRoot.getElementById("visual_catalog").addEventListener("change", event => this._selectCatalogVehicle(event.target.value));
-    this.shadowRoot.getElementById("choosePersonalVehicleImage").addEventListener("click", () => this.shadowRoot.getElementById("personalVehicleImage").click());
-    this.shadowRoot.getElementById("personalVehicleImage").addEventListener("change", event => this._uploadPersonalVehicleImage(event.target.files?.[0]));
-    this.shadowRoot.getElementById("restoreVehicleImage").addEventListener("click", () => this._restoreCatalogVehicleImage());
-    ["visual_port_x","visual_port_y"].forEach(id => this.shadowRoot.getElementById(id).addEventListener("input", () => this._updateConfig()));
     this.shadowRoot.getElementById("manualToggle").addEventListener("click", () => {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"].forEach(id => {
+      this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
+    });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.addEventListener("value-changed", event => {
         if (event.detail?.value !== picker.value) return;
-        this._updateConfig(picker.dataset.key, event.detail.value);
+        const key = picker.dataset.key;
+        const value = event.detail.value;
+        if (key === "soc_target" && value && (!/^(sensor|input_number|number)\./.test(value) || !this._hass?.states?.[value])) {
+          const feedback = this.shadowRoot.getElementById("editorFeedback");
+          if (feedback) feedback.textContent = "El SOC objetivo debe ser una entidad existente del vehículo o del cargador (sensor.*, input_number.* o number.*).";
+          picker.value = this._config.entities?.soc_target || "";
+          return;
+        }
+        const feedback = this.shadowRoot.getElementById("editorFeedback");
+        if (key === "soc_target" && feedback) feedback.textContent = "";
+        this._updateEntity(key, value);
       });
     });
     this._built = true;
     this._syncControls();
   }
 
-  _selectCatalogVehicle(id) {
-    if (id === "__generic__") {
-      const next = { ...this._config, vehicle_visual: { ...(this._config.vehicle_visual || {}) } };
-      Object.assign(next.vehicle_visual, { visual_brand: "Genérico", visual_model: "Vehículo", visual_image: "/ev_charge_tracker/vehicle-images/vehicle-generic.png" });
-      for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-      next.vehicle_visual_override = true;
-      this._config = next;
-      this._syncControls();
-      this._updateConfig();
-      return;
-    }
-    if (id === "__personal__") {
-      const picker = this.shadowRoot.getElementById("personalVehicleImage");
-      if (picker) picker.click();
-      const visual = this._config.vehicle_visual || {};
-      const selected = this._vehicleCatalog.find(item => item.brand.toLowerCase() === String(visual.visual_brand || "").toLowerCase() && item.model.toLowerCase() === String(visual.visual_model || "").toLowerCase());
-      this.shadowRoot.getElementById("visual_catalog").value = selected?.id || "";
-      return;
-    }
-    const item = this._vehicleCatalog.find(vehicle => vehicle.id === id);
-    if (!item) return;
-    const next = { ...this._config, vehicle_visual: { ...(this._config.vehicle_visual || {}) } };
-    Object.assign(next.vehicle_visual, { visual_brand: item.brand, visual_model: item.model, visual_body_style: item.body, visual_image: item.image || "", visual_port_x: item.port_x ?? 67, visual_port_y: item.port_y ?? 44 });
-    for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-    next.vehicle_visual_override = true;
-    this._config = next;
-    this._syncControls();
-    this._updateConfig();
-    const feedback = this.shadowRoot.getElementById("editorFeedback");
-    if (feedback) feedback.textContent = item.image
-      ? "Modelo seleccionado. Se ha aplicado su imagen predeterminada."
-      : "Modelo seleccionado. Todavía no hay un render del catálogo con licencia y formato verificados; puedes añadir tu imagen personal.";
-  }
-
-  _restoreCatalogVehicleImage() {
-    const visual = this._config.vehicle_visual || {};
-    const isGeneric = String(visual.visual_brand || "").toLowerCase() === "genérico" ||
-      String(visual.visual_model || "").toLowerCase() === "vehículo";
-    const item = this._vehicleCatalog.find(vehicle =>
-      vehicle.brand.toLowerCase() === String(visual.visual_brand || "").toLowerCase() &&
-      vehicle.model.toLowerCase() === String(visual.visual_model || "").toLowerCase()
-    );
-    const defaultImage = isGeneric ? DEFAULT_GENERIC_IMAGE_URL : (item?.image || "");
-    const next = { ...this._config, vehicle_visual: { ...visual, visual_image: defaultImage } };
-    for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-    next.vehicle_visual_override = true;
-    this._config = next;
-    this._syncControls();
-    this._updateConfig();
-    const feedback = this.shadowRoot.getElementById("editorFeedback");
-    if (feedback) feedback.textContent = isGeneric
-      ? "Imagen genérica restaurada."
-      : item?.image
-        ? "Imagen del catálogo aplicada."
-        : "No hay imagen de catálogo para este modelo.";
-  }
-
-  async _uploadPersonalVehicleImage(file) {
-    const feedback = this.shadowRoot.getElementById("vehicleImageFeedback") ||
-      this.shadowRoot.getElementById("editorFeedback");
-    const input = this.shadowRoot.getElementById("personalVehicleImage");
-    if (!file) return;
-    if (!["image/png","image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
-      if (feedback) feedback.textContent = "Selecciona un PNG o WebP de hasta 8 MB.";
-      if (input) input.value = "";
-      return;
-    }
-    try {
-      const bitmap = await createImageBitmap(file);
-      if (bitmap.width > 6000 || bitmap.height > 6000 || bitmap.width * bitmap.height > 25000000) {
-        bitmap.close?.();
-        throw new Error("La imagen supera las dimensiones máximas admitidas.");
-      }
-      const source = document.createElement("canvas");
-      source.width = bitmap.width;
-      source.height = bitmap.height;
-      const sourceContext = source.getContext("2d", { willReadFrequently: true });
-      sourceContext.drawImage(bitmap, 0, 0);
-      bitmap.close?.();
-      const pixels = sourceContext.getImageData(0, 0, source.width, source.height).data;
-      let transparent = 0, opaque = 0, samples = 0;
-      let minX = source.width, minY = source.height, maxX = -1, maxY = -1;
-      const stride = Math.max(4, Math.floor((source.width * source.height) / 200000) * 4);
-      for (let i = 3; i < pixels.length; i += stride) {
-        samples++;
-        const alpha = pixels[i];
-        if (alpha < 24) transparent++;
-        if (alpha > 24) {
-          opaque++;
-          const pixel = (i - 3) / 4;
-          const x = pixel % source.width, y = Math.floor(pixel / source.width);
-          minX = Math.min(minX, x); minY = Math.min(minY, y);
-          maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-        }
-      }
-      if (transparent / Math.max(1,samples) < 0.12 || opaque / Math.max(1,samples) < 0.08 || maxX < minX || maxY < minY) {
-        throw new Error("La imagen debe tener un vehículo visible y una zona de fondo realmente transparente.");
-      }
-      const cropWidth = maxX - minX + 1, cropHeight = maxY - minY + 1;
-      const canvas = document.createElement("canvas");
-      canvas.width = 1200;
-      canvas.height = 675;
-      const context = canvas.getContext("2d");
-      const scale = Math.min(1080 / cropWidth, 595 / cropHeight);
-      const width = cropWidth * scale, height = cropHeight * scale;
-      context.drawImage(source, minX, minY, cropWidth, cropHeight, (1200 - width) / 2, (675 - height) / 2, width, height);
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-      if (!blob) throw new Error("No se pudo preparar la imagen.");
-      if (blob.size > 8 * 1024 * 1024) throw new Error("La imagen normalizada supera el límite de 8 MB. Usa un archivo de menor resolución.");
-      if (feedback) feedback.textContent = "Normalizando imagen y guardándola en Home Assistant…";
-      const token = this._hass?.auth?.data?.access_token;
-      if (!token) throw new Error("No se ha podido obtener la sesión autenticada de Home Assistant.");
-      const uploadUrl = typeof this._hass.hassUrl === "function"
-        ? this._hass.hassUrl("/api/ev_charge_tracker/vehicle-image")
-        : "/api/ev_charge_tracker/vehicle-image";
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token, "Content-Type": "image/png" },
-        body: blob,
-        credentials: "same-origin",
-      });
-      if (!response.ok) {
-        const detail = (await response.text()).trim();
-        if (response.status === 404) {
-          throw new Error("Home Assistant no encuentra el servicio de subida de ChargeTrack (404). Comprueba que Beta 12 está instalada y reinicia Home Assistant.");
-        }
-        if (response.status === 401 || response.status === 403) {
-          throw new Error("La sesión de Home Assistant ha caducado o no tiene permisos. Recarga la página e inténtalo de nuevo.");
-        }
-        throw new Error(detail || ("No se pudo subir la imagen (HTTP " + response.status + ")."));
-      }
-      const result = await response.json();
-      if (!/^\/local\/ev-charge-tracker\/custom\/[a-f0-9]{64}\.png$/.test(result.path || "")) {
-        throw new Error("Home Assistant devolvió una ruta de imagen no válida.");
-      }
-      const imageField = this.shadowRoot.getElementById("visual_image");
-      if (imageField) imageField.value = result.path;
-      const next = { ...this._config, vehicle_visual: { ...(this._config.vehicle_visual || {}), visual_image: result.path } };
-      for (const key of ["visual_image_credit","visual_image_license","visual_image_license_url","visual_image_page","visual_image_source"]) delete next.vehicle_visual[key];
-      next.vehicle_visual_override = true;
-      this._config = next;
-      this._updateConfig();
-      if (feedback) feedback.textContent = "✓ Imagen guardada y aplicada. Pulsa Guardar en el editor del panel para conservar el cambio.";
-    } catch (error) {
-      if (feedback) feedback.textContent = error?.message || "No se pudo guardar la imagen.";
-    } finally {
-      if (input) input.value = "";
-    }
-  }
-
-  async _searchVehicleGallery() {
-    const query = (this.shadowRoot?.getElementById("galleryQuery")?.value || "").trim();
-    const status = this.shadowRoot?.getElementById("galleryStatus");
-    const results = this.shadowRoot?.getElementById("galleryResults");
-    if (!query) { if (status) status.textContent = "Escribe una marca y un modelo."; return; }
-    const sequence = ++this._gallerySequence;
-    if (status) status.textContent = "Buscando imágenes y comprobando licencias…";
-    if (results) results.innerHTML = "";
-    const params = new URLSearchParams({action:"query",format:"json",origin:"*",generator:"search",gsrsearch:"filetype:bitmap "+query,gsrnamespace:"6",gsrlimit:"24",prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"900",iiextmetadatalanguage:"es"});
-    try {
-      const response = await fetch("https://commons.wikimedia.org/w/api.php?"+params.toString(),{headers:{Accept:"application/json"}});
-      if (!response.ok) throw new Error("HTTP "+response.status);
-      const data = await response.json();
-      if (sequence !== this._gallerySequence) return;
-      const clean = value => String(value||"").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/\s+/g," ").trim();
-      const allowed = /^(CC0(?: 1\.0)?|Public domain|CC BY 4\.0|CC BY-SA 4\.0|CC BY 3\.0|CC BY-SA 3\.0|CC BY 2\.0|CC BY-SA 2\.0)$/i;
-      this._galleryResults = Object.values(data?.query?.pages||{}).map(page => {
-        const info=page.imageinfo?.[0], meta=info?.extmetadata||{}, license=clean(meta.LicenseShortName?.value), image=info?.thumburl||info?.url;
-        if (!image || !/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//i.test(image) || !allowed.test(license)) return null;
-        return {title:page.title||"Imagen",image,page:info.descriptionurl||"",author:clean(meta.Artist?.value||meta.Credit?.value||"Autor no indicado"),license,licenseUrl:clean(meta.LicenseUrl?.value||"")};
-      }).filter(Boolean).slice(0,12);
-      if (!this._galleryResults.length) { if(status) status.textContent="No hay resultados con licencia libre reconocida. Prueba otra búsqueda."; return; }
-      if(status) status.textContent=this._galleryResults.length+" imágenes libres verificadas. Selecciona una.";
-      results.innerHTML=this._galleryResults.map((item,index)=>'<button type="button" class="gallery-item" data-gallery-index="'+index+'"><img loading="lazy" src="'+this._esc(item.image)+'" alt="'+this._esc(item.title)+'"><strong>'+this._esc(item.title.replace(/^File:/,""))+'</strong><small>'+this._esc(item.license)+' · '+this._esc(item.author)+'</small></button>').join("");
-    } catch(error) { if(sequence===this._gallerySequence && status) status.textContent="No se pudo consultar Wikimedia Commons. Comprueba la conexión e inténtalo de nuevo."; }
-  }
-
-  _selectGalleryImage(item) {
-    if(!item) return;
-    const next={...this._config,vehicle_visual:{...(this._config.vehicle_visual||{})}};
-    Object.assign(next.vehicle_visual,{visual_image:item.image,visual_image_credit:item.author,visual_image_license:item.license,visual_image_license_url:item.licenseUrl,visual_image_page:item.page,visual_image_source:"Wikimedia Commons"});
-    next.vehicle_visual_override = true;
-    this._config=next;
-    const input=this.shadowRoot.getElementById("visual_image"); if(input) input.value=item.image;
-    this._updateConfig();
-    const status=this.shadowRoot.getElementById("galleryStatus"); if(status) status.textContent="Imagen seleccionada con autoría y licencia. Guarda los cambios de la tarjeta.";
-  }
-
   async _loadProfiles(force = false) {
-    if (!this._hass || (!force && this._profilesLoaded) || this._profileRequest || typeof this._hass.callWS !== "function") return;
-    this._profileRequest = true;
-    const refreshButton = this.shadowRoot?.getElementById("refreshProfiles");
-    if (refreshButton) { refreshButton.disabled = true; refreshButton.textContent = "Actualizando…"; }
+    if (!this._hass || typeof this._hass.callWS !== "function" || this._profilesLoading) return;
+    if (this._profilesLoaded && !force) return;
+    this._profilesLoading = true;
     try {
       const result = await this._hass.callWS({ type: "ev_charge_tracker/profiles" });
       this._profiles = Array.isArray(result?.profiles) ? result.profiles : [];
-      this._profilesLoaded = true;
-      const selectedId = this._config.profile_entry_id;
-      if (selectedId) {
-        const selected = this._profiles.find(profile => profile.entry_id === selectedId);
-        if (selected && !this._config.profile_manual_override) this._applyProfile(selected, false);
-      } else if (this._profiles.length === 1) {
-        this._applyProfile(this._profiles[0], false);
-      } else if (this._profiles.length > 1) {
-        this._manualMode = false;
-      } else {
-        this._manualMode = true;
+      const select = this.shadowRoot?.getElementById("profileSelect");
+      if (select) {
+        const selected = this._config.profile_entry_id || "";
+        select.innerHTML = "<option value=''>Selecciona un perfil…</option>" +
+          this._profiles.map(p => "<option value='" + this._esc(p.entry_id) + "'>" +
+            this._esc((p.vehicle_name || "Vehículo") + " · " + (p.charger_name || "Cargador")) + "</option>").join("");
+        select.value = selected;
       }
-      this._syncControls();
-      const refresh = this.shadowRoot?.getElementById("refreshProfiles");
-      if (refresh) refresh.textContent = "Perfiles actualizados ✓";
-      const feedback = this.shadowRoot?.getElementById("editorFeedback");
-      if (feedback) feedback.textContent = "Perfiles cargados correctamente."; 
-    } catch (error) {
-      // Keep manual configuration available if the backend profile API is unavailable.
       this._profilesLoaded = true;
-      this._manualMode = true;
       this._syncControls();
-      const refresh = this.shadowRoot?.getElementById("refreshProfiles");
-      if (refresh) refresh.textContent = "Error al actualizar · Reintentar";
-      const feedback = this.shadowRoot?.getElementById("editorFeedback");
-      if (feedback) feedback.textContent = "No se pudieron cargar los perfiles. Puedes reintentar o configurar entidades manualmente.";
+    } catch (_) {
+      const hint = this.shadowRoot?.getElementById("profileHint");
+      if (hint) hint.textContent = "No se han podido cargar los perfiles; puedes seguir usando la configuración guardada.";
     } finally {
-      this._profileRequest = false;
-      const refresh = this.shadowRoot?.getElementById("refreshProfiles");
-      if (refresh) refresh.disabled = false;
+      this._profilesLoading = false;
     }
   }
 
-  _profileVisualKey(profile) {
-    const visual = profile?.vehicle_visual || {};
-    const identity = [visual.visual_brand, visual.visual_model].filter(Boolean).join(" ") ||
-      profile?.vehicle_name || profile?.entry_id || "manual";
-    return String(identity).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-      .toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "manual";
-  }
-
-  _applyProfile(profile, emit = true) {
-    const visualKey = this._profileVisualKey(profile);
-    const savedVisual = this._config.vehicle_visuals?.[visualKey];
-    const isSameProfile = this._config.profile_entry_id === profile.entry_id;
-    const legacyVisual = isSameProfile && this._config.vehicle_visual_override
-      ? this._config.vehicle_visual : null;
-    const vehicleVisual = savedVisual || legacyVisual || profile.vehicle_visual || {};
+  _applyProfile(profile) {
     const next = {
       ...this._config,
-      name: profile.vehicle_name || this._config.name || "ChargeTrack",
       profile_entry_id: profile.entry_id,
-      entities: { ...(this._config.entities || {}), ...(profile.entities || {}) },
-      vehicle_visual: { ...vehicleVisual },
-      vehicle_visual_override: Boolean(savedVisual || legacyVisual),
+      profile_manual_override: false,
+      vehicle_visual_override: false,
+      entities: { ...(profile.entities || {}) },
+      vehicle_visual: { ...(profile.vehicle_visual || {}) },
     };
-    for (const key of Object.keys(next.entities)) {
-      if (!profile.entities?.[key]) delete next.entities[key];
-    }
     this._config = next;
-    this._manualMode = false;
-    this._galleryQueryEdited = false;
     this._syncControls();
-    if (emit) this._fireConfigChanged();
+    this._fireConfigChanged();
   }
 
   _syncControls() {
     if (!this.shadowRoot || !this._built) return;
-    const name = this.shadowRoot.getElementById("name");
-    const maxHistory = this.shadowRoot.getElementById("max_history");
-    const displayMode = this.shadowRoot.getElementById("display_mode");
-    const themeMode = this.shadowRoot.getElementById("theme_mode");
-    if (name && name !== this.shadowRoot.activeElement) name.value = this._config.name || "";
-    if (maxHistory && maxHistory !== this.shadowRoot.activeElement) maxHistory.value = this._config.max_history || 8;
-    if (displayMode && displayMode !== this.shadowRoot.activeElement) displayMode.value = this._config.display_mode || "balanced";
-    if (themeMode && themeMode !== this.shadowRoot.activeElement) themeMode.value = this._config.theme_mode || "auto";
-    const visual = this._config.vehicle_visual || {};
-    const profile = this._profiles.find(item => item.entry_id === this._config.profile_entry_id);
-    const catalog = this.shadowRoot.getElementById("visual_catalog");
-    if (catalog && catalog.dataset.catalogVersion !== "beta11-images-only-v3-" + this._vehicleCatalog.length) {
-      const available = this._vehicleCatalog
-        .filter(item => Boolean(item.image))
-        .sort((a, b) => a.brand.localeCompare(b.brand, "es") || a.model.localeCompare(b.model, "es"));
-      const brands = [...new Set(available.map(item => item.brand))];
-      const options = brands.map(brand => {
-        const items = available.filter(item => item.brand === brand);
-        return '<optgroup label="' + this._esc(brand) + '">' + items.map(item =>
-          '<option value="' + this._esc(item.id) + '" title="' + this._esc((item.aliases || []).join(" · ")) + '">' +
-          this._esc([item.brand, item.model].filter(Boolean).join(" ")) + '</option>'
-        ).join("") + '</optgroup>';
-      }).join("");
-      catalog.innerHTML = '<option value="" disabled selected>Selecciona un vehículo…</option>' + options +
-        '<option value="__generic__">Vehículo genérico</option>' +
-        '';
-      catalog.dataset.catalogVersion = "beta11-images-only-v3-" + this._vehicleCatalog.length;
-    }
-    const matchingCatalog = this._vehicleCatalog.find(item =>
-      item.brand.toLowerCase() === String(visual.visual_brand || "").toLowerCase() &&
-      item.model.toLowerCase() === String(visual.visual_model || "").toLowerCase()
-    );
-    const isGenericVisual = String(visual.visual_brand || "").toLowerCase() === "genérico" ||
-      String(visual.visual_model || "").toLowerCase() === "vehículo";
-    if (catalog && this.shadowRoot.activeElement !== catalog) {
-      catalog.value = isGenericVisual ? "__generic__" : (matchingCatalog?.id || "");
-    }
-    ["brand","model","generation","year","trim","color","body_style","image","port_x","port_y"].forEach(key => {
-      const field = this.shadowRoot.getElementById("visual_" + key);
-      if (field && field !== this.shadowRoot.activeElement) {
-        const activeProfile = this._profiles.find(item => item.entry_id === this._config.profile_entry_id);
-      const identityText = [visual.visual_brand, visual.visual_model, activeProfile?.vehicle_name, this._config.name].filter(Boolean).join(" ");
-      const isLeapmotorC10 = /c10/i.test(identityText) && (!visual.visual_brand || /leapmotor/i.test(visual.visual_brand) || /leapmotor/i.test(identityText));
-        const defaults = { color: "#71869A", body_style: "suv", port_x: isLeapmotorC10 ? 83 : 67, port_y: isLeapmotorC10 ? 57 : 44 };
-        field.value = visual["visual_" + key] ?? (defaults[key] ?? "");
-      }
-    });
-
-    const profileBox = this.shadowRoot.getElementById("profileBox");
-    const profileSelect = this.shadowRoot.getElementById("profileSelect");
-    const profileHint = this.shadowRoot.getElementById("profileHint");
-    const hasProfiles = this._profiles.length > 0;
-    profileBox.classList.toggle("hidden", !hasProfiles);
-    if (hasProfiles) {
-      const selectedId = this._config.profile_entry_id || (this._profiles.length === 1 ? this._profiles[0].entry_id : "");
-      if (profileSelect.options.length !== this._profiles.length) {
-        profileSelect.innerHTML = `<option value="">Selecciona un perfil…</option>` + this._profiles.map(profile =>
-          `<option value="${this._esc(profile.entry_id)}">${this._esc(profile.vehicle_name)} · ${this._esc(profile.charger_name)}</option>`
-        ).join("");
-      }
-      if (selectedId && profileSelect.value !== selectedId) profileSelect.value = selectedId;
-      profileSelect.classList.toggle("hidden", this._profiles.length === 1);
-      const activeProfile = this._profiles.find(profile => profile.entry_id === selectedId);
-      profileHint.textContent = activeProfile
-        ? "Perfil activo: " + activeProfile.vehicle_name + " · " + activeProfile.charger_name
-        : "Selecciona el vehículo y cargador que utilizará esta tarjeta.";
-    }
-    const preview = this.shadowRoot.getElementById("vehiclePreview");
-    if (preview) {
-      const visual = this._config.vehicle_visual || {};
-      const label = [visual.visual_brand, visual.visual_model].filter(Boolean).join(" ") || this._config.name || "Vehículo";
-      const details = [visual.visual_generation, visual.visual_year, visual.visual_trim].filter(Boolean).join(" · ");
-      const activeProfile = this._profiles.find(item => item.entry_id === this._config.profile_entry_id);
-      const identityText = [visual.visual_brand, visual.visual_model, activeProfile?.vehicle_name, this._config.name].filter(Boolean).join(" ");
-      const isLeapmotorC10 = /c10/i.test(identityText) && (!visual.visual_brand || /leapmotor/i.test(visual.visual_brand) || /leapmotor/i.test(identityText));
-      const image = this._validVehicleImage(visual.visual_image) ? visual.visual_image : (isLeapmotorC10 ? DEFAULT_C10_IMAGE_URL : DEFAULT_GENERIC_IMAGE_URL);
-      const defaultPortX = isLeapmotorC10 ? 83 : 67;
-      const defaultPortY = isLeapmotorC10 ? 57 : 44;
-      const rawPortX = Number(visual.visual_port_x ?? defaultPortX);
-      const rawPortY = Number(visual.visual_port_y ?? defaultPortY);
-      const portX = Number.isFinite(rawPortX) ? Math.min(100, Math.max(0, rawPortX)) : defaultPortX;
-      const portY = Number.isFinite(rawPortY) ? Math.min(100, Math.max(0, rawPortY)) : defaultPortY;
-      const imageOrFallback = image
-        ? '<img src="' + this._esc(image) + '" alt="' + this._esc(label) + '">'
-        : '<div class="preview-fallback" role="img" aria-label="Vehículo genérico">Vehículo genérico</div>';
-      preview.innerHTML = '<div class="preview-stage">' + imageOrFallback +
-        '<i class="preview-port" style="left:' + portX + '%;top:' + portY + '%"></i></div>' +
-        '<div><strong>' + this._esc(label) + '</strong><small>' + this._esc(details || "Vista previa de identidad del vehículo") + '</small></div>';
-      if (visual.visual_image_credit && visual.visual_image_license) {
-        const credit = document.createElement("small");
-        credit.textContent = "Imagen: " + visual.visual_image_credit + " · " + visual.visual_image_license;
-        preview.lastElementChild.appendChild(credit);
-      }
-      const imageNode = preview.querySelector("img");
-      const portPreview = this.shadowRoot.getElementById("portPreview");
-      if (portPreview) portPreview.innerHTML = image ? '<img src="' + this._esc(image) + '" alt="' + this._esc(label) + '"><i class="preview-port" style="left:' + portX + '%;top:' + portY + '%"></i>' : '<div class="preview-fallback">Selecciona un vehículo</div>';
-      ["visual_port_x","visual_port_y"].forEach(id => {
-        const field = this.shadowRoot.getElementById(id);
-        const output = this.shadowRoot.getElementById(id + "_value");
-        const value = id.endsWith("_x") ? portX : portY;
-        if (field && field !== this.shadowRoot.activeElement) field.value = String(value);
-        if (output) output.textContent = value + " %";
-      });
-      if (imageNode) imageNode.addEventListener("error", () => {
-        const fallback = document.createElement("div");
-        fallback.className = "preview-fallback";
-        fallback.textContent = "Imagen no disponible";
-        imageNode.replaceWith(fallback);
-      }, { once: true });
-    }
-    const entityFields = this.shadowRoot.getElementById("entityFields");
-    entityFields.classList.toggle("hidden", !this._manualMode);
-    this.shadowRoot.getElementById("manualToggle").textContent =
-      this._manualMode ? "Ocultar edición manual" : "Editar entidades manualmente";
+    const get = id => this.shadowRoot.getElementById(id);
+    get("name").value = this._config.name || "";
+    get("display_mode").value = this._config.display_mode || "balanced";
+    get("theme_mode").value = this._config.theme_mode || "auto";
+    get("range_history_period").value = this._config.range_history_period || "30d";
+    get("show_range_history").value = this._config.show_range_history === false ? "false" : "true";
+    get("max_history").value = this._config.max_history || 8;
+    get("battery_capacity_kwh").value = this._config.battery_capacity_kwh ?? "";
+    const profileSelect = get("profileSelect");
+    if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
+    get("entityFields").classList.toggle("hidden", !this._manualMode);
+    get("manualToggle").textContent = this._manualMode ? "Ocultar entidades manuales" : "Editar entidades manualmente";
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
+      picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
-      const value = this._config.entities?.[picker.dataset.key] || "";
-      if (picker.value !== value) picker.value = value;
+      if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor", "input_number", "number"];
+      if (picker.dataset.key === "power") picker.includeDomains = ["sensor"];
     });
   }
 
-  _updateConfig(changedKey, changedValue) {
-    const name = this.shadowRoot.getElementById("name").value.trim() || "ChargeTrack";
-    const maxHistory = Math.min(50, Math.max(1, Number(this.shadowRoot.getElementById("max_history").value || 8)));
-    const displayMode = this.shadowRoot.getElementById("display_mode").value || "balanced";
-    const themeMode = this.shadowRoot.getElementById("theme_mode").value || "auto";
-    const previousImage = this._config.vehicle_visual?.visual_image || "";
-    const next = { ...this._config, name, max_history: maxHistory, display_mode: displayMode, theme_mode: themeMode, entities: { ...(this._config.entities || {}) }, vehicle_visual: { ...(this._config.vehicle_visual || {}) } };
-    let imagePathError = false;
-    ["brand","model","generation","year","trim","color","body_style","image","port_x","port_y"].forEach(key => {
-      const field = this.shadowRoot.getElementById("visual_" + key);
-      if (!field) return;
-      const configKey = "visual_" + key;
-      let value = field.value.trim();
-      if (key === "image") {
-        const validPath = new RegExp("^/local/ev-charge-tracker/(?:custom/)?[A-Za-z0-9_-][A-Za-z0-9._-]*[.](png|webp)$", "i").test(value) && !value.includes("..");
-        const validBundled = /^\/ev_charge_tracker\/vehicle-images\/[A-Za-z0-9 _.-]+\.(png|webp)$/i.test(value) && !value.includes("..");
-        const validCommons = this._validVehicleImage(value);
-        if (value && !validPath && !validBundled && !validCommons) { field.setCustomValidity("Usa una imagen del catálogo, una ruta local o una imagen seleccionada de Wikimedia Commons."); imagePathError = true; value = ""; }
-        else field.setCustomValidity("");
-      }
-      if (key === "color" && !new RegExp("^#[0-9a-f]{6}$", "i").test(value)) value = "#71869A";
-      if (key === "port_x" || key === "port_y") {
-        const number = Number(value);
-        value = String(Number.isFinite(number) ? Math.min(100, Math.max(0, number)) : (key === "port_x" ? 67 : 44));
-      }
-      if (value) next.vehicle_visual[configKey] = value; else delete next.vehicle_visual[configKey];
+  _updateSimpleConfig() {
+    const next = { ...this._config };
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"].forEach(id => {
+      const value = this.shadowRoot.getElementById(id).value;
+      if (value === "") delete next[id];
+      else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
+      else if (id === "show_range_history") next[id] = value !== "false";
+      else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
+      else if (id === "battery_capacity_kwh") next[id] = Math.min(500, Math.max(1, Number(value) || 0));
+      else next[id] = value;
     });
-    if ((next.vehicle_visual.visual_image || "") !== previousImage) {
-      delete next.vehicle_visual.visual_image_credit;
-      delete next.vehicle_visual.visual_image_license;
-      delete next.vehicle_visual.visual_image_license_url;
-      delete next.vehicle_visual.visual_image_page;
-      delete next.vehicle_visual.visual_image_source;
-    }
-    if (this.shadowRoot.activeElement?.id?.startsWith("visual_")) next.vehicle_visual_override = true;
-    const activeProfile = this._profiles.find(profile => profile.entry_id === next.profile_entry_id);
-    const visualKey = activeProfile ? this._profileVisualKey(activeProfile) : "manual";
-    next.vehicle_visuals = { ...(next.vehicle_visuals || {}), [visualKey]: { ...next.vehicle_visual } };
-    if (changedKey) {
-      if (changedValue) next.entities[changedKey] = changedValue;
-      else delete next.entities[changedKey];
-      // A manual override is intentional; do not silently reapply profile defaults.
-      next.profile_manual_override = true;
-    }
     this._config = next;
-    const feedback = this.shadowRoot.getElementById("editorFeedback");
-    if (feedback) feedback.textContent = imagePathError
-      ? "La imagen no es válida. Usa una ruta local PNG/WebP o selecciona una imagen de la galería gratuita."
-      : "Cambios enviados a Lovelace, pero aún pendientes de guardar. Pulsa Guardar en el editor del panel. Home Assistant no ofrece a esta tarjeta una confirmación fiable de que el guardado haya terminado.";
-    this._syncControls();
+    this._fireConfigChanged();
+  }
+
+  _updateEntity(key, value) {
+    const entities = { ...(this._config.entities || {}) };
+    if (value) entities[key] = value;
+    else delete entities[key];
+    this._config = { ...this._config, entities, profile_manual_override: true };
     this._fireConfigChanged();
   }
 

@@ -38,7 +38,7 @@ CANONICAL_UNITS = {
 }
 
 def _key(unit: str) -> str:
-    return re.sub(r"\\s+", "", (unit or "").strip().lower())
+    return re.sub(r"\s+", "", (unit or "").strip().lower())
 
 def convert_unit(value: float, dimension: str, from_unit: str, to_unit: str) -> float:
     """Convert a numeric value between supported units of one dimension."""

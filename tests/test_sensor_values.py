@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -14,6 +14,58 @@ from custom_components.ev_charge_tracker.coordinator import (
 
 
 class SensorValueTests(unittest.TestCase):
+    def test_soc_increase_sensor_uses_percent_unit(self):
+        sensor = object.__new__(EVChargeSocIncreaseSensor)
+        self.assertEqual(sensor.native_unit_of_measurement, "%")
+
+    def test_soc_end_sensor_is_empty_during_active_session(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": {"status": "charging", "soc_start": 65.2, "soc_last": 65.7, "soc_end": None},
+            "latest": None,
+        })
+        self.assertIsNone(sensor.native_value)
+
+    def test_soc_end_sensor_is_empty_during_paused_session(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": {"status": "paused", "soc_start": 65.2, "soc_last": 65.7, "soc_end": None},
+            "latest": None,
+        })
+        self.assertIsNone(sensor.native_value)
+
+    def test_soc_end_sensor_uses_only_consolidated_completed_record(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": None,
+            "latest": {"status": "completed", "soc_start": 65.2, "soc_end": 66.1},
+        })
+        self.assertEqual(sensor.native_value, 66.1)
+
+    def test_soc_end_sensor_ignores_non_completed_latest_record(self):
+        sensor = object.__new__(EVChargeSocEndSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": None,
+            "latest": {"status": "paused", "soc_start": 65.2, "soc_end": 65.7},
+        })
+        self.assertIsNone(sensor.native_value)
+
+    def test_live_soc_increase_uses_latest_soc_during_charging(self):
+        sensor = object.__new__(EVChargeSocIncreaseSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": {"status": "charging", "soc_start": 65.2, "soc_last": 65.7, "soc_end": None},
+            "latest": None,
+        })
+        self.assertEqual(sensor.native_value, 0.5)
+
+    def test_completed_soc_increase_uses_final_soc(self):
+        sensor = object.__new__(EVChargeSocIncreaseSensor)
+        sensor.coordinator = SimpleNamespace(data={
+            "session": None,
+            "latest": {"status": "completed", "soc_start": 65.2, "soc_end": 66.1},
+        })
+        self.assertEqual(sensor.native_value, 0.9)
+
     def test_number_rejects_unavailable_and_non_finite_values(self):
         for value in (None, "", "unknown", "unavailable", "none", "nan", "inf", "-inf"):
             with self.subTest(value=value):
@@ -125,6 +177,83 @@ class SensorValueTests(unittest.TestCase):
         )
         self.assertEqual(sensor._energy_source_diagnostic()["energy_source_status"], "missing_entity")
 
+
+
+    def test_estimated_range_projects_remaining_range_to_full_soc(self):
+        from custom_components.ev_charge_tracker.sensor import EVChargeEstimatedRangeSensor
+        states = {
+            "sensor.soc": SimpleNamespace(state="50", attributes={"unit_of_measurement": "%"}),
+            "sensor.range": SimpleNamespace(state="200", attributes={"unit_of_measurement": "km"}),
+        }
+        sensor = object.__new__(EVChargeEstimatedRangeSensor)
+        sensor.coordinator = SimpleNamespace(
+            config={"soc_entity": "sensor.soc", "range_entity": "sensor.range"},
+            hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
+        )
+        sensor._range_config_key = "range_entity"
+        self.assertEqual(sensor.native_value, 400)
+
+    def test_estimated_range_converts_miles_to_kilometers(self):
+        from custom_components.ev_charge_tracker.sensor import EVChargeEstimatedRangeSensor
+        states = {
+            "sensor.soc": SimpleNamespace(state="50", attributes={"unit_of_measurement": "%"}),
+            "sensor.range": SimpleNamespace(state="100", attributes={"unit_of_measurement": "mi"}),
+        }
+        sensor = object.__new__(EVChargeEstimatedRangeSensor)
+        sensor.coordinator = SimpleNamespace(
+            config={"soc_entity": "sensor.soc", "range_entity": "sensor.range"},
+            hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
+        )
+        sensor._range_config_key = "range_entity"
+        self.assertEqual(sensor.native_value, 322)
+
+    def test_estimated_range_rejects_invalid_soc_or_range(self):
+        from custom_components.ev_charge_tracker.sensor import EVChargeEstimatedRangeSensor
+        for soc, remaining in (("0", "200"), ("unknown", "200"), ("101", "200"), ("50", "0"), ("nan", "200"), ("50", "inf")):
+            states = {
+                "sensor.soc": SimpleNamespace(state=soc, attributes={"unit_of_measurement": "%"}),
+                "sensor.range": SimpleNamespace(state=remaining, attributes={"unit_of_measurement": "km"}),
+            }
+            sensor = object.__new__(EVChargeEstimatedRangeSensor)
+            sensor.coordinator = SimpleNamespace(
+                config={"soc_entity": "sensor.soc", "range_entity": "sensor.range"},
+                hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
+            )
+            sensor._range_config_key = "range_entity"
+            with self.subTest(soc=soc, remaining=remaining):
+                self.assertIsNone(sensor.native_value)
+
+    def test_estimated_range_returns_none_when_source_entity_is_missing(self):
+        from custom_components.ev_charge_tracker.sensor import EVChargeEstimatedRangeSensor
+        sensor = object.__new__(EVChargeEstimatedRangeSensor)
+        sensor.coordinator = SimpleNamespace(
+            config={"soc_entity": "sensor.soc", "range_entity": "sensor.range"},
+            hass=SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: None)),
+        )
+        sensor._range_config_key = "range_entity"
+        self.assertIsNone(sensor.native_value)
+
+    def test_estimated_range_exposes_long_term_statistics_metadata(self):
+        from custom_components.ev_charge_tracker.sensor import EVChargeEstimatedRangeSensor
+        sensor = object.__new__(EVChargeEstimatedRangeSensor)
+        self.assertEqual(sensor.device_class, "distance")
+        self.assertEqual(sensor.state_class, "measurement")
+        self.assertEqual(sensor.native_unit_of_measurement, "km")
+
+
+    def test_estimated_range_requires_soc_percentage_unit(self):
+        from custom_components.ev_charge_tracker.sensor import EVChargeEstimatedRangeSensor
+        states = {
+            "sensor.soc": SimpleNamespace(state="50", attributes={"unit_of_measurement": "kWh"}),
+            "sensor.range": SimpleNamespace(state="200", attributes={"unit_of_measurement": "km"}),
+        }
+        sensor = object.__new__(EVChargeEstimatedRangeSensor)
+        sensor.coordinator = SimpleNamespace(
+            config={"soc_entity": "sensor.soc", "range_entity": "sensor.range"},
+            hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
+        )
+        sensor._range_config_key = "range_entity"
+        self.assertIsNone(sensor.native_value)
 
 
 if __name__ == "__main__":

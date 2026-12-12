@@ -94,7 +94,10 @@ def build_profile_registry(config_entries: Iterable[object]) -> dict[str, dict]:
             "charging_entity": config.get("charging_entity"),
             "energy_entity": config.get("energy_entity"),
             "soc_entity": config.get("soc_entity"),
+            "soc_target_entity": config.get("soc_target_entity"),
+            "soc_target": config.get("soc_target"),
             "range_entity": config.get("range_entity"),
+            "range_cltc_entity": config.get("range_cltc_entity"),
             "odometer_entity": config.get("odometer_entity"),
             "power_entity": config.get("power_entity"),
             "plugged_entity": config.get("plugged_entity"),
@@ -102,8 +105,7 @@ def build_profile_registry(config_entries: Iterable[object]) -> dict[str, dict]:
                 key: config.get(key)
                 for key in (
                     "visual_brand", "visual_model", "visual_generation", "visual_year",
-                    "visual_trim", "visual_color", "visual_body_style", "visual_image",
-                    "visual_port_x", "visual_port_y",
+                    "visual_trim",
                 )
                 if config.get(key) not in (None, "")
             },

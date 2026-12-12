@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 
 import voluptuous as vol
 from voluptuous import All, Coerce, Range
@@ -17,9 +16,6 @@ from .profile_registry import build_profile_identity, find_resource_conflicts
 from .const import (
     CONF_CHARGER_NAME,
     CONF_PLUGGED_ENTITY,
-    CONF_VISUAL_BRAND, CONF_VISUAL_MODEL, CONF_VISUAL_GENERATION,
-    CONF_VISUAL_YEAR, CONF_VISUAL_TRIM, CONF_VISUAL_COLOR,
-    CONF_VISUAL_BODY_STYLE, CONF_VISUAL_IMAGE, CONF_VISUAL_PORT_X, CONF_VISUAL_PORT_Y,
     CONF_CHARGING_ENTITY,
     CONF_ENERGY_ENTITY,
     CONF_POWER_ENTITY,
@@ -33,6 +29,7 @@ from .const import (
     CONF_SOC_ENTITY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY,
+    CONF_RANGE_CLTC_ENTITY,
     CONF_VEHICLE_NAME,
     DOMAIN,
     ENERGY_MODE_SESSION,
@@ -136,6 +133,9 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_RANGE_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
+                vol.Optional(CONF_RANGE_CLTC_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
                 vol.Optional(CONF_ODOMETER_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
@@ -183,7 +183,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "energy_help": "sensor en kWh o Wh. Debe representar la energía entregada en la sesión actual.",
                 "soc_help": "sensor en %. Es opcional; si falta, los datos de batería quedarán pendientes.",
                 "odometer_help": "sensor en km o mi. Necesario para finalizar usando el criterio de aumento del odómetro.",
-                "price_help": "Elige un precio manual fijo o un sensor numérico en €/kWh. Se guarda el precio observado al iniciar cada sesión para conservar el coste histórico.",
+                "price_help": "El precio manual o el sensor único se fija al inicio de cada carga. Para tarifas variables, configura periodos y sus sensores en Tarifas eléctricas; las lecturas no válidas dejan esa energía sin precio.",
             },
         )
 
@@ -270,9 +270,12 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain="binary_sensor")
             ),
             vol.Optional(CONF_CHARGE_COMPLETE_ENTITY, default=current.get(CONF_CHARGE_COMPLETE_ENTITY)): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="binary_sensor")
+                selector.EntitySelectorConfig(domain=["binary_sensor", "input_boolean"])
             ),
             vol.Optional(CONF_RANGE_ENTITY, default=current.get(CONF_RANGE_ENTITY)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor")
+            ),
+            vol.Optional(CONF_RANGE_CLTC_ENTITY, default=current.get(CONF_RANGE_CLTC_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
             vol.Optional(CONF_ODOMETER_ENTITY, default=current.get(CONF_ODOMETER_ENTITY)): selector.EntitySelector(
@@ -299,74 +302,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             ),
         })
 
-
-    async def async_step_vehicle_visual(self, user_input=None):
-        """Edit vehicle identity and its local transparent thumbnail."""
-        current = {**self.config_entry.data, **self.config_entry.options}
-        if user_input is not None:
-            color = (user_input.get(CONF_VISUAL_COLOR) or "").strip()
-            image = (user_input.get(CONF_VISUAL_IMAGE) or "").strip()
-            if color and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-                return self.async_show_form(
-                    step_id="vehicle_visual",
-                    data_schema=self._vehicle_visual_schema(current),
-                    errors={"base": "invalid_vehicle_color"},
-                )
-            if image and (
-                not re.fullmatch(r"/local/ev-charge-tracker/[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|webp)", image, re.IGNORECASE)
-                or ".." in image
-            ):
-                return self.async_show_form(
-                    step_id="vehicle_visual",
-                    data_schema=self._vehicle_visual_schema(current),
-                    errors={"base": "invalid_vehicle_image"},
-                )
-            user_input[CONF_VISUAL_COLOR] = color.upper() if color else ""
-            user_input[CONF_VISUAL_IMAGE] = image
-            # Do not let untouched defaults on another charger profile overwrite
-            # the shared vehicle appearance stored by its sibling profile.
-            for key, default in (
-                (CONF_VISUAL_COLOR, "#71869A"),
-                (CONF_VISUAL_BODY_STYLE, "suv"),
-                (CONF_VISUAL_PORT_X, 67),
-                (CONF_VISUAL_PORT_Y, 44),
-            ):
-                if user_input.get(key) == default and current.get(key) is None:
-                    user_input.pop(key, None)
-            return self.async_create_entry(
-                title="", data={**self.config_entry.options, **user_input}
-            )
-        return self.async_show_form(
-            step_id="vehicle_visual",
-            data_schema=self._vehicle_visual_schema(current),
-        )
-
-    @staticmethod
-    def _vehicle_visual_schema(current):
-        """Build optional vehicle identity fields without changing profile IDs."""
-        return vol.Schema({
-            vol.Optional(CONF_VISUAL_BRAND, default=current.get(CONF_VISUAL_BRAND, "")): str,
-            vol.Optional(CONF_VISUAL_MODEL, default=current.get(CONF_VISUAL_MODEL, "")): str,
-            vol.Optional(CONF_VISUAL_GENERATION, default=current.get(CONF_VISUAL_GENERATION, "")): str,
-            vol.Optional(CONF_VISUAL_YEAR, default=current.get(CONF_VISUAL_YEAR, "")): str,
-            vol.Optional(CONF_VISUAL_TRIM, default=current.get(CONF_VISUAL_TRIM, "")): str,
-            vol.Optional(CONF_VISUAL_COLOR, default=current.get(CONF_VISUAL_COLOR, "#71869A")): str,
-            vol.Optional(CONF_VISUAL_BODY_STYLE, default=current.get(CONF_VISUAL_BODY_STYLE, "suv")): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[
-                        {"value": "suv", "label": "SUV / Crossover"},
-                        {"value": "sedan", "label": "Berlina"},
-                        {"value": "hatchback", "label": "Compacto"},
-                        {"value": "van", "label": "Monovolumen / Furgoneta"},
-                        {"value": "pickup", "label": "Pick-up"},
-                    ],
-                    mode=selector.SelectSelectorMode.LIST,
-                )
-            ),
-            vol.Optional(CONF_VISUAL_IMAGE, default=current.get(CONF_VISUAL_IMAGE, "")): str,
-            vol.Optional(CONF_VISUAL_PORT_X, default=current.get(CONF_VISUAL_PORT_X, 67)): All(Coerce(float), Range(min=0, max=100)),
-            vol.Optional(CONF_VISUAL_PORT_Y, default=current.get(CONF_VISUAL_PORT_Y, 44)): All(Coerce(float), Range(min=0, max=100)),
-        })
 
     async def async_step_units(self, user_input=None):
         """Configure display units and currency independently of source units."""

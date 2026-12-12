@@ -119,6 +119,72 @@ class SessionFinalizationTests(unittest.TestCase):
         self.assertEqual(session["soc_last_at"], now.isoformat())
         self.assertEqual(session["soc_max_at"], now.isoformat())
 
+    def test_unchanged_soc_report_does_not_mutate_session_or_request_persistence(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.const import CONF_SOC_ENTITY
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+
+        now = datetime(2026, 11, 19, 10, 30, tzinfo=timezone.utc)
+        old = now - timedelta(minutes=2)
+        session = {
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_max_at": old.isoformat(),
+            "soc_last": 90.0,
+            "soc_last_at": old.isoformat(),
+        }
+        coordinator = self.make_coordinator(session)
+        coordinator.config[CONF_SOC_ENTITY] = "sensor.soc"
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+            state="90",
+            last_updated=old,
+            last_reported=now,
+            attributes={"unit_of_measurement": "%"},
+        )))
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
+            persisted_change = coordinator._capture_soc_observation()
+
+        self.assertFalse(persisted_change)
+        self.assertEqual(session["soc_last_at"], old.isoformat())
+        self.assertEqual(session["soc_max_at"], old.isoformat())
+
+    def test_finalize_uses_fresh_unchanged_soc_report_as_end_soc(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.const import CONF_SOC_ENTITY
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+
+        started = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
+        observed = datetime(2026, 11, 19, 10, 59, tzinfo=timezone.utc)
+        ended = datetime(2026, 11, 19, 11, 0, tzinfo=timezone.utc)
+        session = {
+            "started_at": started.isoformat(),
+            "ended_at": ended.isoformat(),
+            "energy_kwh": 12.5,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_start": 90.0,
+            "soc_max": 90.0,
+            "soc_max_at": (started + timedelta(minutes=1)).isoformat(),
+            "soc_last": 90.0,
+            "soc_last_at": (started + timedelta(minutes=1)).isoformat(),
+        }
+        coordinator = self.make_coordinator(session)
+        coordinator.config[CONF_SOC_ENTITY] = "sensor.soc"
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+            state="90",
+            last_updated=started + timedelta(minutes=1),
+            last_reported=observed,
+            attributes={"unit_of_measurement": "%"},
+        )))
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=ended):
+            coordinator._finalize()
+
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 90.0)
+        self.assertEqual(coordinator.data["latest"]["soc_last_at"], observed.isoformat())
+
     def test_start_soc_is_not_reused_as_end_soc_without_a_post_start_report(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
