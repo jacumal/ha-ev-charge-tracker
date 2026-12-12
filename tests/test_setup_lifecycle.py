@@ -49,6 +49,9 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "/ev_charge_tracker/pixel-art",
             },
         )
+        # Keep Lovelace resource URLs stable across releases; do not require
+        # users to increment a cache-busting query in the Resources panel.
+        self.assertTrue(all(item.cache_headers is False for item in configs))
         frontend = Path(integration.__file__).parent / "frontend"
         self.assertFalse((frontend / "charger-images").exists())
         self.assertFalse((frontend / "state-gifs").exists())
