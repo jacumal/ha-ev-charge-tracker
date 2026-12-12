@@ -386,8 +386,21 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._reconcile_charging_state()
 
         if self.data.get("session") is not None:
+            session = self.data["session"]
             if self._is_tariff_price_entity(entity_id):
                 self._append_tariff_price_sample(entity_id)
+            elif (
+                entity_id == self.config.get(CONF_PRICE_ENTITY)
+                and self.config.get(CONF_PRICE_MODE) == PRICE_MODE_SENSOR
+                and session.get("price_per_kwh") is None
+            ):
+                # A fixed-price sensor may become fresh after the session starts.
+                # Use its first valid post-start value for subsequent energy only;
+                # energy delivered before a known price remains unpriced.
+                price = self._read_session_price()
+                if price is not None:
+                    session["price_per_kwh"] = price
+                    session["cost_complete"] = False
             self._capture_measurements(entity_id, new_state.state)
 
         self._try_finalize()
@@ -398,7 +411,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
         now = datetime.now(timezone.utc).isoformat()
-        soc = self._read_soc()
+        # Session baseline uses the latest valid SOC retained by Home Assistant,
+        # even if the vehicle has not refreshed it recently. Freshness remains
+        # relevant for live/final observations, but must not erase a known start.
+        soc = self._read_soc(require_fresh=False)
         odo = self._read_odometer()
         energy_reading = self._read_energy_kwh()
         energy_baseline = (
@@ -783,12 +799,24 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         state = self.hass.states.get(entity_id) if entity_id else None
         return _number(state.state) if state else None
 
-    def _read_soc(self) -> float | None:
-        """Read SOC only when the source explicitly reports percent and was recently reported."""
+    def _read_soc(self, require_fresh: bool = True) -> float | None:
+        """Read a valid SOC percentage; optionally require a recent source report.
+
+        Session start snapshots the latest value Home Assistant currently knows,
+        even when the vehicle's integration has not refreshed it recently.
+        Other callers retain the default freshness requirement.
+        """
         entity_id = self.config.get(CONF_SOC_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id else None
-        if state is None or (state.attributes.get("unit_of_measurement") or "").strip() != "%":
+        if state is None or state.state in ("unknown", "unavailable"):
             return None
+        if (state.attributes.get("unit_of_measurement") or "").strip() != "%":
+            return None
+        value = _number(state.state)
+        if value is None or not 0 < value <= 100:
+            return None
+        if not require_fresh:
+            return value
         # last_reported advances even when the SOC value is unchanged. This is
         # important for EV integrations that periodically refresh an unchanged SOC.
         observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
@@ -797,8 +825,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         age = (dt_util.utcnow() - observed_at).total_seconds()
         if age < 0 or age > 600:
             return None
-        value = _number(state.state)
-        return value if value is not None and 0 < value <= 100 else None
+        return value
 
     def _capture_soc_observation(self) -> bool:
         """Capture a fresh SOC report during a session, including unchanged reports."""
@@ -1066,7 +1093,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )
         )
 
-        soc = self._read_soc()
+        # Session baseline uses the latest valid SOC retained by Home Assistant,
+        # even if the vehicle has not refreshed it recently. Freshness remains
+        # relevant for live/final observations, but must not erase a known start.
+        soc = self._read_soc(require_fresh=False)
         target = self._read_target_soc()
         target_reached = bool(
             self._soc_is_fresh() and soc is not None
