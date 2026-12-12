@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.1.0-beta.19.37 (Beta 19.37).
+**Current release:** 0.2.0.
 
 ## Features
 
@@ -24,10 +24,10 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 5. Add the Lovelace card as a JavaScript Module resource:
 
 ```text
-/ev_charge_tracker/ev-charge-tracker-card.js?v=0.1.0-beta.19.37
+/ev_charge_tracker/ev-charge-tracker-card.js
 ```
 
-If the card resource was already configured, update its version query to the value above to refresh the browser cache.
+Add this resource once in Home Assistant. The integration serves the card JavaScript without long-lived cache headers, so future integration updates do not require changing the resource URL or incrementing a version query in Lovelace.
 
 ## Compatibility and data
 
