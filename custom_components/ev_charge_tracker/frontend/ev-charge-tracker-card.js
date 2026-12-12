@@ -23,6 +23,7 @@ class EVChargeTrackerCard extends HTMLElement {
     this._lastRenderedTheme = null;
     this._lastRenderedLanguage = null;
     this._render();
+    this._ensureTelemetryRefreshTimer();
   }
 
   set hass(hass) {
@@ -33,15 +34,27 @@ class EVChargeTrackerCard extends HTMLElement {
     // language has changed; profile synchronization remains independent.
     if (this.config && shouldRender) this._render();
     this._syncSelectedProfile();
-    // Freshness labels are time-dependent. Refresh once per minute without
-    // waiting for another Home Assistant state update.
-    if (!this._telemetryRefreshTimer && typeof window?.setInterval === "function") {
+    // Only cards with live telemetry need a clock-driven freshness refresh.
+    this._ensureTelemetryRefreshTimer();
+    if (this.config?.profile_entry_id && !this._profileSyncTimer && typeof window?.setInterval === "function") {
+      this._profileSyncTimer = window.setInterval(() => this._syncSelectedProfile(true), 30000);
+    }
+  }
+
+  _hasTimeDependentTelemetry() {
+    const entities = this.config?.entities || {};
+    return Boolean(entities.current_soc || entities.odometer || entities.range);
+  }
+
+  _ensureTelemetryRefreshTimer() {
+    const needsRefresh = this._hasTimeDependentTelemetry();
+    if (needsRefresh && !this._telemetryRefreshTimer && typeof window?.setInterval === "function") {
       this._telemetryRefreshTimer = window.setInterval(() => {
         if (this.isConnected && this.config) this._render();
       }, 60000);
-    }
-    if (this.config?.profile_entry_id && !this._profileSyncTimer && typeof window?.setInterval === "function") {
-      this._profileSyncTimer = window.setInterval(() => this._syncSelectedProfile(true), 30000);
+    } else if (!needsRefresh && this._telemetryRefreshTimer && typeof window?.clearInterval === "function") {
+      window.clearInterval(this._telemetryRefreshTimer);
+      this._telemetryRefreshTimer = null;
     }
   }
 
@@ -88,11 +101,21 @@ class EVChargeTrackerCard extends HTMLElement {
     this._profileSyncPromise = this._hass.callWS({ type: "ev_charge_tracker/profiles" }).then(result => {
       const profile = (result?.profiles || []).find(item => item.entry_id === entryId);
       if (!profile || !this.config || this.config.profile_entry_id !== entryId) return;
-      const next = { ...this.config, entities: { ...(this.config.entities || {}) } };
+      const previous = this.config;
+      const next = { ...previous, entities: { ...(previous.entities || {}) } };
       if (!next.profile_manual_override) next.entities = { ...(profile.entities || {}) };
       if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
+      const configurationChanged =
+        JSON.stringify(next.entities) !== JSON.stringify(previous.entities) ||
+        JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {});
       this.config = next;
-      this._render();
+      this._ensureTelemetryRefreshTimer();
+      // Profile polling is periodic; avoid rebuilding the card when the
+      // server returns the same entity and vehicle-visual configuration.
+      if (configurationChanged) {
+        this._lastRenderedEntityStates = null;
+        this._render();
+      }
     }).catch(() => {
       // The card keeps its last known profile configuration while HA is offline.
     }).finally(() => {
