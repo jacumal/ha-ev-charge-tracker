@@ -24,7 +24,7 @@
           "soc_target": "Batería objetivo manual (%)",
           "charging_confirm_entity": "Segundo estado de carga (vehículo o cargador)",
           "charge_complete_entity": "Sensor de carga completada del vehículo",
-          "range_cltc_entity": "Autonomía urbana estimada (opcional)"
+          "range_cltc_entity": "Autonomía en condiciones favorables (sensor opcional)"
         },
         "data_description": {
           "vehicle_name": "Nombre identificativo del vehículo. Ejemplo: Leapmotor C10. Se usará en el dispositivo y en los nombres de las entidades creadas por esta integración.",
@@ -126,7 +126,7 @@
           "soc_target": "Batería objetivo manual (%)",
           "charging_confirm_entity": "Segundo estado de carga (vehículo o cargador)",
           "charge_complete_entity": "Sensor de carga completada del vehículo",
-          "range_cltc_entity": "Autonomía urbana estimada (opcional)"
+          "range_cltc_entity": "Autonomía en condiciones favorables (sensor opcional)"
         },
         "data_description": {
           "charging_entity": "OBLIGATORIO · Selecciona un binary_sensor que esté ON mientras el cargador entrega energía y OFF cuando se detiene. No uses sensores de disponibilidad, conexión Wi-Fi ni estado general del vehículo. unknown/unavailable no equivalen a OFF ni cierran una sesión.",
