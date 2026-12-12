@@ -386,8 +386,21 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._reconcile_charging_state()
 
         if self.data.get("session") is not None:
+            session = self.data["session"]
             if self._is_tariff_price_entity(entity_id):
                 self._append_tariff_price_sample(entity_id)
+            elif (
+                entity_id == self.config.get(CONF_PRICE_ENTITY)
+                and self.config.get(CONF_PRICE_MODE) == PRICE_MODE_SENSOR
+                and session.get("price_per_kwh") is None
+            ):
+                # A fixed-price sensor may become fresh after the session starts.
+                # Use its first valid post-start value for subsequent energy only;
+                # energy delivered before a known price remains unpriced.
+                price = self._read_session_price()
+                if price is not None:
+                    session["price_per_kwh"] = price
+                    session["cost_complete"] = False
             self._capture_measurements(entity_id, new_state.state)
 
         self._try_finalize()
