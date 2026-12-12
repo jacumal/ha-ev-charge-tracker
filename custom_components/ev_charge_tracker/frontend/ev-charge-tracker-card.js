@@ -18,18 +18,44 @@ class EVChargeTrackerCard extends HTMLElement {
     // Home Assistant calls setConfig with the stub while the user is still
     // configuring the card. Keep incomplete configurations editable.
     this.config = { ...config, entities: { ...(config?.entities || {}) } };
+    // A configuration change can affect layout, data sources and rendering.
+    this._lastRenderedEntityStates = null;
+    this._lastRenderedTheme = null;
+    this._lastRenderedLanguage = null;
     this._render();
   }
 
   set hass(hass) {
+    const shouldRender = this._shouldRenderForHass(hass);
     this._hass = hass;
-    // Home Assistant may assign hass after setConfig, before the shadow root
-    // exists. _render creates the root when needed, so do not guard on it.
-    if (this.config) this._render();
+    // Home Assistant may publish unrelated entity updates very frequently.
+    // Only rebuild the card when one of its configured sources, theme or
+    // language has changed; profile synchronization remains independent.
+    if (this.config && shouldRender) this._render();
     this._syncSelectedProfile();
     if (this.config?.profile_entry_id && !this._profileSyncTimer && typeof window?.setInterval === "function") {
       this._profileSyncTimer = window.setInterval(() => this._syncSelectedProfile(true), 30000);
     }
+  }
+
+  _shouldRenderForHass(hass) {
+    if (!hass || !this.config) return true;
+    const entityIds = [...new Set(Object.values(this.config.entities || {}).filter(value => typeof value === "string" && value.includes(".")))];
+    const nextStates = entityIds.map(entityId => hass.states?.[entityId]);
+    const theme = hass.themes?.darkMode ?? null;
+    const language = hass.locale?.language ?? null;
+    const previousStates = this._lastRenderedEntityStates;
+    const changed = !previousStates ||
+      previousStates.length !== nextStates.length ||
+      nextStates.some((state, index) => state !== previousStates[index]) ||
+      theme !== this._lastRenderedTheme ||
+      language !== this._lastRenderedLanguage;
+    if (changed) {
+      this._lastRenderedEntityStates = nextStates;
+      this._lastRenderedTheme = theme;
+      this._lastRenderedLanguage = language;
+    }
+    return changed;
   }
 
   disconnectedCallback() {
@@ -313,29 +339,26 @@ class EVChargeTrackerCard extends HTMLElement {
     const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
     const end = this._date(record.ended_at || record.completed_at);
+    const needsHistory = displayMode !== "compact";
     const maxHistory = Math.min(50, Math.max(1, Math.trunc(Number(this.config.max_history) || 8)));
-    const allSessions = Array.isArray(history) ? history : [];
-    const rows = allSessions.slice(0, maxHistory);
+    const allSessions = needsHistory && Array.isArray(history) ? history : [];
+    const rows = needsHistory ? allSessions.slice(0, maxHistory) : [];
     const completedSessions = allSessions;
-    const totalHistoryEnergy = completedSessions.reduce((sum, item) => {
+    const totalHistoryEnergy = needsHistory ? completedSessions.reduce((sum, item) => {
       const value = Number(item.energy_kwh);
       return item.energy_kwh != null && Number.isFinite(value) && value >= 0 ? sum + value : sum;
-    }, 0);
-    const fullyPricedSessions = completedSessions.filter(item =>
+    }, 0) : 0;
+    const fullyPricedSessions = needsHistory ? completedSessions.filter(item =>
       item.cost != null && Number.isFinite(Number(item.cost)) && Number(item.cost) >= 0 &&
       item.cost_status !== "partial" && item.cost_status !== "unknown"
-    );
+    ) : [];
     const totalHistoryCost = fullyPricedSessions.reduce((sum, item) => sum + Number(item.cost), 0);
     const pricedHistoryEnergy = fullyPricedSessions.reduce((sum, item) => {
       const value = Number(item.energy_kwh);
       return item.energy_kwh != null && Number.isFinite(value) && value > 0 ? sum + value : sum;
     }, 0);
     const averageHistoryCost = pricedHistoryEnergy > 0 ? totalHistoryCost / pricedHistoryEnergy : null;
-    const historyBars = completedSessions.slice(0, 8).reverse().filter(item =>
-      item.energy_kwh != null && Number.isFinite(Number(item.energy_kwh)) && Number(item.energy_kwh) >= 0
-    );
-    const maxHistoryBar = Math.max(1, ...historyBars.map(item => Number(item.energy_kwh)));
-    const recentRows = Array.isArray(history) ? history.slice(0, 8).slice().reverse() : [];
+    const recentRows = needsHistory ? allSessions.slice(0, 8).slice().reverse() : [];
     const chartRows = recentRows.filter(item => item.energy_kwh != null && item.energy_kwh !== "" && Number.isFinite(Number(item.energy_kwh)) && Number(item.energy_kwh) >= 0);
     const niceChartMax = value => { const safe = Math.max(0, Number(value) || 0); if (safe === 0) return 1; const magnitude = 10 ** Math.floor(Math.log10(safe)); const normalized = safe / magnitude; const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10; return step * magnitude; };
     const maxEnergy = niceChartMax(Math.max(0, ...chartRows.map(item => Number(item.energy_kwh))));
