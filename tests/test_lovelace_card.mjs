@@ -31,7 +31,7 @@ function createCard(config = {}, states = {}) {
 }
 
 test("shows the latest charge date only in the session details", () => {
-  assert.ok(source.includes('${current ? "Sesión en curso" : "Última carga"}'));
+  assert.ok(source.includes('${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}'));
   assert.ok(source.includes('class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>'));
   assert.doesNotMatch(source, /Última carga[^\n]*record\.started_at/);
 });
@@ -946,11 +946,12 @@ test("target SOC progress is hidden when current SOC is stale", () => {
   assert.match(html, /soc-progress-fill" style="width:0%/);
 });
 
-test("four session metrics reflow from four desktop columns to two narrow columns", () => {
+test("three session metrics use three desktop columns and reflow to two narrow columns", () => {
   const html = createCard({ entities: { status: "sensor.status" } }, {
     "sensor.status": { state: "idle", attributes: {} },
   });
-  assert.match(html, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(html, /\.metrics\s*\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(html, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
   assert.match(html, /@media\(max-width:900px\)\{.metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 });
 
