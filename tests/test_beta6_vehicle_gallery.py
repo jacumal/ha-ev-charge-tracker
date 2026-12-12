@@ -1,4 +1,4 @@
-"""Regression checks for the current Beta 19.37 frontend asset package."""
+"""Regression checks for the current v0.2.0 frontend asset package."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ FRONTEND = PACKAGE / "frontend"
 
 def test_manifest_declares_beta_19_37():
     manifest = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.1.0-beta.19.37"
+    assert manifest["version"] == "0.2.0"
 
 
 def test_all_ten_state_scenes_exist_and_are_valid_pngs():
