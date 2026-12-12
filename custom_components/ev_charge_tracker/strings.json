@@ -24,7 +24,7 @@
           "power_entity": "Potencia instantánea de carga (W/kW, opcional)",
           "plugged_entity": "Sensor de cable conectado (opcional)",
           "range_entity": "Autonomía indicada por el vehículo (sensor opcional)",
-          "range_cltc_entity": "Favorable-conditions range (optional sensor)"
+          "range_cltc_entity": "Estimated urban range (optional sensor)"
         },
         "data_description": {
           "vehicle_name": "Nombre identificativo del vehículo. Ejemplo: Leapmotor C10. Se usará en el dispositivo y en los nombres de las entidades creadas por esta integración.",
@@ -46,7 +46,7 @@
           "power_entity": "Sensor opcional de potencia instantánea en W o kW. Mejora el reparto de energía entre periodos tarifarios; el contador de energía sigue siendo la referencia del total entregado. Si no está disponible, se utiliza el reparto temporal y se marca como estimación.",
           "plugged_entity": "OPCIONAL · Sensor binario que indica que el cable está conectado al vehículo. Se usa solo para distinguir conectado sin cargar de desconectado; no sustituye al sensor de carga activa.",
           "range_entity": "OPCIONAL · Sensor de autonomía indicado por el propio vehículo, normalmente en km o mi. Solo se muestra como dato adicional; no se calcula ni se deduce a partir del SOC o del consumo.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported alternative range based on a more favorable test or estimation cycle. It is usually higher than the primary estimated range; the difference depends on the vehicle and manufacturer. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. As a general guide, it may be around 15–25% higher than the vehicle's normal estimated range; the actual difference varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
         }
       }
     },
@@ -126,7 +126,7 @@
           "soc_target": "Manual target battery (%)",
           "charging_confirm_entity": "Second charging state (vehicle or charger)",
           "charge_complete_entity": "Vehicle charge-complete sensor",
-          "range_cltc_entity": "Favorable-conditions range (optional sensor)"
+          "range_cltc_entity": "Estimated urban range (optional sensor)"
         },
         "data_description": {
           "charging_entity": "Required binary sensor that is ON while charging and OFF when charging stops. Unknown/unavailable values are ignored.",
@@ -143,7 +143,7 @@
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
           "charging_confirm_entity": "OPTIONAL · Independent secondary binary sensor for charging state, for example from the charger. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported alternative range based on a more favorable test or estimation cycle. It is usually higher than the primary estimated range; the difference depends on the vehicle and manufacturer. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. As a general guide, it may be around 15–25% higher than the vehicle's normal estimated range; the actual difference varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
         }
       },
       "tariffs": {
