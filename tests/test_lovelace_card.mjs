@@ -1468,6 +1468,7 @@ test("creates the minute freshness timer only when time-dependent telemetry is c
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
+  card._hass = {};
 
   card.setConfig({ entities: { status: "sensor.status" } });
   assert.equal(timers.size, 0, "cards without SOC, odometer or range must not schedule freshness renders");
