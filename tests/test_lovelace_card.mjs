@@ -1330,3 +1330,12 @@ test("skips card rerenders for unrelated Home Assistant entity updates", () => {
   };
   assert.equal(renders, 2, "theme changes must rebuild the card");
 });
+
+test("refreshes time-dependent telemetry freshness once per minute and cleans up the timer", () => {
+  assert.match(source, /socAgeMinutes <= 15/);
+  assert.match(source, /odometerAgeMinutes <= 15/);
+  assert.match(source, /socAgeMinutes <= 180/);
+  assert.match(source, /odometerAgeMinutes <= 180/);
+  assert.match(source, /_telemetryRefreshTimer = window\.setInterval\([\s\S]*?this\.isConnected && this\.config\) this\._render\(\);[\s\S]*?\}, 60000\)/);
+  assert.match(source, /if \(this\._telemetryRefreshTimer && typeof window\?\.clearInterval === "function"\)[\s\S]*?window\.clearInterval\(this\._telemetryRefreshTimer\);[\s\S]*?this\._telemetryRefreshTimer = null/);
+});
