@@ -8,16 +8,6 @@ PLATFORMS = ["sensor", "button"]
 CONF_VEHICLE_NAME = "vehicle_name"
 CONF_CHARGER_NAME = "charger_name"
 CONF_PLUGGED_ENTITY = "plugged_entity"
-CONF_VISUAL_BRAND = "visual_brand"
-CONF_VISUAL_MODEL = "visual_model"
-CONF_VISUAL_GENERATION = "visual_generation"
-CONF_VISUAL_YEAR = "visual_year"
-CONF_VISUAL_TRIM = "visual_trim"
-CONF_VISUAL_COLOR = "visual_color"
-CONF_VISUAL_BODY_STYLE = "visual_body_style"
-CONF_VISUAL_IMAGE = "visual_image"
-CONF_VISUAL_PORT_X = "visual_port_x"
-CONF_VISUAL_PORT_Y = "visual_port_y"
 CONF_CHARGING_ENTITY = "charging_entity"
 CONF_ENERGY_ENTITY = "energy_entity"
 CONF_POWER_ENTITY = "power_entity"
@@ -28,6 +18,7 @@ CONF_SOC_TARGET = "soc_target"
 CONF_CHARGING_CONFIRM_ENTITY = "charging_confirm_entity"
 CONF_CHARGE_COMPLETE_ENTITY = "charge_complete_entity"
 CONF_RANGE_ENTITY = "range_entity"
+CONF_RANGE_CLTC_ENTITY = "range_cltc_entity"
 CONF_ODOMETER_ENTITY = "odometer_entity"
 CONF_ODOMETER_UNIT = "odometer_unit"
 CONF_PRICE = "price_per_kwh"
@@ -51,6 +42,7 @@ UPDATE_INTERVAL = timedelta(seconds=15)
 
 DEFAULT_PRICE = 0.0
 MAX_HISTORY = 500
+MAX_PRICE_SEGMENTS = 100
 
 # User-selected display units. Internal calculations remain canonical.
 CONF_UNIT_ENERGY = "unit_energy"

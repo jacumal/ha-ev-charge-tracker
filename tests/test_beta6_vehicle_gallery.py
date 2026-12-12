@@ -1,134 +1,63 @@
-"""Regression contract checks for the vehicle catalog and local image upload."""
+"""Regression checks for the current v0.2.0 frontend asset package."""
 
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "custom_components/ev_charge_tracker"
-CARD = PACKAGE / "frontend/ev-charge-tracker-card.js"
+FRONTEND = PACKAGE / "frontend"
 
 
-def test_manifest_declares_a_valid_integration_version():
+def test_manifest_declares_beta_19_37():
     manifest = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))
-    assert isinstance(manifest.get("version"), str)
-    assert manifest["version"].strip()
+    assert manifest["version"] == "0.2.0"
 
 
-def test_catalog_contains_only_models_with_bundled_vehicle_images():
-    catalog = json.loads((PACKAGE / "vehicle_catalog.json").read_text(encoding="utf-8"))
-    vehicles = catalog["vehicles"]
-    assert catalog["source_row_count"] == 26
-    assert len(vehicles) == 26
-    assert len({vehicle["id"] for vehicle in vehicles}) == 26
-    assert all(vehicle["image"] for vehicle in vehicles)
-    assert all(vehicle["image"].startswith("/ev_charge_tracker/vehicle-images/") for vehicle in vehicles)
-    assert {vehicle["label"] for vehicle in vehicles} >= {
-        "Leapmotor C10", "Tesla Model Y", "Tesla Model 3",
-        "BYD Dolphin", "BYD Dolphin Surf", "BYD Seagull", "Leapmotor B10", "Xiaomi SU7", "XPeng Mona M03",
-        "Mercedes-Benz EQA", "BMW iX1", "Audi Q4 e-tron", "Skoda Enyaq", "Cupra Born",
-        "Volkswagen ID.3", "Renault 4 E-Tech", "Renault 5 E-Tech",
-    }
-    assets = PACKAGE / "vehicle_images"
+def test_all_ten_state_scenes_exist_and_are_valid_pngs():
     from PIL import Image
-    for vehicle in vehicles:
-        filename = vehicle["image"].rsplit("/", 1)[-1]
-        asset = assets / filename
-        assert asset.is_file(), f"Missing bundled image: {filename}"
-        assert asset.stat().st_size > 0, f"Empty bundled image: {filename}"
-        with Image.open(asset) as image:
-            assert image.width > 0 and image.height > 0
-            assert "A" in image.getbands(), f"Image has no alpha channel: {filename}"
-            alpha_min, alpha_max = image.getchannel("A").getextrema()
-            assert alpha_min < 255 and alpha_max > 0, f"Image is not transparent: {filename}"
-    generic = assets / "vehicle-generic.png"
-    assert generic.is_file()
-    card = CARD.read_text(encoding="utf-8")
-    assert 'id="visual_catalog"' in card
-    assert 'option value="__generic__">Vehículo genérico' in card
-    assert 'id="choosePersonalVehicleImage"' in card
-    assert 'option value="__personal__"' not in card
-    assert "DEFAULT_VEHICLE_CATALOG" not in card
-    assert "full-401" not in card
+
+    scenes = ("disconnected", "pending", "charging", "completed", "alert")
+    themes = ("light", "dark")
+    folder = FRONTEND / "state-scenes"
+    for scene in scenes:
+        for theme in themes:
+            path = folder / f"{scene}_{theme}.png"
+            assert path.is_file(), f"Missing scene: {path.name}"
+            assert path.stat().st_size > 0
+            with Image.open(path) as image:
+                assert image.format == "PNG"
+                assert image.width > 0 and image.height > 0
 
 
-def test_c10_default_is_served_from_the_integration_not_a_remote_host():
-    source = CARD.read_text(encoding="utf-8")
-    init = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
-    assert 'DEFAULT_C10_IMAGE_URL = "/ev_charge_tracker/vehicle-images/Leapmotor-C10.png"' in source
-    assert 'VEHICLE_IMAGES_URL = "/ev_charge_tracker/vehicle-images"' in init
-    asset = PACKAGE / "vehicle_images" / "Leapmotor-C10.png"
-    assert asset.is_file()
-    from PIL import Image
-    with Image.open(asset) as image:
-        assert image.size[0] > 0 and image.size[1] > 0
-        assert "A" in image.getbands()
-        assert image.getchannel("A").getextrema()[0] < 255
-    assert "www.leapmotor.net/_next/image" not in source
+def test_obsolete_frontend_asset_directories_and_exports_are_removed():
+    assert not (FRONTEND / "vehicle-images").exists()
+    assert not (FRONTEND / "charger-images").exists()
+    assert not (FRONTEND / "state-gifs").exists()
+
+    source = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
+    assert 'STATE_SCENES_URL = "/ev_charge_tracker/state-scenes"' in source
+    assert 'PIXEL_ART_URL = "/ev_charge_tracker/pixel-art"' in source
+    assert 'CARD_URL = "/ev_charge_tracker/ev-charge-tracker-card.js"' in source
+    assert "CHARGER_IMAGES_URL" not in source
+    assert "VEHICLE_IMAGES_URL" not in source
 
 
-def test_personal_upload_is_authenticated_local_and_normalized():
-    source = CARD.read_text(encoding="utf-8")
-    endpoint = (PACKAGE / "vehicle_images.py").read_text(encoding="utf-8")
-    init = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
-    assert 'Authorization: "Bearer " + token' in source
-    assert 'url = "/api/ev_charge_tracker/vehicle-image"' in endpoint
-    assert "requires_auth = True" in endpoint
-    assert "MAX_IMAGE_BYTES = 8 * 1024 * 1024" in endpoint
-    assert "CANVAS_SIZE = (1200, 675)" in endpoint
-    assert 'Path("www") / "ev-charge-tracker" / "custom"' in endpoint
-    assert "async_register_vehicle_image(hass)" in init
-    assert "createImageBitmap(file)" in source
-    assert "context.drawImage(source" in source
-    assert 'canvas.toBlob(resolve, "image/png")' in source
+def test_active_frontend_asset_directories_are_present():
+    assert (FRONTEND / "state-scenes").is_dir()
+    assert (FRONTEND / "pixel-art").is_dir()
+    assert (FRONTEND / "ev-charge-tracker-card.js").is_file()
 
 
-def test_upload_endpoint_requires_transparency_and_png_canvas():
-    endpoint = (PACKAGE / "vehicle_images.py").read_text(encoding="utf-8")
-    assert 'request.content_type != "image/png"' in endpoint
-    assert 'if "A" not in image.getbands()' in endpoint
-    assert "alpha_min == 255" in endpoint
-    assert "transparent_pixels < total_pixels * 0.12" in endpoint
-    assert "image.size != CANVAS_SIZE" in endpoint
-
-
-def test_card_resource_uses_stable_url_and_local_asset_route():
-    init = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
-    assert 'CARD_URL = "/ev_charge_tracker/ev-charge-tracker-card.js"' in init
-    assert "cache_headers=False" in init
-    assert "StaticPathConfig(VEHICLE_IMAGES_URL" in init
-    assert 'VEHICLE_CATALOG_URL = "/ev_charge_tracker/vehicle-catalog.json"' in init
-    assert "StaticPathConfig(VEHICLE_CATALOG_URL" in init
-    assert len(json.loads((PACKAGE / "vehicle_catalog.json").read_text(encoding="utf-8"))["vehicles"]) == 26
-
-
-def test_brand_assets_keep_marketplace_ready_dimensions():
-    import struct
-
-    brand = PACKAGE / "brand"
-    icon = (brand / "icon.png").read_bytes()
-    logo = (PACKAGE / "frontend" / "brand-assets" / "logo.png").read_bytes()
-    dark_icon = (brand / "dark_icon.png").read_bytes()
-    dark_logo = (PACKAGE / "frontend" / "brand-assets" / "dark_logo.png").read_bytes()
-    for image in (icon, logo, dark_icon, dark_logo):
-        assert image[:8] == b"\x89PNG\r\n\x1a\n"
-    assert struct.unpack(">II", icon[16:24]) == (256, 256)
-    assert struct.unpack(">II", dark_icon[16:24]) == (256, 256)
-    logo_width, logo_height = struct.unpack(">II", logo[16:24])
-    dark_logo_width, dark_logo_height = struct.unpack(">II", dark_logo[16:24])
-    assert (logo_width, logo_height) == (490, 110)
-    assert (dark_logo_width, dark_logo_height) == (490, 110)
-
-
-def test_brand_icon_masters_use_rounded_centered_geometry_and_hidpi_assets():
+def test_brand_icon_masters_and_hidpi_assets_are_valid():
     import xml.etree.ElementTree as ET
     from PIL import Image
 
     brand = PACKAGE / "brand"
-    symbol_paths = {}
     backgrounds = {"icon": (249, 251, 254), "dark_icon": (6, 27, 43)}
+    symbol_paths = {}
 
     for stem in ("icon", "dark_icon"):
-        svg_path = PACKAGE / "frontend" / "brand-assets" / f"{stem}.svg"
+        svg_path = FRONTEND / "branding-assets" / f"{stem}.svg"
         root = ET.parse(svg_path).getroot()
         assert root.attrib["viewBox"] == "0 0 256 256"
         assert root.attrib["width"] == root.attrib["height"] == "256"
@@ -153,9 +82,11 @@ def test_brand_icon_masters_use_rounded_centered_geometry_and_hidpi_assets():
                 for y in range(image.height):
                     for x in range(image.width):
                         pixel = pixels[x, y]
-                        # Ignore transparent corners, the solid background and antialiasing noise.
-                        distance = sum((pixel[channel] - background[channel]) ** 2 for channel in range(3))
-                        if pixel[3] > 0 and distance > 50 ** 2:
+                        distance = sum(
+                            (pixel[channel] - background[channel]) ** 2
+                            for channel in range(3)
+                        )
+                        if pixel[3] > 0 and distance > 50**2:
                             xs.append(x)
                             ys.append(y)
 

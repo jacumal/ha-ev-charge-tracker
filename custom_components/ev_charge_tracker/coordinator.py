@@ -29,12 +29,14 @@ from .const import (
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
+    CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY,
     DOMAIN,
     ENERGY_MODE_CUMULATIVE,
     FINALIZE_IMMEDIATE,
     FINALIZE_ODOMETER,
     FINALIZE_MANUAL,
     MAX_HISTORY,
+    MAX_PRICE_SEGMENTS,
     PRICE_MODE_SENSOR,
     CONF_CURRENCY,
     STORAGE_VERSION,
@@ -136,6 +138,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=UPDATE_INTERVAL,
         )
@@ -143,6 +146,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.config = {**entry.data, **entry.options}
         self.store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}")
         self._unsub = []
+        self._configured_source_entities = set()
         self.data = {
             "status": "idle",
             "session": None,
@@ -156,6 +160,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         saved = await self.store.async_load()
         if isinstance(saved, dict):
             self.data.update(saved)
+        persisted_state_changed = self._bound_persisted_data()
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
@@ -180,9 +185,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
-        for key in (CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY):
+        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY):
             if self.config.get(key):
                 entities.append(self.config[key])
+        # A tariff price sensor can also be the primary price sensor. Subscribe
+        # only once per entity to avoid duplicate state callbacks and Store work.
+        entities = list(dict.fromkeys(entity_id for entity_id in entities if entity_id))
+        self._configured_source_entities = set(entities)
         self._unsub.append(
             async_track_state_change_event(self.hass, entities, self._handle_state_change)
         )
@@ -194,6 +203,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._set_source_diagnostic(entity_id)
             else:
                 self._clear_source_diagnostic(entity_id)
+        diagnostics_changed = self._reconcile_source_diagnostics()
 
         # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
@@ -217,17 +227,102 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # explicit charging observation. Unknown/unavailable telemetry alone
         # must not rewrite a restored active session on every HA restart.
         session_changed = self.data.get("session") != restored_session_before
-        if observations or session_changed:
+        if observations or session_changed or diagnostics_changed or persisted_state_changed:
             await self._async_save()
+
+    def _bound_persisted_data(self) -> bool:
+        """Trim legacy telemetry and compact old tariff detail before exposing it."""
+        changed = False
+        history = self.data.get("history")
+        if isinstance(history, list) and len(history) > MAX_HISTORY:
+            del history[MAX_HISTORY:]
+            changed = True
+        records = [self.data.get("session"), self.data.get("latest")]
+        if isinstance(history, list):
+            records.extend(history)
+
+        seen = set()
+        for record in records:
+            if not isinstance(record, dict) or id(record) in seen:
+                continue
+            seen.add(id(record))
+            if record is not self.data.get("session"):
+                # Raw samples are allocation inputs only while a session is
+                # active. Completed records keep their compact tariff totals.
+                for key in ("power_samples", "price_samples"):
+                    if key in record:
+                        record.pop(key, None)
+                        changed = True
+            else:
+                for key, limit in (("power_samples", 2000), ("price_samples", 5000)):
+                    samples = record.get(key)
+                    if isinstance(samples, list) and len(samples) > limit:
+                        del samples[:-limit]
+                        changed = True
+
+            breakdown = record.get("tariff_breakdown")
+            if not isinstance(breakdown, dict):
+                continue
+            for bucket in breakdown.values():
+                if not isinstance(bucket, dict):
+                    continue
+                segments = bucket.get("price_segments")
+                if not isinstance(segments, list) or not segments:
+                    continue
+
+                compact = {}
+                for segment in segments:
+                    if not isinstance(segment, dict):
+                        continue
+                    price = _number(segment.get("price_per_kwh"))
+                    energy = _number(segment.get("energy_kwh")) or 0.0
+                    cost = _number(segment.get("cost")) or 0.0
+                    target = compact.get(price)
+                    if target is None and (price is None or len(compact) >= MAX_PRICE_SEGMENTS):
+                        if None not in compact and len(compact) >= MAX_PRICE_SEGMENTS:
+                            # Collapse the last detailed price into the mixed-price
+                            # bucket, preserving its energy and cost totals.
+                            last_key = next(reversed(compact))
+                            target = compact.pop(last_key)
+                            target["price_per_kwh"] = None
+                            compact[None] = target
+                        target = compact.get(None)
+                    if target is None:
+                        target = {
+                            "price_per_kwh": price,
+                            "energy_kwh": 0.0,
+                            "cost": 0.0,
+                        }
+                        compact[price] = target
+                    target["energy_kwh"] += energy
+                    target["cost"] += cost
+
+                compacted = [
+                    {
+                        **segment,
+                        "energy_kwh": round(segment["energy_kwh"], 6),
+                        "cost": round(segment["cost"], 6),
+                    }
+                    for segment in compact.values()
+                ]
+                if compacted != segments:
+                    bucket["price_segments"] = compacted
+                    changed = True
+                prices = {segment["price_per_kwh"] for segment in compacted}
+                compact_price = next(iter(prices)) if len(prices) == 1 else None
+                if bucket.get("price_per_kwh") != compact_price:
+                    bucket["price_per_kwh"] = compact_price
+                    changed = True
+
+        return changed
 
     async def _async_update_data(self):
         """Expose current state and retry eligible session finalization."""
-        charging = self.hass.states.get(self.config[CONF_CHARGING_ENTITY])
         previous_session = self.data.get("session")
-        self._reconcile_source_diagnostics()
+        diagnostics_changed = self._reconcile_source_diagnostics()
         soc_updated = self._capture_soc_observation()
         self._try_finalize()
-        if soc_updated or (previous_session is not None and self.data.get("session") is None):
+        if diagnostics_changed or soc_updated or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -246,14 +341,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         diagnostics.pop(entity_id, None)
         self._refresh_source_diagnostic()
 
-    def _reconcile_source_diagnostics(self) -> None:
-        """Clear persisted unavailable warnings when their HA entities recover."""
+    def _reconcile_source_diagnostics(self) -> bool:
+        """Clear stale warnings and report whether persistent diagnostics changed."""
         diagnostics = self.data.setdefault("source_diagnostics", {})
+        previous = dict(diagnostics)
+        previous_message = self.data.get("diagnostic")
+        configured = getattr(self, "_configured_source_entities", None)
         for entity_id in list(diagnostics):
             state = self.hass.states.get(entity_id)
-            if state is not None and state.state not in ("unknown", "unavailable"):
+            if configured is not None and entity_id not in configured:
+                diagnostics.pop(entity_id, None)
+            elif state is not None and state.state not in ("unknown", "unavailable"):
                 diagnostics.pop(entity_id, None)
         self._refresh_source_diagnostic()
+        return previous != diagnostics or previous_message != self.data.get("diagnostic")
 
     def _refresh_source_diagnostic(self) -> None:
         """Expose active source warnings, otherwise restore the operational diagnostic."""
@@ -267,6 +368,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     @callback
     def _handle_state_change(self, event) -> None:
         """Process source changes without treating unavailable as off."""
+        if getattr(self, "_charge_tracker_shutdown", False):
+            return
         entity_id = event.data["entity_id"]
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable"):
@@ -274,7 +377,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._append_tariff_price_sample(entity_id, None)
             self._set_source_diagnostic(entity_id)
             self.async_set_updated_data(self.data)
-            self.hass.async_create_task(self._async_save())
+            self._schedule_save()
             return
 
         self._clear_source_diagnostic(entity_id)
@@ -290,7 +393,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._try_finalize()
         self._refresh_source_diagnostic()
         self.async_set_updated_data(self.data)
-        self.hass.async_create_task(self._async_save())
+        self._schedule_save()
 
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
@@ -327,9 +430,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "status": "charging",
             "tariff_breakdown": {},
             "tariff_estimated": False,
-            # The session counter's first valid observation is its baseline.
-            # Never assume zero when the source was stale/unavailable at start.
-            "last_energy_sample_kwh": energy_reading,
+            # Cumulative counters start from their current total. A fresh
+            # session counter already includes energy delivered since its reset,
+            # so count it from zero; if unavailable at start, the first later
+            # reading remains a baseline and is not guessed retroactively.
+            "last_energy_sample_kwh": (
+                energy_reading
+                if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
+                else (0.0 if energy_reading is not None else None)
+            ),
             "last_energy_sample_at": now if energy_reading is not None else None,
             "power_samples": [],
             "price_samples": [],
@@ -337,7 +446,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._capture_initial_tariff_prices(self.data["session"], now)
         self.data["status"] = "charging"
         self.data["diagnostic"] = "Sesión iniciada"
-        initial_power = self._read_power_kw()
+        power_entity = self.config.get(CONF_POWER_ENTITY)
+        power_state = self.hass.states.get(power_entity) if power_entity else None
+        initial_power = (
+            self._read_power_kw()
+            if _state_is_fresh(power_state, dt_util.utcnow(), 180)
+            else None
+        )
         if initial_power is not None:
             self.data["session"]["power_samples"].append({"at": now, "power_kw": initial_power})
         if (
@@ -523,9 +638,51 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             bucket["unpriced_energy_kwh"] = round(
                 bucket.get("unpriced_energy_kwh", 0.0) + item["unpriced_energy_kwh"], 6
             )
+            segments = bucket.setdefault("price_segments", [])
+            overflow = next(
+                (segment for segment in segments if segment.get("price_per_kwh") is None),
+                None,
+            )
             for segment in item.get("price_segments", []):
-                bucket.setdefault("price_segments", []).append(segment)
-            prices = {segment["price_per_kwh"] for segment in bucket["price_segments"]}
+                price = segment.get("price_per_kwh")
+                energy = float(segment.get("energy_kwh", 0.0))
+                cost = float(segment.get("cost", 0.0))
+                # Aggregate all observations at the same price, even when a
+                # dynamic tariff later returns to an earlier value.
+                existing = next(
+                    (saved for saved in segments if saved.get("price_per_kwh") == price),
+                    None,
+                )
+                if existing is not None:
+                    existing["energy_kwh"] = round(
+                        float(existing.get("energy_kwh", 0.0)) + energy, 6
+                    )
+                    existing["cost"] = round(
+                        float(existing.get("cost", 0.0)) + cost, 6
+                    )
+                    continue
+                if len(segments) < MAX_PRICE_SEGMENTS:
+                    segments.append({
+                        "price_per_kwh": price,
+                        "energy_kwh": round(energy, 6),
+                        "cost": round(cost, 6),
+                    })
+                    continue
+                # Retain exact aggregate energy/cost while bounding the detail
+                # list. Overflow is deliberately marked as mixed-price.
+                if overflow is None:
+                    overflow = segments.pop()
+                    overflow["price_per_kwh"] = None
+                    overflow["energy_kwh"] = float(overflow.get("energy_kwh", 0.0))
+                    overflow["cost"] = float(overflow.get("cost", 0.0))
+                    segments.append(overflow)
+                overflow["energy_kwh"] = round(
+                    float(overflow.get("energy_kwh", 0.0)) + energy, 6
+                )
+                overflow["cost"] = round(
+                    float(overflow.get("cost", 0.0)) + cost, 6
+                )
+            prices = {segment["price_per_kwh"] for segment in segments}
             bucket["price_per_kwh"] = next(iter(prices)) if len(prices) == 1 else None
 
     def _is_tariff_price_entity(self, entity_id: str) -> bool:
@@ -536,9 +693,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
 
     def _read_tariff_price(self, entity_id: str) -> float | None:
-        """Read a non-negative price sensor with an explicit profile currency unit."""
+        """Read a fresh, non-negative price sensor with an explicit profile currency unit."""
         state = self.hass.states.get(entity_id)
-        if state is None or state.state in ("unknown", "unavailable"):
+        # A stale retained value is not a valid price observation. This is
+        # especially important after HA restarts, when the current snapshot is
+        # timestamped for the new session but the underlying sensor may not
+        # have refreshed yet.
+        if not _state_is_fresh(state, dt_util.utcnow(), 600):
             return None
         unit = "".join(
             (state.attributes.get("unit_of_measurement") or "").lower().split()
@@ -555,11 +716,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             entity_id = period.get("price_entity")
             if entity_id:
-                session.setdefault("price_samples", []).append({
+                samples = session.setdefault("price_samples", [])
+                samples.append({
                     "at": timestamp,
                     "period": str(period["name"]),
                     "price": self._read_tariff_price(entity_id),
                 })
+                if len(samples) > 5000:
+                    session["price_samples"] = samples[-5000:]
 
     def _append_tariff_price_sample(self, entity_id: str, value=None) -> None:
         """Persist a timestamped price change for the matching tariff period."""
@@ -669,9 +833,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     return False
             except (TypeError, ValueError):
                 pass
+        previous_value = session.get("soc_last")
+        previous_max = session.get("soc_max")
+        value_changed = previous_value != value
+        max_changed = previous_max is None or value > previous_max
+
+        # Do not mutate coordinator data on every poll when an EV integration
+        # re-reports an unchanged SOC. The finalizer re-reads last_reported so
+        # it can still use a fresh end-of-session observation.
+        if not value_changed and not max_changed:
+            return False
         session["soc_last"] = value
         session["soc_last_at"] = observed_at.isoformat()
-        previous_max = session.get("soc_max")
         if previous_max is None or value >= previous_max:
             session["soc_max"] = value
             session["soc_max_at"] = observed_at.isoformat()
@@ -689,7 +862,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if self.config.get(CONF_PRICE_MODE) == PRICE_MODE_SENSOR:
             entity_id = self.config.get(CONF_PRICE_ENTITY)
             state = self.hass.states.get(entity_id) if entity_id else None
-            if state is None:
+            # Do not freeze an old retained price into a new session. Require
+            # a recent Home Assistant report, just as for dynamic tariff prices.
+            if not _state_is_fresh(state, dt_util.utcnow(), 600):
                 return None
             unit = "".join(
                 (state.attributes.get("unit_of_measurement") or "").lower().split()
@@ -897,9 +1072,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._soc_is_fresh() and soc is not None
             and target is not None and soc >= target
         )
+        # A confirmed vehicle-complete signal is independent of SOC freshness.
+        # SOC is optional final-session telemetry; a stale SOC must not force an
+        # otherwise valid completed charge to wait for an odometer update.
         vehicle_complete = bool(
-            self._charge_completion_signal() and self._soc_is_fresh()
-            and self._energy_is_fresh() and soc is not None
+            self._charge_completion_signal()
+            and self._energy_is_fresh()
             and session.get("energy_valid")
         )
         reason = (
@@ -975,6 +1153,41 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # maximum is a safe fallback. Never reuse the start baseline by itself.
         started_at = session.get("started_at")
         ended_at = session.get("ended_at")
+
+        # Capture the latest fresh post-start SOC directly at finalization.
+        # This avoids mutating coordinator data on every poll just to refresh
+        # a timestamp while still allowing an unchanged SOC to be the end value.
+        entity_id = self.config.get(CONF_SOC_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id and getattr(self, "hass", None) else None
+        if state is not None and (state.attributes.get("unit_of_measurement") or "").strip() == "%":
+            observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+            try:
+                start_at = datetime.fromisoformat(started_at or "")
+                end_at = datetime.fromisoformat(ended_at or "")
+                if observed_at is not None:
+                    if observed_at.tzinfo is None:
+                        observed_at = observed_at.replace(tzinfo=start_at.tzinfo or timezone.utc)
+                    if start_at.tzinfo is None:
+                        start_at = start_at.replace(tzinfo=observed_at.tzinfo)
+                    if end_at.tzinfo is None:
+                        end_at = end_at.replace(tzinfo=observed_at.tzinfo)
+                    age = (dt_util.utcnow() - observed_at).total_seconds()
+                    value = _number(state.state)
+                    if (
+                        observed_at >= start_at
+                        and abs((end_at - observed_at).total_seconds()) <= 600
+                        and 0 <= age <= 600
+                        and value is not None
+                        and 0 < value <= 100
+                    ):
+                        session["soc_last"] = value
+                        session["soc_last_at"] = observed_at.isoformat()
+                        if session.get("soc_max") is None or value >= session["soc_max"]:
+                            session["soc_max"] = value
+                            session["soc_max_at"] = observed_at.isoformat()
+            except (TypeError, ValueError):
+                pass
+
         soc_end = None
         for candidate_key, timestamp_key in (
             ("soc_last", "soc_last_at"),
@@ -1051,12 +1264,26 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self._async_save()
         return True
 
+    def _schedule_save(self) -> None:
+        """Coalesce bursts of state changes into one delayed Store write."""
+        if getattr(self, "_charge_tracker_shutdown", False):
+            return
+        self.store.async_delay_save(lambda: self.data, 1.0)
+
     async def _async_save(self) -> None:
-        """Persist state and history."""
+        """Persist state and history immediately."""
         await self.store.async_save(self.data)
 
     async def async_shutdown(self) -> None:
-        """Remove listeners and persist final state."""
+        """Stop Home Assistant refreshes, remove listeners and persist final state."""
+        if getattr(self, "_charge_tracker_shutdown", False):
+            return
+        self._charge_tracker_shutdown = True
+
+        # The parent owns the periodic refresh handle and debouncer. Skipping
+        # this call leaves scheduled work alive after a config entry unload.
+        await super().async_shutdown()
+
         unsubscribers, self._unsub = self._unsub, []
         for unsub in unsubscribers:
             try:

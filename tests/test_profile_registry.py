@@ -73,8 +73,10 @@ class ProfileRegistryTests(unittest.TestCase):
         garage = registry["profiles"]["entry_garage"]["vehicle_visual"]
         work = registry["profiles"]["entry_work"]["vehicle_visual"]
         self.assertEqual(garage["visual_model"], "C10")
-        self.assertEqual(work["visual_color"], "#AABBCC")
-        self.assertEqual(work["visual_port_x"], 55)
+        self.assertNotIn("visual_color", work)
+        self.assertNotIn("visual_body_style", work)
+        self.assertNotIn("visual_port_x", work)
+        self.assertNotIn("visual_port_y", work)
         self.assertEqual(registry["vehicles"]["leapmotor_c10"]["visual"]["visual_brand"], "Leapmotor")
 
 
@@ -88,6 +90,30 @@ class ProfileRegistryTests(unittest.TestCase):
         )
         registry = build_profile_registry([entry])
         self.assertEqual(registry["profiles"]["entry_range"]["range_entity"], "sensor.c10_range")
+
+
+    def test_optional_cltc_range_entity_is_preserved_in_profile_registry(self):
+        from types import SimpleNamespace
+        entry = SimpleNamespace(
+            entry_id="entry_cltc",
+            data={"vehicle_id": "c10", "charger_id": "garage", "vehicle_name": "C10", "charger_name": "Garaje"},
+            options={"range_entity": "sensor.c10_range", "range_cltc_entity": "sensor.c10_cltc_range"},
+        )
+        registry = build_profile_registry([entry])
+        profile = registry["profiles"]["entry_cltc"]
+        self.assertEqual(profile["range_entity"], "sensor.c10_range")
+        self.assertEqual(profile["range_cltc_entity"], "sensor.c10_cltc_range")
+
+    def test_profile_registry_exposes_manual_and_sensor_soc_targets(self):
+        from types import SimpleNamespace
+        entry = SimpleNamespace(
+            entry_id="entry_soc_target",
+            data={"vehicle_id": "c10", "charger_id": "garage", "vehicle_name": "C10", "charger_name": "Garaje"},
+            options={"soc_target_entity": "sensor.target_soc", "soc_target": 85},
+        )
+        profile = build_profile_registry([entry])["profiles"]["entry_soc_target"]
+        self.assertEqual(profile["soc_target_entity"], "sensor.target_soc")
+        self.assertEqual(profile["soc_target"], 85)
 
 
 if __name__ == "__main__":

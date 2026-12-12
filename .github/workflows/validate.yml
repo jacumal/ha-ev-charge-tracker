@@ -18,17 +18,42 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
-      - name: Install test dependencies
+          python-version: "3.14"
+      - name: Install test dependencies and exact Home Assistant Core
         run: |
           python -m pip install --upgrade pip
-          pip install homeassistant pytest
+          python -m pip install pytest "git+https://github.com/home-assistant/core.git@2026.12.2"
+      - name: Confirm Home Assistant Core and Python versions
+        run: |
+          python - <<'PY'
+          import sys
+          from importlib.metadata import version
+          installed = version("homeassistant")
+          print(f"Testing against Home Assistant Core {installed}")
+          print(f"Testing with Python {sys.version}")
+          assert installed == "2026.12.2", f"Expected Core 2026.12.2, got {installed}"
+          assert sys.version_info >= (3, 14, 2), f"Core 2026.12.2 requires Python >=3.14.2, got {sys.version}"
+          PY
       - name: Compile Python files
         run: python -m compileall -q custom_components tests
       - name: Validate Lovelace card JavaScript syntax
         run: node --check custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js
       - name: Run Lovelace card behavior tests
         run: node --test tests/test_lovelace_card.mjs
+      - name: Install Chromium visual-test runner
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run real-browser responsive layout tests
+        run: node --test tests/visual_layout.mjs
+      - name: Upload responsive layout screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: charge-track-beta-19-20-visual-layout
+          path: artifacts/charge-track-visual/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Validate translation files
         run: |
           python - <<'PY'
@@ -77,6 +102,14 @@ jobs:
           assert manifest.get("config_flow") is True
           frontend = root / "custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js"
           assert frontend.is_file() and frontend.stat().st_size > 0
+          card_source = frontend.read_text()
+          card_version_line = next(
+              (line for line in card_source.splitlines() if line.startswith("const CARD_VERSION = ")),
+              "",
+          )
+          assert card_version_line == f'const CARD_VERSION = "{version}";', (
+              f"Card version line {card_version_line!r} does not match manifest version {version}"
+          )
           package = Path(f"dist/charge-track-{version}.zip")
           package.parent.mkdir(exist_ok=True)
           with ZipFile(package, "w", ZIP_DEFLATED) as archive:
@@ -87,6 +120,7 @@ jobs:
               names = set(archive.namelist())
               assert "custom_components/ev_charge_tracker/manifest.json" in names
               assert "custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js" in names
+              assert not any("/charger-images/" in name or "/state-gifs/" in name for name in names)
               assert archive.testzip() is None
           print(f"Validated HACS package structure: {package}")
           PY

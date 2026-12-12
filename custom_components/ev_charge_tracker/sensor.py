@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import math
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
@@ -16,7 +17,7 @@ from .const import (
     CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
     CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
-    CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_PLUGGED_ENTITY,
+    CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_PLUGGED_ENTITY,
 )
 from .coordinator import EVChargeCoordinator
 from .units import convert_unit
@@ -29,18 +30,21 @@ async def async_setup_entry(
 ) -> None:
     """Set up profile sensors."""
     coordinator: EVChargeCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        [
-            EVChargeStatusSensor(coordinator, entry),
-            EVChargeEnergySensor(coordinator, entry),
-            EVChargeCostSensor(coordinator, entry),
-            EVChargeSocStartSensor(coordinator, entry),
-            EVChargeSocEndSensor(coordinator, entry),
-            EVChargeSocIncreaseSensor(coordinator, entry),
-            EVChargeDurationSensor(coordinator, entry),
-            EVChargeHistorySensor(coordinator, entry),
-        ]
-    )
+    entities = [
+        EVChargeStatusSensor(coordinator, entry),
+        EVChargeEnergySensor(coordinator, entry),
+        EVChargeCostSensor(coordinator, entry),
+        EVChargeSocStartSensor(coordinator, entry),
+        EVChargeSocEndSensor(coordinator, entry),
+        EVChargeSocIncreaseSensor(coordinator, entry),
+        EVChargeDurationSensor(coordinator, entry),
+        EVChargeHistorySensor(coordinator, entry),
+    ]
+    if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_ENTITY):
+        entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"))
+    if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_CLTC_ENTITY):
+        entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_CLTC_ENTITY, "range_cltc_estimated", "Autonomía real estimada CLTC"))
+    async_add_entities(entities)
 
 
 class EVChargeBaseSensor(CoordinatorEntity, SensorEntity):
@@ -152,6 +156,8 @@ class EVChargeCostSensor(EVChargeBaseSensor):
         return {
             "cost_status": cost_status,
             "known_cost": known_cost,
+            "price_per_kwh": record.get("price_per_kwh"),
+            "price_source": record.get("price_source"),
             "currency": record.get("currency", self.coordinator.config.get(CONF_CURRENCY, "EUR")),
             "priced_energy_kwh": record.get("priced_energy_kwh", 0.0),
             "unpriced_energy_kwh": record.get("unpriced_energy_kwh", 0.0),
@@ -186,15 +192,23 @@ class EVChargeSocEndSensor(EVChargeBaseSensor):
 
     @property
     def native_value(self):
-        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        return record.get("soc_end") if record else None
+        session = self.coordinator.data.get("session")
+        # A live or paused session has no final SOC. The live reading is
+        # exposed separately by current_soc; soc_end is reserved for a
+        # consolidated completed record.
+        if session is not None:
+            return None
+        latest = self.coordinator.data.get("latest")
+        if not latest or latest.get("status") != "completed":
+            return None
+        return latest.get("soc_end")
 
 
 
 class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
-    """SOC percentage-point increase during the charge."""
+    """SOC percentage increase during the charge."""
 
-    _attr_native_unit_of_measurement = "pp"
+    _attr_native_unit_of_measurement = "%"
     _attr_suggested_display_precision = 1
 
     def __init__(self, coordinator, entry):
@@ -202,10 +216,55 @@ class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
 
     @property
     def native_value(self):
-        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        if not record or record.get("soc_start") is None or record.get("soc_end") is None:
+        session = self.coordinator.data.get("session")
+        record = session or self.coordinator.data.get("latest")
+        if not record or record.get("soc_start") is None:
             return None
-        return round(record["soc_end"] - record["soc_start"], 1)
+        # soc_end is populated only when the session is finalized. While
+        # charging, calculate the live delta from the latest observed SOC.
+        current_soc = session.get("soc_last") if session else record.get("soc_end")
+        if current_soc is None:
+            return None
+        return round(current_soc - record["soc_start"], 1)
+
+
+def _parse_datetime(value):
+    """Accept persisted ISO timestamps and in-memory datetime values."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _duration_minutes(record, now=None):
+    """Return session duration safely for active and completed sessions."""
+    if not isinstance(record, dict):
+        return None
+    start = _parse_datetime(record.get("started_at"))
+    if start is None:
+        return None
+
+    end_value = record.get("ended_at")
+    end = _parse_datetime(end_value) if end_value is not None else None
+    if end_value is not None and end is None:
+        return None
+    if end is None:
+        end = now or datetime.now(start.tzinfo)
+
+    # Persisted legacy records may mix naive and timezone-aware timestamps.
+    if start.tzinfo is None and end.tzinfo is not None:
+        start = start.replace(tzinfo=end.tzinfo)
+    elif start.tzinfo is not None and end.tzinfo is None:
+        end = end.replace(tzinfo=start.tzinfo)
+
+    seconds = (end - start).total_seconds()
+    if seconds < 0:
+        return None
+    return round(seconds / 60, 1)
 
 
 class EVChargeDurationSensor(EVChargeBaseSensor):
@@ -220,11 +279,7 @@ class EVChargeDurationSensor(EVChargeBaseSensor):
     @property
     def native_value(self):
         record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        if not record or not record.get("started_at"):
-            return None
-        start = datetime.fromisoformat(record["started_at"])
-        end_value = record.get("ended_at") or datetime.now(start.tzinfo)
-        return round((datetime.fromisoformat(end_value) - start).total_seconds() / 60, 1)
+        return _duration_minutes(record)
 
 
 class EVChargeHistorySensor(EVChargeBaseSensor):
@@ -250,6 +305,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             (CONF_ODOMETER_ENTITY, "odometer", "odometer"),
             (CONF_PRICE_ENTITY, "electricity_price", "price"),
             (CONF_RANGE_ENTITY, "vehicle_range", "number"),
+            (CONF_RANGE_CLTC_ENTITY, "vehicle_range_cltc", "number"),
             (CONF_PLUGGED_ENTITY, "plugged_state", "binary"),
         )
         now = dt_util.utcnow()
@@ -375,3 +431,49 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "configured_source_diagnostics": self._configured_source_diagnostics(),
             **self._energy_source_diagnostic(),
         }
+
+
+class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
+    """Estimate 100% range from the vehicle range and current battery SOC."""
+
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "km"
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, coordinator, entry, range_config_key, unique_key, name):
+        super().__init__(coordinator, entry, unique_key, name, "mdi:map-marker-distance")
+        self._range_config_key = range_config_key
+
+    @property
+    def native_value(self):
+        """Return a live 100%-SOC range estimate, without persisting duplicate data."""
+        soc_entity = self.coordinator.config.get(CONF_SOC_ENTITY)
+        range_entity = self.coordinator.config.get(self._range_config_key)
+        if not soc_entity or not range_entity:
+            return None
+
+        soc_state = self.coordinator.hass.states.get(soc_entity)
+        range_state = self.coordinator.hass.states.get(range_entity)
+        if soc_state is None or range_state is None:
+            return None
+        if soc_state.state in ("unknown", "unavailable", "none") or range_state.state in ("unknown", "unavailable", "none"):
+            return None
+
+        try:
+            soc = float(soc_state.state)
+            remaining = float(range_state.state)
+            soc_unit = str(soc_state.attributes.get("unit_of_measurement") or "")
+            unit = str(range_state.attributes.get("unit_of_measurement") or "")
+            if soc_unit != "%":
+                return None
+            if not math.isfinite(soc) or not math.isfinite(remaining) or not 0 < soc <= 100 or remaining <= 0:
+                return None
+            remaining_km = convert_unit(remaining, "distance", unit, "km")
+            if not math.isfinite(remaining_km) or remaining_km <= 0:
+                return None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+        estimate = remaining_km / (soc / 100)
+        return round(estimate, 0) if math.isfinite(estimate) else None
