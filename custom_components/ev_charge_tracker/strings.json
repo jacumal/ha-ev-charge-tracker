@@ -34,7 +34,7 @@
           "energy_mode": "Elige exactamente cómo funciona el sensor: «Energía de sesión» si cuenta la energía de la carga actual desde cero y se reinicia entre cargas; la primera lectura válida se contabiliza. «Contador acumulativo» si representa el total histórico del cargador y continúa aumentando entre sesiones; la lectura al inicio se guarda como referencia y solo se suman los incrementos posteriores. Si el contador disminuye durante una sesión, se establece una nueva referencia y no se registra energía negativa.",
           "soc_target_entity": "OPCIONAL · Sensor de objetivo de batería en %. Si se configura, tiene prioridad sobre el valor manual. Debe estar actualizado; si queda obsoleto, no se sustituye silenciosamente por el valor manual.",
           "soc_target": "Alternativa manual al sensor de objetivo. Se utiliza únicamente cuando no se ha seleccionado un sensor de batería objetivo.",
-          "charging_confirm_entity": "OPTIONAL · Independent secondary binary sensor for charging state, for example from the charger. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
+          "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el cargador. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "charge_complete_entity": "OPCIONAL · Binary sensor del vehículo que se activa cuando declara la carga completada. Se contrasta con SOC y energía recientes.",
           "soc_entity": "OPCIONAL · Sensor del porcentaje de batería del vehículo (unidad % y valor 0–100). Se guarda la lectura disponible al inicio y el máximo observado durante la sesión como referencia de final. Si el vehículo duerme, el sensor está unavailable o no actualiza, el inicio/final pueden quedar vacíos o no reflejar el SOC real. No afecta al cálculo de energía ni al coste.",
           "odometer_entity": "OPCIONAL según el cierre · Sensor de distancia total recorrida, normalmente km o mi. Se usa para confirmar que el vehículo se ha movido después de cargar. Si eliges cierre por odómetro, es obligatorio y debe actualizarse tras el viaje; si no aumenta, la sesión quedará pendiente de consolidación. No selecciones un sensor de autonomía.",
@@ -46,7 +46,7 @@
           "power_entity": "Sensor opcional de potencia instantánea en W o kW. Mejora el reparto de energía entre periodos tarifarios; el contador de energía sigue siendo la referencia del total entregado. Si no está disponible, se utiliza el reparto temporal y se marca como estimación.",
           "plugged_entity": "OPCIONAL · Sensor binario que indica que el cable está conectado al vehículo. Se usa solo para distinguir conectado sin cargar de desconectado; no sustituye al sensor de carga activa.",
           "range_entity": "OPCIONAL · Sensor de autonomía indicado por el propio vehículo, normalmente en km o mi. Solo se muestra como dato adicional; no se calcula ni se deduce a partir del SOC o del consumo.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable test cycle or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable. La diferencia respecto a la autonomía estimada habitual depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica."
         }
       }
     },
@@ -141,9 +141,9 @@
           "plugged_entity": "Optional binary sensor that is ON when the charging cable is physically connected. It distinguishes connected-but-idle from disconnected and does not replace the active charging sensor.",
           "soc_target_entity": "OPTIONAL · Target battery sensor in %. When configured, it takes precedence over the manual value. It must be current; stale readings are not silently replaced by the manual value.",
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
-          "charging_confirm_entity": "OPTIONAL · Independent secondary binary sensor for charging state, for example from the charger. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
+          "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el cargador. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable test cycle or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable. La diferencia respecto a la autonomía estimada habitual depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica."
         }
       },
       "tariffs": {
