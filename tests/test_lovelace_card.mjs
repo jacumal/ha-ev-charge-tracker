@@ -1286,3 +1286,47 @@ test("preserves the active animated state GIF across Home Assistant telemetry re
   assert.match(source, /stateSceneImage\.replaceWith\(previousStateSceneImage\)/);
   assert.match(source, /previousStateSceneImageSrc === \(stateSceneImage\.getAttribute\?\.\("src"\) \|\| stateSceneImage\.src\)/);
 });
+
+test("skips card rerenders for unrelated Home Assistant entity updates", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() {
+      this.shadowRoot = { innerHTML: "" };
+      return this.shadowRoot;
+    }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({ entities: { status: "sensor.status" } });
+  const status = { state: "idle", attributes: {} };
+  card.hass = { states: { "sensor.status": status }, locale: { language: "es-ES" } };
+  let renders = 0;
+  card._render = () => { renders += 1; };
+
+  card.hass = {
+    states: {
+      "sensor.status": status,
+      "sensor.unrelated": { state: "42", attributes: {} },
+    },
+    locale: { language: "es-ES" },
+  };
+  assert.equal(renders, 0, "unrelated entity changes must not rebuild the card");
+
+  card.hass = {
+    states: { "sensor.status": { state: "charging", attributes: {} } },
+    locale: { language: "es-ES" },
+  };
+  assert.equal(renders, 1, "a configured entity change must rebuild the card");
+
+  card.hass = {
+    states: { "sensor.status": card._lastRenderedEntityStates[0] },
+    locale: { language: "es-ES" },
+    themes: { darkMode: true },
+  };
+  assert.equal(renders, 2, "theme changes must rebuild the card");
+});
