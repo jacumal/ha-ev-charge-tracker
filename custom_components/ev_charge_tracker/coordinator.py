@@ -430,8 +430,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "status": "charging",
             "tariff_breakdown": {},
             "tariff_estimated": False,
-            # The session counter's first valid observation is its baseline.
-            # Never assume zero when the source was stale/unavailable at start.
+            # Cumulative counters start from their current total. A fresh
+            # session counter already includes energy delivered since its reset,
+            # so count it from zero; if unavailable at start, the first later
+            # reading remains a baseline and is not guessed retroactively.
             "last_energy_sample_kwh": (
                 energy_reading
                 if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
