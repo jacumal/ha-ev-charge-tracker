@@ -104,5 +104,70 @@ class DynamicTariffPriceTests(unittest.TestCase):
         self.assertAlmostEqual(result["cost"], 0.60)
 
 
+
+class PriceSensorFreshnessTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import timedelta, timezone
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+        from custom_components.ev_charge_tracker.const import CONF_CURRENCY, CONF_PRICE_ENTITY, CONF_PRICE_MODE, PRICE_MODE_SENSOR
+
+        self.now = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+        self.timedelta = timedelta
+        self.SimpleNamespace = SimpleNamespace
+        self.patch = patch
+        self.coordinator_module = coordinator_module
+        self.EVChargeCoordinator = EVChargeCoordinator
+        self.CONF_CURRENCY = CONF_CURRENCY
+        self.CONF_PRICE_ENTITY = CONF_PRICE_ENTITY
+        self.CONF_PRICE_MODE = CONF_PRICE_MODE
+        self.PRICE_MODE_SENSOR = PRICE_MODE_SENSOR
+
+    def _coordinator(self, state, config=None):
+        coordinator = object.__new__(self.EVChargeCoordinator)
+        coordinator.config = {self.CONF_CURRENCY: "EUR", **(config or {})}
+        coordinator.hass = self.SimpleNamespace(
+            states=self.SimpleNamespace(get=lambda entity_id: state)
+        )
+        return coordinator
+
+    def _state(self, age_seconds):
+        return self.SimpleNamespace(
+            state="0.22",
+            attributes={"unit_of_measurement": "€/kWh"},
+            last_reported=self.now - self.timedelta(seconds=age_seconds),
+            last_updated=self.now - self.timedelta(seconds=age_seconds),
+        )
+
+    def test_dynamic_tariff_price_rejects_stale_retained_sensor_value(self):
+        coordinator = self._coordinator(self._state(601))
+        with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.assertIsNone(coordinator._read_tariff_price("sensor.price"))
+
+    def test_dynamic_tariff_price_accepts_recent_sensor_report(self):
+        coordinator = self._coordinator(self._state(30))
+        with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.assertEqual(coordinator._read_tariff_price("sensor.price"), 0.22)
+
+    def test_initial_dynamic_price_snapshot_does_not_refresh_stale_value(self):
+        coordinator = self._coordinator(
+            self._state(601),
+            {"tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}]},
+        )
+        session = {}
+        with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
+            coordinator._capture_initial_tariff_prices(session, self.now.isoformat())
+        self.assertIsNone(session["price_samples"][0]["price"])
+
+    def test_fixed_sensor_price_rejects_stale_retained_value_at_session_start(self):
+        coordinator = self._coordinator(
+            self._state(601),
+            {self.CONF_PRICE_MODE: self.PRICE_MODE_SENSOR, self.CONF_PRICE_ENTITY: "sensor.price"},
+        )
+        with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.assertIsNone(coordinator._read_session_price())
+
 if __name__ == "__main__":
     unittest.main()
