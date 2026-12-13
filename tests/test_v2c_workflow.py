@@ -103,15 +103,14 @@ class V2CWorkflowTests(unittest.TestCase):
         self.assertEqual(session["soc_max"], 92.5)
         self.assertEqual(session["soc_last"], 91.0)
 
-    def test_energy_update_after_odometer_is_included_before_commit(self):
+
+    def test_odometer_change_finalizes_without_waiting_for_late_energy(self):
         from custom_components.ev_charge_tracker.const import (
             CONF_CHARGING_ENTITY, CONF_FINALIZATION, CONF_ODOMETER_ENTITY,
             FINALIZE_ODOMETER,
         )
         stopped = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
         odometer_time = stopped.replace(minute=1)
-        energy_time = stopped.replace(minute=1, second=10)
-        commit_time = stopped.replace(minute=1, second=31)
         charger = SimpleNamespace(state="off", last_updated=stopped)
         odometer = SimpleNamespace(
             state="12001",
@@ -119,10 +118,12 @@ class V2CWorkflowTests(unittest.TestCase):
             last_changed=odometer_time,
             attributes={"unit_of_measurement": "km"},
         )
+        # Energy may still show the last accumulated valid value. It is not
+        # an additional phase-2 gate in the user's HA automation.
         energy = SimpleNamespace(
             state="25.0",
-            last_reported=odometer_time,
-            last_updated=odometer_time,
+            last_reported=odometer_time - timedelta(minutes=20),
+            last_updated=odometer_time - timedelta(minutes=20),
             attributes={"unit_of_measurement": "kWh"},
         )
         session = {
@@ -132,9 +133,9 @@ class V2CWorkflowTests(unittest.TestCase):
             "odometer_start_km": 12000.0,
             "soc_max": 88.0,
             "energy_valid": True,
-            "energy_kwh": 0.5,
+            "energy_kwh": 0.9,
             "last_energy_sample_kwh": 25.0,
-            "last_energy_sample_at": odometer_time.isoformat(),
+            "last_energy_sample_at": (odometer_time - timedelta(minutes=20)).isoformat(),
             "tariff_breakdown": {},
             "power_samples": [],
         }
@@ -157,20 +158,6 @@ class V2CWorkflowTests(unittest.TestCase):
         coordinator._finalize = Mock()
 
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=odometer_time):
-            coordinator._try_finalize()
-        coordinator._finalize.assert_not_called()
-
-        # The EVSE reports its last energy increment after the odometer event.
-        energy.state = "25.4"
-        energy.last_reported = energy_time
-        energy.last_updated = energy_time
-        with patch.object(coordinator_module.dt_util, "utcnow", return_value=energy_time):
-            coordinator._capture_measurements("sensor.evse_energy", energy.state)
-            coordinator._try_finalize()
-        coordinator._finalize.assert_not_called()
-        self.assertAlmostEqual(session["energy_kwh"], 0.9)
-
-        with patch.object(coordinator_module.dt_util, "utcnow", return_value=commit_time):
             coordinator._try_finalize()
 
         coordinator._finalize.assert_called_once()
@@ -214,22 +201,24 @@ class V2CWorkflowTests(unittest.TestCase):
         coordinator._finalize.assert_not_called()
         self.assertEqual(coordinator.data["session"], session)
 
-    def test_v2c_finalizes_only_after_fresh_odometer_increase_and_valid_energy(self):
+
+    def test_v2c_finalizes_immediately_after_odometer_increase_and_valid_soc(self):
         from custom_components.ev_charge_tracker.const import (
             CONF_CHARGING_ENTITY, CONF_FINALIZATION, CONF_ODOMETER_ENTITY,
             FINALIZE_ODOMETER,
         )
         stopped = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
-        charger = SimpleNamespace(state="off", last_updated=stopped)
+        observed_at = stopped.replace(minute=4)
+        charger = SimpleNamespace(state="unavailable", last_updated=stopped)
         odometer = SimpleNamespace(
             state="12001",
             last_updated=stopped.replace(minute=1),
+            last_changed=stopped.replace(minute=1),
             attributes={"unit_of_measurement": "km"},
         )
-        observed_at = stopped.replace(minute=4)
         energy = SimpleNamespace(
-            state="25.0",
-            last_updated=observed_at,
+            state="unavailable",
+            last_updated=stopped - timedelta(hours=1),
             attributes={"unit_of_measurement": "kWh"},
         )
         session = {
@@ -238,6 +227,7 @@ class V2CWorkflowTests(unittest.TestCase):
             "odometer_start_km": 12000.0,
             "soc_max": 88.0,
             "energy_valid": True,
+            "energy_kwh": 4.2,
             "last_energy_sample_at": stopped.replace(minute=1).isoformat(),
         }
         config = {
@@ -261,17 +251,10 @@ class V2CWorkflowTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=observed_at):
             coordinator._try_finalize()
 
-        coordinator._finalize.assert_not_called()
-        ready_at = datetime.fromisoformat(session["v2c_odometer_ready_at"])
-        with patch.object(
-            coordinator_module.dt_util,
-            "utcnow",
-            return_value=ready_at + timedelta(seconds=31),
-        ):
-            coordinator._try_finalize()
-
         coordinator._finalize.assert_called_once()
         self.assertEqual(session["odometer_end_km"], 12001.0)
+        self.assertEqual(session["soc_end"], 88.0)
+        self.assertEqual(session["energy_kwh"], 4.2)
 
 
 if __name__ == "__main__":
