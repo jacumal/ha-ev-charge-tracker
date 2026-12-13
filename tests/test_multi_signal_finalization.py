@@ -219,7 +219,8 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
 
-    def test_live_power_delays_finalization_even_when_state_sensors_are_off(self):
+    def test_live_power_delays_finalization_even_after_charger_stop_signal(self):
+        self.session["finalization_reason"] = "charger_stopped"
         self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
         self.states["sensor.power"] = SimpleNamespace(
             state="1.2", last_updated=self.now,
@@ -228,7 +229,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("Esperando la señal de fin del cargador", self.coordinator.data["diagnostic"])
+        self.assertIn("Potencia activa detectada", self.coordinator.data["diagnostic"])
 
 
 if __name__ == "__main__":
