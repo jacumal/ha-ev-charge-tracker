@@ -113,6 +113,7 @@ class V2CWorkflowTests(unittest.TestCase):
         odometer = SimpleNamespace(
             state="12000",
             last_updated=stopped.replace(minute=1),
+            last_changed=stopped.replace(minute=1),
             attributes={"unit_of_measurement": "km"},
         )
         session = {
@@ -162,6 +163,7 @@ class V2CWorkflowTests(unittest.TestCase):
             "status": "pending_finalization",
             "ended_at": stopped.isoformat(),
             "odometer_start_km": 12000.0,
+            "soc_max": 88.0,
             "energy_valid": True,
             "last_energy_sample_at": stopped.replace(minute=1).isoformat(),
         }
