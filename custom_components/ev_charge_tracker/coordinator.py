@@ -981,13 +981,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if session is None:
                 self._start_session()
             elif session.get("ended_at") is not None:
-                session["ended_at"] = None
-                session["status"] = "charging"
-                session.pop("finalization_reason", None)
-                session.pop("finalization_detected_at", None)
-                session.pop("soc_end_candidate", None)
-                self.data["status"] = "charging"
-                self.data["diagnostic"] = "Carga reanudada; se conserva la sesión"
+                if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
+                    # The HA automation keeps an already pending V2C session
+                    # pending even if the charger reports ON again after restart.
+                    self.data["status"] = "pending_finalization"
+                    session["status"] = "pending_finalization"
+                    self.data["diagnostic"] = "Sesión V2C pendiente; se conserva hasta odómetro y SOC válidos"
+                else:
+                    session["ended_at"] = None
+                    session["status"] = "charging"
+                    session.pop("finalization_reason", None)
+                    session.pop("finalization_detected_at", None)
+                    session.pop("soc_end_candidate", None)
+                    self.data["status"] = "charging"
+                    self.data["diagnostic"] = "Carga reanudada; se conserva la sesión"
             return
         all_stopped = (
             len(observations) == len(self._charging_entity_ids())
