@@ -1422,10 +1422,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # source that has resumed since the button became available must veto
         # the manual commit, even if its state-change callback has not run yet.
         observations = self._charging_observations()
-        configured_sources = self._charging_entity_ids()
         if (
             not observations
-            or len(observations) != len(configured_sources)
             or any(value != "off" for value in observations)
             or self._power_is_active()
         ):
