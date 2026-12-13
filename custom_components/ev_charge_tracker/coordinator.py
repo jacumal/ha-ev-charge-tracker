@@ -1062,7 +1062,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session.pop("evse_disconnect_since", None)
                 self.data["diagnostic"] = "Esperando lecturas válidas del EVSE para confirmar la desconexión"
                 return
-            disconnected_idle = plugged_state.state == "off" and self._read_power_kw() <= 0.05
+            disconnected_idle = plugged_state.state == "off" and self._read_power_kw() == 0.0
             if disconnected_idle:
                 since = session.get("evse_disconnect_since")
                 if not since:
