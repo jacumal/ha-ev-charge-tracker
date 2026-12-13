@@ -1188,6 +1188,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )
             return
 
+        # A positive live power reading is evidence that charging has
+        # resumed or is still active. Do not let an old settling window commit
+        # the session while the EVSE is delivering more than 50 W; restart the
+        # 30-second window once power has returned to the inactive range.
+        if self._power_is_active(now):
+            session.pop("v2c_odometer_ready_at", None)
+            self.data["status"] = "pending_finalization"
+            session["status"] = "pending_finalization"
+            self.data["diagnostic"] = (
+                "Odómetro y SOC válidos; consolidación bloqueada por potencia activa"
+            )
+            return
+
         session["odometer_end_km"] = current_odometer
         session["soc_end"] = soc_max
         session["finalization_reason"] = "v2c_automation"
