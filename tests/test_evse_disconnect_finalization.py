@@ -223,7 +223,7 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._finalize.assert_not_called()
         self.assertIsNone(coordinator.data["session"]["ended_at"])
 
-    def test_pending_session_survives_restart_when_v2c_is_on(self):
+    def test_pending_session_survives_restart_and_waits_while_v2c_is_on(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now, charging="on")
@@ -231,6 +231,17 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
         coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertNotIn("v2c_odometer_ready_at", coordinator.data["session"])
+        self.assertIn("carga activa", coordinator.data["diagnostic"])
+
+        # Only a subsequent fresh OFF observation allows the settling window to begin.
+        primary = coordinator._test_states["binary_sensor.v2c_charging"]
+        primary.state = "off"
+        primary.last_reported = now + timedelta(seconds=1)
+        primary.last_updated = now + timedelta(seconds=1)
+        with patch.object(module.dt_util, "utcnow", return_value=now + timedelta(seconds=1)):
             coordinator._try_finalize()
         coordinator._finalize.assert_not_called()
         ready_at = module.datetime.fromisoformat(
@@ -251,12 +262,39 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
         coordinator._finalize.assert_not_called()
+        self.assertNotIn("v2c_odometer_ready_at", coordinator.data["session"])
+
+        primary = coordinator._test_states["binary_sensor.v2c_charging"]
+        primary.state = "off"
+        primary.last_reported = now + timedelta(seconds=1)
+        primary.last_updated = now + timedelta(seconds=1)
+        with patch.object(module.dt_util, "utcnow", return_value=now + timedelta(seconds=1)):
+            coordinator._try_finalize()
         ready_at = module.datetime.fromisoformat(
             coordinator.data["session"]["v2c_odometer_ready_at"]
         )
         with patch.object(module.dt_util, "utcnow", return_value=ready_at + timedelta(seconds=31)):
             coordinator._try_finalize()
         coordinator._finalize.assert_called_once()
+
+    def test_pending_session_requires_fresh_explicit_v2c_off(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, charging="unavailable")
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertNotIn("v2c_odometer_ready_at", coordinator.data["session"])
+
+        primary = coordinator._test_states["binary_sensor.v2c_charging"]
+        primary.state = "off"
+        primary.last_reported = now - timedelta(seconds=301)
+        primary.last_updated = now - timedelta(seconds=301)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertNotIn("v2c_odometer_ready_at", coordinator.data["session"])
+        self.assertIn("OFF reciente", coordinator.data["diagnostic"])
 
     def test_restart_with_off_starts_pending_but_does_not_consolidate(self):
         from custom_components.ev_charge_tracker import coordinator as module
