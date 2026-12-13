@@ -7,7 +7,9 @@ from unittest.mock import Mock, patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 from custom_components.ev_charge_tracker.const import (
+    CONF_CHARGING_ENTITY,
     CONF_FINALIZATION,
+    CONF_ODOMETER_ENTITY,
     CONF_PLUGGED_ENTITY,
     CONF_POWER_ENTITY,
     FINALIZE_MANUAL,
@@ -20,6 +22,8 @@ class EvseDisconnectFinalizationTests(unittest.TestCase):
         coordinator = object.__new__(EVChargeCoordinator)
         coordinator.config = {
             CONF_FINALIZATION: FINALIZE_ODOMETER,
+            CONF_CHARGING_ENTITY: "binary_sensor.evse_charging",
+            CONF_ODOMETER_ENTITY: "sensor.vehicle_odometer",
             CONF_PLUGGED_ENTITY: "binary_sensor.evse_connected",
             CONF_POWER_ENTITY: "sensor.evse_power",
         }
@@ -42,12 +46,26 @@ class EvseDisconnectFinalizationTests(unittest.TestCase):
                 state=power, last_reported=now, last_updated=now,
                 attributes={"unit_of_measurement": "W"},
             ),
+            "binary_sensor.evse_charging": SimpleNamespace(
+                state="off", last_reported=now, last_updated=now
+            ),
+            "sensor.vehicle_odometer": SimpleNamespace(
+                state="101", last_reported=now, last_updated=now,
+                attributes={"unit_of_measurement": "km"},
+            ),
         }
         coordinator.hass = SimpleNamespace(
             states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
         )
         coordinator._read_power_kw = Mock(return_value=float(power) / 1000 if power not in ("unknown", "unavailable") else None)
         coordinator._energy_is_quiet = Mock(return_value=True)
+        coordinator._energy_is_fresh = Mock(return_value=True)
+        coordinator._read_odometer = Mock(return_value=101.0)
+        coordinator._read_soc = Mock(return_value=None)
+        coordinator._read_target_soc = Mock(return_value=None)
+        coordinator._soc_is_fresh = Mock(return_value=False)
+        coordinator._charge_completion_signal = Mock(return_value=False)
+        coordinator.data["session"]["odometer_start_km"] = 100.0
         coordinator._finalize = Mock()
         return coordinator
 
