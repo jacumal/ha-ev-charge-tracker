@@ -1150,6 +1150,27 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 )
             return
 
+        # Phase 2 may proceed only while the primary V2C sensor still
+        # provides a fresh, explicit OFF. ON means charging may be paused or
+        # resumed; unknown, unavailable, missing, or stale is never proof of
+        # a completed stop. This gate also protects sessions restored at startup.
+        if (
+            primary_state is None
+            or primary_state.state != "off"
+            or not _state_is_fresh(primary_state, now, 300)
+        ):
+            self.data["status"] = "pending_finalization"
+            session["status"] = "pending_finalization"
+            if primary_state is not None and primary_state.state == "on":
+                self.data["diagnostic"] = (
+                    "Sesión V2C pendiente; el sensor principal sigue indicando carga activa"
+                )
+            else:
+                self.data["diagnostic"] = (
+                    "Sesión V2C pendiente; esperando un estado OFF reciente del sensor principal"
+                )
+            return
+
         # Phase 2: match the HA automation's odometer-change trigger. A
         # retained odometer value from before the end event cannot complete it.
         odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
