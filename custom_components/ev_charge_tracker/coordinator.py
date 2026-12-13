@@ -392,6 +392,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         self._clear_source_diagnostic(entity_id)
 
+        # The primary V2C OFF transition starts phase 1; consolidation is
+        # deliberately deferred until a later odometer update with valid SOC.
+        old_state = event.data.get("old_state")
+        if (
+            entity_id == self.config.get(CONF_CHARGING_ENTITY)
+            and self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER
+            and old_state is not None
+            and old_state.state == "on"
+            and new_state.state == "off"
+            and self.data.get("session") is not None
+            and self.data["session"].get("ended_at") is None
+        ):
+            self._stop_session()
+            self.data["session"]["finalization_reason"] = "v2c_automation"
+            self.data["session"]["finalization_detected_at"] = dt_util.utcnow().isoformat()
+
         if entity_id in self._charging_entity_ids() or entity_id == self.config.get(CONF_POWER_ENTITY):
             self._reconcile_charging_state()
 
@@ -975,9 +991,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and bool(observations)
             and all(value == "off" for value in observations)
         )
-        if all_stopped and session is not None:
-            if session.get("ended_at") is None:
-                self._stop_session()
+        if (
+            all_stopped
+            and session is not None
+            and self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) != FINALIZE_ODOMETER
+            and session.get("ended_at") is None
+        ):
+            self._stop_session()
 
     def _read_target_soc(self) -> float | None:
         """Read target SOC sensor first, falling back to the configured manual target."""
@@ -1038,6 +1058,105 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 return False
         return True
 
+    def _try_finalize_v2c_automation(self, session, now) -> None:
+        """Implement the user's two-phase V2C Home Assistant automation."""
+        primary_entity = self.config.get(CONF_CHARGING_ENTITY)
+        primary_state = self.hass.states.get(primary_entity) if primary_entity else None
+
+        # Recovery after HA restart: wait up to five minutes for a valid
+        # primary sensor state, then allow the integrations 30 seconds to settle.
+        if getattr(self, "_startup_v2c_recovery_pending", False):
+            started = getattr(self, "_startup_v2c_recovery_started_at", now)
+            elapsed = (now - started).total_seconds()
+            valid = (
+                primary_state is not None
+                and primary_state.state in ("on", "off")
+                and _state_is_fresh(primary_state, now, 300)
+            )
+            if not valid:
+                if elapsed >= 300:
+                    self._startup_v2c_recovery_pending = False
+                    self.data["diagnostic"] = (
+                        "Recuperación tras reinicio: V2C no ofreció un estado válido en 5 minutos"
+                    )
+                else:
+                    self.data["diagnostic"] = (
+                        "Recuperación tras reinicio; esperando un estado V2C válido"
+                    )
+                return
+            if elapsed < 30:
+                self.data["diagnostic"] = (
+                    "Recuperación tras reinicio; esperando 30 s de estabilización"
+                )
+                return
+            self._startup_v2c_recovery_pending = False
+            if primary_state.state == "on":
+                self.data["diagnostic"] = (
+                    "Sesión recuperada; V2C continúa indicando carga activa"
+                )
+                return
+            if session.get("ended_at") is None:
+                self._stop_session()
+                session["finalization_reason"] = "v2c_automation"
+                session["finalization_detected_at"] = now.isoformat()
+
+        # Phase 1: only a fresh OFF from the configured primary V2C sensor
+        # starts the pending state. Power=0, cable state, target and vehicle
+        # completion are intentionally not substitutes for this trigger.
+        if session.get("ended_at") is None:
+            if (
+                primary_state is not None
+                and primary_state.state == "on"
+                and _state_is_fresh(primary_state, now, 300)
+            ):
+                self.data["status"] = "charging"
+                session["status"] = "charging"
+                self.data["diagnostic"] = "Carga activa según V2C"
+            else:
+                self.data["diagnostic"] = (
+                    "Esperando transición OFF del sensor principal V2C"
+                )
+            return
+
+        # Phase 2: match the HA automation's odometer-change trigger. A
+        # retained odometer value from before the end event cannot complete it.
+        odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
+        odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
+        current_odometer = self._read_odometer()
+        odometer_start = session.get("odometer_start_km")
+        try:
+            ended_at = datetime.fromisoformat(session.get("ended_at") or "")
+        except (TypeError, ValueError):
+            self.data["diagnostic"] = "Sesión pendiente; hora de fin no válida"
+            return
+
+        odometer_advanced = bool(
+            current_odometer is not None
+            and odometer_start is not None
+            and current_odometer > odometer_start
+            and _state_updated_at_or_after(odometer_state, ended_at)
+        )
+        soc_max = _number(str(session.get("soc_max")))
+        soc_valid = soc_max is not None and 0 < soc_max <= 100
+        if not odometer_advanced or not soc_valid:
+            waiting = []
+            if not odometer_advanced:
+                waiting.append("odómetro aumentado")
+            if not soc_valid:
+                waiting.append("SOC válido")
+            self.data["status"] = "pending_finalization"
+            session["status"] = "pending_finalization"
+            self.data["diagnostic"] = (
+                "Fin V2C detectado; sesión pendiente de consolidación: esperando "
+                + " y ".join(waiting)
+            )
+            return
+
+        session["odometer_end_km"] = current_odometer
+        session["soc_end"] = soc_max
+        session["finalization_reason"] = "v2c_automation"
+        self._finalize()
+
     def _try_finalize(self) -> None:
         """Finalize only after every configured charging source is stopped and energy is stable."""
         session = self.data.get("session")
@@ -1056,54 +1175,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )
             return
 
-        # Automatic mode: physical EVSE disconnect + zero power is an
-        # independent completion signal. Ignore OTA vehicle states here.
-        plugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
-        if strategy == FINALIZE_ODOMETER and plugged_entity:
-            plugged_state = self.hass.states.get(plugged_entity)
-            power_entity = self.config.get(CONF_POWER_ENTITY)
-            power_state = self.hass.states.get(power_entity) if power_entity else None
-            valid_evse = (
-                _state_is_fresh(plugged_state, now, 180)
-                and plugged_state.state in ("on", "off")
-                and _state_is_fresh(power_state, now, 180)
-                and self._read_power_kw() is not None
-            )
-            if not valid_evse:
-                session.pop("evse_disconnect_since", None)
-                self.data["diagnostic"] = "Esperando lecturas válidas del EVSE para confirmar la desconexión"
-                return
-            disconnected_idle = plugged_state.state == "off" and self._read_power_kw() == 0.0
-            if disconnected_idle:
-                since = session.get("evse_disconnect_since")
-                if not since:
-                    session["evse_disconnect_since"] = now.isoformat()
-                    since = session["evse_disconnect_since"]
-                try:
-                    stable_seconds = (now - datetime.fromisoformat(since)).total_seconds()
-                except (TypeError, ValueError):
-                    stable_seconds = 0
-                    session["evse_disconnect_since"] = now.isoformat()
-                if stable_seconds < 180:
-                    self.data["diagnostic"] = (
-                        f"EVSE desconectado y sin potencia; confirmando estabilidad "
-                        f"({max(0, int(180 - stable_seconds))} s)"
-                    )
-                    return
-                if not session.get("energy_valid"):
-                    self.data["diagnostic"] = "Desconexión confirmada; esperando una lectura válida de energía"
-                    return
-                if not self._energy_is_quiet(now):
-                    self.data["diagnostic"] = "Desconexión confirmada; esperando estabilidad del contador de energía"
-                    return
-                if session.get("ended_at") is None:
-                    self._stop_session()
-                session["finalization_reason"] = "evse_disconnected"
-                session["finalization_detected_at"] = now.isoformat()
-                self._finalize()
-                return
-            # Reconnection, power draw, or any fluctuation resets continuity.
-            session.pop("evse_disconnect_since", None)
+        if strategy == FINALIZE_ODOMETER:
+            self._try_finalize_v2c_automation(session, now)
+            return
+
+        # Immediate strategy keeps its independent finalization behavior.
 
         # Every configured charging source remains a safety veto: any fresh
         # ON means charging is still active, and unknown/unavailable/stale
@@ -1314,11 +1390,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             except (TypeError, ValueError):
                 pass
 
-        soc_end = None
-        for candidate_key, timestamp_key in (
+        # The V2C automation stores the maximum valid SOC observed during
+        # the session and does not impose a ten-minute freshness window.
+        soc_end = (
+            session.get("soc_max")
+            if session.get("finalization_reason") == "v2c_automation"
+            else None
+        )
+        for candidate_key, timestamp_key in (() if soc_end is not None else (
             ("soc_last", "soc_last_at"),
             ("soc_max", "soc_max_at"),
-        ):
+        )):
             candidate = session.get(candidate_key)
             observed = session.get(timestamp_key)
             if candidate is None or not observed or not started_at or not ended_at:
