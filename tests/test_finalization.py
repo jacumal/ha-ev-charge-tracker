@@ -363,11 +363,6 @@ class FinalizationStrategyTests(unittest.TestCase):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
-        # This test covers the eligible commit path after the 30-second
-        # energy-settling window has already elapsed.
-        self.coordinator.data["session"]["v2c_odometer_ready_at"] = (
-            self.now - timedelta(seconds=31)
-        ).isoformat()
         fresh_state = SimpleNamespace(state="101", last_updated=self.stopped_at + timedelta(seconds=1), last_changed=self.stopped_at + timedelta(seconds=1), attributes={"unit_of_measurement": "km"})
         self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else fresh_state)
         self.coordinator._try_finalize()
