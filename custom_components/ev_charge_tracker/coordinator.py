@@ -1191,6 +1191,42 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["odometer_end_km"] = current_odometer
         session["soc_end"] = soc_max
         session["finalization_reason"] = "v2c_automation"
+
+        # The odometer can update before the EVSE energy counter publishes its
+        # final increment. Keep the eligible session pending for one bounded
+        # settling window; the normal 15-second coordinator refresh and source
+        # callbacks will re-enter this method during that window.
+        ready_at = session.get("v2c_odometer_ready_at")
+        if ready_at is None:
+            session["v2c_odometer_ready_at"] = now.isoformat()
+            self.data["status"] = "pending_finalization"
+            session["status"] = "pending_finalization"
+            self.data["diagnostic"] = (
+                "Odómetro y SOC válidos; esperando la última lectura de energía"
+            )
+            return
+        try:
+            ready_at_dt = datetime.fromisoformat(ready_at)
+        except (TypeError, ValueError):
+            ready_at_dt = now
+            session["v2c_odometer_ready_at"] = now.isoformat()
+        if ready_at_dt.tzinfo is None and now.tzinfo is not None:
+            ready_at_dt = ready_at_dt.replace(tzinfo=now.tzinfo)
+        if (now - ready_at_dt).total_seconds() < 30:
+            self.data["diagnostic"] = (
+                "Odómetro y SOC válidos; esperando la última lectura de energía"
+            )
+            return
+
+        # Re-read the current valid energy state immediately before commit.
+        # Reusing _capture_measurements preserves session/cumulative counter
+        # semantics, including reset handling and tariff allocation. Repeated
+        # reads of an unchanged counter produce a zero delta and are harmless.
+        energy_entity = self.config.get(CONF_ENERGY_ENTITY)
+        energy_state = self.hass.states.get(energy_entity) if energy_entity else None
+        if energy_state is not None and _state_is_fresh(energy_state, now, 600):
+            self._capture_measurements(energy_entity, energy_state.state)
+
         self._finalize()
 
     def _try_finalize(self) -> None:
