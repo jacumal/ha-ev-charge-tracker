@@ -409,12 +409,24 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         self._clear_source_diagnostic(entity_id)
 
-        # The primary V2C OFF transition starts phase 1; consolidation is
-        # deliberately deferred until a later odometer update with valid SOC.
+        # V2C strategy mirrors the two HA automations: only the primary
+        # binary sensor's OFF -> ON transition may start a session.
         old_state = event.data.get("old_state")
+        is_v2c = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER
+        primary_entity = self.config.get(CONF_CHARGING_ENTITY)
         if (
-            entity_id == self.config.get(CONF_CHARGING_ENTITY)
-            and self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER
+            is_v2c
+            and entity_id == primary_entity
+            and old_state is not None
+            and old_state.state == "off"
+            and new_state.state == "on"
+            and self.data.get("session") is None
+        ):
+            self._start_session()
+        # Phase 1: only the primary V2C ON -> OFF transition marks the end.
+        if (
+            is_v2c
+            and entity_id == primary_entity
             and old_state is not None
             and old_state.state == "on"
             and new_state.state == "off"
@@ -987,10 +999,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
     def _reconcile_charging_state(self) -> None:
         """Start/resume only on explicit activity; stop only when no source says on."""
+        # V2C session lifecycle is driven only by primary sensor transitions
+        # handled in _handle_state_change. Other sensors and power must never
+        # create, end, or restart a V2C session.
+        if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
+            return
+
         observations = self._charging_observations()
         session = self.data.get("session")
-        # Fresh positive power is direct evidence of energy delivery even if
-        # a vehicle/EVSE binary sensor is late or incorrectly reports OFF.
+        # Other finalization strategies retain their independent behavior.
         if "on" in observations or self._power_is_active():
             if session is None:
                 self._start_session()
@@ -1150,27 +1167,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 )
             return
 
-        # Phase 2 may proceed only while the primary V2C sensor still
-        # provides a fresh, explicit OFF. ON means charging may be paused or
-        # resumed; unknown, unavailable, missing, or stale is never proof of
-        # a completed stop. This gate also protects sessions restored at startup.
-        if (
-            primary_state is None
-            or primary_state.state != "off"
-            or not _state_is_fresh(primary_state, now, 300)
-        ):
-            self.data["status"] = "pending_finalization"
-            session["status"] = "pending_finalization"
-            if primary_state is not None and primary_state.state == "on":
-                self.data["diagnostic"] = (
-                    "Sesión V2C pendiente; el sensor principal sigue indicando carga activa"
-                )
-            else:
-                self.data["diagnostic"] = (
-                    "Sesión V2C pendiente; esperando un estado OFF reciente del sensor principal"
-                )
-            return
-
         # Phase 2: match the HA automation's odometer-change trigger. A
         # retained odometer value from before the end event cannot complete it.
         odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
@@ -1209,53 +1205,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )
             return
 
-        # A positive live power reading is evidence that charging has
-        # resumed or is still active. Do not let an old settling window commit
-        # the session while the EVSE is delivering more than 50 W; restart the
-        # 30-second window once power has returned to the inactive range.
-        if self._power_is_active(now):
-            session.pop("v2c_odometer_ready_at", None)
-            self.data["status"] = "pending_finalization"
-            session["status"] = "pending_finalization"
-            self.data["diagnostic"] = (
-                "Odómetro y SOC válidos; consolidación bloqueada por potencia activa"
-            )
-            return
-
         session["odometer_end_km"] = current_odometer
         session["soc_end"] = soc_max
         session["finalization_reason"] = "v2c_automation"
 
-        # The odometer can update before the EVSE energy counter publishes its
-        # final increment. Keep the eligible session pending for one bounded
-        # settling window; the normal 15-second coordinator refresh and source
-        # callbacks will re-enter this method during that window.
-        ready_at = session.get("v2c_odometer_ready_at")
-        if ready_at is None:
-            session["v2c_odometer_ready_at"] = now.isoformat()
-            self.data["status"] = "pending_finalization"
-            session["status"] = "pending_finalization"
-            self.data["diagnostic"] = (
-                "Odómetro y SOC válidos; esperando la última lectura de energía"
-            )
-            return
-        try:
-            ready_at_dt = datetime.fromisoformat(ready_at)
-        except (TypeError, ValueError):
-            ready_at_dt = now
-            session["v2c_odometer_ready_at"] = now.isoformat()
-        if ready_at_dt.tzinfo is None and now.tzinfo is not None:
-            ready_at_dt = ready_at_dt.replace(tzinfo=now.tzinfo)
-        if (now - ready_at_dt).total_seconds() < 30:
-            self.data["diagnostic"] = (
-                "Odómetro y SOC válidos; esperando la última lectura de energía"
-            )
-            return
-
-        # Re-read the current valid energy state immediately before commit.
-        # Reusing _capture_measurements preserves session/cumulative counter
-        # semantics, including reset handling and tariff allocation. Repeated
-        # reads of an unchanged counter produce a zero delta and are harmless.
+        # Match the HA automation: once the odometer state changes and
+        # the odometer/SOC conditions pass, consolidate immediately. Capture
+        # a final fresh energy sample opportunistically, but never make energy
+        # freshness or availability an extra finalization condition.
         energy_entity = self.config.get(CONF_ENERGY_ENTITY)
         energy_state = self.hass.states.get(energy_entity) if energy_entity else None
         if energy_state is not None and _state_is_fresh(energy_state, now, 600):
