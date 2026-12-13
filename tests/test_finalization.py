@@ -362,17 +362,17 @@ class FinalizationStrategyTests(unittest.TestCase):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
-        fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
+        fresh_state = SimpleNamespace(state="101", last_updated=self.stopped_at + timedelta(seconds=1), last_changed=self.stopped_at + timedelta(seconds=1), attributes={"unit_of_measurement": "km"})
         self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else fresh_state)
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
 
-    def test_odometer_strategy_does_not_finalize_without_energy(self):
+    def test_odometer_strategy_does_not_finalize_without_valid_soc(self):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
-        self.coordinator.data["session"]["energy_valid"] = False
-        fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
+        self.coordinator.data["session"]["soc_max"] = 0
+        fresh_state = SimpleNamespace(state="101", last_updated=self.stopped_at + timedelta(seconds=1), last_changed=self.stopped_at + timedelta(seconds=1), attributes={"unit_of_measurement": "km"})
         self.coordinator.hass.states.get = lambda entity_id: (
             SimpleNamespace(state="off", last_updated=self.now)
             if entity_id == "binary_sensor.charger"
@@ -380,7 +380,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         )
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("falta una lectura válida de energía", self.coordinator.data["diagnostic"])
+        self.assertIn("SOC válido", self.coordinator.data["diagnostic"])
 
 
 if __name__ == "__main__":
