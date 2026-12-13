@@ -1055,13 +1055,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     self.data["status"] = "pending_finalization"
                     session["status"] = "pending_finalization"
                     self.data["diagnostic"] = "Sesión pendiente; se conserva hasta odómetro y SOC válidos"
-                elif strategy == FINALIZE_IMMEDIATE:
+                elif strategy == FINALIZE_IMMEDIATE and session.get("finalization_reason") == "charger_stopped":
                     # A transient secondary ON/power sample must not erase the
                     # charger's explicit stop event. The primary OFF -> ON
                     # transition above is the only signal that cancels it.
                     self.data["status"] = "pending_finalization"
                     session["status"] = "pending_finalization"
                     self.data["diagnostic"] = "Fin del cargador detectado; comprobando señales de seguridad"
+                elif strategy == FINALIZE_IMMEDIATE and self._power_is_active():
+                    # Positive live power without a persisted explicit stop is
+                    # evidence that a stale/premature pending state must reopen.
+                    session["ended_at"] = None
+                    session["status"] = "charging"
+                    session.pop("finalization_reason", None)
+                    session.pop("finalization_detected_at", None)
+                    self.data["status"] = "charging"
+                    self.data["diagnostic"] = "Potencia activa; sesión mantenida en curso"
                 else:
                     session["ended_at"] = None
                     session["status"] = "charging"
@@ -1478,7 +1487,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             or self._power_is_active()
         ):
             self.data["diagnostic"] = (
-                "Confirmación manual bloqueada: falta confirmar que todas las señales de carga están OFF"
+                "Confirmación manual bloqueada: actividad de carga no descartada; falta confirmar que todas las señales están OFF"
             )
             self.async_set_updated_data(self.data)
             self._schedule_save()
