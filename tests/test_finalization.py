@@ -391,3 +391,48 @@ class FinalizationStrategyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
+    def make_coordinator(self, observations, power_active):
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.data = {
+            "session": {"ended_at": "2026-12-13T20:00:00+00:00"},
+            "diagnostic": "",
+        }
+        coordinator._charging_observations = Mock(return_value=observations)
+        coordinator._power_is_active = Mock(return_value=power_active)
+        coordinator._finalize = Mock()
+        coordinator.async_set_updated_data = Mock()
+        coordinator._schedule_save = Mock()
+        coordinator._async_save = AsyncMock()
+        return coordinator
+
+    async def test_manual_confirmation_is_blocked_if_charging_source_is_on(self):
+        coordinator = self.make_coordinator(["on"], False)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertFalse(result)
+        coordinator._finalize.assert_not_called()
+        coordinator._async_save.assert_not_awaited()
+        self.assertIn("actividad de carga", coordinator.data["diagnostic"])
+
+    async def test_manual_confirmation_is_blocked_if_power_is_active(self):
+        coordinator = self.make_coordinator(["off"], True)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertFalse(result)
+        coordinator._finalize.assert_not_called()
+        coordinator._async_save.assert_not_awaited()
+
+    async def test_manual_confirmation_commits_when_no_active_signal_remains(self):
+        coordinator = self.make_coordinator(["off"], False)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertTrue(result)
+        coordinator._finalize.assert_called_once()
+        coordinator._async_save.assert_awaited_once()
