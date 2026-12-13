@@ -1,4 +1,4 @@
-"""Regression tests for stable EVSE-disconnect finalization."""
+"""Regression tests for the two-phase V2C automatic finalization flow."""
 
 import unittest
 from datetime import timedelta
@@ -12,167 +12,187 @@ from custom_components.ev_charge_tracker.const import (
     CONF_ODOMETER_ENTITY,
     CONF_PLUGGED_ENTITY,
     CONF_POWER_ENTITY,
+    CONF_SOC_ENTITY,
+    FINALIZE_IMMEDIATE,
     FINALIZE_MANUAL,
     FINALIZE_ODOMETER,
 )
 
 
-class EvseDisconnectFinalizationTests(unittest.TestCase):
-    def make_coordinator(self, now, plugged="off", power="0", charging="off"):
+class V2CAutomationFinalizationTests(unittest.TestCase):
+    def make_coordinator(self, now, *, charging="off", odometer=101.0, soc_max=85.0):
         coordinator = object.__new__(EVChargeCoordinator)
         coordinator.config = {
             CONF_FINALIZATION: FINALIZE_ODOMETER,
-            CONF_CHARGING_ENTITY: "binary_sensor.evse_charging",
+            CONF_CHARGING_ENTITY: "binary_sensor.v2c_charging",
             CONF_ODOMETER_ENTITY: "sensor.vehicle_odometer",
+            CONF_SOC_ENTITY: "sensor.vehicle_soc",
             CONF_PLUGGED_ENTITY: "binary_sensor.evse_connected",
             CONF_POWER_ENTITY: "sensor.evse_power",
         }
+        ended = now - timedelta(minutes=5)
+        session = {
+            "started_at": (now - timedelta(hours=2)).isoformat(),
+            "ended_at": ended.isoformat(),
+            "status": "pending_finalization",
+            "finalization_reason": "v2c_automation",
+            "finalization_detected_at": ended.isoformat(),
+            "odometer_start_km": 100.0,
+            "soc_start": 40.0,
+            "soc_max": soc_max,
+            "soc_max_at": (now - timedelta(minutes=30)).isoformat(),
+            "energy_valid": True,
+            "energy_kwh": 12.0,
+        }
         coordinator.data = {
-            "session": {
-                "started_at": (now - timedelta(hours=2)).isoformat(),
-                "ended_at": None,
-                "energy_valid": True,
-                "energy_kwh": 12.0,
-            },
-            "status": "charging",
+            "session": session,
+            "status": "pending_finalization",
             "history": [],
             "diagnostic": "",
         }
         states = {
-            "binary_sensor.evse_connected": SimpleNamespace(
-                state=plugged, last_reported=now, last_updated=now
-            ),
-            "sensor.evse_power": SimpleNamespace(
-                state=power, last_reported=now, last_updated=now,
-                attributes={"unit_of_measurement": "W"},
-            ),
-            "binary_sensor.evse_charging": SimpleNamespace(
-                state=charging, last_reported=now, last_updated=now
+            "binary_sensor.v2c_charging": SimpleNamespace(
+                state=charging, last_reported=now, last_updated=now, attributes={}
             ),
             "sensor.vehicle_odometer": SimpleNamespace(
-                state="101", last_reported=now, last_updated=now,
+                state=str(odometer), last_reported=now, last_updated=now,
                 attributes={"unit_of_measurement": "km"},
+            ),
+            "sensor.vehicle_soc": SimpleNamespace(
+                state=str(soc_max), last_reported=now, last_updated=now,
+                attributes={"unit_of_measurement": "%"},
+            ),
+            "binary_sensor.evse_connected": SimpleNamespace(
+                state="on", last_reported=now, last_updated=now, attributes={}
+            ),
+            "sensor.evse_power": SimpleNamespace(
+                state="0", last_reported=now, last_updated=now,
+                attributes={"unit_of_measurement": "W"},
             ),
         }
         coordinator.hass = SimpleNamespace(
             states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
         )
-        coordinator._read_power_kw = Mock(return_value=float(power) / 1000 if power not in ("unknown", "unavailable") else None)
-        coordinator._energy_is_quiet = Mock(return_value=True)
-        coordinator._energy_is_fresh = Mock(return_value=True)
-        coordinator._read_odometer = Mock(return_value=101.0)
-        coordinator._read_soc = Mock(return_value=None)
-        coordinator._read_target_soc = Mock(return_value=None)
-        coordinator._soc_is_fresh = Mock(return_value=False)
-        coordinator._charge_completion_signal = Mock(return_value=False)
-        coordinator.data["session"]["odometer_start_km"] = 100.0
+        coordinator._read_odometer = Mock(return_value=odometer)
+        coordinator._read_soc = Mock(return_value=soc_max)
+        coordinator._read_power_kw = Mock(return_value=0.0)
         coordinator._finalize = Mock()
+        coordinator._test_states = states
         return coordinator
 
-    def test_disconnect_starts_stability_window_without_immediate_close(self):
+    def test_odometer_and_soc_consolidate_once(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        self.assertEqual(coordinator.data["session"]["evse_disconnect_since"], now.isoformat())
-        coordinator._finalize.assert_not_called()
+        coordinator._finalize.assert_called_once()
+        self.assertEqual(coordinator.data["session"]["odometer_end_km"], 101.0)
+        self.assertEqual(coordinator.data["session"]["soc_end"], 85.0)
 
-    def test_disconnect_closes_only_after_full_180_seconds(self):
+    def test_odometer_increase_without_valid_soc_remains_pending(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, soc_max=0)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertEqual(coordinator.data["status"], "pending_finalization")
+        self.assertIn("SOC válido", coordinator.data["diagnostic"])
+
+    def test_valid_soc_without_odometer_increase_remains_pending(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, odometer=100.0)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertIn("odómetro aumentado", coordinator.data["diagnostic"])
+
+    def test_odometer_value_observed_before_end_does_not_consolidate(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
-        coordinator.data["session"]["evse_disconnect_since"] = (now - timedelta(seconds=181)).isoformat()
+        ended = module.datetime.fromisoformat(coordinator.data["session"]["ended_at"])
+        coordinator._test_states["sensor.vehicle_odometer"].last_reported = ended - timedelta(seconds=1)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        coordinator._finalize.assert_called_once()
-        self.assertEqual(coordinator.data["session"]["finalization_reason"], "evse_disconnected")
-
-    def test_reconnect_resets_stability_window(self):
-        from custom_components.ev_charge_tracker import coordinator as module
-        now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, plugged="on")
-        coordinator.data["session"]["evse_disconnect_since"] = (now - timedelta(minutes=10)).isoformat()
-        with patch.object(module.dt_util, "utcnow", return_value=now):
-            coordinator._try_finalize()
-        self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
         coordinator._finalize.assert_not_called()
 
-    def test_nonzero_power_resets_stability_window(self):
+    def test_primary_sensor_on_with_zero_power_keeps_session_open(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, plugged="off", power="120")
-        coordinator._read_power_kw.return_value = 0.12
-        coordinator.data["session"]["evse_disconnect_since"] = (now - timedelta(minutes=10)).isoformat()
+        coordinator = self.make_coordinator(now, charging="on")
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
         coordinator._finalize.assert_not_called()
-
-    def test_one_watt_resets_stability_window(self):
-        from custom_components.ev_charge_tracker import coordinator as module
-        now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, plugged="off", power="1")
-        coordinator._read_power_kw.return_value = 0.001
-        coordinator.data["session"]["evse_disconnect_since"] = (now - timedelta(minutes=10)).isoformat()
-        with patch.object(module.dt_util, "utcnow", return_value=now):
-            coordinator._try_finalize()
-        self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
-        coordinator._finalize.assert_not_called()
-
-    def test_paused_charge_with_cable_connected_does_not_close(self):
-        from custom_components.ev_charge_tracker import coordinator as module
-        now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, plugged="on", power="0", charging="on")
-        with patch.object(module.dt_util, "utcnow", return_value=now):
-            coordinator._try_finalize()
-        self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
-        coordinator._finalize.assert_not_called()
-
-
-    def test_connected_v2c_off_starts_finalization_without_soc_or_odometer(self):
-        from custom_components.ev_charge_tracker import coordinator as module
-        now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, plugged="on", power="0", charging="off")
-        coordinator._read_odometer.return_value = 100.0
-        with patch.object(module.dt_util, "utcnow", return_value=now):
-            coordinator._try_finalize()
-        session = coordinator.data["session"]
-        self.assertIsNotNone(session["ended_at"])
-        self.assertEqual(session["finalization_reason"], "v2c_stopped")
-        coordinator._finalize.assert_not_called()
-
-    def test_connected_v2c_off_finalizes_after_energy_stability_without_soc_or_odometer(self):
-        from custom_components.ev_charge_tracker import coordinator as module
-        now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, plugged="on", power="0", charging="off")
-        coordinator._read_odometer.return_value = 100.0
-        coordinator.data["session"]["ended_at"] = (now - timedelta(seconds=121)).isoformat()
-        coordinator.data["session"]["finalization_reason"] = "v2c_stopped"
-        coordinator.data["session"]["finalization_detected_at"] = (now - timedelta(seconds=121)).isoformat()
-        with patch.object(module.dt_util, "utcnow", return_value=now):
-            coordinator._try_finalize()
-        coordinator._finalize.assert_called_once()
-
-    def test_connected_v2c_manual_pause_keeps_session_open_even_at_zero_power(self):
-        from custom_components.ev_charge_tracker import coordinator as module
-        now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, plugged="on", power="0", charging="on")
-        with patch.object(module.dt_util, "utcnow", return_value=now):
-            coordinator._try_finalize()
         self.assertIsNone(coordinator.data["session"]["ended_at"])
-        coordinator._finalize.assert_not_called()
 
-    def test_unavailable_evse_reading_resets_window_and_never_closes(self):
+    def test_cable_disconnect_and_zero_power_are_not_an_alternate_trigger(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
-        coordinator.hass.states.get = lambda entity_id: None
-        coordinator.data["session"]["evse_disconnect_since"] = (now - timedelta(minutes=10)).isoformat()
+        coordinator._test_states["binary_sensor.evse_connected"].state = "off"
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
         coordinator._finalize.assert_not_called()
+        self.assertIsNone(coordinator.data["session"]["ended_at"])
+
+    def test_target_and_vehicle_completion_do_not_bypass_v2c_sequence(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now)
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
+        coordinator._read_target_soc = Mock(return_value=100.0)
+        coordinator._soc_is_fresh = Mock(return_value=True)
+        coordinator._charge_completion_signal = Mock(return_value=True)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertIsNone(coordinator.data["session"]["ended_at"])
+
+    def test_unavailable_primary_sensor_does_not_start_pending_state(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now)
+        coordinator._test_states["binary_sensor.v2c_charging"].state = "unavailable"
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertIsNone(coordinator.data["session"]["ended_at"])
+
+    def test_pending_session_survives_restart_when_v2c_is_on(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, charging="on")
+        coordinator._startup_v2c_recovery_pending = True
+        coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
+        coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_called_once()
+
+    def test_restart_with_off_starts_pending_but_does_not_consolidate(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, charging="off")
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
+        coordinator._startup_v2c_recovery_pending = True
+        coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
+        coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertIsNotNone(coordinator.data["session"]["ended_at"])
+        self.assertEqual(coordinator.data["session"]["finalization_reason"], "v2c_automation")
 
     def test_manual_strategy_is_unchanged(self):
         from custom_components.ev_charge_tracker import coordinator as module
@@ -183,6 +203,16 @@ class EvseDisconnectFinalizationTests(unittest.TestCase):
             coordinator._try_finalize()
         coordinator._finalize.assert_not_called()
         self.assertEqual(coordinator.data["diagnostic"], "Carga pendiente de confirmación manual")
+
+    def test_immediate_strategy_is_not_routed_through_v2c_helper(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now)
+        coordinator.config[CONF_FINALIZATION] = FINALIZE_IMMEDIATE
+        coordinator._try_finalize_v2c_automation = Mock()
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._try_finalize_v2c_automation.assert_not_called()
 
 
 if __name__ == "__main__":
