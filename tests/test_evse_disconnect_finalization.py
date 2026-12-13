@@ -55,7 +55,7 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
                 state=charging, last_reported=now, last_updated=now, attributes={}
             ),
             "sensor.vehicle_odometer": SimpleNamespace(
-                state=str(odometer), last_reported=now, last_updated=now,
+                state=str(odometer), last_reported=now, last_updated=now, last_changed=now,
                 attributes={"unit_of_measurement": "km"},
             ),
             "sensor.vehicle_soc": SimpleNamespace(
@@ -114,10 +114,29 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
         ended = module.datetime.fromisoformat(coordinator.data["session"]["ended_at"])
-        coordinator._test_states["sensor.vehicle_odometer"].last_reported = ended - timedelta(seconds=1)
+        coordinator._test_states["sensor.vehicle_odometer"].last_reported = now
+        coordinator._test_states["sensor.vehicle_odometer"].last_updated = now
+        coordinator._test_states["sensor.vehicle_odometer"].last_changed = ended - timedelta(seconds=1)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
         coordinator._finalize.assert_not_called()
+
+
+    def test_repeated_odometer_report_after_end_is_not_a_state_change(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now)
+        ended = module.datetime.fromisoformat(coordinator.data["session"]["ended_at"])
+        odometer = coordinator._test_states["sensor.vehicle_odometer"]
+        # The integration reports the same value again after session end.
+        # last_reported advances, but last_changed correctly remains earlier.
+        odometer.last_reported = now
+        odometer.last_updated = now
+        odometer.last_changed = ended - timedelta(seconds=1)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertEqual(coordinator.data["status"], "pending_finalization")
 
     def test_primary_sensor_on_with_zero_power_keeps_session_open(self):
         from custom_components.ev_charge_tracker import coordinator as module
