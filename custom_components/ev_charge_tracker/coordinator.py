@@ -1273,8 +1273,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["diagnostic"] = "Fin del cargador detectado; esperando una lectura OFF válida"
                 return
             observations = self._charging_observations()
-            if "on" in observations:
-                self.data["diagnostic"] = "Otra señal confirma actividad de carga; se mantiene la sesión"
+            if not observations or any(value != "off" for value in observations):
+                self.data["diagnostic"] = "Otra señal de carga no está confirmada OFF; se mantiene la sesión"
                 return
             if self._power_is_active(now):
                 self.data["diagnostic"] = "Potencia activa detectada; se mantiene la sesión"
