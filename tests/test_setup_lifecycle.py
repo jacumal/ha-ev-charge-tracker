@@ -225,9 +225,9 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await coordinator.async_setup()
 
         self.assertIs(coordinator.data["session"], restored_session)
-        self.assertIsNone(restored_session["ended_at"])
-        self.assertEqual(restored_session["status"], "charging")
-        self.assertEqual(coordinator.data["status"], "charging")
+        self.assertEqual(restored_session["ended_at"], "2026-11-19T09:00:00+00:00")
+        self.assertEqual(restored_session["status"], "pending_finalization")
+        self.assertEqual(coordinator.data["status"], "pending_finalization")
         self.assertEqual(coordinator.data["history"][0]["session_id"], "previous")
         coordinator._async_save.assert_awaited_once()
         coordinator._capture_initial_tariff_prices.assert_called_once()
@@ -279,7 +279,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._async_save.assert_not_awaited()
         self.assertEqual(coordinator._unsub, [unsubscribe])
 
-    async def test_restart_off_marks_restored_active_session_pending_without_losing_history(self):
+    async def test_restart_off_does_not_infer_a_charger_stop_without_transition(self):
         import custom_components.ev_charge_tracker.coordinator as coordinator_module
         from custom_components.ev_charge_tracker.const import (
             CONF_CHARGING_ENTITY, CONF_ENERGY_ENTITY, CONF_FINALIZATION,
@@ -324,9 +324,9 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ):
             await coordinator.async_setup()
 
-        self.assertIsNotNone(restored_session["ended_at"])
-        self.assertEqual(restored_session["status"], "pending_finalization")
-        self.assertEqual(coordinator.data["status"], "pending_finalization")
+        self.assertIsNone(restored_session["ended_at"])
+        self.assertEqual(restored_session["status"], "charging")
+        self.assertEqual(coordinator.data["status"], "charging")
         self.assertEqual(coordinator.data["history"][0]["session_id"], "older-session")
         coordinator._try_finalize.assert_called_once()
         coordinator._async_save.assert_awaited_once()
