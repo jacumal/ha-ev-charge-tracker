@@ -1152,7 +1152,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             current_odometer is not None
             and odometer_start is not None
             and current_odometer > odometer_start
-            and _state_updated_at_or_after(odometer_state, ended_at)
+            # Strictly after the end boundary: a snapshot that merely
+            # happens to be read during recovery is not the odometer-change trigger.
+            and _state_updated_at_or_after(
+                odometer_state, ended_at + timedelta(microseconds=1)
+            )
         )
         soc_max = _number(str(session.get("soc_max")))
         soc_valid = soc_max is not None and 0 < soc_max <= 100
