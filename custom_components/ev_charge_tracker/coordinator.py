@@ -90,8 +90,18 @@ def _state_is_fresh(state, now: datetime, max_age_seconds: int = 600) -> bool:
 
 
 def _state_updated_at_or_after(state, moment: datetime) -> bool:
-    """Return whether a state was observed at or after a lifecycle boundary."""
-    updated = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+    """Return whether the entity's state value changed at/after a lifecycle boundary.
+
+    Home Assistant's last_reported also advances for repeated reports of an
+    unchanged value. That is useful for freshness checks, but it must not be
+    mistaken for the odometer state-change trigger used by the V2C workflow.
+    Prefer last_changed; last_updated is retained only for lightweight test
+    doubles and older state-like objects that do not expose last_changed.
+    """
+    updated = (
+        getattr(state, "last_changed", None)
+        or getattr(state, "last_updated", None)
+    )
     if updated is None:
         return False
     if updated.tzinfo is None and moment.tzinfo is not None:
