@@ -1094,23 +1094,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # Reconnection, power draw, or any fluctuation resets continuity.
             session.pop("evse_disconnect_since", None)
 
-        if strategy == FINALIZE_ODOMETER:
-            # Automatic finalization trusts the primary EVSE charging signal.
-            # The optional confirmation sensor is often OTA vehicle telemetry
-            # and must not veto an otherwise valid charger-side stop.
-            primary_entity = self.config.get(CONF_CHARGING_ENTITY)
-            primary_state = self.hass.states.get(primary_entity) if primary_entity else None
-            observations = (
-                [primary_state.state]
-                if primary_state is not None
-                and primary_state.state in ("on", "off")
-                and _state_is_fresh(primary_state, now, 300)
-                else []
-            )
-            configured_sources = [primary_entity] if primary_entity else []
-        else:
-            observations = self._charging_observations()
-            configured_sources = self._charging_entity_ids()
+        # Every configured charging source remains a safety veto: any fresh
+        # ON means charging is still active, and unknown/unavailable/stale
+        # readings cannot be counted as OFF. This mirrors the user's HA
+        # automation, which only reacts to a confirmed OFF transition.
+        observations = self._charging_observations()
+        configured_sources = self._charging_entity_ids()
         all_stopped = (
             bool(configured_sources)
             and len(observations) == len(configured_sources)
@@ -1194,11 +1183,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "vehicle_complete" if vehicle_complete else
             "odometer_advanced" if odometer_advanced else None
         )
-        # In automatic EVSE mode, the primary V2C charging binary sensor is
-        # the source of truth. Its OFF transition ends the charge even when
-        # the cable remains plugged in. A manual pause keeps this sensor ON,
-        # so zero power alone can never close the session.
-        if strategy == FINALIZE_ODOMETER and reason is None:
+        # V2C's primary charging binary sensor is the session-stop trigger.
+        # The cable may remain plugged in after a real stop; conversely a
+        # manual pause keeps the primary sensor ON and is vetoed above.
+        # Enable this no-SOC/no-odometer path only for profiles that also
+        # configure the physical plugged sensor, so legacy odometer profiles
+        # retain their post-stop odometer-observation requirement.
+        primary_entity = self.config.get(CONF_CHARGING_ENTITY)
+        primary_state = self.hass.states.get(primary_entity) if primary_entity else None
+        if (
+            strategy == FINALIZE_ODOMETER
+            and self.config.get(CONF_PLUGGED_ENTITY)
+            and reason is None
+            and primary_state is not None
+            and primary_state.state == "off"
+            and _state_is_fresh(primary_state, now, 300)
+        ):
             reason = "v2c_stopped"
         if reason and session.get("ended_at") is None:
             self._stop_session()
