@@ -454,6 +454,25 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["session"]["finalization_reason"] = "charger_stopped"
             self.data["session"]["finalization_detected_at"] = dt_util.utcnow().isoformat()
 
+        # A fresh primary ON after a charger stop means charging resumed.
+        if (
+            not is_v2c
+            and self.config.get(CONF_FINALIZATION) == FINALIZE_IMMEDIATE
+            and entity_id == primary_entity
+            and old_state is not None
+            and old_state.state == "off"
+            and new_state.state == "on"
+            and self.data.get("session") is not None
+            and self.data["session"].get("ended_at") is not None
+        ):
+            session = self.data["session"]
+            session["ended_at"] = None
+            session["status"] = "charging"
+            session.pop("finalization_reason", None)
+            session.pop("finalization_detected_at", None)
+            self.data["status"] = "charging"
+            self.data["diagnostic"] = "Carga reanudada según el cargador"
+
         if entity_id in self._charging_entity_ids() or entity_id == self.config.get(CONF_POWER_ENTITY):
             self._reconcile_charging_state()
 
@@ -1029,12 +1048,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if session is None:
                 self._start_session()
             elif session.get("ended_at") is not None:
-                if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
-                    # The HA automation keeps an already pending V2C session
-                    # pending even if the charger reports ON again after restart.
+                strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
+                if strategy == FINALIZE_ODOMETER:
+                    # The original two-phase workflow preserves a pending
+                    # session even if the charger reports ON again after restart.
                     self.data["status"] = "pending_finalization"
                     session["status"] = "pending_finalization"
-                    self.data["diagnostic"] = "Sesión V2C pendiente; se conserva hasta odómetro y SOC válidos"
+                    self.data["diagnostic"] = "Sesión pendiente; se conserva hasta odómetro y SOC válidos"
+                elif strategy == FINALIZE_IMMEDIATE:
+                    # A transient secondary ON/power sample must not erase the
+                    # charger's explicit stop event. The primary OFF -> ON
+                    # transition above is the only signal that cancels it.
+                    self.data["status"] = "pending_finalization"
+                    session["status"] = "pending_finalization"
+                    self.data["diagnostic"] = "Fin del cargador detectado; comprobando señales de seguridad"
                 else:
                     session["ended_at"] = None
                     session["status"] = "charging"
