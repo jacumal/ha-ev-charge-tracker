@@ -1541,6 +1541,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         if session is None or session.get("ended_at") is None:
             return False
+
+        # Re-check live activity at the point of confirmation. A charging
+        # source that has resumed since the button became available must veto
+        # the manual commit, even if its state-change callback has not run yet.
+        observations = self._charging_observations()
+        if "on" in observations or self._power_is_active():
+            self.data["diagnostic"] = (
+                "Confirmación manual bloqueada: se detecta actividad de carga"
+            )
+            self.async_set_updated_data(self.data)
+            self._schedule_save()
+            return False
+
         self._finalize()
         self.async_set_updated_data(self.data)
         await self._async_save()
