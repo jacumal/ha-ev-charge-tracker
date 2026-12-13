@@ -3,7 +3,7 @@
 import unittest
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 
