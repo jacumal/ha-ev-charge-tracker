@@ -198,6 +198,18 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
             coordinator._try_finalize()
         coordinator._finalize.assert_called_once()
 
+    def test_v2c_recovery_does_not_add_generic_startup_grace(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, charging="on")
+        coordinator._startup_reconcile_until = now + timedelta(seconds=30)
+        coordinator._startup_v2c_recovery_pending = True
+        coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
+        coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_called_once()
+
     def test_restart_with_off_starts_pending_but_does_not_consolidate(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
