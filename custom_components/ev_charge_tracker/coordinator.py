@@ -1306,6 +1306,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Por cargador: only an explicit primary charger ON -> OFF transition
         # recorded in _handle_state_change may start finalization.
         if strategy == FINALIZE_IMMEDIATE:
+            if session.get("ended_at") is None and self._power_is_active(now):
+                self.data["diagnostic"] = "Potencia activa detectada; la sesión continúa"
+                return
             if session.get("finalization_reason") != "charger_stopped" or session.get("ended_at") is None:
                 self.data["diagnostic"] = "Esperando la señal de fin del cargador"
                 return
