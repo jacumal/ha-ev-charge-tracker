@@ -224,10 +224,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # integrations to settle before interpreting an OFF/zero-power sample.
         # The grace period is process-local and never survives another restart.
         if had_restored_session:
-            self._startup_reconcile_until = dt_util.utcnow() + timedelta(seconds=30)
             if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
+                # V2C recovery owns its full 5-minute availability window and
+                # subsequent 30-second stabilization period. Do not layer the
+                # generic startup grace on top of it.
                 self._startup_v2c_recovery_started_at = dt_util.utcnow()
                 self._startup_v2c_recovery_pending = True
+            else:
+                self._startup_reconcile_until = dt_util.utcnow() + timedelta(seconds=30)
         # A restart invalidates any in-progress stability window.
         if had_restored_session and self.data.get("session") is not None:
             self.data["session"].pop("evse_disconnect_since", None)
@@ -1200,15 +1204,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
 
         now = dt_util.utcnow()
+        if strategy == FINALIZE_ODOMETER:
+            # V2C recovery has its own availability timeout and stabilization
+            # window; it must not be delayed by the generic startup grace.
+            self._try_finalize_v2c_automation(session, now)
+            return
+
         startup_grace_until = getattr(self, "_startup_reconcile_until", None)
         if startup_grace_until is not None and now < startup_grace_until:
             self.data["diagnostic"] = (
                 "Recuperación tras reinicio; esperando 30 s de lecturas estables del EVSE"
             )
-            return
-
-        if strategy == FINALIZE_ODOMETER:
-            self._try_finalize_v2c_automation(session, now)
             return
 
         # Immediate strategy keeps its independent finalization behavior.
