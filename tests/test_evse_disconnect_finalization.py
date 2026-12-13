@@ -86,6 +86,12 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator = self.make_coordinator(now)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        ready_at = module.datetime.fromisoformat(
+            coordinator.data["session"]["v2c_odometer_ready_at"]
+        )
+        with patch.object(module.dt_util, "utcnow", return_value=ready_at + timedelta(seconds=31)):
+            coordinator._try_finalize()
         coordinator._finalize.assert_called_once()
         self.assertEqual(coordinator.data["session"]["odometer_end_km"], 101.0)
         self.assertEqual(coordinator.data["session"]["soc_end"], 85.0)
@@ -196,6 +202,12 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        ready_at = module.datetime.fromisoformat(
+            coordinator.data["session"]["v2c_odometer_ready_at"]
+        )
+        with patch.object(module.dt_util, "utcnow", return_value=ready_at + timedelta(seconds=31)):
+            coordinator._try_finalize()
         coordinator._finalize.assert_called_once()
 
     def test_v2c_recovery_does_not_add_generic_startup_grace(self):
@@ -207,6 +219,12 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
         coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        ready_at = module.datetime.fromisoformat(
+            coordinator.data["session"]["v2c_odometer_ready_at"]
+        )
+        with patch.object(module.dt_util, "utcnow", return_value=ready_at + timedelta(seconds=31)):
             coordinator._try_finalize()
         coordinator._finalize.assert_called_once()
 
