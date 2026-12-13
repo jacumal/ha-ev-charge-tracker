@@ -219,6 +219,18 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
 
+    def test_transient_power_does_not_erase_explicit_charger_stop(self):
+        self.session["finalization_reason"] = "charger_stopped"
+        self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
+        self.states["sensor.power"] = SimpleNamespace(
+            state="0.8", last_updated=self.now,
+            attributes={"unit_of_measurement": "kW"},
+        )
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._reconcile_charging_state()
+        self.assertEqual(self.session["finalization_reason"], "charger_stopped")
+        self.assertIsNotNone(self.session["ended_at"])
+
     def test_live_power_delays_finalization_even_after_charger_stop_signal(self):
         self.session["finalization_reason"] = "charger_stopped"
         self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
