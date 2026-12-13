@@ -333,12 +333,14 @@ class FinalizationStrategyTests(unittest.TestCase):
 
     def test_immediate_strategy_waits_for_post_stop_grace_period(self):
         from datetime import timedelta
+        self.coordinator.data["session"]["finalization_reason"] = "charger_stopped"
         with patch.object(self.module.dt_util, "utcnow", return_value=self.stopped_at + timedelta(seconds=30)):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("esperando lecturas finales", self.coordinator.data["diagnostic"])
+        self.assertIn("validando estabilidad", self.coordinator.data["diagnostic"])
 
     def test_immediate_strategy_finalizes_after_grace_with_valid_energy(self):
+        self.coordinator.data["session"]["finalization_reason"] = "charger_stopped"
         with patch.object(self.module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
