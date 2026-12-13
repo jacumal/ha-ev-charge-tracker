@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from homeassistant.util import dt as dt_util
 import logging
 
@@ -210,6 +210,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
         restored_session_before = deepcopy(self.data.get("session"))
+        # Mirror the user's recovery automation: after HA starts, allow
+        # integrations to settle before interpreting an OFF/zero-power sample.
+        # The grace period is process-local and never survives another restart.
+        if had_restored_session:
+            self._startup_reconcile_until = dt_util.utcnow() + timedelta(seconds=30)
         # A restart invalidates any in-progress stability window.
         if had_restored_session and self.data.get("session") is not None:
             self.data["session"].pop("evse_disconnect_since", None)
@@ -1044,6 +1049,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
 
         now = dt_util.utcnow()
+        startup_grace_until = getattr(self, "_startup_reconcile_until", None)
+        if startup_grace_until is not None and now < startup_grace_until:
+            self.data["diagnostic"] = (
+                "Recuperación tras reinicio; esperando 30 s de lecturas estables del EVSE"
+            )
+            return
 
         # Automatic mode: physical EVSE disconnect + zero power is an
         # independent completion signal. Ignore OTA vehicle states here.
