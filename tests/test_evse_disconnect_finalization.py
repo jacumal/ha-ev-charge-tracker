@@ -91,6 +91,26 @@ class EvseDisconnectFinalizationTests(unittest.TestCase):
         self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
         coordinator._finalize.assert_not_called()
 
+    def test_one_watt_resets_stability_window(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, plugged="off", power="1")
+        coordinator._read_power_kw.return_value = 0.001
+        coordinator.data["session"]["evse_disconnect_since"] = (now - timedelta(minutes=10)).isoformat()
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
+        coordinator._finalize.assert_not_called()
+
+    def test_paused_charge_with_cable_connected_does_not_close(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, plugged="on", power="0")
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+        self.assertNotIn("evse_disconnect_since", coordinator.data["session"])
+        coordinator._finalize.assert_not_called()
+
     def test_unavailable_evse_reading_resets_window_and_never_closes(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
