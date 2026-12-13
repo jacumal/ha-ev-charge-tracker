@@ -110,7 +110,7 @@ class V2CWorkflowTests(unittest.TestCase):
         )
         stopped = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
         odometer_time = stopped.replace(minute=1)
-        energy_time = stopped.replace(minute=2)
+        energy_time = stopped.replace(minute=1, second=10)
         commit_time = stopped.replace(minute=1, second=31)
         charger = SimpleNamespace(state="off", last_updated=stopped)
         odometer = SimpleNamespace(
