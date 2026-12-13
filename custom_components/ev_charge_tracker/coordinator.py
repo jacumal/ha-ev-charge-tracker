@@ -1071,6 +1071,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     session.pop("finalization_detected_at", None)
                     self.data["status"] = "charging"
                     self.data["diagnostic"] = "Potencia activa; sesión mantenida en curso"
+                elif strategy == FINALIZE_IMMEDIATE:
+                    # An OFF/ON snapshot after restart is not a transition.
+                    # Without a persisted stop edge, retain the pending state.
+                    self.data["status"] = "pending_finalization"
+                    session["status"] = "pending_finalization"
+                    self.data["diagnostic"] = "Sesión pendiente; esperando una nueva señal del cargador"
                 else:
                     session["ended_at"] = None
                     session["status"] = "charging"
