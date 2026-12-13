@@ -1194,6 +1194,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "vehicle_complete" if vehicle_complete else
             "odometer_advanced" if odometer_advanced else None
         )
+        # In automatic EVSE mode, the primary V2C charging binary sensor is
+        # the source of truth. Its OFF transition ends the charge even when
+        # the cable remains plugged in. A manual pause keeps this sensor ON,
+        # so zero power alone can never close the session.
+        if strategy == FINALIZE_ODOMETER and reason is None:
+            reason = "v2c_stopped"
         if reason and session.get("ended_at") is None:
             self._stop_session()
         if reason and session.get("finalization_reason") is None:
@@ -1210,7 +1216,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
 
         reason = session.get("finalization_reason")
-        if reason not in ("target_soc", "vehicle_complete", "odometer_advanced"):
+        if reason not in ("target_soc", "vehicle_complete", "odometer_advanced", "v2c_stopped"):
             if strategy != FINALIZE_IMMEDIATE:
                 self.data["diagnostic"] = (
                     "Carga pendiente de confirmación: esperando objetivo, fin del vehículo u odómetro"
