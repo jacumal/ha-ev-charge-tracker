@@ -1094,8 +1094,23 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # Reconnection, power draw, or any fluctuation resets continuity.
             session.pop("evse_disconnect_since", None)
 
-        observations = self._charging_observations()
-        configured_sources = self._charging_entity_ids()
+        if strategy == FINALIZE_ODOMETER:
+            # Automatic finalization trusts the primary EVSE charging signal.
+            # The optional confirmation sensor is often OTA vehicle telemetry
+            # and must not veto an otherwise valid charger-side stop.
+            primary_entity = self.config.get(CONF_CHARGING_ENTITY)
+            primary_state = self.hass.states.get(primary_entity) if primary_entity else None
+            observations = (
+                [primary_state.state]
+                if primary_state is not None
+                and primary_state.state in ("on", "off")
+                and _state_is_fresh(primary_state, now, 300)
+                else []
+            )
+            configured_sources = [primary_entity] if primary_entity else []
+        else:
+            observations = self._charging_observations()
+            configured_sources = self._charging_entity_ids()
         all_stopped = (
             bool(configured_sources)
             and len(observations) == len(configured_sources)
