@@ -46,7 +46,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             CONF_ENERGY_ENTITY: "sensor.energy",
             CONF_SOC_ENTITY: "sensor.soc",
             CONF_SOC_TARGET: 80,
-            CONF_FINALIZATION: FINALIZE_ODOMETER,
+            CONF_FINALIZATION: "immediate",
             CONF_ODOMETER_ENTITY: "sensor.odometer",
         }
         self.coordinator.data = {
