@@ -1152,8 +1152,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
         current_odometer = self._read_odometer()
         odometer_start = session.get("odometer_start_km")
+        plugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
+        plugged_state = self.hass.states.get(plugged_entity) if plugged_entity else None
+        plugged_and_idle = bool(
+            plugged_entity
+            and _state_is_fresh(plugged_state, now, 180)
+            and plugged_state.state == "on"
+            and self._read_power_kw() == 0.0
+        )
         odometer_advanced = bool(
-            current_odometer is not None and odometer_start is not None
+            not plugged_and_idle
+            and current_odometer is not None and odometer_start is not None
             and current_odometer > odometer_start
             and _state_updated_at_or_after(
                 odometer_state,
