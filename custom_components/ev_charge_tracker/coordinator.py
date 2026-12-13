@@ -1408,6 +1408,29 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
         self.data["history"] = ([record] + self.data.get("history", []))[:MAX_HISTORY]
+
+        # Keep compatibility with the original two-phase C10 automation:
+        # downstream automations may subscribe to this event after (and only
+        # after) the odometer/SOC phase has committed the session.
+        if (
+            session.get("finalization_reason") == "v2c_automation"
+            and getattr(self, "hass", None) is not None
+            and getattr(self.hass, "bus", None) is not None
+        ):
+            energy_kwh = _number(session.get("energy_kwh")) or 0.0
+            price = _number(session.get("price_per_kwh")) or 0.0
+            self.hass.bus.async_fire(
+                "c10_carga_completada",
+                {
+                    "fecha_fin": session.get("ended_at"),
+                    "fuente": "V2C",
+                    "soc_inicio": _number(session.get("soc_start")) or 0.0,
+                    "soc_final": _number(session.get("soc_end")) or 0.0,
+                    "energia_kwh": energy_kwh,
+                    "coste_euros": round(energy_kwh * price, 2),
+                },
+            )
+
         self.data["session"] = None
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Última carga consolidada"
