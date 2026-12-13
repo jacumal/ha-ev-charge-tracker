@@ -243,6 +243,57 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         self.assertIsNotNone(coordinator.data["session"]["ended_at"])
         self.assertEqual(coordinator.data["session"]["finalization_reason"], "v2c_automation")
 
+
+    def test_v2c_unavailable_beyond_five_minutes_does_not_create_false_end(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now)
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
+        primary = coordinator._test_states["binary_sensor.v2c_charging"]
+        primary.state = "unavailable"
+        coordinator._startup_v2c_recovery_pending = True
+        coordinator._startup_v2c_recovery_started_at = now - timedelta(minutes=5, seconds=1)
+        coordinator._startup_v2c_recovery_valid_since = None
+
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+
+        self.assertFalse(coordinator._startup_v2c_recovery_pending)
+        coordinator._finalize.assert_not_called()
+        self.assertIsNone(coordinator.data["session"]["ended_at"])
+
+        # A later OFF snapshot, without a new ON -> OFF transition or restart,
+        # must not be retroactively interpreted as a confirmed stop.
+        primary.state = "off"
+        primary.last_reported = now + timedelta(seconds=1)
+        primary.last_updated = now + timedelta(seconds=1)
+        with patch.object(module.dt_util, "utcnow", return_value=now + timedelta(seconds=1)):
+            coordinator._try_finalize()
+
+        coordinator._finalize.assert_not_called()
+        self.assertIsNone(coordinator.data["session"]["ended_at"])
+
+    def test_duplicate_odometer_evaluation_cannot_write_session_twice(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now)
+        session = coordinator.data["session"]
+        session["v2c_odometer_ready_at"] = (now - timedelta(seconds=31)).isoformat()
+        # Exercise the real commit path rather than a mocked finalizer.
+        del coordinator._finalize
+
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+            self.assertIsNone(coordinator.data["session"])
+            self.assertEqual(len(coordinator.data["history"]), 1)
+            first_record = coordinator.data["history"][0]
+            coordinator._try_finalize()
+
+        self.assertEqual(len(coordinator.data["history"]), 1)
+        self.assertIs(coordinator.data["history"][0], first_record)
+        self.assertEqual(coordinator.data["latest"]["session_id"], first_record["session_id"])
+
     def test_manual_strategy_is_unchanged(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
