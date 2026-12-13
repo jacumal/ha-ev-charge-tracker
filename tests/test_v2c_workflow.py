@@ -1,7 +1,7 @@
 """Regression tests for the V2C odometer/SOC-max workflow."""
 
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -103,6 +103,79 @@ class V2CWorkflowTests(unittest.TestCase):
         self.assertEqual(session["soc_max"], 92.5)
         self.assertEqual(session["soc_last"], 91.0)
 
+    def test_energy_update_after_odometer_is_included_before_commit(self):
+        from custom_components.ev_charge_tracker.const import (
+            CONF_CHARGING_ENTITY, CONF_FINALIZATION, CONF_ODOMETER_ENTITY,
+            FINALIZE_ODOMETER,
+        )
+        stopped = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
+        odometer_time = stopped.replace(minute=1)
+        energy_time = stopped.replace(minute=2)
+        commit_time = stopped.replace(minute=1, second=31)
+        charger = SimpleNamespace(state="off", last_updated=stopped)
+        odometer = SimpleNamespace(
+            state="12001",
+            last_updated=odometer_time,
+            last_changed=odometer_time,
+            attributes={"unit_of_measurement": "km"},
+        )
+        energy = SimpleNamespace(
+            state="25.0",
+            last_reported=odometer_time,
+            last_updated=odometer_time,
+            attributes={"unit_of_measurement": "kWh"},
+        )
+        session = {
+            "status": "pending_finalization",
+            "started_at": stopped.replace(hour=6).isoformat(),
+            "ended_at": stopped.isoformat(),
+            "odometer_start_km": 12000.0,
+            "soc_max": 88.0,
+            "energy_valid": True,
+            "energy_kwh": 0.5,
+            "last_energy_sample_kwh": 25.0,
+            "last_energy_sample_at": odometer_time.isoformat(),
+            "tariff_breakdown": {},
+            "power_samples": [],
+        }
+        config = {
+            CONF_CHARGING_ENTITY: "binary_sensor.charger",
+            CONF_ODOMETER_ENTITY: "sensor.odometer",
+            CONF_ENERGY_ENTITY: "sensor.evse_energy",
+            CONF_FINALIZATION: FINALIZE_ODOMETER,
+        }
+        coordinator = self.make_coordinator(
+            session,
+            config,
+            {
+                "binary_sensor.charger": charger,
+                "sensor.odometer": odometer,
+                "sensor.evse_energy": energy,
+            },
+        )
+        coordinator._read_odometer = Mock(return_value=12001.0)
+        coordinator._finalize = Mock()
+
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=odometer_time):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+
+        # The EVSE reports its last energy increment after the odometer event.
+        energy.state = "25.4"
+        energy.last_reported = energy_time
+        energy.last_updated = energy_time
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=energy_time):
+            coordinator._capture_measurements("sensor.evse_energy", energy.state)
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        self.assertAlmostEqual(session["energy_kwh"], 0.9)
+
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=commit_time):
+            coordinator._try_finalize()
+
+        coordinator._finalize.assert_called_once()
+        self.assertAlmostEqual(session["energy_kwh"], 0.9)
+
     def test_v2c_pending_session_is_not_finalized_without_odometer_increase(self):
         from custom_components.ev_charge_tracker.const import (
             CONF_CHARGING_ENTITY, CONF_FINALIZATION, CONF_ODOMETER_ENTITY,
@@ -186,6 +259,15 @@ class V2CWorkflowTests(unittest.TestCase):
         coordinator._finalize = Mock()
 
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=observed_at):
+            coordinator._try_finalize()
+
+        coordinator._finalize.assert_not_called()
+        ready_at = datetime.fromisoformat(session["v2c_odometer_ready_at"])
+        with patch.object(
+            coordinator_module.dt_util,
+            "utcnow",
+            return_value=ready_at + timedelta(seconds=31),
+        ):
             coordinator._try_finalize()
 
         coordinator._finalize.assert_called_once()
