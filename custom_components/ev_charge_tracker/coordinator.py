@@ -18,6 +18,7 @@ from .units import convert_unit, normalize_currency_code
 
 from .const import (
     CONF_CHARGING_ENTITY,
+    CONF_PLUGGED_ENTITY,
     CONF_ENERGY_ENTITY,
     CONF_ENERGY_MODE,
     CONF_FINALIZATION,
@@ -180,6 +181,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         entities = [
             self.config[CONF_CHARGING_ENTITY],
             self.config[CONF_ENERGY_ENTITY],
+            *([self.config[CONF_PLUGGED_ENTITY]] if self.config.get(CONF_PLUGGED_ENTITY) else []),
             *[self.config[key] for key in (CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY, CONF_SOC_TARGET_ENTITY) if self.config.get(key)],
         ]
         for period in self.config.get("tariff_periods", []):
@@ -208,6 +210,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Reconcile the restored session against all explicit vehicle/EVSE signals.
         had_restored_session = self.data.get("session") is not None
         restored_session_before = deepcopy(self.data.get("session"))
+        # A restart invalidates any in-progress stability window.
+        if had_restored_session and self.data.get("session") is not None:
+            self.data["session"].pop("evse_disconnect_since", None)
         self._reconcile_charging_state()
         observations = self._charging_observations()
         if "on" in observations:
@@ -1039,6 +1044,56 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
 
         now = dt_util.utcnow()
+
+        # Automatic mode: physical EVSE disconnect + zero power is an
+        # independent completion signal. Ignore OTA vehicle states here.
+        plugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
+        if strategy == FINALIZE_ODOMETER and plugged_entity:
+            plugged_state = self.hass.states.get(plugged_entity)
+            power_entity = self.config.get(CONF_POWER_ENTITY)
+            power_state = self.hass.states.get(power_entity) if power_entity else None
+            valid_evse = (
+                _state_is_fresh(plugged_state, now, 180)
+                and plugged_state.state in ("on", "off")
+                and _state_is_fresh(power_state, now, 180)
+                and self._read_power_kw() is not None
+            )
+            if not valid_evse:
+                session.pop("evse_disconnect_since", None)
+                self.data["diagnostic"] = "Esperando lecturas válidas del EVSE para confirmar la desconexión"
+                return
+            disconnected_idle = plugged_state.state == "off" and self._read_power_kw() <= 0.05
+            if disconnected_idle:
+                since = session.get("evse_disconnect_since")
+                if not since:
+                    session["evse_disconnect_since"] = now.isoformat()
+                    since = session["evse_disconnect_since"]
+                try:
+                    stable_seconds = (now - datetime.fromisoformat(since)).total_seconds()
+                except (TypeError, ValueError):
+                    stable_seconds = 0
+                    session["evse_disconnect_since"] = now.isoformat()
+                if stable_seconds < 180:
+                    self.data["diagnostic"] = (
+                        f"EVSE desconectado y sin potencia; confirmando estabilidad "
+                        f"({max(0, int(180 - stable_seconds))} s)"
+                    )
+                    return
+                if not session.get("energy_valid"):
+                    self.data["diagnostic"] = "Desconexión confirmada; esperando una lectura válida de energía"
+                    return
+                if not self._energy_is_quiet(now):
+                    self.data["diagnostic"] = "Desconexión confirmada; esperando estabilidad del contador de energía"
+                    return
+                if session.get("ended_at") is None:
+                    self._stop_session()
+                session["finalization_reason"] = "evse_disconnected"
+                session["finalization_detected_at"] = now.isoformat()
+                self._finalize()
+                return
+            # Reconnection, power draw, or any fluctuation resets continuity.
+            session.pop("evse_disconnect_since", None)
+
         observations = self._charging_observations()
         configured_sources = self._charging_entity_ids()
         all_stopped = (
