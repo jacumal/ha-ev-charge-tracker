@@ -1077,6 +1077,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 and _state_is_fresh(primary_state, now, 300)
             )
             if not valid:
+                self._startup_v2c_recovery_valid_since = None
                 if elapsed >= 300:
                     self._startup_v2c_recovery_pending = False
                     self.data["diagnostic"] = (
@@ -1087,7 +1088,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         "Recuperación tras reinicio; esperando un estado V2C válido"
                     )
                 return
-            if elapsed < 30:
+            valid_since = getattr(self, "_startup_v2c_recovery_valid_since", None)
+            if valid_since is None:
+                self._startup_v2c_recovery_valid_since = now
+                valid_since = now
+            if (now - valid_since).total_seconds() < 30:
                 self.data["diagnostic"] = (
                     "Recuperación tras reinicio; esperando 30 s de estabilización"
                 )
