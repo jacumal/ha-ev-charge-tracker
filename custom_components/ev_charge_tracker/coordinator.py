@@ -215,6 +215,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # The grace period is process-local and never survives another restart.
         if had_restored_session:
             self._startup_reconcile_until = dt_util.utcnow() + timedelta(seconds=30)
+            if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
+                self._startup_v2c_recovery_started_at = dt_util.utcnow()
+                self._startup_v2c_recovery_pending = True
         # A restart invalidates any in-progress stability window.
         if had_restored_session and self.data.get("session") is not None:
             self.data["session"].pop("evse_disconnect_since", None)
@@ -1090,12 +1093,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 )
                 return
             self._startup_v2c_recovery_pending = False
-            if primary_state.state == "on":
+            if session.get("ended_at") is not None:
+                # A session already pending before restart stays pending.
+                pass
+            elif primary_state.state == "on":
                 self.data["diagnostic"] = (
                     "Sesión recuperada; V2C continúa indicando carga activa"
                 )
                 return
-            if session.get("ended_at") is None:
+            else:
                 self._stop_session()
                 session["finalization_reason"] = "v2c_automation"
                 session["finalization_detected_at"] = now.isoformat()
