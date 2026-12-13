@@ -144,6 +144,36 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._finalize.assert_not_called()
         self.assertEqual(coordinator.data["status"], "pending_finalization")
 
+    def test_live_power_blocks_v2c_commit_and_restarts_settling_window(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now)
+        coordinator.data["session"]["v2c_odometer_ready_at"] = (
+            now - timedelta(seconds=31)
+        ).isoformat()
+        coordinator._test_states["sensor.evse_power"].state = "100"
+        coordinator._read_power_kw.return_value = 0.1
+
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+
+        coordinator._finalize.assert_not_called()
+        self.assertNotIn("v2c_odometer_ready_at", coordinator.data["session"])
+        self.assertIn("potencia activa", coordinator.data["diagnostic"])
+
+        # Once power is inactive, a fresh full 30-second settling window is required.
+        coordinator._test_states["sensor.evse_power"].state = "0"
+        coordinator._read_power_kw.return_value = 0.0
+        with patch.object(module.dt_util, "utcnow", return_value=now + timedelta(seconds=1)):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_not_called()
+        ready_at = module.datetime.fromisoformat(
+            coordinator.data["session"]["v2c_odometer_ready_at"]
+        )
+        with patch.object(module.dt_util, "utcnow", return_value=ready_at + timedelta(seconds=31)):
+            coordinator._try_finalize()
+        coordinator._finalize.assert_called_once()
+
     def test_primary_sensor_on_with_zero_power_keeps_session_open(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
