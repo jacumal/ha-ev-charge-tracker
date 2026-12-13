@@ -315,6 +315,7 @@ class FinalizationStrategyTests(unittest.TestCase):
                 "ended_at": self.stopped_at.isoformat(),
                 "energy_valid": True,
                 "odometer_start_km": 100.0,
+                "soc_max": 85.0,
                 "last_energy_sample_at": (self.stopped_at - timedelta(minutes=3)).isoformat(),
             },
             "diagnostic": "",
@@ -358,7 +359,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
 
-    def test_odometer_strategy_finalizes_with_increased_fresh_reading_and_energy(self):
+    def test_odometer_strategy_finalizes_with_increased_fresh_reading_and_valid_soc(self):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
