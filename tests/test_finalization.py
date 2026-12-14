@@ -290,6 +290,40 @@ class SessionFinalizationTests(unittest.TestCase):
         self.assertEqual(record["unpriced_energy_kwh"], 5.0)
         self.assertEqual(record["currency"], "EUR")
 
+
+
+    def test_learned_power_uses_independent_samples_and_zero_power_breaks_pauses(self):
+        from datetime import datetime, timezone
+
+        start = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
+        samples = [
+            {"at": (start + timedelta(minutes=0)).isoformat(), "power_kw": 7.0},
+            {"at": (start + timedelta(minutes=1)).isoformat(), "power_kw": 7.2},
+            {"at": (start + timedelta(minutes=2)).isoformat(), "power_kw": 0.0},
+            {"at": (start + timedelta(minutes=3)).isoformat(), "power_kw": 0.0},
+            {"at": (start + timedelta(minutes=4)).isoformat(), "power_kw": 7.4},
+            {"at": (start + timedelta(minutes=5)).isoformat(), "power_kw": 7.6},
+            {"at": (start + timedelta(minutes=6)).isoformat(), "power_kw": 7.8},
+        ]
+        coordinator = self.make_coordinator({
+            "started_at": start.isoformat(),
+            "ended_at": (start + timedelta(minutes=7)).isoformat(),
+            "energy_kwh": 3.0,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            # Tariff allocation may consume this rolling window independently.
+            "power_samples": [{"at": samples[-1]["at"], "power_kw": 7.8}],
+            "learning_power_samples": samples,
+        })
+
+        coordinator._finalize()
+
+        record = coordinator.data["latest"]
+        self.assertAlmostEqual(record["average_power_kw"], 7.6, places=1)
+        self.assertNotIn("learning_power_samples", record)
+
     def test_missing_energy_is_not_fabricated_as_zero(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
