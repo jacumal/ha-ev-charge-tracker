@@ -277,6 +277,13 @@ class EVChargeTrackerCard extends HTMLElement {
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
     const current = this._attr(e.history, "current_session", null);
     const currentPaused = current?.status === "paused";
+    const manualFinalizeState = this._state(e.manual_finalize);
+    const canManualFinalize = Boolean(
+      status === "pending_finalization" &&
+      e.manual_finalize &&
+      manualFinalizeState &&
+      !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
+    );
     const latest = this._attr(e.history, "latest_session", null);
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
@@ -587,6 +594,10 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
         .latest{margin-top:12px}
+        .manual-finalize{display:flex;flex-direction:column;gap:7px;margin-top:14px;padding:12px;border:1px solid color-mix(in srgb,var(--primary-color) 28%,var(--divider-color));border-radius:14px;background:color-mix(in srgb,var(--primary-color) 6%,var(--card-background-color))}
+        .manual-finalize-button{width:100%;min-height:44px;padding:11px 16px;border:0;border-radius:12px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-size:14px;font-weight:700;cursor:pointer}
+        .manual-finalize-button:disabled{opacity:.55;cursor:wait}
+        .manual-finalize span{font-size:11px;line-height:1.4;color:var(--secondary-text-color)}
         .metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
         .metric{padding:12px 9px;border-radius:16px}
         .metric strong{font-size:clamp(12px,2vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -651,7 +662,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="metric tariff-metric"><strong>${tariffPriceLabel}</strong><span>${tariffNameLabel}</span></div>
             </div>
             <div class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
-
+            ${canManualFinalize ? '<div class="manual-finalize"><button class="manual-finalize-button" type="button">Confirmar y guardar carga</button><span>La carga está detenida. Confirma para guardar esta sesión en el histórico.</span></div>' : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>
           ${rangeChartMarkup}
@@ -719,6 +730,20 @@ class EVChargeTrackerCard extends HTMLElement {
       customVehicleImage = previousVehicleImage;
     }
     this._bindRangeChartInteractions();
+    const manualFinalizeButton = this.shadowRoot.querySelector(".manual-finalize-button");
+    if (manualFinalizeButton) {
+      manualFinalizeButton.addEventListener("click", async () => {
+        if (!this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
+        manualFinalizeButton.disabled = true;
+        manualFinalizeButton.textContent = "Guardando carga…";
+        try {
+          await this._hass.callService("button", "press", { entity_id: e.manual_finalize });
+        } catch (_) {
+          manualFinalizeButton.disabled = false;
+          manualFinalizeButton.textContent = "Reintentar confirmación";
+        }
+      }, { once: true });
+    }
     if (customVehicleImage && !customVehicleImage.dataset?.chargeTrackErrorHandler) {
       if (customVehicleImage.dataset) customVehicleImage.dataset.chargeTrackErrorHandler = "true";
       customVehicleImage.addEventListener("error", () => {
@@ -1003,7 +1028,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
       ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
-      ["duration","Duración"],["history","Histórico"],
+      ["duration","Duración"],["history","Histórico"],["manual_finalize","Confirmar finalización manual"],
     ];
     this.shadowRoot.innerHTML = [
       "<style>",
