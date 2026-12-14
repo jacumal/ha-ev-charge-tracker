@@ -486,7 +486,7 @@ class EVChargeTrackerCard extends HTMLElement {
       ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / effectivePowerKw * 60
       : null;
     const countdownLabel = countdownCanRun && Number.isFinite(countdownMinutes)
-      ? `⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}`
+      ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}`
       : current && !charging ? "En pausa"
         : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado"
           : charging ? "Calculando tiempo restante…"
