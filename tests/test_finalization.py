@@ -321,7 +321,7 @@ class SessionFinalizationTests(unittest.TestCase):
         coordinator._finalize()
 
         record = coordinator.data["latest"]
-        self.assertAlmostEqual(record["average_power_kw"], 7.6, places=1)
+        self.assertAlmostEqual(record["average_power_kw"], 7.433, places=2)
         self.assertNotIn("learning_power_samples", record)
 
     def test_missing_energy_is_not_fabricated_as_zero(self):
