@@ -978,12 +978,14 @@ test("Beta 19.24 retains the shared responsive layout profiles and reduced-motio
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
 
-test("Beta 19.24 keeps the eight-state pixel-art GIF legend in the configuration editor", () => {
+test("keeps all ten approved pixel-art GIFs in the configuration legend", () => {
   const legend = source.slice(source.indexOf("Estados visuales del cargador (10)"));
   for (const asset of [
     "alerta_anomalia_ochentera.gif",
     "cargador_esperando_ochentero_waiting_doc_v2.gif",
     "coche_carga_fondo_transparente.gif",
+    "cargador_error_ochentero_pause_arcade.gif",
+    "cargador_error_ochentero_stop_arcade.gif",
     "carga_completa_ochentera_charged_solid.gif",
     "cargador_error_ochentero.gif",
     "idle.gif",
