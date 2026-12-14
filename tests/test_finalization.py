@@ -312,6 +312,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         }
         self.coordinator.data = {
             "session": {
+                "started_at": (self.stopped_at - timedelta(hours=2)).isoformat(),
                 "ended_at": self.stopped_at.isoformat(),
                 "energy_valid": True,
                 "odometer_start_km": 100.0,
@@ -352,14 +353,14 @@ class FinalizationStrategyTests(unittest.TestCase):
         self.coordinator._finalize.assert_not_called()
         self.assertEqual(self.coordinator.data["diagnostic"], "Carga pendiente de confirmación manual")
 
-    def test_odometer_strategy_requires_post_stop_observation(self):
+    def test_odometer_strategy_accepts_increment_reported_before_stop(self):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         old_state = SimpleNamespace(last_updated=self.stopped_at - timedelta(seconds=1))
         self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else old_state)
         self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_not_called()
+        self.coordinator._finalize.assert_called_once()
 
     def test_odometer_strategy_finalizes_with_increased_fresh_reading_and_valid_soc(self):
         from datetime import timedelta
