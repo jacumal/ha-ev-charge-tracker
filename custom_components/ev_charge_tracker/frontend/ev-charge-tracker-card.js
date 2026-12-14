@@ -58,19 +58,6 @@ class EVChargeTrackerCard extends HTMLElement {
     }
   }
 
-  _scheduleCompletionAnimationRefresh(remainingMs) {
-    if (this._completionAnimationTimer && typeof window?.clearTimeout === "function") {
-      window.clearTimeout(this._completionAnimationTimer);
-      this._completionAnimationTimer = null;
-    }
-    if (remainingMs === null || !Number.isFinite(remainingMs) || remainingMs <= 0 ||
-        typeof window?.setTimeout !== "function") return;
-    this._completionAnimationTimer = window.setTimeout(() => {
-      this._completionAnimationTimer = null;
-      if (this.isConnected && this.config) this._render();
-    }, Math.max(1, remainingMs));
-  }
-
   _shouldRenderForHass(hass) {
     if (!hass || !this.config) return true;
     const entityIds = [...new Set(Object.values(this.config.entities || {}).filter(value => typeof value === "string" && value.includes(".")))];
@@ -92,10 +79,6 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._completionAnimationTimer && typeof window?.clearTimeout === "function") {
-      window.clearTimeout(this._completionAnimationTimer);
-      this._completionAnimationTimer = null;
-    }
     if (this._telemetryRefreshTimer && typeof window?.clearInterval === "function") {
       window.clearInterval(this._telemetryRefreshTimer);
       this._telemetryRefreshTimer = null;
@@ -323,35 +306,24 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
-    const lastChargeCompleted = Boolean(!current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at));
-    // The cable sensor reports the physical connector state and must take
-    // precedence over historical session status. A completed session remains
-    // in the summary, but it must not make a physically unplugged vehicle look
-    // connected. Contradictory live charging + unplugged readings remain an error.
-    const completionTimestamp = !current && latest && (latest.completed_at || latest.ended_at)
-      ? Date.parse(latest.completed_at || latest.ended_at)
-      : null;
-    const completionAgeMs = Number.isFinite(completionTimestamp) ? Date.now() - completionTimestamp : null;
-    const completionAnimationActive = Boolean(
-      !current && latest && latest.status === "completed" &&
-      completionAgeMs !== null && completionAgeMs >= 0 && completionAgeMs < 60000
-    );
-    this._scheduleCompletionAnimationRefresh(completionAnimationActive ? 60000 - completionAgeMs : null);
-    const completedSession = Boolean(!current && (status === "completed" || lastChargeCompleted));
+    // The completed scene belongs to an active session awaiting consolidation,
+    // never to the historical latest-session record. Physical cable state
+    // distinguishes a completed unplug from a stopped-but-still-connected EVSE.
+    const sessionPending = Boolean(current && (current.status === "pending_finalization" || status === "pending_finalization"));
     const visualState = status === "not_configured" ? "not_configured" :
       status === "unavailable" ? "unavailable" :
       (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
       (statusWarning || inconsistentConnection ? "error" :
-      (completionAnimationActive ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" :
+      (currentPaused ? "pause" :
       (charging ? "charging" :
-      status === "pending_finalization" ? "pending_finalization" :
+      (sessionPending ? (hasPluggedReading && cableDisconnected ? "completed" : "stop-connected") :
+      (hasPluggedReading && cableDisconnected ? "disconnected" :
       (hasPluggedReading && cableConnected ? "connected" :
-      (status === "idle" || status === "completed" ? "idle" : "unavailable")))))));
+      (status === "idle" || status === "completed" ? "idle" : "unavailable"))))))));
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado", idle:"En espera",
-      charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
-      completed:"Carga finalizada",
+      charging:"Cargando · Flujo de energía activo", pause:"Sesión pausada",
+      "stop-connected":"Carga detenida · Cable conectado", completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       not_configured:"Sin configurar · Faltan sensores",
@@ -361,20 +333,19 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
     // A contradictory live charging + unplugged reading is a connection anomaly;
     // needs_attention is a charger/data error. Keep their artwork distinct.
-    const sceneName = visualState === "error" ? (inconsistentConnection ? "alert" : "charger_error") :
-      visualState === "charging" ? "charging" :
-      (visualState === "pending_finalization" || visualState === "connected") ? "pending" :
-      visualState === "completed" ? "completed" : visualState;
+    const sceneName = visualState === "error" ? (inconsistentConnection ? "needs_attention" : "Error") : visualState;
     const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
     const sceneGifNames = {
-      alert: "alerta_anomalia_ochentera.gif",
-      charger_error: "cargador_error_ochentero.gif",
-      charging: "coche_carga_fondo_transparente.gif",
-      pending: "cargador_esperando_ochentero.gif",
-      completed: "carga_completa_ochentera.gif",
       idle: "idle.gif",
+      connected: "cargador_esperando_ochentero_waiting_doc_v2.gif",
+      charging: "coche_carga_fondo_transparente.gif",
+      pause: "cargador_error_ochentero_pause_arcade.gif",
+      "stop-connected": "cargador_error_ochentero_stop_arcade.gif",
+      completed: "carga_completa_ochentera_charged_solid.gif",
       unavailable: "unavailable.gif",
       not_configured: "not_configured.gif",
+      needs_attention: "alerta_anomalia_ochentera.gif",
+      Error: "cargador_error_ochentero.gif",
       disconnected: "idle.gif",
     };
     const sceneUrl = "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
