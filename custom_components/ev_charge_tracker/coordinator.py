@@ -1448,7 +1448,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # the session and does not impose a ten-minute freshness window.
         soc_end = (
             session.get("soc_max")
-            if session.get("finalization_reason") == "v2c_automation"
+            if session.get("finalization_reason") in ("v2c_automation", "cable_disconnected")
             else None
         )
         for candidate_key, timestamp_key in (() if soc_end is not None else (
@@ -1517,7 +1517,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # downstream automations may subscribe to this event after (and only
         # after) the odometer/SOC phase has committed the session.
         if (
-            session.get("finalization_reason") == "v2c_automation"
+            session.get("finalization_reason") in ("v2c_automation", "cable_disconnected")
             and getattr(self, "hass", None) is not None
             and getattr(self.hass, "bus", None) is not None
         ):
