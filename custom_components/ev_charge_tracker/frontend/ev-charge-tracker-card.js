@@ -58,6 +58,19 @@ class EVChargeTrackerCard extends HTMLElement {
     }
   }
 
+  _scheduleCompletionAnimationRefresh(remainingMs) {
+    if (this._completionAnimationTimer && typeof window?.clearTimeout === "function") {
+      window.clearTimeout(this._completionAnimationTimer);
+      this._completionAnimationTimer = null;
+    }
+    if (remainingMs === null || !Number.isFinite(remainingMs) || remainingMs <= 0 ||
+        typeof window?.setTimeout !== "function") return;
+    this._completionAnimationTimer = window.setTimeout(() => {
+      this._completionAnimationTimer = null;
+      if (this.isConnected && this.config) this._render();
+    }, Math.max(1, remainingMs));
+  }
+
   _shouldRenderForHass(hass) {
     if (!hass || !this.config) return true;
     const entityIds = [...new Set(Object.values(this.config.entities || {}).filter(value => typeof value === "string" && value.includes(".")))];
@@ -79,6 +92,10 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._completionAnimationTimer && typeof window?.clearTimeout === "function") {
+      window.clearTimeout(this._completionAnimationTimer);
+      this._completionAnimationTimer = null;
+    }
     if (this._telemetryRefreshTimer && typeof window?.clearInterval === "function") {
       window.clearInterval(this._telemetryRefreshTimer);
       this._telemetryRefreshTimer = null;
@@ -311,12 +328,21 @@ class EVChargeTrackerCard extends HTMLElement {
     // precedence over historical session status. A completed session remains
     // in the summary, but it must not make a physically unplugged vehicle look
     // connected. Contradictory live charging + unplugged readings remain an error.
+    const completionTimestamp = !current && latest && (latest.completed_at || latest.ended_at)
+      ? Date.parse(latest.completed_at || latest.ended_at)
+      : null;
+    const completionAgeMs = Number.isFinite(completionTimestamp) ? Date.now() - completionTimestamp : null;
+    const completionAnimationActive = Boolean(
+      !current && latest && latest.status === "completed" &&
+      completionAgeMs !== null && completionAgeMs >= 0 && completionAgeMs < 60000
+    );
+    this._scheduleCompletionAnimationRefresh(completionAnimationActive ? 60000 - completionAgeMs : null);
     const completedSession = Boolean(!current && (status === "completed" || lastChargeCompleted));
     const visualState = status === "not_configured" ? "not_configured" :
       status === "unavailable" ? "unavailable" :
       (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
       (statusWarning || inconsistentConnection ? "error" :
-      (completedSession ? "completed" :
+      (completionAnimationActive ? "completed" :
       (hasPluggedReading && cableDisconnected ? "disconnected" :
       (charging ? "charging" :
       status === "pending_finalization" ? "pending_finalization" :
