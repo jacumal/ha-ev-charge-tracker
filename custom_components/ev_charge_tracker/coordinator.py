@@ -281,7 +281,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         record.pop(key, None)
                         changed = True
             else:
-                for key, limit in (("power_samples", 2000), ("price_samples", 5000)):
+                for key, limit in (
+                    ("power_samples", 2000),
+                    ("learning_power_samples", 4000),
+                    ("price_samples", 5000),
+                ):
                     samples = record.get(key)
                     if isinstance(samples, list) and len(samples) > limit:
                         del samples[:-limit]
