@@ -167,7 +167,7 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
     def test_cable_disconnect_is_a_valid_end_trigger_even_if_primary_is_delayed(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now)
+        coordinator = self.make_coordinator(now, charging="on")
         coordinator._test_states["binary_sensor.evse_connected"].state = "off"
         coordinator.data["session"]["ended_at"] = None
         coordinator.data["session"].pop("finalization_reason", None)
@@ -176,6 +176,20 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._finalize.assert_called_once()
         self.assertEqual(coordinator.data["session"]["finalization_reason"], "cable_disconnected")
         self.assertIsNotNone(coordinator.data["session"]["ended_at"])
+
+    def test_unavailable_cable_sensor_never_means_disconnected(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, charging="on")
+        coordinator._test_states["binary_sensor.evse_connected"].state = "unavailable"
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
+
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+
+        coordinator._finalize.assert_not_called()
+        self.assertIsNone(coordinator.data["session"]["ended_at"])
 
     def test_target_and_vehicle_completion_do_not_bypass_v2c_sequence(self):
         from custom_components.ev_charge_tracker import coordinator as module
