@@ -1352,7 +1352,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         session["odometer_end_km"] = current_odometer
         session["soc_end"] = soc_max
-        session["finalization_reason"] = "v2c_automation"
+        # Keep the physical cable-disconnect cause when it initiated phase 1.
+        session.setdefault("finalization_reason", "v2c_automation")
 
         # Match the HA automation: once the odometer state changes and
         # the odometer/SOC conditions pass, consolidate immediately. Capture
