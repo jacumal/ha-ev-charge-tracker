@@ -1605,3 +1605,71 @@ test("creates the minute freshness timer only when time-dependent telemetry is c
   assert.equal(timers.size, 0, "removing all time-dependent telemetry must clear the timer");
   assert.equal(card._telemetryRefreshTimer, null);
 });
+
+
+test("falls back to energy-derived SOC and recent average power when vehicle SOC is stale", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      charging_efficiency: 0.90,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_start: "sensor.soc_start",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.vehicle_soc": { state: "35", last_updated: new Date(Date.now() - 20 * 60 * 1000).toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_start": { state: "35", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "1", attributes: {
+        current_session: {
+          status: "charging",
+          soc_start: 35,
+          energy_kwh: 10,
+          power_samples: [
+            { at: new Date(Date.now() - 2 * 60 * 1000).toISOString(), power_kw: 7.2 },
+            { at: new Date(Date.now() - 1 * 60 * 1000).toISOString(), power_kw: 7.4 },
+            { at: new Date().toISOString(), power_kw: 7.3 },
+          ],
+        },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /Progreso estimado por energía/);
+  assert.match(html, /SOC estimado/);
+  assert.match(html, /restantes/);
+});
+
+test("forecasts time to target while idle using learned completed-session power", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.vehicle_soc": { state: "35", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "3", attributes: {
+        current_session: null,
+        sessions: [
+          { status: "completed", average_power_kw: 7.2 },
+          { status: "completed", average_power_kw: 7.4 },
+          { status: "completed", average_power_kw: 7.1 },
+        ],
+      } },
+    },
+  );
+  assert.match(html, /Potencia habitual/);
+  assert.match(html, /restantes/);
+});
