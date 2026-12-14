@@ -620,12 +620,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if power is not None:
                     observed_at = dt_util.utcnow().isoformat()
                     sample = {"at": observed_at, "power_kw": power}
-                    # Keep the existing short-lived tariff profile unchanged.
-                    if power > 0.05:
-                        samples = session.setdefault("power_samples", [])
-                        samples.append(sample)
-                        if len(samples) > 2000:
-                            session["power_samples"] = samples[-2000:]
+                    # Preserve every reading for the existing tariff allocator.
+                    samples = session.setdefault("power_samples", [])
+                    samples.append(sample)
+                    if len(samples) > 2000:
+                        session["power_samples"] = samples[-2000:]
                     # Keep zero-power observations as explicit pause boundaries
                     # in a separate stream used only for the learned profile.
                     learning_samples = session.setdefault("learning_power_samples", [])
