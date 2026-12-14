@@ -96,12 +96,12 @@ test("uses distinct artwork for a connection anomaly and a charger error", () =>
   assert.match(chargerError, /\/ev_charge_tracker\/pixel-art\/cargador_error_ochentero\.gif/);
 });
 
-test("maps each physical charging state to its correct visual CSS state", () => {
+test("maps idle and active physical charging states to their correct visual CSS state", () => {
   const cases = [
     ["charging", { status: "charging" }, "state-charging"],
     ["connected", { status: "idle", plugged: "on" }, "state-connected"],
     ["disconnected", { status: "idle", plugged: "off" }, "state-disconnected"],
-    ["completed", { status: "completed" }, "state-completed"],
+    ["completed", { status: "completed" }, "state-idle"],
     ["error", { status: "needs_attention" }, "state-error"],
     ["unavailable", { status: "unavailable" }, "state-unavailable"],
   ];
@@ -174,7 +174,57 @@ test("keeps the manual confirmation visible but disabled while safety signals ar
   assert.match(html, /Esperando señales de carga en OFF/);
 });
 
-test("completed latest session displays completed GIF while the status badge keeps the physical cable state", () => {
+test("keeps the completed scene while a physically disconnected session awaits consolidation", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "pending_finalization", finalization_reason: "cable_disconnected", ended_at: new Date().toISOString() },
+        latest_session: { status: "completed", completed_at: "2026-12-01T10:00:00Z" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /class="vehicle-stage state-completed"/);
+  assert.match(html, /carga_completa_ochentera_charged_solid\.gif/);
+});
+
+test("shows stop-connected rather than completed while finalization is pending and the cable remains connected", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "pending_finalization", finalization_reason: "charger_stopped", ended_at: new Date().toISOString() },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /class="vehicle-stage state-stop-connected"/);
+  assert.match(html, /cargador_error_ochentero_stop_arcade\.gif/);
+});
+
+test("shows the dedicated pause scene for a paused session, not the completed scene", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "paused" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /class="vehicle-stage state-pause"/);
+  assert.match(html, /cargador_error_ochentero_pause_arcade\.gif/);
+  assert.doesNotMatch(html, /carga_completa_ochentera_charged_solid\.gif/);
+});
+
+test("returns to the physical connected or idle scene after the session is consolidated", () => {
   const disconnected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
     {
@@ -186,10 +236,9 @@ test("completed latest session displays completed GIF while the status badge kee
       } },
     },
   );
-  assert.match(disconnected, /class="vehicle-stage state-completed"/);
-  assert.match(disconnected, /carga_completa_ochentera\.gif/);
-  assert.match(disconnected, /class="status disconnected"/);
-  assert.match(disconnected, /Cable desconectado/);
+  assert.match(disconnected, /class="vehicle-stage state-disconnected"/);
+  assert.match(disconnected, /\/pixel-art\/idle\.gif/);
+  assert.doesNotMatch(disconnected, /carga_completa_ochentera_charged_solid\.gif/);
 
   const connected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
@@ -202,40 +251,38 @@ test("completed latest session displays completed GIF while the status badge kee
       } },
     },
   );
-  assert.match(connected, /class="vehicle-stage state-completed"/);
-  assert.match(connected, /carga_completa_ochentera\.gif/);
-  assert.match(connected, /class="status connected"/);
-  assert.match(connected, /Listo para cargar · Cable conectado/);
+  assert.match(connected, /class="vehicle-stage state-connected"/);
+  assert.match(connected, /cargador_esperando_ochentero_waiting_doc_v2\.gif/);
+  assert.doesNotMatch(connected, /carga_completa_ochentera_charged_solid\.gif/);
 });
 
-test("completed animation expires after 60 seconds and returns to the physical idle scene", () => {
-  const expired = createCard(
-    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
-    {
-      "sensor.status": { state: "idle", attributes: {} },
-      "binary_sensor.plugged": { state: "off", attributes: {} },
-      "sensor.history": { state: "1", attributes: {
-        latest_session: { status: "completed", completed_at: new Date(Date.now() - 60000).toISOString() },
-        sessions: [],
-      } },
-    },
-  );
-  assert.match(expired, /class="vehicle-stage state-disconnected"/);
-  assert.match(expired, /idle\.gif/);
-  assert.doesNotMatch(expired, /carga_completa_ochentera\.gif/);
-
-  const noCableSensor = createCard(
-    { entities: { status: "sensor.status", history: "sensor.history" } },
-    {
-      "sensor.status": { state: "completed", attributes: {} },
-      "sensor.history": { state: "1", attributes: {
-        latest_session: { status: "completed", completed_at: new Date(Date.now() - 61000).toISOString() },
-        sessions: [],
-      } },
-    },
-  );
-  assert.match(noCableSensor, /class="vehicle-stage state-idle"/);
-  assert.match(noCableSensor, /idle\.gif/);
+test("maps the ten approved state GIFs exactly", () => {
+  const cases = [
+    ["charging", { status: "charging" }, "coche_carga_fondo_transparente.gif"],
+    ["idle", { status: "idle" }, "idle.gif"],
+    ["unavailable", { status: "unavailable" }, "unavailable.gif"],
+    ["not_configured", {}, "not_configured.gif"],
+    ["connected", { status: "idle", plugged: "on" }, "cargador_esperando_ochentero_waiting_doc_v2.gif"],
+    ["pause", { status: "pending_finalization", plugged: "on", current: { status: "paused" } }, "cargador_error_ochentero_pause_arcade.gif"],
+    ["stop-connected", { status: "pending_finalization", plugged: "on", current: { status: "pending_finalization" } }, "cargador_error_ochentero_stop_arcade.gif"],
+    ["completed", { status: "pending_finalization", plugged: "off", current: { status: "pending_finalization" } }, "carga_completa_ochentera_charged_solid.gif"],
+    ["needs_attention", { status: "needs_attention" }, "alerta_anomalia_ochentera.gif"],
+    ["Error", { status: "charging", plugged: "off" }, "cargador_error_ochentero.gif"],
+  ];
+  for (const [name, values, asset] of cases) {
+    const entities = values.status === undefined ? {} : { status: "sensor.status" };
+    const states = values.status === undefined ? {} : { "sensor.status": { state: values.status, attributes: {} } };
+    if (values.plugged) {
+      entities.plugged = "binary_sensor.plugged";
+      states["binary_sensor.plugged"] = { state: values.plugged, attributes: {} };
+    }
+    if (values.current) {
+      entities.history = "sensor.history";
+      states["sensor.history"] = { state: "1", attributes: { current_session: values.current } };
+    }
+    const html = createCard({ entities }, states);
+    assert.ok(html.includes("/ev_charge_tracker/pixel-art/" + asset), name + " should use " + asset);
+  }
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
