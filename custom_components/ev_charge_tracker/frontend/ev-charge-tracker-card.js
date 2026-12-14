@@ -481,7 +481,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const effectivePowerKw = charging
       ? (recentAveragePowerKw ?? (chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : null))
       : (!current ? learnedAveragePowerKw : null);
-    const countdownCanRun = (charging || !current) && progressSoc !== null && validTargetSoc &&
+    // Forecast while actively charging or while genuinely idle. A completed
+    // session is historical: never replace its recorded progress with an idle
+    // forecast (or a "learn power" prompt).
+    const canForecastWhileIdle = status === "idle" && !current;
+    const countdownCanRun = (charging || canForecastWhileIdle) && progressSoc !== null && validTargetSoc &&
       targetSoc > progressSoc && validBatteryCapacity && effectivePowerKw !== null && effectivePowerKw > 0.05;
     const countdownMinutes = countdownCanRun
       ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / effectivePowerKw * 60
@@ -491,7 +495,7 @@ class EVChargeTrackerCard extends HTMLElement {
       : current && !charging ? "En pausa"
         : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado"
           : charging ? "Calculando tiempo restante…"
-            : !current && validTargetSoc && progressSoc !== null && targetSoc > progressSoc && !learnedAveragePowerKw ? "Pendiente de aprender potencia"
+            : canForecastWhileIdle && validTargetSoc && progressSoc !== null && targetSoc > progressSoc && !learnedAveragePowerKw ? "Pendiente de aprender potencia"
               : "";
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
