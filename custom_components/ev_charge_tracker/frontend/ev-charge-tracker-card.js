@@ -278,10 +278,15 @@ class EVChargeTrackerCard extends HTMLElement {
     const current = this._attr(e.history, "current_session", null);
     const currentPaused = current?.status === "paused";
     const manualFinalizeState = this._state(e.manual_finalize);
-    const canManualFinalize = Boolean(
+    const manualFinalizeMode = this._attr(e.history, "finalization_mode", null) === "manual";
+    const showManualFinalize = Boolean(
       status === "pending_finalization" &&
+      manualFinalizeMode &&
       e.manual_finalize &&
-      manualFinalizeState &&
+      manualFinalizeState
+    );
+    const canManualFinalize = Boolean(
+      showManualFinalize &&
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
     const latest = this._attr(e.history, "latest_session", null);
@@ -662,7 +667,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="metric tariff-metric"><strong>${tariffPriceLabel}</strong><span>${tariffNameLabel}</span></div>
             </div>
             <div class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
-            ${canManualFinalize ? '<div class="manual-finalize"><button class="manual-finalize-button" type="button">Confirmar y guardar carga</button><span>La carga está detenida. Confirma para guardar esta sesión en el histórico.</span></div>' : ""}
+            ${showManualFinalize ? '<div class="manual-finalize"><button class="manual-finalize-button" type="button"' + (canManualFinalize ? "" : " disabled") + '>Confirmar y guardar carga</button><span>' + (canManualFinalize ? "La carga está detenida. Confirma para guardar esta sesión en el histórico." : "Esperando señales de carga en OFF y una lectura válida de potencia igual a 0 W.") + '</span></div>' : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>
           ${rangeChartMarkup}
@@ -732,7 +737,7 @@ class EVChargeTrackerCard extends HTMLElement {
     this._bindRangeChartInteractions();
     const manualFinalizeButton = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".manual-finalize-button") : null;
-    if (manualFinalizeButton) {
+    if (manualFinalizeButton && canManualFinalize) {
       manualFinalizeButton.addEventListener("click", async () => {
         if (!this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
         manualFinalizeButton.disabled = true;
