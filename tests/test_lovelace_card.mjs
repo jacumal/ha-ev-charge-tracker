@@ -266,8 +266,8 @@ test("maps the ten approved state GIFs exactly", () => {
     ["pause", { status: "pending_finalization", plugged: "on", current: { status: "paused" } }, "cargador_error_ochentero_pause_arcade.gif"],
     ["stop-connected", { status: "pending_finalization", plugged: "on", current: { status: "pending_finalization" } }, "cargador_error_ochentero_stop_arcade.gif"],
     ["completed", { status: "pending_finalization", plugged: "off", current: { status: "pending_finalization" } }, "carga_completa_ochentera_charged_solid.gif"],
-    ["needs_attention", { status: "needs_attention" }, "alerta_anomalia_ochentera.gif"],
-    ["Error", { status: "charging", plugged: "off" }, "cargador_error_ochentero.gif"],
+    ["needs_attention", { status: "charging", plugged: "off" }, "alerta_anomalia_ochentera.gif"],
+    ["Error", { status: "needs_attention" }, "cargador_error_ochentero.gif"],
   ];
   for (const [name, values, asset] of cases) {
     const entities = values.status === undefined ? {} : { status: "sensor.status" };
