@@ -1568,14 +1568,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["diagnostic"] = "Última carga consolidada"
 
     def _manual_finalization_safe(self) -> bool:
-        """Require explicit stopped charging signals and a valid zero-power reading."""
-        if not self._manual_finalization_safe():
+        """Require every configured charging signal OFF and valid fresh zero power."""
+        expected_entities = self._charging_entity_ids()
+        if not expected_entities:
+            return False
+
+        observations = self._charging_observations()
+        if (
+            len(observations) != len(expected_entities)
+            or any(value != "off" for value in observations)
+        ):
             return False
 
         power_entity = self.config.get(CONF_POWER_ENTITY)
         if power_entity:
-            power_state = self.hass.states.get(power_entity)
             now = dt_util.utcnow()
+            power_state = self.hass.states.get(power_entity)
             if not _state_is_fresh(power_state, now, 180):
                 return False
             power = self._read_power_kw()
@@ -1589,17 +1597,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session is None or session.get("ended_at") is None:
             return False
 
-        # Re-check live activity at the point of confirmation. A charging
-        # source that has resumed since the button became available must veto
-        # the manual commit, even if its state-change callback has not run yet.
-        expected_entities = self._charging_entity_ids()
-        observations = self._charging_observations()
-        if (
-            not expected_entities
-            or len(observations) != len(expected_entities)
-            or any(value != "off" for value in observations)
-            or self._power_is_active()
-        ):
+        # Reuse the exact availability gate at press time. This also rejects
+        # missing/stale power telemetry instead of treating it as zero draw.
+        if not self._manual_finalization_safe():
             self.data["diagnostic"] = (
                 "Confirmación manual bloqueada: actividad de carga no descartada; falta confirmar que todas las señales están OFF"
             )
