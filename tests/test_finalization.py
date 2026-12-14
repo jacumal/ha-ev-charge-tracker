@@ -398,6 +398,8 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
             "session": {"ended_at": "2026-12-13T20:00:00+00:00"},
             "diagnostic": "",
         }
+        from custom_components.ev_charge_tracker.const import CONF_CHARGING_ENTITY
+        coordinator.config = {CONF_CHARGING_ENTITY: "binary_sensor.charging"}
         coordinator._charging_observations = Mock(return_value=observations)
         coordinator._power_is_active = Mock(return_value=power_active)
         coordinator._finalize = Mock()
@@ -418,6 +420,15 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_manual_confirmation_is_blocked_if_power_is_active(self):
         coordinator = self.make_coordinator(["off"], True)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertFalse(result)
+        coordinator._finalize.assert_not_called()
+        coordinator._async_save.assert_not_awaited()
+
+    async def test_manual_confirmation_is_blocked_when_a_configured_signal_is_unavailable(self):
+        coordinator = self.make_coordinator([], False)
 
         result = await coordinator.async_manual_finalize()
 
