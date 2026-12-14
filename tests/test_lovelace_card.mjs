@@ -1037,8 +1037,8 @@ test("ready state is physically accurate after a completed session and uses neut
   });
   assert.match(html, /status connected/);
   assert.match(html, /Listo para cargar · Cable conectado/);
-  assert.match(html, /class="vehicle-stage state-completed"/);
-  assert.match(html, /carga_completa_ochentera\.gif/);
+  assert.match(html, /class="vehicle-stage state-connected"/);
+  assert.match(html, /cargador_esperando_ochentero_waiting_doc_v2\.gif/);
   assert.doesNotMatch(html, /status active/);
 });
 
