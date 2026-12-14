@@ -17,6 +17,157 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Validate release metadata
+        env:
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          manifest_path = Path("custom_components/ev_charge_tracker/manifest.json")
+          manifest = json.loads(manifest_path.read_text())
+          version = manifest.get("version")
+          assert isinstance(version, str) and re.fullmatch(r"\\d+\\.\\d+\\.\\d+", version), (
+              f"manifest.json contains an invalid release version: {version!r}"
+          )
+
+          card_path = Path("custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js")
+          card_source = card_path.read_text()
+          match = re.search(r'^const CARD_VERSION = "([^\"]+)";      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install test dependencies and exact Home Assistant Core
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest "git+https://github.com/home-assistant/core.git@2026.12.2"
+      - name: Confirm Home Assistant Core and Python versions
+        run: |
+          python - <<'PY'
+          import sys
+          from importlib.metadata import version
+          installed = version("homeassistant")
+          print(f"Testing against Home Assistant Core {installed}")
+          print(f"Testing with Python {sys.version}")
+          assert installed == "2026.12.2", f"Expected Core 2026.12.2, got {installed}"
+          assert sys.version_info >= (3, 14, 2), f"Core 2026.12.2 requires Python >=3.14.2, got {sys.version}"
+          PY
+      - name: Compile Python files
+        run: python -m compileall -q custom_components tests
+      - name: Validate Lovelace card JavaScript syntax
+        run: node --check custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js
+      - name: Run Lovelace card behavior tests
+        run: node --test tests/test_lovelace_card.mjs
+      - name: Install Chromium visual-test runner
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run real-browser responsive layout tests
+        run: node --test tests/visual_layout.mjs
+      - name: Upload responsive layout screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: charge-track-beta-19-20-visual-layout
+          path: artifacts/charge-track-visual/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Validate translation files
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          base = json.loads(Path("custom_components/ev_charge_tracker/strings.json").read_text())
+
+          def structure(value):
+              if isinstance(value, dict):
+                  return {key: structure(item) for key, item in value.items()}
+              if isinstance(value, list):
+                  return [structure(item) for item in value]
+              return type(value).__name__
+
+          expected = structure(base)
+          for path in ("translations/es.json", "translations/en.json"):
+              data = json.loads((Path("custom_components/ev_charge_tracker") / path).read_text())
+              assert structure(data) == expected, f"{path}: translation keys or value types differ from strings.json"
+          PY
+      - name: Validate repository with HACS
+        uses: hacs/action@main
+        with:
+          category: integration
+          comment: false
+          ignore: topics
+      - name: Validate integration with hassfest
+        uses: home-assistant/actions/hassfest@master
+      - name: Validate HACS integration package layout
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path(".")
+          hacs = json.loads((root / "hacs.json").read_text())
+          manifest_path = root / "custom_components/ev_charge_tracker/manifest.json"
+          manifest = json.loads(manifest_path.read_text())
+          assert hacs.get("name") == manifest.get("name") == "ChargeTrack"
+          assert manifest.get("domain") == "ev_charge_tracker"
+          version = manifest.get("version")
+          assert isinstance(version, str) and version, "manifest.json must declare an integration version"
+          if __import__("os").environ.get("GITHUB_REF_TYPE") == "tag":
+              tag = __import__("os").environ["GITHUB_REF_NAME"].removeprefix("v")
+              assert version == tag, f"Release tag {tag} does not match manifest version {version}"
+          assert manifest.get("config_flow") is True
+          frontend = root / "custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js"
+          assert frontend.is_file() and frontend.stat().st_size > 0
+          card_source = frontend.read_text()
+          card_version_line = next(
+              (line for line in card_source.splitlines() if line.startswith("const CARD_VERSION = ")),
+              "",
+          )
+          assert card_version_line == f'const CARD_VERSION = "{version}";', (
+              f"Card version line {card_version_line!r} does not match manifest version {version}"
+          )
+          package = Path(f"dist/charge-track-{version}.zip")
+          package.parent.mkdir(exist_ok=True)
+          with ZipFile(package, "w", ZIP_DEFLATED) as archive:
+              for path in (root / "custom_components/ev_charge_tracker").rglob("*"):
+                  if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+                      archive.write(path, path.relative_to(root))
+          with ZipFile(package) as archive:
+              names = set(archive.namelist())
+              assert "custom_components/ev_charge_tracker/manifest.json" in names
+              assert "custom_components/ev_charge_tracker/frontend/ev-charge-tracker-card.js" in names
+              assert not any("/charger-images/" in name or "/state-gifs/" in name for name in names)
+              assert archive.testzip() is None
+          print(f"Validated HACS package structure: {package}")
+          PY
+      - name: Import integration modules
+        env:
+          PYTHONPATH: .
+        run: python -c "from custom_components.ev_charge_tracker import config_flow, coordinator, button, sensor"
+      - name: Run unit tests
+        env:
+          PYTHONPATH: .
+        run: pytest -q
+, card_source, re.MULTILINE)
+          assert match, "Could not find the frontend CARD_VERSION declaration"
+          assert match.group(1) == version, (
+              f"Frontend CARD_VERSION {match.group(1)} does not match manifest version {version}"
+          )
+
+          if os.environ.get("GITHUB_REF_TYPE") == "tag":
+              ref_name = os.environ["GITHUB_REF_NAME"]
+              assert ref_name.startswith("v"), f"Release tag must start with 'v': {ref_name}"
+              tag_version = ref_name[1:]
+              assert tag_version == version, (
+                  f"Release tag {ref_name} does not match manifest version {version}"
+              )
+          print(f"Validated ChargeTrack release metadata: {version}")
+          PY
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
