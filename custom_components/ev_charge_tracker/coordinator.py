@@ -1252,10 +1252,25 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session.get("ended_at") is None:
             plugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
             plugged_state = self.hass.states.get(plugged_entity) if plugged_entity else None
+            cable_changed_at = (
+                getattr(plugged_state, "last_changed", None)
+                or getattr(plugged_state, "last_updated", None)
+            )
+            try:
+                session_started_at = datetime.fromisoformat(session.get("started_at") or "")
+                if cable_changed_at is not None and cable_changed_at.tzinfo is None and session_started_at.tzinfo is not None:
+                    cable_changed_at = cable_changed_at.replace(tzinfo=session_started_at.tzinfo)
+                cable_disconnected_after_start = (
+                    cable_changed_at is not None
+                    and cable_changed_at > session_started_at
+                )
+            except (TypeError, ValueError):
+                cable_disconnected_after_start = False
             cable_is_disconnected = (
                 plugged_state is not None
                 and plugged_state.state == "off"
                 and _state_is_fresh(plugged_state, now, 300)
+                and cable_disconnected_after_start
             )
             if cable_is_disconnected:
                 self._stop_session()
@@ -1279,11 +1294,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Phase 2: match the HA automation's odometer-change trigger. A
         # retained odometer value from before the end event cannot complete it.
         odometer_start = session.get("odometer_start_km")
+        odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
+        odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
         current_odometer = _number(str(session.get("odometer_last_km")))
-        odometer_observed_at = session.get("odometer_last_at")
+        if current_odometer is None:
+            current_odometer = self._read_odometer()
+        odometer_observed_at = session.get("odometer_last_at") or (
+            getattr(odometer_state, "last_changed", None)
+            or getattr(odometer_state, "last_updated", None)
+        )
         try:
             started_at = datetime.fromisoformat(session.get("started_at") or "")
-            odometer_changed_at = datetime.fromisoformat(odometer_observed_at or "")
+            odometer_changed_at = (
+                odometer_observed_at
+                if isinstance(odometer_observed_at, datetime)
+                else datetime.fromisoformat(odometer_observed_at or "")
+            )
             if odometer_changed_at.tzinfo is None and started_at.tzinfo is not None:
                 odometer_changed_at = odometer_changed_at.replace(tzinfo=started_at.tzinfo)
             elif odometer_changed_at.tzinfo is not None and started_at.tzinfo is None:
