@@ -206,9 +206,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now, charging="on")
+        coordinator._test_states["binary_sensor.v2c_charging"].last_changed = now - timedelta(seconds=40)
         coordinator._startup_v2c_recovery_pending = True
         coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
-        coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
         coordinator._finalize.assert_called_once()
@@ -220,9 +220,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now, charging="on")
         coordinator._startup_reconcile_until = now + timedelta(seconds=30)
+        coordinator._test_states["binary_sensor.v2c_charging"].last_changed = now - timedelta(seconds=40)
         coordinator._startup_v2c_recovery_pending = True
         coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
-        coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
         coordinator._finalize.assert_called_once()
@@ -243,14 +243,67 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator = self.make_coordinator(now, charging="off")
         coordinator.data["session"]["ended_at"] = None
         coordinator.data["session"].pop("finalization_reason", None)
+        coordinator._test_states["binary_sensor.v2c_charging"].last_changed = now - timedelta(seconds=40)
         coordinator._startup_v2c_recovery_pending = True
         coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
-        coordinator._startup_v2c_recovery_valid_since = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
         coordinator._finalize.assert_not_called()
         self.assertIsNotNone(coordinator.data["session"]["ended_at"])
         self.assertEqual(coordinator.data["session"]["finalization_reason"], "v2c_automation")
+
+
+    def test_v2c_restart_fluctuations_restart_full_stability_window(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+
+        started = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(started)
+        session = coordinator.data["session"]
+        session["ended_at"] = None
+        session.pop("finalization_reason", None)
+        primary = coordinator._test_states["binary_sensor.v2c_charging"]
+        coordinator._startup_v2c_recovery_pending = True
+        coordinator._startup_v2c_recovery_started_at = started
+
+        # Initial OFF is observed, then the sensor fluctuates OFF -> ON -> OFF.
+        # The final OFF must remain unchanged for a fresh 30 seconds.
+        primary.last_changed = started
+        with patch.object(module.dt_util, "utcnow", return_value=started):
+            coordinator._try_finalize()
+        self.assertIsNone(session["ended_at"])
+
+        changed_on = started + timedelta(seconds=10)
+        primary.state = "on"
+        primary.last_changed = changed_on
+        primary.last_reported = changed_on
+        with patch.object(module.dt_util, "utcnow", return_value=changed_on):
+            coordinator._try_finalize()
+        self.assertIsNone(session["ended_at"])
+
+        changed_off = started + timedelta(seconds=20)
+        primary.state = "off"
+        primary.last_changed = changed_off
+        primary.last_reported = changed_off
+        with patch.object(module.dt_util, "utcnow", return_value=changed_off):
+            coordinator._try_finalize()
+        self.assertIsNone(session["ended_at"])
+
+        # Only 15 seconds after the last change: still not stable.
+        at_35 = started + timedelta(seconds=35)
+        primary.last_reported = at_35
+        with patch.object(module.dt_util, "utcnow", return_value=at_35):
+            coordinator._try_finalize()
+        self.assertIsNone(session["ended_at"])
+        self.assertTrue(coordinator._startup_v2c_recovery_pending)
+
+        # More than 30 seconds after the final OFF: recovery may now infer stop.
+        at_51 = started + timedelta(seconds=51)
+        primary.last_reported = at_51
+        with patch.object(module.dt_util, "utcnow", return_value=at_51):
+            coordinator._try_finalize()
+        self.assertIsNotNone(session["ended_at"])
+        self.assertEqual(session["finalization_reason"], "v2c_automation")
+        self.assertFalse(coordinator._startup_v2c_recovery_pending)
 
 
     def test_v2c_unavailable_beyond_five_minutes_does_not_create_false_end(self):
