@@ -562,6 +562,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             ),
             "last_energy_sample_at": now if energy_reading is not None else None,
             "power_samples": [],
+            # Independent telemetry stream: tariff allocation consumes and trims
+            # power_samples, while learning needs the full session timeline.
+            "learning_power_samples": [],
             "price_samples": [],
         }
         self._capture_initial_tariff_prices(self.data["session"], now)
@@ -575,7 +578,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             else None
         )
         if initial_power is not None:
-            self.data["session"]["power_samples"].append({"at": now, "power_kw": initial_power})
+            initial_sample = {"at": now, "power_kw": initial_power}
+            self.data["session"]["power_samples"].append(initial_sample)
+            self.data["session"]["learning_power_samples"].append(initial_sample.copy())
         if (
             self.config.get(CONF_ENERGY_MODE) != ENERGY_MODE_CUMULATIVE
             and energy_reading is not None
@@ -609,10 +614,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if self.config.get(CONF_POWER_ENTITY) == entity_id:
                 power = self._read_power_kw()
                 if power is not None:
-                    samples = session.setdefault("power_samples", [])
-                    samples.append({"at": dt_util.utcnow().isoformat(), "power_kw": power})
-                    if len(samples) > 2000:
-                        session["power_samples"] = samples[-2000:]
+                    observed_at = dt_util.utcnow().isoformat()
+                    sample = {"at": observed_at, "power_kw": power}
+                    # Keep the existing short-lived tariff profile unchanged.
+                    if power > 0.05:
+                        samples = session.setdefault("power_samples", [])
+                        samples.append(sample)
+                        if len(samples) > 2000:
+                            session["power_samples"] = samples[-2000:]
+                    # Keep zero-power observations as explicit pause boundaries
+                    # in a separate stream used only for the learned profile.
+                    learning_samples = session.setdefault("learning_power_samples", [])
+                    learning_samples.append(sample.copy())
+                    if len(learning_samples) > 4000:
+                        session["learning_power_samples"] = learning_samples[-4000:]
     
             if entity_id == self.config[CONF_ENERGY_ENTITY]:
                 value = self._read_energy_kwh()
@@ -1535,7 +1550,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Learn effective charging power using a time-weighted trapezoidal
         # average. Ignore zero/near-zero samples (pauses) and long gaps so a
         # stale reading cannot distort the profile.
-        power_samples = session.get("power_samples") or []
+        power_samples = session.get("learning_power_samples") or session.get("power_samples") or []
         parsed_power_samples = []
         for item in power_samples:
             if not isinstance(item, dict):
@@ -1545,7 +1560,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 observed_at = datetime.fromisoformat(item.get("at") or "")
             except (TypeError, ValueError):
                 continue
-            if power is not None and 0.05 < power <= 100:
+            if power is not None and 0 <= power <= 100:
                 parsed_power_samples.append((observed_at, power))
         parsed_power_samples.sort(key=lambda sample: sample[0])
         weighted_power_hours = 0.0
@@ -1554,19 +1569,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             parsed_power_samples, parsed_power_samples[1:]
         ):
             elapsed_seconds = (end_at - start_at).total_seconds()
-            if 0 < elapsed_seconds <= 600:
+            # Both endpoints must be actively charging. A recorded zero-power
+            # sample breaks the interval so pauses cannot inflate the average.
+            if 0 < elapsed_seconds <= 600 and start_power > 0.05 and end_power > 0.05:
                 elapsed_hours = elapsed_seconds / 3600
                 weighted_power_hours += (
                     (start_power + end_power) / 2
                 ) * elapsed_hours
                 charging_hours += elapsed_hours
-        if len(parsed_power_samples) >= 3 and charging_hours > 0:
+        if len([sample for sample in parsed_power_samples if sample[1] > 0.05]) >= 3 and charging_hours > 0:
             session["average_power_kw"] = round(
                 weighted_power_hours / charging_hours, 3
             )
         # Raw telemetry is only needed while allocating the active session.
         # Keep the compact tariff result, not thousands of power samples, in history.
         session.pop("power_samples", None)
+        session.pop("learning_power_samples", None)
         session.pop("price_samples", None)
         record = dict(session)
         record["session_id"] = record["started_at"]
