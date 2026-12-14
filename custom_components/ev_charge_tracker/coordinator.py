@@ -1291,8 +1291,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 )
                 return
 
-        # Phase 2: match the HA automation's odometer-change trigger. A
-        # retained odometer value from before the end event cannot complete it.
+        # Phase 2: match the HA automation's odometer-change trigger. The
+        # increment must be a real state change after this session began, but
+        # it may be reported before or after the physical stop signal.
         odometer_start = session.get("odometer_start_km")
         odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
         odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
