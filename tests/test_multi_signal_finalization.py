@@ -46,7 +46,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             CONF_ENERGY_ENTITY: "sensor.energy",
             CONF_SOC_ENTITY: "sensor.soc",
             CONF_SOC_TARGET: 80,
-            CONF_FINALIZATION: FINALIZE_ODOMETER,
+            CONF_FINALIZATION: "immediate",
             CONF_ODOMETER_ENTITY: "sensor.odometer",
         }
         self.coordinator.data = {
@@ -98,7 +98,7 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("Estado de carga desconocido", self.coordinator.data["diagnostic"])
+        self.assertIn("Esperando la señal de fin del cargador", self.coordinator.data["diagnostic"])
 
     def test_target_soc_sensor_has_priority_over_manual_value(self):
         self.states["sensor.target"] = SimpleNamespace(
@@ -125,17 +125,17 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.assertIsNone(self.coordinator._read_target_soc())
 
-    def test_vehicle_charge_complete_signal_finalizes_with_fresh_soc_and_energy(self):
+    def test_vehicle_charge_complete_is_not_an_alternative_charger_end_signal(self):
         self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
             state="on", last_updated=self.now,
         )
         self.coordinator._read_soc.return_value = 77.0
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_called_once()
-        self.assertEqual(self.session["finalization_reason"], "vehicle_complete")
+        self.coordinator._finalize.assert_not_called()
+        self.assertNotEqual(self.session.get("finalization_reason"), "vehicle_complete")
 
-    def test_input_boolean_vehicle_complete_finalizes_with_fresh_energy_even_when_soc_is_stale(self):
+    def test_input_boolean_vehicle_complete_is_not_an_alternative_charger_end_signal(self):
         self.coordinator.config[CONF_CHARGE_COMPLETE_ENTITY] = "input_boolean.vehicle_complete"
         self.states["input_boolean.vehicle_complete"] = SimpleNamespace(
             state="on", last_updated=self.now,
@@ -144,21 +144,21 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._soc_is_fresh.return_value = False
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_called_once()
-        self.assertEqual(self.session["finalization_reason"], "vehicle_complete")
+        self.coordinator._finalize.assert_not_called()
+        self.assertNotEqual(self.session.get("finalization_reason"), "vehicle_complete")
 
-    def test_target_soc_finalizes_when_all_available_charging_sources_are_off(self):
+    def test_target_soc_is_not_an_alternative_charger_end_signal(self):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_called_once()
-        self.assertEqual(self.session["finalization_reason"], "target_soc")
+        self.coordinator._finalize.assert_not_called()
+        self.assertNotEqual(self.session.get("finalization_reason"), "target_soc")
 
     def test_target_soc_does_not_finalize_when_energy_source_is_stale(self):
         self.states["sensor.energy"].last_updated = self.now - timedelta(minutes=10)
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("lectura de energía reciente", self.coordinator.data["diagnostic"])
+        self.assertIn("Esperando la señal de fin del cargador", self.coordinator.data["diagnostic"])
 
     def test_vehicle_complete_does_not_finalize_with_stale_energy(self):
         self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
@@ -209,9 +209,30 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("lectura de energía reciente", self.coordinator.data["diagnostic"])
+        self.assertIn("Esperando la señal de fin del cargador", self.coordinator.data["diagnostic"])
 
-    def test_live_power_delays_finalization_even_when_state_sensors_are_off(self):
+    def test_explicit_primary_charger_stop_is_the_only_automatic_commit_path(self):
+        self.session["finalization_reason"] = "charger_stopped"
+        self.session["ended_at"] = (self.now - timedelta(minutes=3)).isoformat()
+        self.coordinator._energy_is_quiet = Mock(return_value=True)
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._try_finalize()
+        self.coordinator._finalize.assert_called_once()
+
+    def test_transient_power_does_not_erase_explicit_charger_stop(self):
+        self.session["finalization_reason"] = "charger_stopped"
+        self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
+        self.states["sensor.power"] = SimpleNamespace(
+            state="0.8", last_updated=self.now,
+            attributes={"unit_of_measurement": "kW"},
+        )
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.coordinator._reconcile_charging_state()
+        self.assertEqual(self.session["finalization_reason"], "charger_stopped")
+        self.assertIsNotNone(self.session["ended_at"])
+
+    def test_live_power_delays_finalization_even_after_charger_stop_signal(self):
+        self.session["finalization_reason"] = "charger_stopped"
         self.coordinator.config[CONF_POWER_ENTITY] = "sensor.power"
         self.states["sensor.power"] = SimpleNamespace(
             state="1.2", last_updated=self.now,

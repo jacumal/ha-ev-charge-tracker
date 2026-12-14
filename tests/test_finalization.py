@@ -3,7 +3,7 @@
 import unittest
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 
@@ -315,6 +315,7 @@ class FinalizationStrategyTests(unittest.TestCase):
                 "ended_at": self.stopped_at.isoformat(),
                 "energy_valid": True,
                 "odometer_start_km": 100.0,
+                "soc_max": 85.0,
                 "last_energy_sample_at": (self.stopped_at - timedelta(minutes=3)).isoformat(),
             },
             "diagnostic": "",
@@ -332,12 +333,14 @@ class FinalizationStrategyTests(unittest.TestCase):
 
     def test_immediate_strategy_waits_for_post_stop_grace_period(self):
         from datetime import timedelta
+        self.coordinator.data["session"]["finalization_reason"] = "charger_stopped"
         with patch.object(self.module.dt_util, "utcnow", return_value=self.stopped_at + timedelta(seconds=30)):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("esperando lecturas finales", self.coordinator.data["diagnostic"])
+        self.assertIn("validando estabilidad", self.coordinator.data["diagnostic"])
 
     def test_immediate_strategy_finalizes_after_grace_with_valid_energy(self):
+        self.coordinator.data["session"]["finalization_reason"] = "charger_stopped"
         with patch.object(self.module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
@@ -358,21 +361,21 @@ class FinalizationStrategyTests(unittest.TestCase):
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
 
-    def test_odometer_strategy_finalizes_with_increased_fresh_reading_and_energy(self):
+    def test_odometer_strategy_finalizes_with_increased_fresh_reading_and_valid_soc(self):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
-        fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
+        fresh_state = SimpleNamespace(state="101", last_updated=self.stopped_at + timedelta(seconds=1), last_changed=self.stopped_at + timedelta(seconds=1), attributes={"unit_of_measurement": "km"})
         self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else fresh_state)
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
 
-    def test_odometer_strategy_does_not_finalize_without_energy(self):
+    def test_odometer_strategy_does_not_finalize_without_valid_soc(self):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
-        self.coordinator.data["session"]["energy_valid"] = False
-        fresh_state = SimpleNamespace(last_updated=self.stopped_at + timedelta(seconds=1))
+        self.coordinator.data["session"]["soc_max"] = 0
+        fresh_state = SimpleNamespace(state="101", last_updated=self.stopped_at + timedelta(seconds=1), last_changed=self.stopped_at + timedelta(seconds=1), attributes={"unit_of_measurement": "km"})
         self.coordinator.hass.states.get = lambda entity_id: (
             SimpleNamespace(state="off", last_updated=self.now)
             if entity_id == "binary_sensor.charger"
@@ -380,8 +383,53 @@ class FinalizationStrategyTests(unittest.TestCase):
         )
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_not_called()
-        self.assertIn("falta una lectura válida de energía", self.coordinator.data["diagnostic"])
+        self.assertIn("SOC válido", self.coordinator.data["diagnostic"])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
+    def make_coordinator(self, observations, power_active):
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.data = {
+            "session": {"ended_at": "2026-12-13T20:00:00+00:00"},
+            "diagnostic": "",
+        }
+        coordinator._charging_observations = Mock(return_value=observations)
+        coordinator._power_is_active = Mock(return_value=power_active)
+        coordinator._finalize = Mock()
+        coordinator.async_set_updated_data = Mock()
+        coordinator._schedule_save = Mock()
+        coordinator._async_save = AsyncMock()
+        return coordinator
+
+    async def test_manual_confirmation_is_blocked_if_charging_source_is_on(self):
+        coordinator = self.make_coordinator(["on"], False)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertFalse(result)
+        coordinator._finalize.assert_not_called()
+        coordinator._async_save.assert_not_awaited()
+        self.assertIn("actividad de carga", coordinator.data["diagnostic"])
+
+    async def test_manual_confirmation_is_blocked_if_power_is_active(self):
+        coordinator = self.make_coordinator(["off"], True)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertFalse(result)
+        coordinator._finalize.assert_not_called()
+        coordinator._async_save.assert_not_awaited()
+
+    async def test_manual_confirmation_commits_when_no_active_signal_remains(self):
+        coordinator = self.make_coordinator(["off"], False)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertTrue(result)
+        coordinator._finalize.assert_called_once()
+        coordinator._async_save.assert_awaited_once()

@@ -1,4 +1,4 @@
-"""Regression checks for the current v0.2.2 frontend asset package."""
+"""Regression checks for the current manifest-versioned frontend asset package."""
 
 import json
 from pathlib import Path
@@ -8,9 +8,11 @@ PACKAGE = ROOT / "custom_components/ev_charge_tracker"
 FRONTEND = PACKAGE / "frontend"
 
 
-def test_manifest_declares_release_version_0_2_2():
+def test_manifest_declares_release_version_and_matches_frontend():
     manifest = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.2.2"
+    card_source = (FRONTEND / "ev-charge-tracker-card.js").read_text(encoding="utf-8")
+    assert manifest["version"]
+    assert f'const CARD_VERSION = "{manifest["version"]}";' in card_source
 
 
 def test_all_ten_state_scenes_exist_and_are_valid_pngs():

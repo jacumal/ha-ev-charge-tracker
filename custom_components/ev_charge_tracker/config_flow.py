@@ -67,6 +67,14 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "name_required"
             elif user_input[CONF_PRICE_MODE] == PRICE_MODE_SENSOR and not user_input.get(CONF_PRICE_ENTITY):
                 errors["base"] = "price_sensor_required"
+            elif (
+                user_input.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER
+                and (
+                    not user_input.get(CONF_ODOMETER_ENTITY)
+                    or not user_input.get(CONF_SOC_ENTITY)
+                )
+            ):
+                errors["base"] = "odometer_soc_required"
             else:
                 try:
                     identity = build_profile_identity(vehicle_name, charger_name)
@@ -164,9 +172,9 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_FINALIZATION, default=FINALIZE_ODOMETER): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
-                            {"value": FINALIZE_ODOMETER, "label": "Automático · objetivo, fin del vehículo u odómetro"},
-                            {"value": FINALIZE_IMMEDIATE, "label": "Al terminar la carga"},
-                            {"value": FINALIZE_MANUAL, "label": "Confirmación manual desde un botón"},
+                            {"value": FINALIZE_ODOMETER, "label": "Por odómetro — El cargador detecta el fin; el aumento del odómetro confirma el movimiento y consolida la sesión."},
+                            {"value": FINALIZE_IMMEDIATE, "label": "Por cargador — Se consolida cuando el cargador comunica que la carga ha finalizado."},
+                            {"value": FINALIZE_MANUAL, "label": "Manual — La sesión queda pendiente hasta que el usuario confirma que ha terminado."},
                         ],
                         mode=selector.SelectSelectorMode.LIST,
                     )
@@ -224,11 +232,22 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         current = {**self.config_entry.data, **self.config_entry.options}
         errors = {}
         if user_input is not None:
-            # Pricing is configured only in the tariff section. Legacy
-            # global price values remain stored for backwards compatibility.
-            return self.async_create_entry(
-                title="", data={**self.config_entry.options, **user_input}
-            )
+            # Por odómetro reproduces the original two-phase workflow and
+            # therefore cannot be selected without both required vehicle signals.
+            if (
+                user_input.get(CONF_FINALIZATION, current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)) == FINALIZE_ODOMETER
+                and (
+                    not user_input.get(CONF_ODOMETER_ENTITY)
+                    or not user_input.get(CONF_SOC_ENTITY)
+                )
+            ):
+                errors["base"] = "odometer_soc_required"
+            else:
+                # Pricing is configured only in the tariff section. Legacy
+                # global price values remain stored for backwards compatibility.
+                return self.async_create_entry(
+                    title="", data={**self.config_entry.options, **user_input}
+                )
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
@@ -293,9 +312,9 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_FINALIZATION, default=current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
-                        {"value": FINALIZE_ODOMETER, "label": "Automático · objetivo, fin del vehículo u odómetro"},
-                        {"value": FINALIZE_IMMEDIATE, "label": "Al terminar la carga"},
-                        {"value": FINALIZE_MANUAL, "label": "Confirmación manual"},
+                        {"value": FINALIZE_ODOMETER, "label": "Por odómetro — El cargador detecta el fin; el aumento del odómetro confirma el movimiento y consolida la sesión."},
+                        {"value": FINALIZE_IMMEDIATE, "label": "Por cargador — Se consolida cuando el cargador comunica que la carga ha finalizado."},
+                        {"value": FINALIZE_MANUAL, "label": "Manual — La sesión queda pendiente hasta que el usuario confirma que ha terminado."}
                     ],
                     mode=selector.SelectSelectorMode.LIST,
                 )
