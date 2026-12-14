@@ -442,9 +442,13 @@ class EVChargeTrackerCard extends HTMLElement {
       socStart !== null && socStart >= 0 && socStart <= 100 && validSessionEnergy
       ? Math.min(100, socStart + (sessionEnergyKwh * chargingEfficiency / batteryCapacityKwh * 100))
       : null;
+    // A completed session is immutable: its recorded final SOC must win
+    // over a later live vehicle reading. Outside a live session, prefer the
+    // session's final SOC when available, then fall back to current telemetry.
+    const completedSession = status === "completed" || latest?.status === "completed";
     const progressSoc = liveSession
       ? (socIsFresh ? currentSoc : estimatedSoc)
-      : (validSoc ? currentSoc : socEnd);
+      : (completedSession && socEnd !== null ? socEnd : (validSoc ? currentSoc : socEnd));
     const progressSocIsEstimated = liveSession && !socIsFresh && estimatedSoc !== null;
     const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
@@ -1213,6 +1217,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       else if (id === "show_range_history") next[id] = value !== "false";
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
       else if (id === "battery_capacity_kwh") next[id] = Math.min(500, Math.max(1, Number(value) || 0));
+      else if (id === "charging_efficiency") next[id] = Math.min(1, Math.max(0.70, Number(value) || 0.90));
       else next[id] = value;
     });
     this._config = next;
