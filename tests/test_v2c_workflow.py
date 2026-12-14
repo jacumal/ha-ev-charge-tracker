@@ -223,6 +223,7 @@ class V2CWorkflowTests(unittest.TestCase):
         )
         session = {
             "status": "pending_finalization",
+            "started_at": stopped.replace(hour=6).isoformat(),
             "ended_at": stopped.isoformat(),
             "odometer_start_km": 12000.0,
             "soc_max": 88.0,
