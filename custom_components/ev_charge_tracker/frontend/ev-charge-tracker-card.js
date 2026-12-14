@@ -428,7 +428,24 @@ class EVChargeTrackerCard extends HTMLElement {
       return `<svg class="chart-trendline" style="--trendline-color:${color}" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true"><line stroke="${color}" x1="${50 / n}" y1="${y(intercept)}" x2="${100 - 50 / n}" y2="${y(intercept + slope * (n - 1))}"/></svg>`;
     };
     const liveSession = Boolean(current || charging);
-    const progressSoc = liveSession ? (validSoc ? currentSoc : null) : socEnd;
+    // Prefer vehicle SOC while its source has reported within the last 10 minutes.
+    // If it stops reporting, estimate battery SOC from this session's delivered
+    // energy; this estimate is UI-only and never replaces the real SOC/history.
+    const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
+    const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
+    const chargingEfficiency = Number(this.config.charging_efficiency ?? 0.90);
+    const validChargingEfficiency = Number.isFinite(chargingEfficiency) && chargingEfficiency >= 0.70 && chargingEfficiency <= 1;
+    const socIsFresh = validSoc && socAgeMinutes <= 10;
+    const sessionEnergyKwh = current ? Number(current.energy_kwh) : NaN;
+    const validSessionEnergy = Number.isFinite(sessionEnergyKwh) && sessionEnergyKwh >= 0;
+    const estimatedSoc = liveSession && !socIsFresh && validBatteryCapacity && validChargingEfficiency &&
+      socStart !== null && socStart >= 0 && socStart <= 100 && validSessionEnergy
+      ? Math.min(100, socStart + (sessionEnergyKwh * chargingEfficiency / batteryCapacityKwh * 100))
+      : null;
+    const progressSoc = liveSession
+      ? (socIsFresh ? currentSoc : estimatedSoc)
+      : (validSoc ? currentSoc : socEnd);
+    const progressSocIsEstimated = liveSession && !socIsFresh && estimatedSoc !== null;
     const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
     const targetProgressLabel = !targetSocConfigured
@@ -436,23 +453,45 @@ class EVChargeTrackerCard extends HTMLElement {
       : !validTargetSoc
         ? "Objetivo de batería no disponible"
         : liveSession
-          ? (validSoc && currentSoc >= targetSoc ? "Objetivo alcanzado" : "Progreso hacia el objetivo")
+          ? (progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado" : progressSocIsEstimated ? "Progreso estimado por energía" : "Progreso hacia el objetivo")
           : targetProgressAvailable
             ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
             : "Progreso registrado no disponible";
-    // Battery-side energy is an estimate, never part of the EVSE energy/cost ledger.
-    // It is only shown when the user explicitly configures usable battery capacity.
-    const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
-    const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
-    const countdownActive = charging && validSoc && validTargetSoc && targetSoc > currentSoc && validBatteryCapacity && chargingPowerKw !== null;
-    const countdownMinutes = countdownActive
-      ? (batteryCapacityKwh * (targetSoc - currentSoc) / 100) / chargingPowerKw * 60
+
+    // Use a recent rolling power average while charging. Completed sessions
+    // contribute a persisted average so the card can forecast while idle too.
+    const nowMs = Date.now();
+    const recentPowerSamples = Array.isArray(current?.power_samples) ? current.power_samples.filter(sample => {
+      const at = Date.parse(sample?.at || "");
+      const kw = Number(sample?.power_kw);
+      return Number.isFinite(at) && nowMs - at >= 0 && nowMs - at <= 10 * 60 * 1000 &&
+        Number.isFinite(kw) && kw > 0.05 && kw <= 100;
+    }) : [];
+    const recentAveragePowerKw = recentPowerSamples.length
+      ? recentPowerSamples.reduce((sum, sample) => sum + Number(sample.power_kw), 0) / recentPowerSamples.length
       : null;
-    const countdownLabel = countdownActive && Number.isFinite(countdownMinutes)
-      ? `⏱ ${this._duration(countdownMinutes)} restantes`
+    const learnedPowerValues = (Array.isArray(history) ? history : [])
+      .filter(item => item?.status === "completed" && Number.isFinite(Number(item.average_power_kw)) &&
+        Number(item.average_power_kw) > 0.05 && Number(item.average_power_kw) <= 100)
+      .slice(0, 5).map(item => Number(item.average_power_kw));
+    const learnedAveragePowerKw = learnedPowerValues.length
+      ? learnedPowerValues.reduce((sum, value) => sum + value, 0) / learnedPowerValues.length
+      : null;
+    const effectivePowerKw = charging
+      ? (recentAveragePowerKw ?? (chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : null))
+      : (!current ? learnedAveragePowerKw : null);
+    const countdownCanRun = (charging || !current) && progressSoc !== null && validTargetSoc &&
+      targetSoc > progressSoc && validBatteryCapacity && effectivePowerKw !== null && effectivePowerKw > 0.05;
+    const countdownMinutes = countdownCanRun
+      ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / effectivePowerKw * 60
+      : null;
+    const countdownLabel = countdownCanRun && Number.isFinite(countdownMinutes)
+      ? `⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}`
       : current && !charging ? "En pausa"
-        : charging && validSoc && validTargetSoc && currentSoc >= targetSoc ? "Objetivo alcanzado"
-          : charging ? "Calculando tiempo restante…" : "";
+        : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado"
+          : charging ? "Calculando tiempo restante…"
+            : !current && validTargetSoc && progressSoc !== null && targetSoc > progressSoc && !learnedAveragePowerKw ? "Pendiente de aprender potencia"
+              : "";
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -1062,6 +1101,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
       "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
       "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
+      "<label class='field'>Eficiencia de carga estimada (70–100 %)<input id='charging_efficiency' type='number' min='0.70' max='1' step='0.01' placeholder='0.90'></label>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
       fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (["soc_target", "power"].includes(key) ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
@@ -1079,7 +1119,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -1151,6 +1191,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("show_range_history").value = this._config.show_range_history === false ? "false" : "true";
     get("max_history").value = this._config.max_history || 8;
     get("battery_capacity_kwh").value = this._config.battery_capacity_kwh ?? "";
+    get("charging_efficiency").value = this._config.charging_efficiency ?? 0.90;
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
     get("entityFields").classList.toggle("hidden", !this._manualMode);
@@ -1165,7 +1206,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
       else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
