@@ -495,7 +495,7 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         coordinator._async_save.assert_not_awaited()
 
     async def test_manual_confirmation_is_blocked_when_a_configured_signal_is_unavailable(self):
-        coordinator = self.make_coordinator([])
+        coordinator = self.make_coordinator([], False)
 
         result = await coordinator.async_manual_finalize()
 
