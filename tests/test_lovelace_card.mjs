@@ -861,8 +861,8 @@ test("v0.2.4 serves only the current pixel-art and state-scene assets", () => {
   const sceneAssets = [
     "cargador_error_ochentero.gif",
     "coche_carga_fondo_transparente.gif",
-    "cargador_esperando_ochentero.gif",
-    "carga_completa_ochentera.gif"
+    "cargador_esperando_ochentero_waiting_doc_v2.gif",
+    "carga_completa_ochentera_charged_solid.gif"
   ];
   for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
   assert.match(source, /cargador_error_ochentero\.gif/);
@@ -873,13 +873,13 @@ test("v0.2.4 serves only the current pixel-art and state-scene assets", () => {
 });
 
 test("configuration legend uses enlarged GIF previews without legacy red or blue LEDs", () => {
-  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (10)"));
   for (const asset of [
     "alerta_anomalia_ochentera.gif",
     "cargador_error_ochentero.gif",
     "coche_carga_fondo_transparente.gif",
-    "cargador_esperando_ochentero.gif",
-    "carga_completa_ochentera.gif",
+    "cargador_esperando_ochentero_waiting_doc_v2.gif",
+    "carga_completa_ochentera_charged_solid.gif",
     "idle.gif",
     "unavailable.gif",
     "not_configured.gif",
@@ -978,12 +978,12 @@ test("Beta 19.24 retains the shared responsive layout profiles and reduced-motio
 });
 
 test("Beta 19.24 keeps the eight-state pixel-art GIF legend in the configuration editor", () => {
-  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (10)"));
   for (const asset of [
     "alerta_anomalia_ochentera.gif",
-    "cargador_esperando_ochentero.gif",
+    "cargador_esperando_ochentero_waiting_doc_v2.gif",
     "coche_carga_fondo_transparente.gif",
-    "carga_completa_ochentera.gif",
+    "carga_completa_ochentera_charged_solid.gif",
     "cargador_error_ochentero.gif",
     "idle.gif",
     "unavailable.gif",
