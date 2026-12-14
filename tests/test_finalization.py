@@ -411,18 +411,19 @@ if __name__ == "__main__":
     unittest.main()
 
 class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
-    def make_coordinator(self, observations, power_active):
+    def make_coordinator(self, observations, safe=True):
         from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+        from custom_components.ev_charge_tracker.const import CONF_CHARGING_ENTITY
 
         coordinator = object.__new__(EVChargeCoordinator)
         coordinator.data = {
             "session": {"ended_at": "2026-12-13T20:00:00+00:00"},
             "diagnostic": "",
         }
-        from custom_components.ev_charge_tracker.const import CONF_CHARGING_ENTITY
         coordinator.config = {CONF_CHARGING_ENTITY: "binary_sensor.charging"}
+        coordinator._charging_entity_ids = Mock(return_value=["binary_sensor.charging"])
         coordinator._charging_observations = Mock(return_value=observations)
-        coordinator._power_is_active = Mock(return_value=power_active)
+        coordinator._manual_finalization_safe = Mock(return_value=safe)
         coordinator._finalize = Mock()
         coordinator.async_set_updated_data = Mock()
         coordinator._schedule_save = Mock()
@@ -437,10 +438,10 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result)
         coordinator._finalize.assert_not_called()
         coordinator._async_save.assert_not_awaited()
-        self.assertIn("actividad de carga", coordinator.data["diagnostic"])
+        coordinator._manual_finalization_safe.assert_called_once()
 
     async def test_manual_confirmation_is_blocked_if_power_is_active(self):
-        coordinator = self.make_coordinator(["off"], True)
+        coordinator = self.make_coordinator(["off"], False)
 
         result = await coordinator.async_manual_finalize()
 
@@ -449,7 +450,7 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         coordinator._async_save.assert_not_awaited()
 
     async def test_manual_confirmation_is_blocked_when_a_configured_signal_is_unavailable(self):
-        coordinator = self.make_coordinator([], False)
+        coordinator = self.make_coordinator([])
 
         result = await coordinator.async_manual_finalize()
 
@@ -457,11 +458,13 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         coordinator._finalize.assert_not_called()
         coordinator._async_save.assert_not_awaited()
 
-    async def test_manual_confirmation_commits_when_no_active_signal_remains(self):
-        coordinator = self.make_coordinator(["off"], False)
+    async def test_manual_confirmation_commits_when_shared_safety_gate_passes(self):
+        coordinator = self.make_coordinator(["off"], True)
 
         result = await coordinator.async_manual_finalize()
 
         self.assertTrue(result)
+        coordinator._manual_finalization_safe.assert_called_once()
         coordinator._finalize.assert_called_once()
         coordinator._async_save.assert_awaited_once()
+
