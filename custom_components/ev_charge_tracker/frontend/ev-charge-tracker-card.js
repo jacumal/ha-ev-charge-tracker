@@ -290,7 +290,7 @@ class EVChargeTrackerCard extends HTMLElement {
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
     const latest = this._attr(e.history, "latest_session", null);
-    const completedSession = Boolean(!current && latest && latest.status === "completed");
+    const completedSession = Boolean(!current && (status === "completed" || latest?.status === "completed"));
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
     const pluggedState = this._state(e.plugged);
@@ -442,10 +442,7 @@ class EVChargeTrackerCard extends HTMLElement {
       socStart !== null && socStart >= 0 && socStart <= 100 && validSessionEnergy
       ? Math.min(100, socStart + (sessionEnergyKwh * chargingEfficiency / batteryCapacityKwh * 100))
       : null;
-    // A completed session is immutable: its recorded final SOC must win
-    // over a later live vehicle reading. Outside a live session, prefer the
-    // session's final SOC when available, then fall back to current telemetry.
-    const completedSession = status === "completed" || latest?.status === "completed";
+    // Completed sessions are immutable: their recorded final SOC takes precedence over later telemetry.
     const progressSoc = liveSession
       ? (socIsFresh ? currentSoc : estimatedSoc)
       : (completedSession && socEnd !== null ? socEnd : (validSoc ? currentSoc : socEnd));
