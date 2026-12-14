@@ -157,6 +157,14 @@ jobs:
               assert archive.testzip() is None
           print(f"Validated HACS package structure: {package}")
           PY
+      - name: Upload validated release package
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: charge-track-release-package
+          path: dist/charge-track-*.zip
+          if-no-files-found: error
+          retention-days: 1
       - name: Import integration modules
         env:
           PYTHONPATH: .
@@ -165,3 +173,49 @@ jobs:
         env:
           PYTHONPATH: .
         run: pytest -q
+
+  publish-release:
+    name: Publish release after successful validation
+    needs: tests
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated package
+        uses: actions/download-artifact@v7
+        with:
+          name: charge-track-release-package
+          path: dist
+      - name: Create GitHub release and attach validated package
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const tag = process.env.RELEASE_TAG;
+            const version = tag.slice(1);
+            const assetPath = path.join('dist', `charge-track-${version}.zip`);
+            const stat = fs.statSync(assetPath);
+            const { data: release } = await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tag,
+              name: `ChargeTrack v${version}`,
+              generate_release_notes: true,
+              draft: false,
+              prerelease: false,
+            });
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: release.id,
+              name: path.basename(assetPath),
+              data: fs.readFileSync(assetPath),
+              headers: {
+                'content-type': 'application/zip',
+                'content-length': stat.size,
+              },
+            });
