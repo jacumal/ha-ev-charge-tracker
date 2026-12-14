@@ -223,6 +223,12 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now, charging="on")
         coordinator._test_states["binary_sensor.v2c_charging"].last_changed = now - timedelta(seconds=40)
+        # The retained odometer is the same baseline captured before this
+        # session began; it must not be mistaken for a post-start increment.
+        coordinator._test_states["sensor.vehicle_odometer"].last_changed = (
+            module.datetime.fromisoformat(coordinator.data["session"]["started_at"])
+            - timedelta(seconds=1)
+        )
         coordinator._startup_v2c_recovery_pending = True
         coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):
