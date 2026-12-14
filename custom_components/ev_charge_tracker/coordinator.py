@@ -1566,6 +1566,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Última carga consolidada"
 
+    def _manual_finalization_safe(self) -> bool:
+        """Require explicit stopped charging signals and a valid zero-power reading."""
+        if not self._manual_finalization_safe():
+            return False
+
+        power_entity = self.config.get(CONF_POWER_ENTITY)
+        if power_entity:
+            power_state = self.hass.states.get(power_entity)
+            now = dt_util.utcnow()
+            if not _state_is_fresh(power_state, now, 180):
+                return False
+            power = self._read_power_kw()
+            if power is None or power > 0.05:
+                return False
+        return True
+
     async def async_manual_finalize(self) -> bool:
         """Finalize a stopped session after explicit user confirmation."""
         session = self.data.get("session")
