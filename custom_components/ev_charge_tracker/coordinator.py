@@ -1270,7 +1270,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             cable_is_disconnected = (
                 plugged_state is not None
                 and plugged_state.state == "off"
-                and _state_is_fresh(plugged_state, now, 300)
                 and cable_disconnected_after_start
             )
             if cable_is_disconnected:
