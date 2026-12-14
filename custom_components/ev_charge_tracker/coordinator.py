@@ -605,81 +605,82 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _capture_measurements(self, entity_id: str, raw_value: str) -> None:
         """Update energy, SOC maximum and odometer readings."""
         session = self.data["session"]
-        if self.config.get(CONF_POWER_ENTITY) == entity_id:
-            power = self._read_power_kw()
-            if power is not None:
-                samples = session.setdefault("power_samples", [])
-                samples.append({"at": dt_util.utcnow().isoformat(), "power_kw": power})
-                if len(samples) > 2000:
-                    session["power_samples"] = samples[-2000:]
-
-        if entity_id == self.config[CONF_ENERGY_ENTITY]:
-            value = self._read_energy_kwh()
-            if value is not None:
-                previous = session.get("last_energy_sample_kwh")
-                now = dt_util.utcnow()
-                previous_at = session.get("last_energy_sample_at")
-                if previous is None:
-                    # First valid sample establishes a baseline; it is never counted retroactively.
-                    session["last_energy_sample_kwh"] = value
-                    session["last_energy_sample_at"] = now.isoformat()
-                    session["energy_baseline_kwh"] = value
-                    self.data["diagnostic"] = "Referencia inicial de energía establecida"
-                elif (delta := _energy_delta(previous, value)) is not None:
-                    if delta > 0 and previous_at:
-                        self._allocate_tariff_delta(
-                            session, datetime.fromisoformat(previous_at), now, delta
+        if session.get("ended_at") is None:
+            if self.config.get(CONF_POWER_ENTITY) == entity_id:
+                power = self._read_power_kw()
+                if power is not None:
+                    samples = session.setdefault("power_samples", [])
+                    samples.append({"at": dt_util.utcnow().isoformat(), "power_kw": power})
+                    if len(samples) > 2000:
+                        session["power_samples"] = samples[-2000:]
+    
+            if entity_id == self.config[CONF_ENERGY_ENTITY]:
+                value = self._read_energy_kwh()
+                if value is not None:
+                    previous = session.get("last_energy_sample_kwh")
+                    now = dt_util.utcnow()
+                    previous_at = session.get("last_energy_sample_at")
+                    if previous is None:
+                        # First valid sample establishes a baseline; it is never counted retroactively.
+                        session["last_energy_sample_kwh"] = value
+                        session["last_energy_sample_at"] = now.isoformat()
+                        session["energy_baseline_kwh"] = value
+                        self.data["diagnostic"] = "Referencia inicial de energía establecida"
+                    elif (delta := _energy_delta(previous, value)) is not None:
+                        if delta > 0 and previous_at:
+                            self._allocate_tariff_delta(
+                                session, datetime.fromisoformat(previous_at), now, delta
+                            )
+                            # Preserve only the latest sample as the next interval's
+                            # starting reference; the previous profile is now consumed.
+                            samples = session.get("power_samples", [])
+                            eligible = [
+                                item for item in samples
+                                if datetime.fromisoformat(item["at"]) <= now
+                            ]
+                            session["power_samples"] = eligible[-1:] if eligible else []
+                        session["energy_kwh"] = round(
+                            (session.get("energy_kwh") or 0.0) + delta, 4
                         )
-                        # Preserve only the latest sample as the next interval's
-                        # starting reference; the previous profile is now consumed.
-                        samples = session.get("power_samples", [])
-                        eligible = [
-                            item for item in samples
-                            if datetime.fromisoformat(item["at"]) <= now
-                        ]
-                        session["power_samples"] = eligible[-1:] if eligible else []
-                    session["energy_kwh"] = round(
-                        (session.get("energy_kwh") or 0.0) + delta, 4
-                    )
-                    session["last_energy_sample_kwh"] = value
-                    session["last_energy_sample_at"] = now.isoformat()
-                    if delta > 0:
-                        session["energy_valid"] = True
+                        session["last_energy_sample_kwh"] = value
+                        session["last_energy_sample_at"] = now.isoformat()
+                        if delta > 0:
+                            session["energy_valid"] = True
+                    else:
+                        # A reset/rollover is a new baseline, never negative delivered energy.
+                        session["last_energy_sample_kwh"] = value
+                        session["last_energy_sample_at"] = now.isoformat()
+                        self.data["diagnostic"] = "Contador reiniciado; nueva referencia establecida"
                 else:
-                    # A reset/rollover is a new baseline, never negative delivered energy.
-                    session["last_energy_sample_kwh"] = value
-                    session["last_energy_sample_at"] = now.isoformat()
-                    self.data["diagnostic"] = "Contador reiniciado; nueva referencia establecida"
-            else:
+                    state = self.hass.states.get(entity_id)
+                    if state is not None and state.state not in ("unknown", "unavailable"):
+                        unit = (state.attributes.get("unit_of_measurement") or "").lower()
+                        self.data["diagnostic"] = (
+                            f"Unidad de energía no compatible: {unit or 'sin unidad'}"
+                        )
+    
+            if self.config.get(CONF_SOC_ENTITY) == entity_id:
                 state = self.hass.states.get(entity_id)
-                if state is not None and state.state not in ("unknown", "unavailable"):
-                    unit = (state.attributes.get("unit_of_measurement") or "").lower()
-                    self.data["diagnostic"] = (
-                        f"Unidad de energía no compatible: {unit or 'sin unidad'}"
+                unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
+                value = _number(raw_value)
+                if unit == "%" and value is not None and 0 < value <= 100:
+                    observed_at = (
+                        getattr(state, "last_reported", None)
+                        or getattr(state, "last_updated", None)
+                        or dt_util.utcnow()
                     )
-
-        if self.config.get(CONF_SOC_ENTITY) == entity_id:
-            state = self.hass.states.get(entity_id)
-            unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
-            value = _number(raw_value)
-            if unit == "%" and value is not None and 0 < value <= 100:
-                observed_at = (
-                    getattr(state, "last_reported", None)
-                    or getattr(state, "last_updated", None)
-                    or dt_util.utcnow()
-                )
-                session["soc_last"] = value
-                session["soc_last_at"] = observed_at.isoformat()
-                if session.get("soc_start") is None:
-                    session["soc_start"] = value
-                previous = session.get("soc_max")
-                # Preserve a timestamp for the maximum so it can be used as a
-                # final SOC fallback only when it was observed near session end.
-                if session.get("finalization_reason") != "odometer_advanced":
-                    if previous is None or value >= previous:
-                        session["soc_max"] = value
-                        session["soc_max_at"] = observed_at.isoformat()
-
+                    session["soc_last"] = value
+                    session["soc_last_at"] = observed_at.isoformat()
+                    if session.get("soc_start") is None:
+                        session["soc_start"] = value
+                    previous = session.get("soc_max")
+                    # Preserve a timestamp for the maximum so it can be used as a
+                    # final SOC fallback only when it was observed near session end.
+                    if session.get("finalization_reason") != "odometer_advanced":
+                        if previous is None or value >= previous:
+                            session["soc_max"] = value
+                            session["soc_max_at"] = observed_at.isoformat()
+    
         if self.config.get(CONF_ODOMETER_ENTITY) == entity_id:
             value = self._read_odometer()
             if value is not None:
