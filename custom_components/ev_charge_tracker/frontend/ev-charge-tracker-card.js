@@ -290,6 +290,7 @@ class EVChargeTrackerCard extends HTMLElement {
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
     const latest = this._attr(e.history, "latest_session", null);
+    const completedSession = Boolean(!current && latest && latest.status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
     const pluggedState = this._state(e.plugged);
@@ -306,26 +307,24 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
-    const lastChargeCompleted = Boolean(!current && latest && (latest.status === "completed" || latest.completed_at || latest.ended_at));
-    // The cable sensor reports the physical connector state and must take
-    // precedence over historical session status. A completed session remains
-    // in the summary, but it must not make a physically unplugged vehicle look
-    // connected. Contradictory live charging + unplugged readings remain an error.
-    const completedSession = Boolean(!current && (status === "completed" || lastChargeCompleted));
+    // The completed scene belongs to an active session awaiting consolidation,
+    // never to the historical latest-session record. Physical cable state
+    // distinguishes a completed unplug from a stopped-but-still-connected EVSE.
+    const sessionPending = Boolean(current && (current.status === "pending_finalization" || status === "pending_finalization"));
     const visualState = status === "not_configured" ? "not_configured" :
       status === "unavailable" ? "unavailable" :
       (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
       (statusWarning || inconsistentConnection ? "error" :
-      (completedSession ? "completed" :
-      (hasPluggedReading && cableDisconnected ? "disconnected" :
+      (currentPaused ? "pause" :
       (charging ? "charging" :
-      status === "pending_finalization" ? "pending_finalization" :
+      (sessionPending ? (hasPluggedReading && cableDisconnected ? "completed" : "stop-connected") :
+      (hasPluggedReading && cableDisconnected ? "disconnected" :
       (hasPluggedReading && cableConnected ? "connected" :
-      status === "idle" ? "idle" : "unavailable"))))));
+      (status === "idle" || status === "completed" ? "idle" : "unavailable"))))))));
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado", idle:"En espera",
-      charging:"Cargando · Flujo de energía activo", pending_finalization:"Pendiente de confirmar · Validando fin",
-      completed:"Carga finalizada",
+      charging:"Cargando · Flujo de energía activo", pause:"Sesión pausada",
+      "stop-connected":"Carga detenida · Cable conectado", completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       not_configured:"Sin configurar · Faltan sensores",
@@ -335,20 +334,19 @@ class EVChargeTrackerCard extends HTMLElement {
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
     // A contradictory live charging + unplugged reading is a connection anomaly;
     // needs_attention is a charger/data error. Keep their artwork distinct.
-    const sceneName = visualState === "error" ? (inconsistentConnection ? "alert" : "charger_error") :
-      visualState === "charging" ? "charging" :
-      (visualState === "pending_finalization" || visualState === "connected") ? "pending" :
-      visualState === "completed" ? "completed" : visualState;
+    const sceneName = visualState === "error" ? (inconsistentConnection ? "needs_attention" : "Error") : visualState;
     const effectiveTheme = themeMode === "auto" ? (this._hass?.themes?.darkMode ? "dark" : "light") : themeMode;
     const sceneGifNames = {
-      alert: "alerta_anomalia_ochentera.gif",
-      charger_error: "cargador_error_ochentero.gif",
-      charging: "coche_carga_fondo_transparente.gif",
-      pending: "cargador_esperando_ochentero.gif",
-      completed: "carga_completa_ochentera.gif",
       idle: "idle.gif",
+      connected: "cargador_esperando_ochentero_waiting_doc_v2.gif",
+      charging: "coche_carga_fondo_transparente.gif",
+      pause: "cargador_error_ochentero_pause_arcade.gif",
+      "stop-connected": "cargador_error_ochentero_stop_arcade.gif",
+      completed: "carga_completa_ochentera_charged_solid.gif",
       unavailable: "unavailable.gif",
       not_configured: "not_configured.gif",
+      needs_attention: "alerta_anomalia_ochentera.gif",
+      Error: "cargador_error_ochentero.gif",
       disconnected: "idle.gif",
     };
     const sceneUrl = "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName];
@@ -1055,7 +1053,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label for='profileSelect'>Perfil del vehículo y cargador</label>",
       "<select id='profileSelect'><option value=''>Selecciona un perfil…</option></select>",
       "<p id='profileHint' class='hint'>El perfil conecta ChargeTrack con las entidades de tu vehículo y cargador.</p>",
-      "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (8)</strong><div class='state-legend-grid'><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/alerta_anomalia_ochentera.gif' alt='Anomalía de conexión'></div><span>Anomalía de conexión</span></div><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero.gif' alt='Error del cargador'></div><span>Error del cargador</span></div><div class='state-legend-item'><div class='state-legend-visual state-charging'><img src='/ev_charge_tracker/pixel-art/coche_carga_fondo_transparente.gif' alt='Cargando'></div><span>Cargando</span></div><div class='state-legend-item'><div class='state-legend-visual state-connected'><img src='/ev_charge_tracker/pixel-art/cargador_esperando_ochentero.gif' alt='En espera con cable conectado'></div><span>En espera · Conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-completed'><img src='/ev_charge_tracker/pixel-art/carga_completa_ochentera.gif' alt='Carga completada'></div><span>Carga completada</span></div><div class='state-legend-item'><div class='state-legend-visual state-idle'><img src='/ev_charge_tracker/pixel-art/idle.gif' alt='Inactivo, sin cable conectado'></div><span>Inactivo · Sin cable</span></div><div class='state-legend-item'><div class='state-legend-visual state-unavailable'><img src='/ev_charge_tracker/pixel-art/unavailable.gif' alt='Estado no disponible'></div><span>No disponible</span></div><div class='state-legend-item'><div class='state-legend-visual state-not-configured'><img src='/ev_charge_tracker/pixel-art/not_configured.gif' alt='Sin configurar'></div><span>Sin configurar</span></div></div></div>",
+      "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (10)</strong><div class='state-legend-grid'><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/alerta_anomalia_ochentera.gif' alt='Anomalía de conexión'></div><span>Anomalía de conexión</span></div><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero.gif' alt='Error del cargador'></div><span>Error del cargador</span></div><div class='state-legend-item'><div class='state-legend-visual state-charging'><img src='/ev_charge_tracker/pixel-art/coche_carga_fondo_transparente.gif' alt='Cargando'></div><span>Cargando</span></div><div class='state-legend-item'><div class='state-legend-visual state-connected'><img src='/ev_charge_tracker/pixel-art/cargador_esperando_ochentero_waiting_doc_v2.gif' alt='Listo para cargar · Cable conectado'></div><span>Listo · Cable conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-pause'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero_pause_arcade.gif' alt='Sesión pausada'></div><span>Pausada</span></div><div class='state-legend-item'><div class='state-legend-visual state-stop-connected'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero_stop_arcade.gif' alt='Carga detenida · Cable conectado'></div><span>Detenida · Cable conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-completed'><img src='/ev_charge_tracker/pixel-art/carga_completa_ochentera_charged_solid.gif' alt='Carga completada pendiente de consolidación'></div><span>Completada · Pendiente de guardar</span></div><div class='state-legend-item'><div class='state-legend-visual state-idle'><img src='/ev_charge_tracker/pixel-art/idle.gif' alt='Inactivo, sin cable conectado'></div><span>Inactivo · Sin cable</span></div><div class='state-legend-item'><div class='state-legend-visual state-unavailable'><img src='/ev_charge_tracker/pixel-art/unavailable.gif' alt='Estado no disponible'></div><span>No disponible</span></div><div class='state-legend-item'><div class='state-legend-visual state-not-configured'><img src='/ev_charge_tracker/pixel-art/not_configured.gif' alt='Sin configurar'></div><span>Sin configurar</span></div></div></div>",
       "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
       "</div>",
       "<label class='field'>Nombre visible<input id='name' placeholder='Mi vehículo'></label>",

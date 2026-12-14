@@ -96,12 +96,12 @@ test("uses distinct artwork for a connection anomaly and a charger error", () =>
   assert.match(chargerError, /\/ev_charge_tracker\/pixel-art\/cargador_error_ochentero\.gif/);
 });
 
-test("maps each physical charging state to its correct visual CSS state", () => {
+test("maps idle and active physical charging states to their correct visual CSS state", () => {
   const cases = [
     ["charging", { status: "charging" }, "state-charging"],
     ["connected", { status: "idle", plugged: "on" }, "state-connected"],
     ["disconnected", { status: "idle", plugged: "off" }, "state-disconnected"],
-    ["completed", { status: "completed" }, "state-completed"],
+    ["completed", { status: "completed" }, "state-idle"],
     ["error", { status: "needs_attention" }, "state-error"],
     ["unavailable", { status: "unavailable" }, "state-unavailable"],
   ];
@@ -174,22 +174,71 @@ test("keeps the manual confirmation visible but disabled while safety signals ar
   assert.match(html, /Esperando señales de carga en OFF/);
 });
 
-test("completed latest session displays completed GIF while the status badge keeps the physical cable state", () => {
+test("keeps the completed scene while a physically disconnected session awaits consolidation", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "pending_finalization", finalization_reason: "cable_disconnected", ended_at: new Date().toISOString() },
+        latest_session: { status: "completed", completed_at: "2026-12-01T10:00:00Z" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /class="vehicle-stage state-completed"/);
+  assert.match(html, /carga_completa_ochentera_charged_solid\.gif/);
+});
+
+test("shows stop-connected rather than completed while finalization is pending and the cable remains connected", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "pending_finalization", finalization_reason: "charger_stopped", ended_at: new Date().toISOString() },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /class="vehicle-stage state-stop-connected"/);
+  assert.match(html, /cargador_error_ochentero_stop_arcade\.gif/);
+});
+
+test("shows the dedicated pause scene for a paused session, not the completed scene", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "binary_sensor.plugged": { state: "on", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "paused" },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /class="vehicle-stage state-pause"/);
+  assert.match(html, /cargador_error_ochentero_pause_arcade\.gif/);
+  assert.doesNotMatch(html, /carga_completa_ochentera_charged_solid\.gif/);
+});
+
+test("returns to the physical connected or idle scene after the session is consolidated", () => {
   const disconnected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
     {
       "sensor.status": { state: "idle", attributes: {} },
       "binary_sensor.plugged": { state: "off", attributes: {} },
       "sensor.history": { state: "1", attributes: {
-        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        latest_session: { status: "completed", completed_at: new Date().toISOString() },
         sessions: [],
       } },
     },
   );
-  assert.match(disconnected, /class="vehicle-stage state-completed"/);
-  assert.match(disconnected, /carga_completa_ochentera\.gif/);
-  assert.match(disconnected, /class="status disconnected"/);
-  assert.match(disconnected, /Cable desconectado/);
+  assert.match(disconnected, /class="vehicle-stage state-disconnected"/);
+  assert.match(disconnected, /\/pixel-art\/idle\.gif/);
+  assert.doesNotMatch(disconnected, /carga_completa_ochentera_charged_solid\.gif/);
 
   const connected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
@@ -197,15 +246,43 @@ test("completed latest session displays completed GIF while the status badge kee
       "sensor.status": { state: "idle", attributes: {} },
       "binary_sensor.plugged": { state: "on", attributes: {} },
       "sensor.history": { state: "1", attributes: {
-        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        latest_session: { status: "completed", completed_at: new Date().toISOString() },
         sessions: [],
       } },
     },
   );
-  assert.match(connected, /class="vehicle-stage state-completed"/);
-  assert.match(connected, /carga_completa_ochentera\.gif/);
-  assert.match(connected, /class="status connected"/);
-  assert.match(connected, /Listo para cargar · Cable conectado/);
+  assert.match(connected, /class="vehicle-stage state-connected"/);
+  assert.match(connected, /cargador_esperando_ochentero_waiting_doc_v2\.gif/);
+  assert.doesNotMatch(connected, /carga_completa_ochentera_charged_solid\.gif/);
+});
+
+test("maps the ten approved state GIFs exactly", () => {
+  const cases = [
+    ["charging", { status: "charging" }, "coche_carga_fondo_transparente.gif"],
+    ["idle", { status: "idle" }, "idle.gif"],
+    ["unavailable", { status: "unavailable" }, "unavailable.gif"],
+    ["not_configured", {}, "not_configured.gif"],
+    ["connected", { status: "idle", plugged: "on" }, "cargador_esperando_ochentero_waiting_doc_v2.gif"],
+    ["pause", { status: "pending_finalization", plugged: "on", current: { status: "paused" } }, "cargador_error_ochentero_pause_arcade.gif"],
+    ["stop-connected", { status: "pending_finalization", plugged: "on", current: { status: "pending_finalization" } }, "cargador_error_ochentero_stop_arcade.gif"],
+    ["completed", { status: "pending_finalization", plugged: "off", current: { status: "pending_finalization" } }, "carga_completa_ochentera_charged_solid.gif"],
+    ["needs_attention", { status: "charging", plugged: "off" }, "alerta_anomalia_ochentera.gif"],
+    ["Error", { status: "needs_attention" }, "cargador_error_ochentero.gif"],
+  ];
+  for (const [name, values, asset] of cases) {
+    const entities = values.status === undefined ? {} : { status: "sensor.status" };
+    const states = values.status === undefined ? {} : { "sensor.status": { state: values.status, attributes: {} } };
+    if (values.plugged) {
+      entities.plugged = "binary_sensor.plugged";
+      states["binary_sensor.plugged"] = { state: values.plugged, attributes: {} };
+    }
+    if (values.current) {
+      entities.history = "sensor.history";
+      states["sensor.history"] = { state: "1", attributes: { current_session: values.current } };
+    }
+    const html = createCard({ entities }, states);
+    assert.ok(html.includes("/ev_charge_tracker/pixel-art/" + asset), name + " should use " + asset);
+  }
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
@@ -780,12 +857,12 @@ test("v0.2.4 serves only the current pixel-art and state-scene assets", () => {
   assert.doesNotMatch(integrationSource, /charger-images|state-gifs/);
   assert.match(source, /const CARD_VERSION = "0\.2\.4"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
-  assert.match(source, /Estados visuales del cargador \(8\)/);
+  assert.match(source, /Estados visuales del cargador \(10\)/);
   const sceneAssets = [
     "cargador_error_ochentero.gif",
     "coche_carga_fondo_transparente.gif",
-    "cargador_esperando_ochentero.gif",
-    "carga_completa_ochentera.gif"
+    "cargador_esperando_ochentero_waiting_doc_v2.gif",
+    "carga_completa_ochentera_charged_solid.gif"
   ];
   for (const asset of sceneAssets) assert.ok(source.includes(asset), "missing pixel-art scene " + asset);
   assert.match(source, /cargador_error_ochentero\.gif/);
@@ -796,13 +873,15 @@ test("v0.2.4 serves only the current pixel-art and state-scene assets", () => {
 });
 
 test("configuration legend uses enlarged GIF previews without legacy red or blue LEDs", () => {
-  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (10)"));
   for (const asset of [
     "alerta_anomalia_ochentera.gif",
     "cargador_error_ochentero.gif",
     "coche_carga_fondo_transparente.gif",
-    "cargador_esperando_ochentero.gif",
-    "carga_completa_ochentera.gif",
+    "cargador_esperando_ochentero_waiting_doc_v2.gif",
+    "cargador_error_ochentero_pause_arcade.gif",
+    "cargador_error_ochentero_stop_arcade.gif",
+    "carga_completa_ochentera_charged_solid.gif",
     "idle.gif",
     "unavailable.gif",
     "not_configured.gif",
@@ -816,11 +895,12 @@ test("configuration legend uses enlarged GIF previews without legacy red or blue
   assert.match(source, /max-width:156px/);
 });
 
-test("Beta 19.24 maps charging states to the matching complete scene", () => {
-  assert.match(source, /visualState === "error" \? \(inconsistentConnection \? "alert" : "charger_error"\)/);
-  assert.match(source, /visualState === "charging" \? "charging"/);
-  assert.match(source, /visualState === "completed" \? "completed"/);
-  assert.match(source, /visualState === "pending_finalization" \|\| visualState === "connected"\) \? "pending"/);
+test("maps visual scene names from the resolved state and distinguishes connection anomalies", () => {
+  assert.match(source, /const sceneName = visualState === "error" \? \(inconsistentConnection \? "needs_attention" : "Error"\) : visualState/);
+  assert.match(source, /const sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.match(source, /charging:"Cargando/);
+  assert.match(source, /completed:"Carga finalizada/);
+  assert.match(source, /"stop-connected":"Carga detenida/);
 });
 
 test("Beta 19.24 uses responsive Apple-style ambient lighting without geometry-bound halos", () => {
@@ -848,7 +928,7 @@ test("Beta 19.27 keeps final SOC blank during charging and pause", () => {
       {
         "sensor.status": { state: status, attributes: {} },
         "sensor.history": { state: "1", attributes: {
-          current_session: { started_at: "2026-12-08T10:11:00Z", soc_start: 64 },
+          current_session: { started_at: new Date().toISOString(), soc_start: 64 },
         } },
         "sensor.soc_start": { state: "64", attributes: {} },
         "sensor.soc_end": { state: "65.5", attributes: {} },
@@ -900,13 +980,15 @@ test("Beta 19.24 retains the shared responsive layout profiles and reduced-motio
   assert.match(source, /@media\(prefers-reduced-motion:reduce\)/);
 });
 
-test("Beta 19.24 keeps the eight-state pixel-art GIF legend in the configuration editor", () => {
-  const legend = source.slice(source.indexOf("Estados visuales del cargador (8)"));
+test("keeps all ten approved pixel-art GIFs in the configuration legend", () => {
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (10)"));
   for (const asset of [
     "alerta_anomalia_ochentera.gif",
-    "cargador_esperando_ochentero.gif",
+    "cargador_esperando_ochentero_waiting_doc_v2.gif",
     "coche_carga_fondo_transparente.gif",
-    "carga_completa_ochentera.gif",
+    "cargador_error_ochentero_pause_arcade.gif",
+    "cargador_error_ochentero_stop_arcade.gif",
+    "carga_completa_ochentera_charged_solid.gif",
     "cargador_error_ochentero.gif",
     "idle.gif",
     "unavailable.gif",
@@ -960,8 +1042,8 @@ test("ready state is physically accurate after a completed session and uses neut
   });
   assert.match(html, /status connected/);
   assert.match(html, /Listo para cargar · Cable conectado/);
-  assert.match(html, /class="vehicle-stage state-completed"/);
-  assert.match(html, /carga_completa_ochentera\.gif/);
+  assert.match(html, /class="vehicle-stage state-connected"/);
+  assert.match(html, /cargador_esperando_ochentero_waiting_doc_v2\.gif/);
   assert.doesNotMatch(html, /status active/);
 });
 
