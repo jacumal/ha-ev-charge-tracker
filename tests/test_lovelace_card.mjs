@@ -857,7 +857,7 @@ test("v0.2.4 serves only the current pixel-art and state-scene assets", () => {
   assert.doesNotMatch(integrationSource, /charger-images|state-gifs/);
   assert.match(source, /const CARD_VERSION = "0\.2\.4"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
-  assert.match(source, /Estados visuales del cargador \(8\)/);
+  assert.match(source, /Estados visuales del cargador \(10\)/);
   const sceneAssets = [
     "cargador_error_ochentero.gif",
     "coche_carga_fondo_transparente.gif",
@@ -879,6 +879,8 @@ test("configuration legend uses enlarged GIF previews without legacy red or blue
     "cargador_error_ochentero.gif",
     "coche_carga_fondo_transparente.gif",
     "cargador_esperando_ochentero_waiting_doc_v2.gif",
+    "cargador_error_ochentero_pause_arcade.gif",
+    "cargador_error_ochentero_stop_arcade.gif",
     "carga_completa_ochentera_charged_solid.gif",
     "idle.gif",
     "unavailable.gif",
