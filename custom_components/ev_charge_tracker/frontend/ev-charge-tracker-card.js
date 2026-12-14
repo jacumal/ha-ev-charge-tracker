@@ -247,7 +247,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const sourceAgeMinutes = entityId => {
       const state = this._state(entityId);
       if (!state || ["unknown", "unavailable", "none"].includes(state.state)) return null;
-      const timestamp = Date.parse(state.last_updated || state.last_changed || "");
+      const timestamp = Date.parse(state.last_reported || state.last_updated || state.last_changed || "");
       if (!Number.isFinite(timestamp)) return null;
       const age = (Date.now() - timestamp) / 60000;
       return age < -5 ? null : Math.max(0, age);
@@ -442,10 +442,13 @@ class EVChargeTrackerCard extends HTMLElement {
       socStart !== null && socStart >= 0 && socStart <= 100 && validSessionEnergy
       ? Math.min(100, socStart + (sessionEnergyKwh * chargingEfficiency / batteryCapacityKwh * 100))
       : null;
-    // Completed sessions are immutable: their recorded final SOC takes precedence over later telemetry.
+    // Historical SOC is used only while explicitly viewing a completed session.
+    // In idle, the next-charge forecast must use the vehicle's current SOC, not
+    // the final SOC retained in the previous session's history.
+    const showingCompletedSession = status === "completed" && !current;
     const progressSoc = liveSession
       ? (socIsFresh ? currentSoc : estimatedSoc)
-      : (completedSession && socEnd !== null ? socEnd : (validSoc ? currentSoc : socEnd));
+      : (showingCompletedSession ? socEnd : (validSoc ? currentSoc : null));
     const progressSocIsEstimated = liveSession && !socIsFresh && estimatedSoc !== null;
     const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
