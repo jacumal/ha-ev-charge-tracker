@@ -730,7 +730,8 @@ class EVChargeTrackerCard extends HTMLElement {
       customVehicleImage = previousVehicleImage;
     }
     this._bindRangeChartInteractions();
-    const manualFinalizeButton = this.shadowRoot.querySelector(".manual-finalize-button");
+    const manualFinalizeButton = typeof this.shadowRoot.querySelector === "function"
+      ? this.shadowRoot.querySelector(".manual-finalize-button") : null;
     if (manualFinalizeButton) {
       manualFinalizeButton.addEventListener("click", async () => {
         if (!this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
