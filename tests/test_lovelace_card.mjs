@@ -893,11 +893,12 @@ test("configuration legend uses enlarged GIF previews without legacy red or blue
   assert.match(source, /max-width:156px/);
 });
 
-test("Beta 19.24 maps charging states to the matching complete scene", () => {
-  assert.match(source, /visualState === "error" \? \(inconsistentConnection \? "needs_attention" : "Error"\)/);
-  assert.match(source, /visualState === "charging" \? "charging"/);
-  assert.match(source, /visualState === "completed" \? "completed"/);
-  assert.match(source, /visualState === "pending_finalization" \|\| visualState === "connected"\) \? "pending"/);
+test("maps visual scene names from the resolved state and distinguishes connection anomalies", () => {
+  assert.match(source, /const sceneName = visualState === "error" \? \(inconsistentConnection \? "needs_attention" : "Error"\) : visualState/);
+  assert.match(source, /const sceneUrl = "\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
+  assert.match(source, /charging:"Cargando/);
+  assert.match(source, /completed:"Carga finalizada/);
+  assert.match(source, /"stop-connected":"Carga detenida/);
 });
 
 test("Beta 19.24 uses responsive Apple-style ambient lighting without geometry-bound halos", () => {
