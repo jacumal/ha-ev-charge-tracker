@@ -39,14 +39,7 @@ class EVChargeFinalizeButton(CoordinatorEntity, ButtonEntity):
             and session.get("ended_at")
         ):
             return False
-        expected = self.coordinator._charging_entity_ids()
-        observations = self.coordinator._charging_observations()
-        return bool(
-            expected
-            and len(observations) == len(expected)
-            and all(value == "off" for value in observations)
-            and not self.coordinator._power_is_active()
-        )
+        return self.coordinator._manual_finalization_safe()
 
     async def async_press(self) -> None:
         await self.coordinator.async_manual_finalize()
