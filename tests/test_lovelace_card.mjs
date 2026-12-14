@@ -1700,7 +1700,8 @@ test("idle target forecast uses the vehicle's current SOC, not the previous comp
       } },
     },
   );
-  assert.match(html, /50%/);
+  assert.match(html, /55/);
+  assert.match(html, /restantes/);
   assert.doesNotMatch(html, /Progreso registrado: 100%/);
 });
 
