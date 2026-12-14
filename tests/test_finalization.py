@@ -75,6 +75,26 @@ class SessionFinalizationTests(unittest.TestCase):
 
         self.assertEqual(coordinator.data["latest"]["soc_end"], 91.5)
 
+    def test_cable_disconnect_finalization_preserves_session_maximum_soc(self):
+        coordinator = self.make_coordinator({
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "finalization_reason": "cable_disconnected",
+            "energy_kwh": 8.0,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_max": 91.5,
+            "soc_max_at": "2026-11-19T10:20:00+00:00",
+            "soc_last": 84.0,
+            "soc_last_at": "2026-11-19T10:20:00+00:00",
+        })
+
+        coordinator._finalize()
+
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 91.5)
+
     def test_soc_reported_during_finalization_grace_is_saved(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
@@ -312,6 +332,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         }
         self.coordinator.data = {
             "session": {
+                "started_at": (self.stopped_at - timedelta(hours=2)).isoformat(),
                 "ended_at": self.stopped_at.isoformat(),
                 "energy_valid": True,
                 "odometer_start_km": 100.0,
@@ -352,14 +373,14 @@ class FinalizationStrategyTests(unittest.TestCase):
         self.coordinator._finalize.assert_not_called()
         self.assertEqual(self.coordinator.data["diagnostic"], "Carga pendiente de confirmación manual")
 
-    def test_odometer_strategy_requires_post_stop_observation(self):
+    def test_odometer_strategy_accepts_increment_reported_before_stop(self):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
         old_state = SimpleNamespace(last_updated=self.stopped_at - timedelta(seconds=1))
         self.coordinator.hass.states.get = lambda entity_id: (SimpleNamespace(state="off", last_updated=self.now) if entity_id == "binary_sensor.charger" else old_state)
         self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_not_called()
+        self.coordinator._finalize.assert_called_once()
 
     def test_odometer_strategy_finalizes_with_increased_fresh_reading_and_valid_soc(self):
         from datetime import timedelta
@@ -390,21 +411,69 @@ if __name__ == "__main__":
     unittest.main()
 
 class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
-    def make_coordinator(self, observations, power_active):
+    def make_coordinator(self, observations, safe=True):
         from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+        from custom_components.ev_charge_tracker.const import CONF_CHARGING_ENTITY
 
         coordinator = object.__new__(EVChargeCoordinator)
         coordinator.data = {
             "session": {"ended_at": "2026-12-13T20:00:00+00:00"},
             "diagnostic": "",
         }
+        coordinator.config = {CONF_CHARGING_ENTITY: "binary_sensor.charging"}
+        coordinator._charging_entity_ids = Mock(return_value=["binary_sensor.charging"])
         coordinator._charging_observations = Mock(return_value=observations)
-        coordinator._power_is_active = Mock(return_value=power_active)
+        coordinator._manual_finalization_safe = Mock(return_value=safe)
         coordinator._finalize = Mock()
         coordinator.async_set_updated_data = Mock()
         coordinator._schedule_save = Mock()
         coordinator._async_save = AsyncMock()
         return coordinator
+
+    def make_safety_coordinator(self, charging_state, power_state=None, power_kw=None):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+        from custom_components.ev_charge_tracker.const import CONF_CHARGING_ENTITY, CONF_POWER_ENTITY
+
+        now = datetime.now(timezone.utc)
+        states = {"binary_sensor.charging": SimpleNamespace(
+            state=charging_state, last_reported=now, last_updated=now,
+        )}
+        config = {CONF_CHARGING_ENTITY: "binary_sensor.charging"}
+        if power_state is not None:
+            config[CONF_POWER_ENTITY] = "sensor.power"
+            states["sensor.power"] = SimpleNamespace(
+                state=power_state, last_reported=now, last_updated=now,
+                attributes={"unit_of_measurement": "W"},
+            )
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.config = config
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(states=states, get=lambda entity_id: states.get(entity_id)))
+        coordinator._read_power_kw = Mock(return_value=power_kw)
+        return coordinator
+
+    def test_shared_safety_gate_accepts_explicit_off_and_fresh_zero_power(self):
+        coordinator = self.make_safety_coordinator("off", "0", 0.0)
+        self.assertTrue(coordinator._manual_finalization_safe())
+
+    def test_shared_safety_gate_rejects_unknown_or_unavailable_charging_signal(self):
+        for state in ("unknown", "unavailable"):
+            with self.subTest(state=state):
+                coordinator = self.make_safety_coordinator(state, "0", 0.0)
+                self.assertFalse(coordinator._manual_finalization_safe())
+
+    def test_shared_safety_gate_rejects_missing_stale_or_invalid_power(self):
+        from custom_components.ev_charge_tracker.const import CONF_POWER_ENTITY
+        coordinator = self.make_safety_coordinator("off", "unavailable", None)
+        self.assertFalse(coordinator._manual_finalization_safe())
+
+        coordinator = self.make_safety_coordinator("off", "0", None)
+        self.assertFalse(coordinator._manual_finalization_safe())
+
+    def test_shared_safety_gate_rejects_power_above_50_w(self):
+        coordinator = self.make_safety_coordinator("off", "75", 0.075)
+        self.assertFalse(coordinator._manual_finalization_safe())
 
     async def test_manual_confirmation_is_blocked_if_charging_source_is_on(self):
         coordinator = self.make_coordinator(["on"], False)
@@ -414,10 +483,10 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result)
         coordinator._finalize.assert_not_called()
         coordinator._async_save.assert_not_awaited()
-        self.assertIn("actividad de carga", coordinator.data["diagnostic"])
+        coordinator._manual_finalization_safe.assert_called_once()
 
     async def test_manual_confirmation_is_blocked_if_power_is_active(self):
-        coordinator = self.make_coordinator(["off"], True)
+        coordinator = self.make_coordinator(["off"], False)
 
         result = await coordinator.async_manual_finalize()
 
@@ -425,11 +494,22 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         coordinator._finalize.assert_not_called()
         coordinator._async_save.assert_not_awaited()
 
-    async def test_manual_confirmation_commits_when_no_active_signal_remains(self):
-        coordinator = self.make_coordinator(["off"], False)
+    async def test_manual_confirmation_is_blocked_when_a_configured_signal_is_unavailable(self):
+        coordinator = self.make_coordinator([], False)
+
+        result = await coordinator.async_manual_finalize()
+
+        self.assertFalse(result)
+        coordinator._finalize.assert_not_called()
+        coordinator._async_save.assert_not_awaited()
+
+    async def test_manual_confirmation_commits_when_shared_safety_gate_passes(self):
+        coordinator = self.make_coordinator(["off"], True)
 
         result = await coordinator.async_manual_finalize()
 
         self.assertTrue(result)
+        coordinator._manual_finalization_safe.assert_called_once()
         coordinator._finalize.assert_called_once()
         coordinator._async_save.assert_awaited_once()
+

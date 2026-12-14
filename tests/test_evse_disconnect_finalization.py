@@ -110,7 +110,7 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._finalize.assert_not_called()
         self.assertIn("odómetro aumentado", coordinator.data["diagnostic"])
 
-    def test_odometer_value_observed_before_end_does_not_consolidate(self):
+    def test_odometer_value_observed_during_session_can_confirm_after_end(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
@@ -120,10 +120,10 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._test_states["sensor.vehicle_odometer"].last_changed = ended - timedelta(seconds=1)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        coordinator._finalize.assert_not_called()
+        coordinator._finalize.assert_called_once()
 
 
-    def test_repeated_odometer_report_after_end_is_not_a_state_change(self):
+    def test_repeated_odometer_report_after_end_preserves_valid_in_session_change(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
@@ -136,8 +136,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         odometer.last_changed = ended - timedelta(seconds=1)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        coordinator._finalize.assert_not_called()
-        self.assertEqual(coordinator.data["status"], "pending_finalization")
+        # last_changed proves the odometer value itself changed after the
+        # session started; last_reported alone would not create that evidence.
+        coordinator._finalize.assert_called_once()
 
 
     def test_live_power_does_not_add_a_v2c_finalization_interlock(self):
@@ -163,15 +164,33 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._finalize.assert_not_called()
         self.assertIsNone(coordinator.data["session"]["ended_at"])
 
-    def test_cable_disconnect_and_zero_power_are_not_an_alternate_trigger(self):
+    def test_cable_disconnect_is_a_valid_end_trigger_even_if_primary_is_delayed(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now)
+        coordinator = self.make_coordinator(now, charging="on")
         coordinator._test_states["binary_sensor.evse_connected"].state = "off"
+        # Model the real event-driven path: the session is still active when
+        # the physical cable disconnects, even though the primary EV sensor
+        # has not yet changed to OFF.
         coordinator.data["session"]["ended_at"] = None
         coordinator.data["session"].pop("finalization_reason", None)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
+        coordinator._finalize.assert_called_once()
+        self.assertEqual(coordinator.data["session"]["finalization_reason"], "cable_disconnected")
+        self.assertIsNotNone(coordinator.data["session"]["ended_at"])
+
+    def test_unavailable_cable_sensor_never_means_disconnected(self):
+        from custom_components.ev_charge_tracker import coordinator as module
+        now = module.dt_util.utcnow()
+        coordinator = self.make_coordinator(now, charging="on")
+        coordinator._test_states["binary_sensor.evse_connected"].state = "unavailable"
+        coordinator.data["session"]["ended_at"] = None
+        coordinator.data["session"].pop("finalization_reason", None)
+
+        with patch.object(module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize()
+
         coordinator._finalize.assert_not_called()
         self.assertIsNone(coordinator.data["session"]["ended_at"])
 
@@ -244,6 +263,12 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator.data["session"]["ended_at"] = None
         coordinator.data["session"].pop("finalization_reason", None)
         coordinator._test_states["binary_sensor.v2c_charging"].last_changed = now - timedelta(seconds=40)
+        # The retained odometer is the same baseline captured before this
+        # session began; it must not be mistaken for a post-start increment.
+        coordinator._test_states["sensor.vehicle_odometer"].last_changed = (
+            module.datetime.fromisoformat(coordinator.data["session"]["started_at"])
+            - timedelta(seconds=1)
+        )
         coordinator._startup_v2c_recovery_pending = True
         coordinator._startup_v2c_recovery_started_at = now - timedelta(seconds=40)
         with patch.object(module.dt_util, "utcnow", return_value=now):

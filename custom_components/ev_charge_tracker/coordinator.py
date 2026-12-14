@@ -423,20 +423,34 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and self.data.get("session") is None
         ):
             self._start_session()
-        # Phase 1 for Por odómetro: only the primary charger ON -> OFF
-        # transition marks the session pending.
-        if (
-            is_v2c
-            and entity_id == primary_entity
+        # Por odómetro: either the original V2C OFF edge or a physical
+        # cable-disconnect edge may mark the session pending. The cable signal
+        # wins when the vehicle's charging sensor is delayed or remains ON.
+        session = self.data.get("session")
+        unplugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
+        unplugged_edge = (
+            entity_id == unplugged_entity
             and old_state is not None
             and old_state.state == "on"
             and new_state.state == "off"
-            and self.data.get("session") is not None
-            and self.data["session"].get("ended_at") is None
+        )
+        primary_stopped_edge = (
+            entity_id == primary_entity
+            and old_state is not None
+            and old_state.state == "on"
+            and new_state.state == "off"
+        )
+        if (
+            is_v2c
+            and (unplugged_edge or primary_stopped_edge)
+            and session is not None
+            and session.get("ended_at") is None
         ):
             self._stop_session()
-            self.data["session"]["finalization_reason"] = "v2c_automation"
-            self.data["session"]["finalization_detected_at"] = dt_util.utcnow().isoformat()
+            session["finalization_reason"] = (
+                "cable_disconnected" if unplugged_edge else "v2c_automation"
+            )
+            session["finalization_detected_at"] = dt_util.utcnow().isoformat()
 
         # Por cargador uses the charger's own OFF transition as its sole
         # finalization trigger. Other vehicle signals are never alternative reasons.
@@ -591,85 +605,93 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _capture_measurements(self, entity_id: str, raw_value: str) -> None:
         """Update energy, SOC maximum and odometer readings."""
         session = self.data["session"]
-        if self.config.get(CONF_POWER_ENTITY) == entity_id:
-            power = self._read_power_kw()
-            if power is not None:
-                samples = session.setdefault("power_samples", [])
-                samples.append({"at": dt_util.utcnow().isoformat(), "power_kw": power})
-                if len(samples) > 2000:
-                    session["power_samples"] = samples[-2000:]
-
-        if entity_id == self.config[CONF_ENERGY_ENTITY]:
-            value = self._read_energy_kwh()
-            if value is not None:
-                previous = session.get("last_energy_sample_kwh")
-                now = dt_util.utcnow()
-                previous_at = session.get("last_energy_sample_at")
-                if previous is None:
-                    # First valid sample establishes a baseline; it is never counted retroactively.
-                    session["last_energy_sample_kwh"] = value
-                    session["last_energy_sample_at"] = now.isoformat()
-                    session["energy_baseline_kwh"] = value
-                    self.data["diagnostic"] = "Referencia inicial de energía establecida"
-                elif (delta := _energy_delta(previous, value)) is not None:
-                    if delta > 0 and previous_at:
-                        self._allocate_tariff_delta(
-                            session, datetime.fromisoformat(previous_at), now, delta
+        if session.get("ended_at") is None:
+            if self.config.get(CONF_POWER_ENTITY) == entity_id:
+                power = self._read_power_kw()
+                if power is not None:
+                    samples = session.setdefault("power_samples", [])
+                    samples.append({"at": dt_util.utcnow().isoformat(), "power_kw": power})
+                    if len(samples) > 2000:
+                        session["power_samples"] = samples[-2000:]
+    
+            if entity_id == self.config[CONF_ENERGY_ENTITY]:
+                value = self._read_energy_kwh()
+                if value is not None:
+                    previous = session.get("last_energy_sample_kwh")
+                    now = dt_util.utcnow()
+                    previous_at = session.get("last_energy_sample_at")
+                    if previous is None:
+                        # First valid sample establishes a baseline; it is never counted retroactively.
+                        session["last_energy_sample_kwh"] = value
+                        session["last_energy_sample_at"] = now.isoformat()
+                        session["energy_baseline_kwh"] = value
+                        self.data["diagnostic"] = "Referencia inicial de energía establecida"
+                    elif (delta := _energy_delta(previous, value)) is not None:
+                        if delta > 0 and previous_at:
+                            self._allocate_tariff_delta(
+                                session, datetime.fromisoformat(previous_at), now, delta
+                            )
+                            # Preserve only the latest sample as the next interval's
+                            # starting reference; the previous profile is now consumed.
+                            samples = session.get("power_samples", [])
+                            eligible = [
+                                item for item in samples
+                                if datetime.fromisoformat(item["at"]) <= now
+                            ]
+                            session["power_samples"] = eligible[-1:] if eligible else []
+                        session["energy_kwh"] = round(
+                            (session.get("energy_kwh") or 0.0) + delta, 4
                         )
-                        # Preserve only the latest sample as the next interval's
-                        # starting reference; the previous profile is now consumed.
-                        samples = session.get("power_samples", [])
-                        eligible = [
-                            item for item in samples
-                            if datetime.fromisoformat(item["at"]) <= now
-                        ]
-                        session["power_samples"] = eligible[-1:] if eligible else []
-                    session["energy_kwh"] = round(
-                        (session.get("energy_kwh") or 0.0) + delta, 4
-                    )
-                    session["last_energy_sample_kwh"] = value
-                    session["last_energy_sample_at"] = now.isoformat()
-                    if delta > 0:
-                        session["energy_valid"] = True
+                        session["last_energy_sample_kwh"] = value
+                        session["last_energy_sample_at"] = now.isoformat()
+                        if delta > 0:
+                            session["energy_valid"] = True
+                    else:
+                        # A reset/rollover is a new baseline, never negative delivered energy.
+                        session["last_energy_sample_kwh"] = value
+                        session["last_energy_sample_at"] = now.isoformat()
+                        self.data["diagnostic"] = "Contador reiniciado; nueva referencia establecida"
                 else:
-                    # A reset/rollover is a new baseline, never negative delivered energy.
-                    session["last_energy_sample_kwh"] = value
-                    session["last_energy_sample_at"] = now.isoformat()
-                    self.data["diagnostic"] = "Contador reiniciado; nueva referencia establecida"
-            else:
+                    state = self.hass.states.get(entity_id)
+                    if state is not None and state.state not in ("unknown", "unavailable"):
+                        unit = (state.attributes.get("unit_of_measurement") or "").lower()
+                        self.data["diagnostic"] = (
+                            f"Unidad de energía no compatible: {unit or 'sin unidad'}"
+                        )
+    
+            if self.config.get(CONF_SOC_ENTITY) == entity_id:
                 state = self.hass.states.get(entity_id)
-                if state is not None and state.state not in ("unknown", "unavailable"):
-                    unit = (state.attributes.get("unit_of_measurement") or "").lower()
-                    self.data["diagnostic"] = (
-                        f"Unidad de energía no compatible: {unit or 'sin unidad'}"
+                unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
+                value = _number(raw_value)
+                if unit == "%" and value is not None and 0 < value <= 100:
+                    observed_at = (
+                        getattr(state, "last_reported", None)
+                        or getattr(state, "last_updated", None)
+                        or dt_util.utcnow()
                     )
-
-        if self.config.get(CONF_SOC_ENTITY) == entity_id:
-            state = self.hass.states.get(entity_id)
-            unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
-            value = _number(raw_value)
-            if unit == "%" and value is not None and 0 < value <= 100:
-                observed_at = (
-                    getattr(state, "last_reported", None)
-                    or getattr(state, "last_updated", None)
-                    or dt_util.utcnow()
-                )
-                session["soc_last"] = value
-                session["soc_last_at"] = observed_at.isoformat()
-                if session.get("soc_start") is None:
-                    session["soc_start"] = value
-                previous = session.get("soc_max")
-                # Preserve a timestamp for the maximum so it can be used as a
-                # final SOC fallback only when it was observed near session end.
-                if session.get("finalization_reason") != "odometer_advanced":
-                    if previous is None or value >= previous:
-                        session["soc_max"] = value
-                        session["soc_max_at"] = observed_at.isoformat()
-
+                    session["soc_last"] = value
+                    session["soc_last_at"] = observed_at.isoformat()
+                    if session.get("soc_start") is None:
+                        session["soc_start"] = value
+                    previous = session.get("soc_max")
+                    # Preserve a timestamp for the maximum so it can be used as a
+                    # final SOC fallback only when it was observed near session end.
+                    if session.get("finalization_reason") != "odometer_advanced":
+                        if previous is None or value >= previous:
+                            session["soc_max"] = value
+                            session["soc_max_at"] = observed_at.isoformat()
+    
         if self.config.get(CONF_ODOMETER_ENTITY) == entity_id:
             value = self._read_odometer()
             if value is not None:
                 session["odometer_last_km"] = value
+                state = self.hass.states.get(entity_id)
+                changed_at = (
+                    getattr(state, "last_changed", None)
+                    or getattr(state, "last_updated", None)
+                )
+                if changed_at is not None:
+                    session["odometer_last_at"] = changed_at.isoformat()
 
 
     def _allocate_tariff_delta(self, session, start_utc, end_utc, energy_delta):
@@ -1225,11 +1247,36 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session["finalization_reason"] = "v2c_automation"
                 session["finalization_detected_at"] = now.isoformat()
 
-        # Phase 1: only a fresh OFF from the configured primary V2C sensor
-        # starts the pending state. Power=0, cable state, target and vehicle
-        # completion are intentionally not substitutes for this trigger.
+        # Phase 1 is entered by a primary V2C OFF edge or a physical cable
+        # disconnect edge. A fresh cable-disconnect reason remains authoritative
+        # even while the vehicle charging sensor is delayed or still reports ON.
         if session.get("ended_at") is None:
-            if (
+            plugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
+            plugged_state = self.hass.states.get(plugged_entity) if plugged_entity else None
+            cable_changed_at = (
+                getattr(plugged_state, "last_changed", None)
+                or getattr(plugged_state, "last_updated", None)
+            )
+            try:
+                session_started_at = datetime.fromisoformat(session.get("started_at") or "")
+                if cable_changed_at is not None and cable_changed_at.tzinfo is None and session_started_at.tzinfo is not None:
+                    cable_changed_at = cable_changed_at.replace(tzinfo=session_started_at.tzinfo)
+                cable_disconnected_after_start = (
+                    cable_changed_at is not None
+                    and cable_changed_at > session_started_at
+                )
+            except (TypeError, ValueError):
+                cable_disconnected_after_start = False
+            cable_is_disconnected = (
+                plugged_state is not None
+                and plugged_state.state == "off"
+                and cable_disconnected_after_start
+            )
+            if cable_is_disconnected:
+                self._stop_session()
+                session["finalization_reason"] = "cable_disconnected"
+                session["finalization_detected_at"] = now.isoformat()
+            elif (
                 primary_state is not None
                 and primary_state.state == "on"
                 and _state_is_fresh(primary_state, now, 300)
@@ -1237,33 +1284,55 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["status"] = "charging"
                 session["status"] = "charging"
                 self.data["diagnostic"] = "Carga activa según V2C"
+                return
             else:
                 self.data["diagnostic"] = (
-                    "Esperando transición OFF del sensor principal V2C"
+                    "Esperando fin de carga o desconexión física del cable"
                 )
-            return
+                return
 
-        # Phase 2: match the HA automation's odometer-change trigger. A
-        # retained odometer value from before the end event cannot complete it.
+        # Phase 2: match the HA automation's odometer-change trigger. The
+        # increment must be a real state change after this session began, but
+        # it may be reported before or after the physical stop signal.
+        odometer_start = session.get("odometer_start_km")
         odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
         odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
-        current_odometer = self._read_odometer()
-        odometer_start = session.get("odometer_start_km")
+        current_odometer = _number(str(session.get("odometer_last_km")))
+        if current_odometer is None:
+            current_odometer = self._read_odometer()
+        odometer_observed_at = session.get("odometer_last_at") or (
+            getattr(odometer_state, "last_changed", None)
+            or getattr(odometer_state, "last_updated", None)
+        )
+        try:
+            started_at = datetime.fromisoformat(session.get("started_at") or "")
+            odometer_changed_at = (
+                odometer_observed_at
+                if isinstance(odometer_observed_at, datetime)
+                else datetime.fromisoformat(odometer_observed_at or "")
+            )
+            if odometer_changed_at.tzinfo is None and started_at.tzinfo is not None:
+                odometer_changed_at = odometer_changed_at.replace(tzinfo=started_at.tzinfo)
+            elif odometer_changed_at.tzinfo is not None and started_at.tzinfo is None:
+                started_at = started_at.replace(tzinfo=odometer_changed_at.tzinfo)
+            odometer_changed_after_start = odometer_changed_at > started_at
+        except (TypeError, ValueError):
+            odometer_changed_after_start = False
         try:
             ended_at = datetime.fromisoformat(session.get("ended_at") or "")
         except (TypeError, ValueError):
             self.data["diagnostic"] = "Sesión pendiente; hora de fin no válida"
             return
 
+        # The odometer may report its increase before or after the cable/
+        # charger stop edge. It is valid when its actual value changed after
+        # this session began; requiring a post-end timestamp loses valid trips
+        # when the vehicle reports mileage before the EVSE updates its state.
         odometer_advanced = bool(
             current_odometer is not None
             and odometer_start is not None
             and current_odometer > odometer_start
-            # Strictly after the end boundary: a snapshot that merely
-            # happens to be read during recovery is not the odometer-change trigger.
-            and _state_updated_at_or_after(
-                odometer_state, ended_at + timedelta(microseconds=1)
-            )
+            and odometer_changed_after_start
         )
         soc_max = _number(str(session.get("soc_max")))
         soc_valid = soc_max is not None and 0 < soc_max <= 100
@@ -1283,7 +1352,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         session["odometer_end_km"] = current_odometer
         session["soc_end"] = soc_max
-        session["finalization_reason"] = "v2c_automation"
+        # Keep the physical cable-disconnect cause when it initiated phase 1.
+        session.setdefault("finalization_reason", "v2c_automation")
 
         # Match the HA automation: once the odometer state changes and
         # the odometer/SOC conditions pass, consolidate immediately. Capture
@@ -1406,7 +1476,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # the session and does not impose a ten-minute freshness window.
         soc_end = (
             session.get("soc_max")
-            if session.get("finalization_reason") == "v2c_automation"
+            if session.get("finalization_reason") in ("v2c_automation", "cable_disconnected")
             else None
         )
         for candidate_key, timestamp_key in (() if soc_end is not None else (
@@ -1475,7 +1545,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # downstream automations may subscribe to this event after (and only
         # after) the odometer/SOC phase has committed the session.
         if (
-            session.get("finalization_reason") == "v2c_automation"
+            session.get("finalization_reason") in ("v2c_automation", "cable_disconnected")
             and getattr(self, "hass", None) is not None
             and getattr(self.hass, "bus", None) is not None
         ):
@@ -1497,21 +1567,39 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Última carga consolidada"
 
+    def _manual_finalization_safe(self) -> bool:
+        """Require every configured charging signal OFF and valid fresh zero power."""
+        expected_entities = self._charging_entity_ids()
+        if not expected_entities:
+            return False
+
+        observations = self._charging_observations()
+        if (
+            len(observations) != len(expected_entities)
+            or any(value != "off" for value in observations)
+        ):
+            return False
+
+        power_entity = self.config.get(CONF_POWER_ENTITY)
+        if power_entity:
+            now = dt_util.utcnow()
+            power_state = self.hass.states.get(power_entity)
+            if not _state_is_fresh(power_state, now, 180):
+                return False
+            power = self._read_power_kw()
+            if power is None or power > 0.05:
+                return False
+        return True
+
     async def async_manual_finalize(self) -> bool:
         """Finalize a stopped session after explicit user confirmation."""
         session = self.data.get("session")
         if session is None or session.get("ended_at") is None:
             return False
 
-        # Re-check live activity at the point of confirmation. A charging
-        # source that has resumed since the button became available must veto
-        # the manual commit, even if its state-change callback has not run yet.
-        observations = self._charging_observations()
-        if (
-            not observations
-            or any(value != "off" for value in observations)
-            or self._power_is_active()
-        ):
+        # Reuse the exact availability gate at press time. This also rejects
+        # missing/stale power telemetry instead of treating it as zero draw.
+        if not self._manual_finalization_safe():
             self.data["diagnostic"] = (
                 "Confirmación manual bloqueada: actividad de carga no descartada; falta confirmar que todas las señales están OFF"
             )

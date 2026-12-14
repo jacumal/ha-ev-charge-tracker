@@ -136,6 +136,44 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
   assert.doesNotMatch(html, /class="[^"]*state-error/);
 });
 
+test("shows an actionable manual finalization button inside a pending session", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", manual_finalize: "button.manual_finalize" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        finalization_mode: "manual",
+        current_session: {
+          status: "pending_finalization",
+          started_at: "2026-12-14T07:00:00Z",
+          ended_at: "2026-12-14T09:00:00Z",
+          energy_kwh: 12,
+        },
+      } },
+      "button.manual_finalize": { state: "unknown", attributes: {} },
+    },
+  );
+  assert.match(html, /Confirmar y guardar carga/);
+  assert.match(source, /callService\("button", "press"/);
+});
+
+test("keeps the manual confirmation visible but disabled while safety signals are unavailable", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", manual_finalize: "button.manual_finalize" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        finalization_mode: "manual",
+        current_session: { status: "pending_finalization", started_at: "2026-12-14T07:00:00Z", ended_at: "2026-12-14T09:00:00Z" },
+      } },
+      "button.manual_finalize": { state: "unavailable", attributes: {} },
+    },
+  );
+  assert.match(html, /Confirmar y guardar carga/);
+  assert.match(html, /disabled/);
+  assert.match(html, /Esperando señales de carga en OFF/);
+});
+
 test("completed latest session displays completed GIF while the status badge keeps the physical cable state", () => {
   const disconnected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
@@ -736,11 +774,11 @@ test("Design Studio loads the exact card frontend and delegates composition to i
 
 ;
 
-test("v0.2.3 serves only the current pixel-art and state-scene assets", () => {
+test("v0.2.4 serves only the current pixel-art and state-scene assets", () => {
   assert.match(source, /"\/ev_charge_tracker\/pixel-art\/" \+ sceneGifNames\[sceneName\]/);
   assert.match(integrationSource, /pixel_art_path = Path\(__file__\)\.parent \/ "frontend" \/ "pixel-art"/);
   assert.doesNotMatch(integrationSource, /charger-images|state-gifs/);
-  assert.match(source, /const CARD_VERSION = "0\.2\.3"/);
+  assert.match(source, /const CARD_VERSION = "0\.2\.4"/);
   assert.doesNotMatch(source, /vehicle-images|vehicle-catalog\.json|vehicleSelect/);
   assert.match(source, /Estados visuales del cargador \(8\)/);
   const sceneAssets = [

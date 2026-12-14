@@ -59,7 +59,7 @@ class V2CWorkflowTests(unittest.TestCase):
         self.assertTrue(session["energy_valid"])
         coordinator._allocate_tariff_delta.assert_called_once()
 
-    def test_soc_max_continues_to_update_while_waiting_for_odometer(self):
+    def test_soc_sampling_is_frozen_after_session_end_while_waiting_for_odometer(self):
         config = {
             CONF_SOC_ENTITY: "sensor.vehicle_soc",
             CONF_ENERGY_ENTITY: "sensor.evse_energy",
@@ -78,10 +78,10 @@ class V2CWorkflowTests(unittest.TestCase):
 
         coordinator._capture_measurements("sensor.vehicle_soc", "92.5")
 
-        self.assertEqual(session["soc_max"], 92.5)
-        self.assertEqual(session["soc_last"], 92.5)
+        self.assertEqual(session["soc_max"], 90.0)
+        self.assertEqual(session["soc_last"], 90.0)
 
-    def test_soc_max_ignores_invalid_or_lower_values_while_pending(self):
+    def test_soc_sampling_remains_frozen_for_pending_session(self):
         config = {
             CONF_SOC_ENTITY: "sensor.vehicle_soc",
             CONF_ENERGY_ENTITY: "sensor.evse_energy",
@@ -101,7 +101,7 @@ class V2CWorkflowTests(unittest.TestCase):
         coordinator._capture_measurements("sensor.vehicle_soc", "91.0")
 
         self.assertEqual(session["soc_max"], 92.5)
-        self.assertEqual(session["soc_last"], 91.0)
+        self.assertEqual(session["soc_last"], 92.5)
 
 
     def test_odometer_change_finalizes_without_waiting_for_late_energy(self):
@@ -223,6 +223,7 @@ class V2CWorkflowTests(unittest.TestCase):
         )
         session = {
             "status": "pending_finalization",
+            "started_at": stopped.replace(hour=6).isoformat(),
             "ended_at": stopped.isoformat(),
             "odometer_start_km": 12000.0,
             "soc_max": 88.0,

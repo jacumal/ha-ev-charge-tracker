@@ -33,11 +33,13 @@ class EVChargeFinalizeButton(CoordinatorEntity, ButtonEntity):
     @property
     def available(self):
         session = self.coordinator.data.get("session")
-        return bool(
+        if not (
             self.coordinator.config.get(CONF_FINALIZATION) == FINALIZE_MANUAL
             and session
             and session.get("ended_at")
-        )
+        ):
+            return False
+        return self.coordinator._manual_finalization_safe()
 
     async def async_press(self) -> None:
         await self.coordinator.async_manual_finalize()
