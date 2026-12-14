@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import EVChargeConfigEntry
 from .const import (
     CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
+    CONF_FINALIZATION,
     CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
     CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_PLUGGED_ENTITY,
@@ -429,6 +430,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "tariff_breakdown": (current or latest or {}).get("tariff_breakdown", {}),
             "tariff_estimated": (current or latest or {}).get("tariff_estimated", False),
             "configured_source_diagnostics": self._configured_source_diagnostics(),
+            "finalization_mode": self.coordinator.config.get(CONF_FINALIZATION),
             **self._energy_source_diagnostic(),
         }
 
