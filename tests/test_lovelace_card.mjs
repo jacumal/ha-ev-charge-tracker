@@ -181,7 +181,7 @@ test("completed latest session displays completed GIF while the status badge kee
       "sensor.status": { state: "idle", attributes: {} },
       "binary_sensor.plugged": { state: "off", attributes: {} },
       "sensor.history": { state: "1", attributes: {
-        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        latest_session: { status: "completed", completed_at: new Date().toISOString() },
         sessions: [],
       } },
     },
@@ -197,7 +197,7 @@ test("completed latest session displays completed GIF while the status badge kee
       "sensor.status": { state: "idle", attributes: {} },
       "binary_sensor.plugged": { state: "on", attributes: {} },
       "sensor.history": { state: "1", attributes: {
-        latest_session: { status: "completed", completed_at: "2026-12-08T10:11:00Z" },
+        latest_session: { status: "completed", completed_at: new Date().toISOString() },
         sessions: [],
       } },
     },
@@ -206,6 +206,36 @@ test("completed latest session displays completed GIF while the status badge kee
   assert.match(connected, /carga_completa_ochentera\.gif/);
   assert.match(connected, /class="status connected"/);
   assert.match(connected, /Listo para cargar · Cable conectado/);
+});
+
+test("completed animation expires after 60 seconds and returns to the physical idle scene", () => {
+  const expired = createCard(
+    { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        latest_session: { status: "completed", completed_at: new Date(Date.now() - 60000).toISOString() },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(expired, /class="vehicle-stage state-disconnected"/);
+  assert.match(expired, /idle\.gif/);
+  assert.doesNotMatch(expired, /carga_completa_ochentera\.gif/);
+
+  const noCableSensor = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        latest_session: { status: "completed", completed_at: new Date(Date.now() - 61000).toISOString() },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(noCableSensor, /class="vehicle-stage state-idle"/);
+  assert.match(noCableSensor, /idle\.gif/);
 });
 
 test("does not interpret an unavailable cable sensor as physically disconnected", () => {
@@ -848,7 +878,7 @@ test("Beta 19.27 keeps final SOC blank during charging and pause", () => {
       {
         "sensor.status": { state: status, attributes: {} },
         "sensor.history": { state: "1", attributes: {
-          current_session: { started_at: "2026-12-08T10:11:00Z", soc_start: 64 },
+          current_session: { started_at: new Date().toISOString(), soc_start: 64 },
         } },
         "sensor.soc_start": { state: "64", attributes: {} },
         "sensor.soc_end": { state: "65.5", attributes: {} },
