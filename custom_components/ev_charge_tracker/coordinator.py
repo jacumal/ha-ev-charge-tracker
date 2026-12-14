@@ -1532,19 +1532,37 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
-        # Learn the effective charging power from valid positive samples only.
-        # Zero/near-zero samples (including pauses) are deliberately excluded.
+        # Learn effective charging power using a time-weighted trapezoidal
+        # average. Ignore zero/near-zero samples (pauses) and long gaps so a
+        # stale reading cannot distort the profile.
         power_samples = session.get("power_samples") or []
-        valid_power_samples = [
-            float(item["power_kw"])
-            for item in power_samples
-            if isinstance(item, dict)
-            and _number(item.get("power_kw")) is not None
-            and 0.05 < float(item["power_kw"]) <= 100
-        ]
-        if len(valid_power_samples) >= 3:
+        parsed_power_samples = []
+        for item in power_samples:
+            if not isinstance(item, dict):
+                continue
+            power = _number(item.get("power_kw"))
+            try:
+                observed_at = datetime.fromisoformat(item.get("at") or "")
+            except (TypeError, ValueError):
+                continue
+            if power is not None and 0.05 < power <= 100:
+                parsed_power_samples.append((observed_at, power))
+        parsed_power_samples.sort(key=lambda sample: sample[0])
+        weighted_power_hours = 0.0
+        charging_hours = 0.0
+        for (start_at, start_power), (end_at, end_power) in zip(
+            parsed_power_samples, parsed_power_samples[1:]
+        ):
+            elapsed_seconds = (end_at - start_at).total_seconds()
+            if 0 < elapsed_seconds <= 600:
+                elapsed_hours = elapsed_seconds / 3600
+                weighted_power_hours += (
+                    (start_power + end_power) / 2
+                ) * elapsed_hours
+                charging_hours += elapsed_hours
+        if len(parsed_power_samples) >= 3 and charging_hours > 0:
             session["average_power_kw"] = round(
-                sum(valid_power_samples) / len(valid_power_samples), 3
+                weighted_power_hours / charging_hours, 3
             )
         # Raw telemetry is only needed while allocating the active session.
         # Keep the compact tariff result, not thousands of power samples, in history.
