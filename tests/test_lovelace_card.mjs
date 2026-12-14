@@ -136,6 +136,26 @@ test("shows pending finalization as stopped and awaiting confirmation, not as an
   assert.doesNotMatch(html, /class="[^"]*state-error/);
 });
 
+test("shows an actionable manual finalization button inside a pending session", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", manual_finalize: "button.manual_finalize" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        current_session: {
+          status: "pending_finalization",
+          started_at: "2026-12-14T07:00:00Z",
+          ended_at: "2026-12-14T09:00:00Z",
+          energy_kwh: 12,
+        },
+      } },
+      "button.manual_finalize": { state: "unknown", attributes: {} },
+    },
+  );
+  assert.match(html, /Confirmar y guardar carga/);
+  assert.match(source, /callService\("button", "press"/);
+});
+
 test("completed latest session displays completed GIF while the status badge keeps the physical cable state", () => {
   const disconnected = createCard(
     { entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } },
