@@ -169,6 +169,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now, charging="on")
         coordinator._test_states["binary_sensor.evse_connected"].state = "off"
+        # Model the real event-driven path: the session is still active when
+        # the physical cable disconnects, even though the primary EV sensor
+        # has not yet changed to OFF.
         coordinator.data["session"]["ended_at"] = None
         coordinator.data["session"].pop("finalization_reason", None)
         with patch.object(module.dt_util, "utcnow", return_value=now):
