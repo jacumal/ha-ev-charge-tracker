@@ -142,6 +142,7 @@ test("shows an actionable manual finalization button inside a pending session", 
     {
       "sensor.status": { state: "pending_finalization", attributes: {} },
       "sensor.history": { state: "1", attributes: {
+        finalization_mode: "manual",
         current_session: {
           status: "pending_finalization",
           started_at: "2026-12-14T07:00:00Z",
@@ -154,6 +155,23 @@ test("shows an actionable manual finalization button inside a pending session", 
   );
   assert.match(html, /Confirmar y guardar carga/);
   assert.match(source, /callService\("button", "press"/);
+});
+
+test("keeps the manual confirmation visible but disabled while safety signals are unavailable", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", manual_finalize: "button.manual_finalize" } },
+    {
+      "sensor.status": { state: "pending_finalization", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        finalization_mode: "manual",
+        current_session: { status: "pending_finalization", started_at: "2026-12-14T07:00:00Z", ended_at: "2026-12-14T09:00:00Z" },
+      } },
+      "button.manual_finalize": { state: "unavailable", attributes: {} },
+    },
+  );
+  assert.match(html, /Confirmar y guardar carga/);
+  assert.match(html, /disabled/);
+  assert.match(html, /Esperando señales de carga en OFF/);
 });
 
 test("completed latest session displays completed GIF while the status badge keeps the physical cable state", () => {
