@@ -1574,9 +1574,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Re-check live activity at the point of confirmation. A charging
         # source that has resumed since the button became available must veto
         # the manual commit, even if its state-change callback has not run yet.
+        expected_entities = self._charging_entity_ids()
         observations = self._charging_observations()
         if (
-            not observations
+            not expected_entities
+            or len(observations) != len(expected_entities)
             or any(value != "off" for value in observations)
             or self._power_is_active()
         ):
