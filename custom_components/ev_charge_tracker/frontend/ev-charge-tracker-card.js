@@ -290,6 +290,7 @@ class EVChargeTrackerCard extends HTMLElement {
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
     const latest = this._attr(e.history, "latest_session", null);
+    const completedSession = Boolean(!current && latest && latest.status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
     const pluggedState = this._state(e.plugged);
