@@ -1177,8 +1177,9 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
 });
 
 test("battery capacity editor persists the optional field and allows clearing it", () => {
-  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"\]\.forEach/);
+  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"\]\.forEach/);
   assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
+  assert.match(source, /else if \(id === "charging_efficiency"\) next\[id\] = Math\.min\(1, Math\.max\(0\.70, Number\(value\) \|\| 0\.90\)\)/);
 });
 
 test("charging scene uses the new transparent car-and-charger animation", () => {
