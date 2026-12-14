@@ -110,7 +110,7 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._finalize.assert_not_called()
         self.assertIn("odómetro aumentado", coordinator.data["diagnostic"])
 
-    def test_odometer_value_observed_before_end_does_not_consolidate(self):
+    def test_odometer_value_observed_during_session_can_confirm_after_end(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
@@ -120,10 +120,10 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._test_states["sensor.vehicle_odometer"].last_changed = ended - timedelta(seconds=1)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        coordinator._finalize.assert_not_called()
+        coordinator._finalize.assert_called_once()
 
 
-    def test_repeated_odometer_report_after_end_is_not_a_state_change(self):
+    def test_repeated_odometer_report_after_end_preserves_valid_in_session_change(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
@@ -136,8 +136,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         odometer.last_changed = ended - timedelta(seconds=1)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        coordinator._finalize.assert_not_called()
-        self.assertEqual(coordinator.data["status"], "pending_finalization")
+        # last_changed proves the odometer value itself changed after the
+        # session started; last_reported alone would not create that evidence.
+        coordinator._finalize.assert_called_once()
 
 
     def test_live_power_does_not_add_a_v2c_finalization_interlock(self):
@@ -163,7 +164,7 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator._finalize.assert_not_called()
         self.assertIsNone(coordinator.data["session"]["ended_at"])
 
-    def test_cable_disconnect_and_zero_power_are_not_an_alternate_trigger(self):
+    def test_cable_disconnect_is_a_valid_end_trigger_even_if_primary_is_delayed(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
         coordinator = self.make_coordinator(now)
@@ -172,8 +173,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         coordinator.data["session"].pop("finalization_reason", None)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
-        coordinator._finalize.assert_not_called()
-        self.assertIsNone(coordinator.data["session"]["ended_at"])
+        coordinator._finalize.assert_called_once()
+        self.assertEqual(coordinator.data["session"]["finalization_reason"], "cable_disconnected")
+        self.assertIsNotNone(coordinator.data["session"]["ended_at"])
 
     def test_target_and_vehicle_completion_do_not_bypass_v2c_sequence(self):
         from custom_components.ev_charge_tracker import coordinator as module
