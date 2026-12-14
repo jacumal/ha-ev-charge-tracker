@@ -247,7 +247,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const sourceAgeMinutes = entityId => {
       const state = this._state(entityId);
       if (!state || ["unknown", "unavailable", "none"].includes(state.state)) return null;
-      const timestamp = Date.parse(state.last_updated || state.last_changed || "");
+      const timestamp = Date.parse(state.last_reported || state.last_updated || state.last_changed || "");
       if (!Number.isFinite(timestamp)) return null;
       const age = (Date.now() - timestamp) / 60000;
       return age < -5 ? null : Math.max(0, age);
@@ -428,31 +428,56 @@ class EVChargeTrackerCard extends HTMLElement {
       return `<svg class="chart-trendline" style="--trendline-color:${color}" viewBox="0 0 100 94" preserveAspectRatio="none" aria-hidden="true"><line stroke="${color}" x1="${50 / n}" y1="${y(intercept)}" x2="${100 - 50 / n}" y2="${y(intercept + slope * (n - 1))}"/></svg>`;
     };
     const liveSession = Boolean(current || charging);
-    const progressSoc = liveSession ? (validSoc ? currentSoc : null) : socEnd;
-    const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
-    const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
+    // In idle, the vehicle's live SOC is authoritative for the next-charge forecast.
+    // Historical SOC is used only when HA explicitly reports a completed state.
+    const showingCompletedSession = status === "completed" && !current;
+    const progressSoc = liveSession
+      ? (validSoc ? currentSoc : null)
+      : showingCompletedSession
+        ? socEnd
+        : (validSoc ? currentSoc : null);
+    const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && (showingCompletedSession ? true : socStart !== null && socStart >= 0 && socStart <= 100) && (showingCompletedSession || targetSoc > socStart);
+    const targetProgress = targetProgressAvailable
+      ? (showingCompletedSession ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : Math.max(0, Math.min(100, progressSoc / targetSoc * 100)))
+      : null;
     const targetProgressLabel = !targetSocConfigured
       ? ""
       : !validTargetSoc
         ? "Objetivo de batería no disponible"
         : liveSession
           ? (validSoc && currentSoc >= targetSoc ? "Objetivo alcanzado" : "Progreso hacia el objetivo")
-          : targetProgressAvailable
-            ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
-            : "Progreso registrado no disponible";
+          : showingCompletedSession
+            ? targetProgressAvailable
+              ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
+              : "Progreso registrado no disponible"
+            : validSoc
+              ? (currentSoc >= targetSoc ? "Objetivo alcanzado" : "Progreso hacia el objetivo")
+              : "Progreso registrado no disponible";
     // Battery-side energy is an estimate, never part of the EVSE energy/cost ledger.
     // It is only shown when the user explicitly configures usable battery capacity.
     const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
     const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
-    const countdownActive = charging && validSoc && validTargetSoc && targetSoc > currentSoc && validBatteryCapacity && chargingPowerKw !== null;
+    const learnedPowers = Array.isArray(history)
+      ? history.filter(session => session?.status === "completed" && Number.isFinite(Number(session.average_power_kw)) && Number(session.average_power_kw) > 0.05)
+        .slice(0, 5).map(session => Number(session.average_power_kw))
+      : [];
+    const learnedPowerKw = learnedPowers.length
+      ? learnedPowers.reduce((sum, value) => sum + value, 0) / learnedPowers.length
+      : null;
+    const idleForecast = status === "idle" && !current && validSoc && validTargetSoc && targetSoc > currentSoc && validBatteryCapacity && learnedPowerKw !== null;
+    const forecastPowerKw = chargingPowerKw ?? (idleForecast ? learnedPowerKw : null);
+    const chargingEfficiency = Number(this.config.charging_efficiency ?? 0.90);
+    const validChargingEfficiency = Number.isFinite(chargingEfficiency) && chargingEfficiency >= 0.70 && chargingEfficiency <= 1;
+    const countdownActive = validSoc && validTargetSoc && targetSoc > currentSoc && validBatteryCapacity && forecastPowerKw !== null && validChargingEfficiency && (charging || idleForecast);
     const countdownMinutes = countdownActive
-      ? (batteryCapacityKwh * (targetSoc - currentSoc) / 100) / chargingPowerKw * 60
+      ? (batteryCapacityKwh * (targetSoc - currentSoc) / 100) / (forecastPowerKw * chargingEfficiency) * 60
       : null;
     const countdownLabel = countdownActive && Number.isFinite(countdownMinutes)
       ? `⏱ ${this._duration(countdownMinutes)} restantes`
       : current && !charging ? "En pausa"
         : charging && validSoc && validTargetSoc && currentSoc >= targetSoc ? "Objetivo alcanzado"
-          : charging ? "Calculando tiempo restante…" : "";
+          : charging ? "Calculando tiempo restante…"
+            : idleForecast ? "Calculando tiempo restante…" : "";
 
     // Preserve the decoded image node across telemetry refreshes to prevent flicker.
     const previousVehicleImage = typeof this.shadowRoot.querySelector === "function"
