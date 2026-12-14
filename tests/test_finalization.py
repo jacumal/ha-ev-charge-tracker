@@ -75,6 +75,26 @@ class SessionFinalizationTests(unittest.TestCase):
 
         self.assertEqual(coordinator.data["latest"]["soc_end"], 91.5)
 
+    def test_cable_disconnect_finalization_preserves_session_maximum_soc(self):
+        coordinator = self.make_coordinator({
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "finalization_reason": "cable_disconnected",
+            "energy_kwh": 8.0,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_max": 91.5,
+            "soc_max_at": "2026-11-19T10:20:00+00:00",
+            "soc_last": 84.0,
+            "soc_last_at": "2026-11-19T10:20:00+00:00",
+        })
+
+        coordinator._finalize()
+
+        self.assertEqual(coordinator.data["latest"]["soc_end"], 91.5)
+
     def test_soc_reported_during_finalization_grace_is_saved(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
