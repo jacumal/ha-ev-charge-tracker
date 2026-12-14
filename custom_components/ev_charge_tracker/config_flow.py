@@ -265,6 +265,18 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             marker = vol.Optional(key, default=current[key]) if current.get(key) else vol.Optional(key)
             return marker, selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
 
+        plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
+        power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
+        soc_key, soc_selector = optional_entity(CONF_SOC_ENTITY, "sensor")
+        target_key, target_selector = optional_entity(CONF_SOC_TARGET_ENTITY, "sensor")
+        confirm_key, confirm_selector = optional_entity(CONF_CHARGING_CONFIRM_ENTITY, "binary_sensor")
+        complete_key, complete_selector = optional_entity(
+            CONF_CHARGE_COMPLETE_ENTITY, ["binary_sensor", "input_boolean"]
+        )
+        range_key, range_selector = optional_entity(CONF_RANGE_ENTITY, "sensor")
+        range_cltc_key, range_cltc_selector = optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")
+        odometer_key, odometer_selector = optional_entity(CONF_ODOMETER_ENTITY, "sensor")
+
         return vol.Schema({
             vol.Required(CONF_CHARGING_ENTITY, default=current[CONF_CHARGING_ENTITY]): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor")
@@ -272,8 +284,8 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_ENERGY_ENTITY, default=current[CONF_ENERGY_ENTITY]): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
-            optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")[0]: optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")[1],
-            optional_entity(CONF_POWER_ENTITY, "sensor")[0]: optional_entity(CONF_POWER_ENTITY, "sensor")[1],
+            plugged_key: plugged_selector,
+            power_key: power_selector,
             vol.Required(CONF_ENERGY_MODE, default=current.get(CONF_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
@@ -283,14 +295,14 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     mode=selector.SelectSelectorMode.LIST,
                 )
             ),
-            optional_entity(CONF_SOC_ENTITY, "sensor")[0]: optional_entity(CONF_SOC_ENTITY, "sensor")[1],
-            optional_entity(CONF_SOC_TARGET_ENTITY, "sensor")[0]: optional_entity(CONF_SOC_TARGET_ENTITY, "sensor")[1],
+            soc_key: soc_selector,
+            target_key: target_selector,
             vol.Optional(CONF_SOC_TARGET, default=current.get(CONF_SOC_TARGET, 90)): All(Coerce(float), Range(min=0, max=100)),
-            optional_entity(CONF_CHARGING_CONFIRM_ENTITY, "binary_sensor")[0]: optional_entity(CONF_CHARGING_CONFIRM_ENTITY, "binary_sensor")[1],
-            optional_entity(CONF_CHARGE_COMPLETE_ENTITY, ["binary_sensor", "input_boolean"])[0]: optional_entity(CONF_CHARGE_COMPLETE_ENTITY, ["binary_sensor", "input_boolean"])[1],
-            optional_entity(CONF_RANGE_ENTITY, "sensor")[0]: optional_entity(CONF_RANGE_ENTITY, "sensor")[1],
-            optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")[0]: optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")[1],
-            optional_entity(CONF_ODOMETER_ENTITY, "sensor")[0]: optional_entity(CONF_ODOMETER_ENTITY, "sensor")[1],
+            confirm_key: confirm_selector,
+            complete_key: complete_selector,
+            range_key: range_selector,
+            range_cltc_key: range_cltc_selector,
+            odometer_key: odometer_selector,
             vol.Required(CONF_ODOMETER_UNIT, default=current.get(CONF_ODOMETER_UNIT, "km")): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
