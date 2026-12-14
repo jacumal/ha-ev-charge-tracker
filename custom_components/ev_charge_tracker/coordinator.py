@@ -1532,6 +1532,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
+        # Learn the effective charging power from valid positive samples only.
+        # Zero/near-zero samples (including pauses) are deliberately excluded.
+        power_samples = session.get("power_samples") or []
+        valid_power_samples = [
+            float(item["power_kw"])
+            for item in power_samples
+            if isinstance(item, dict)
+            and _number(item.get("power_kw")) is not None
+            and 0.05 < float(item["power_kw"]) <= 100
+        ]
+        if len(valid_power_samples) >= 3:
+            session["average_power_kw"] = round(
+                sum(valid_power_samples) / len(valid_power_samples), 3
+            )
         # Raw telemetry is only needed while allocating the active session.
         # Keep the compact tariff result, not thousands of power samples, in history.
         session.pop("power_samples", None)
