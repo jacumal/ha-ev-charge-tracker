@@ -423,20 +423,34 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and self.data.get("session") is None
         ):
             self._start_session()
-        # Phase 1 for Por odómetro: only the primary charger ON -> OFF
-        # transition marks the session pending.
-        if (
-            is_v2c
-            and entity_id == primary_entity
+        # Por odómetro: either the original V2C OFF edge or a physical
+        # cable-disconnect edge may mark the session pending. The cable signal
+        # wins when the vehicle's charging sensor is delayed or remains ON.
+        session = self.data.get("session")
+        unplugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
+        unplugged_edge = (
+            entity_id == unplugged_entity
             and old_state is not None
             and old_state.state == "on"
             and new_state.state == "off"
-            and self.data.get("session") is not None
-            and self.data["session"].get("ended_at") is None
+        )
+        primary_stopped_edge = (
+            entity_id == primary_entity
+            and old_state is not None
+            and old_state.state == "on"
+            and new_state.state == "off"
+        )
+        if (
+            is_v2c
+            and (unplugged_edge or primary_stopped_edge)
+            and session is not None
+            and session.get("ended_at") is None
         ):
             self._stop_session()
-            self.data["session"]["finalization_reason"] = "v2c_automation"
-            self.data["session"]["finalization_detected_at"] = dt_util.utcnow().isoformat()
+            session["finalization_reason"] = (
+                "cable_disconnected" if unplugged_edge else "v2c_automation"
+            )
+            session["finalization_detected_at"] = dt_util.utcnow().isoformat()
 
         # Por cargador uses the charger's own OFF transition as its sole
         # finalization trigger. Other vehicle signals are never alternative reasons.
@@ -670,6 +684,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             value = self._read_odometer()
             if value is not None:
                 session["odometer_last_km"] = value
+                state = self.hass.states.get(entity_id)
+                changed_at = (
+                    getattr(state, "last_changed", None)
+                    or getattr(state, "last_updated", None)
+                )
+                if changed_at is not None:
+                    session["odometer_last_at"] = changed_at.isoformat()
 
 
     def _allocate_tariff_delta(self, session, start_utc, end_utc, energy_delta):
@@ -1225,11 +1246,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session["finalization_reason"] = "v2c_automation"
                 session["finalization_detected_at"] = now.isoformat()
 
-        # Phase 1: only a fresh OFF from the configured primary V2C sensor
-        # starts the pending state. Power=0, cable state, target and vehicle
-        # completion are intentionally not substitutes for this trigger.
+        # Phase 1 is entered by a primary V2C OFF edge or a physical cable
+        # disconnect edge. A fresh cable-disconnect reason remains authoritative
+        # even while the vehicle charging sensor is delayed or still reports ON.
         if session.get("ended_at") is None:
-            if (
+            plugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
+            plugged_state = self.hass.states.get(plugged_entity) if plugged_entity else None
+            cable_is_disconnected = (
+                plugged_state is not None
+                and plugged_state.state == "off"
+                and _state_is_fresh(plugged_state, now, 300)
+            )
+            if cable_is_disconnected:
+                self._stop_session()
+                session["finalization_reason"] = "cable_disconnected"
+                session["finalization_detected_at"] = now.isoformat()
+            elif (
                 primary_state is not None
                 and primary_state.state == "on"
                 and _state_is_fresh(primary_state, now, 300)
@@ -1237,33 +1269,43 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["status"] = "charging"
                 session["status"] = "charging"
                 self.data["diagnostic"] = "Carga activa según V2C"
+                return
             else:
                 self.data["diagnostic"] = (
-                    "Esperando transición OFF del sensor principal V2C"
+                    "Esperando fin de carga o desconexión física del cable"
                 )
-            return
+                return
 
         # Phase 2: match the HA automation's odometer-change trigger. A
         # retained odometer value from before the end event cannot complete it.
-        odometer_entity = self.config.get(CONF_ODOMETER_ENTITY)
-        odometer_state = self.hass.states.get(odometer_entity) if odometer_entity else None
-        current_odometer = self._read_odometer()
         odometer_start = session.get("odometer_start_km")
+        current_odometer = _number(str(session.get("odometer_last_km")))
+        odometer_observed_at = session.get("odometer_last_at")
+        try:
+            started_at = datetime.fromisoformat(session.get("started_at") or "")
+            odometer_changed_at = datetime.fromisoformat(odometer_observed_at or "")
+            if odometer_changed_at.tzinfo is None and started_at.tzinfo is not None:
+                odometer_changed_at = odometer_changed_at.replace(tzinfo=started_at.tzinfo)
+            elif odometer_changed_at.tzinfo is not None and started_at.tzinfo is None:
+                started_at = started_at.replace(tzinfo=odometer_changed_at.tzinfo)
+            odometer_changed_after_start = odometer_changed_at > started_at
+        except (TypeError, ValueError):
+            odometer_changed_after_start = False
         try:
             ended_at = datetime.fromisoformat(session.get("ended_at") or "")
         except (TypeError, ValueError):
             self.data["diagnostic"] = "Sesión pendiente; hora de fin no válida"
             return
 
+        # The odometer may report its increase before or after the cable/
+        # charger stop edge. It is valid when its actual value changed after
+        # this session began; requiring a post-end timestamp loses valid trips
+        # when the vehicle reports mileage before the EVSE updates its state.
         odometer_advanced = bool(
             current_odometer is not None
             and odometer_start is not None
             and current_odometer > odometer_start
-            # Strictly after the end boundary: a snapshot that merely
-            # happens to be read during recovery is not the odometer-change trigger.
-            and _state_updated_at_or_after(
-                odometer_state, ended_at + timedelta(microseconds=1)
-            )
+            and odometer_changed_after_start
         )
         soc_max = _number(str(session.get("soc_max")))
         soc_valid = soc_max is not None and 0 < soc_max <= 100
