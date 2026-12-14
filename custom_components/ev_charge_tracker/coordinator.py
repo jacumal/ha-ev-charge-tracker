@@ -1185,13 +1185,30 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         "Recuperación tras reinicio; esperando un estado V2C válido"
                     )
                 return
-            valid_since = getattr(self, "_startup_v2c_recovery_valid_since", None)
-            if valid_since is None:
-                self._startup_v2c_recovery_valid_since = now
-                valid_since = now
-            if (now - valid_since).total_seconds() < 30:
+            # Stability is measured from the entity's actual last state
+            # change, not from the first poll that happens to observe it.
+            # This catches OFF -> ON -> OFF fluctuations even when they occur
+            # between coordinator updates. last_reported is deliberately not
+            # used here because repeated identical reports must not reset or
+            # satisfy the state-stability window.
+            changed_at = (
+                getattr(primary_state, "last_changed", None)
+                or getattr(primary_state, "last_updated", None)
+            )
+            if changed_at is None:
+                self._startup_v2c_recovery_valid_since = None
                 self.data["diagnostic"] = (
-                    "Recuperación tras reinicio; esperando 30 s de estabilización"
+                    "Recuperación tras reinicio; esperando una marca temporal V2C válida"
+                )
+                return
+            if changed_at.tzinfo is None and now.tzinfo is not None:
+                changed_at = changed_at.replace(tzinfo=now.tzinfo)
+            elif changed_at.tzinfo is not None and now.tzinfo is None:
+                now = now.replace(tzinfo=changed_at.tzinfo)
+            self._startup_v2c_recovery_valid_since = changed_at
+            if (now - changed_at).total_seconds() < 30:
+                self.data["diagnostic"] = (
+                    "Recuperación tras reinicio; esperando 30 s de estado V2C sin cambios"
                 )
                 return
             self._startup_v2c_recovery_pending = False
