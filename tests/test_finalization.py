@@ -430,6 +430,51 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         coordinator._async_save = AsyncMock()
         return coordinator
 
+    def make_safety_coordinator(self, charging_state, power_state=None, power_kw=None):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+        from custom_components.ev_charge_tracker.const import CONF_CHARGING_ENTITY, CONF_POWER_ENTITY
+
+        now = datetime.now(timezone.utc)
+        states = {"binary_sensor.charging": SimpleNamespace(
+            state=charging_state, last_reported=now, last_updated=now,
+        )}
+        config = {CONF_CHARGING_ENTITY: "binary_sensor.charging"}
+        if power_state is not None:
+            config[CONF_POWER_ENTITY] = "sensor.power"
+            states["sensor.power"] = SimpleNamespace(
+                state=power_state, last_reported=now, last_updated=now,
+                attributes={"unit_of_measurement": "W"},
+            )
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.config = config
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(states=states, get=lambda entity_id: states.get(entity_id)))
+        coordinator._read_power_kw = Mock(return_value=power_kw)
+        return coordinator
+
+    def test_shared_safety_gate_accepts_explicit_off_and_fresh_zero_power(self):
+        coordinator = self.make_safety_coordinator("off", "0", 0.0)
+        self.assertTrue(coordinator._manual_finalization_safe())
+
+    def test_shared_safety_gate_rejects_unknown_or_unavailable_charging_signal(self):
+        for state in ("unknown", "unavailable"):
+            with self.subTest(state=state):
+                coordinator = self.make_safety_coordinator(state, "0", 0.0)
+                self.assertFalse(coordinator._manual_finalization_safe())
+
+    def test_shared_safety_gate_rejects_missing_stale_or_invalid_power(self):
+        from custom_components.ev_charge_tracker.const import CONF_POWER_ENTITY
+        coordinator = self.make_safety_coordinator("off", "unavailable", None)
+        self.assertFalse(coordinator._manual_finalization_safe())
+
+        coordinator = self.make_safety_coordinator("off", "0", None)
+        self.assertFalse(coordinator._manual_finalization_safe())
+
+    def test_shared_safety_gate_rejects_power_above_50_w(self):
+        coordinator = self.make_safety_coordinator("off", "75", 0.075)
+        self.assertFalse(coordinator._manual_finalization_safe())
+
     async def test_manual_confirmation_is_blocked_if_charging_source_is_on(self):
         coordinator = self.make_coordinator(["on"], False)
 
