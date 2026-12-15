@@ -697,7 +697,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
           </section>
           <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo")) ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
-          ${!current && ["idle", "disconnected", "connected"].includes(status) && targetSocConfigured && validSoc ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
+          ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) && targetSocConfigured && validSoc ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
               <span class="session-state">EN ESPERA</span>
@@ -709,7 +709,7 @@ class EVChargeTrackerCard extends HTMLElement {
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) : "—"}</strong>
                 <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : !validSoc ? "No hay una lectura reciente de batería para calcular la previsión." : targetSoc <= currentSoc ? "Objetivo de batería alcanzado." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !learnedAveragePowerKw ? "Pendiente de aprender la potencia media de carga." : "No se puede calcular la previsión con los datos actuales.")}</span>
-                <span class="forecast-power">Potencia media utilizada: <strong>${learnedAveragePowerKw !== null ? this._fmt(learnedAveragePowerKw,2) + " kW" : "Pendiente de aprender"}</strong></span>
+                <span class="forecast-power">Potencia habitual: <strong>${learnedAveragePowerKw !== null ? this._fmt(learnedAveragePowerKw,2,true) + " kW" : "Pendiente de aprender"}</strong></span>
               </div>
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura el SOC objetivo para calcular el tiempo necesario.</span></div>`}
           </section>` : `          <div class="latest mode-${displayMode}">
