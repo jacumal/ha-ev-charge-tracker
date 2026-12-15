@@ -1673,8 +1673,8 @@ test("calculates an idle forecast from the last known SOC even when telemetry is
       "sensor.history": { state: "1", attributes: { sessions: [{ status: "completed", average_power_kw: 7.2 }] } },
     },
   );
-  assert.match(html, /La lectura de batería no es reciente/);
-  assert.doesNotMatch(html, /\d+ h \d+ min restantes/);
+  assert.doesNotMatch(html, /La lectura de batería no es reciente/);
+  assert.match(html, /\d+ h \d+ min restantes/);
 });
 
 test("forecasts time to target while idle using learned completed-session power", () => {
