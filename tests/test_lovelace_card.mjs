@@ -363,7 +363,8 @@ test("estimates remaining time to target SOC from battery capacity and live char
       "sensor.power": { state: "11000", attributes: { unit_of_measurement: "W" } },
     },
   );
-  assert.match(html, /2 h 59 min restantes/);
+  // 40% of an 81.9 kWh battery at 11 kW and 90% efficiency: 199 minutes.
+  assert.match(html, /3 h 19 min restantes/);
   assert.match(html, /live-countdown/);
   assert.doesNotMatch(html, /Inicio 20% · Actual 40%/);
 });
