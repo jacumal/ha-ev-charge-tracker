@@ -478,7 +478,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const powerSourceMode = this._attr(e.history, "power_source_mode", "automatic");
     const learnedPowerValues = (Array.isArray(history) ? history : [])
       .filter(item => item?.status === "completed" &&
-        (powerSourceMode !== "sensor" || item.average_power_source === "sensor") &&
+        (powerSourceMode !== "sensor" || !item.average_power_source || item.average_power_source === "sensor") &&
         Number.isFinite(Number(item.average_power_kw)) &&
         Number(item.average_power_kw) > 0.05 && Number(item.average_power_kw) <= 100)
       .slice(0, 5).map(item => Number(item.average_power_kw));
