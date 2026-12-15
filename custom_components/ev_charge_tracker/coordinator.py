@@ -606,6 +606,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _stop_session(self) -> None:
         """Mark session ended; do not finalize until configured criteria pass."""
         session = self.data["session"]
+        # An explicit all-stopped transition is a hard boundary for power learning.
+        # It prevents a short pause without a zero-W sensor report from being
+        # counted as continuous charging.
+        observed_at = dt_util.utcnow().isoformat()
+        learning_samples = session.setdefault("learning_power_samples", [])
+        learning_samples.append({"at": observed_at, "power_kw": 0.0})
+        if len(learning_samples) > 4000:
+            session["learning_power_samples"] = learning_samples[-4000:]
         session["ended_at"] = datetime.now(timezone.utc).isoformat()
         session["status"] = "pending_finalization"
         self.data["status"] = "pending_finalization"
@@ -627,7 +635,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         session["power_samples"] = samples[-2000:]
                     # Keep zero-power observations as explicit pause boundaries
                     # in a separate stream used only for the learned profile.
-                    learning_samples = session.setdefault("learning_power_samples", [])
+                    learning_samples = session.get("learning_power_samples")
+                    if not isinstance(learning_samples, list) or not learning_samples:
+                        learning_samples = [
+                            item.copy() for item in session.get("power_samples", [])
+                            if isinstance(item, dict)
+                        ]
+                        session["learning_power_samples"] = learning_samples
                     learning_samples.append(sample.copy())
                     if len(learning_samples) > 4000:
                         session["learning_power_samples"] = learning_samples[-4000:]
@@ -1561,7 +1575,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             power = _number(item.get("power_kw"))
             try:
                 observed_at = datetime.fromisoformat(item.get("at") or "")
-            except (TypeError, ValueError):
+                if observed_at.tzinfo is None:
+                    observed_at = observed_at.replace(tzinfo=timezone.utc)
+                else:
+                    observed_at = observed_at.astimezone(timezone.utc)
+            except (TypeError, ValueError, OverflowError):
                 continue
             if power is not None and 0 <= power <= 100:
                 parsed_power_samples.append((observed_at, power))
@@ -1580,7 +1598,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     (start_power + end_power) / 2
                 ) * elapsed_hours
                 charging_hours += elapsed_hours
-        if len([sample for sample in parsed_power_samples if sample[1] > 0.05]) >= 3 and charging_hours > 0:
+        if (
+            session.get("energy_valid")
+            and len([sample for sample in parsed_power_samples if sample[1] > 0.05]) >= 3
+            and charging_hours > 0
+        ):
             session["average_power_kw"] = round(
                 weighted_power_hours / charging_hours, 3
             )
