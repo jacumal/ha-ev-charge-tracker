@@ -1876,7 +1876,7 @@ test("defines all four compact autonomy summary values with favorable-conditions
   assert.match(source, /const summaryDefs = \[/);
   assert.match(source, /range-summary-item/);
   assert.match(source, /range-summary\\{grid-template-columns:repeat\\(2,minmax\\(0,1fr\\)\\)/);
-  assert.match(source, /range-history-chart\\{grid-column:1\\/-1;margin-top:14px\\}/);
+  assert.ok(source.includes(".range-history-chart{grid-column:1/-1;margin-top:14px}"));
   assert.match(source, /const raw = this\\._number\\(entity\\)/);
   assert.doesNotMatch(source, /Autonomía restante CLTC|Proyección CLTC/);
-});;
+});
