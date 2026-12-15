@@ -1863,7 +1863,7 @@ test("uses the last known battery SOC for the idle next-charge forecast regardle
       "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
     },
   );
-  assert.match(html, /BATERÍA ACTUAL[\\s\\S]*75,6%/);
+  assert.match(html, /BATERÍA ACTUAL[\s\S]*75,6%/);
   assert.match(html, /90%/);
   assert.match(html, /restantes/);
   assert.doesNotMatch(html, /La lectura de batería no es reciente/);
