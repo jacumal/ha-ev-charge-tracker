@@ -1631,6 +1631,7 @@ test("falls back to energy-derived SOC and recent average power when vehicle SOC
           status: "charging",
           soc_start: 35,
           energy_kwh: 10,
+          energy_valid: true,
           power_samples: [
             { at: new Date(Date.now() - 2 * 60 * 1000).toISOString(), power_kw: 7.2 },
             { at: new Date(Date.now() - 1 * 60 * 1000).toISOString(), power_kw: 7.4 },
@@ -1747,4 +1748,33 @@ test("last_reported keeps an unchanged but actively reported SOC fresh", () => {
   // Fresh last_reported SOC keeps the live countdown; stale SOC would add the energy-estimate label.
   assert.match(html, /restantes/);
   assert.doesNotMatch(html, /Progreso estimado por energía/);
+});
+
+
+test("does not estimate SOC from an invalid session energy counter", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      charging_efficiency: 0.90,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_start: "sensor.soc_start",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.vehicle_soc": { state: "35", last_updated: new Date(Date.now() - 20 * 60 * 1000).toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_start": { state: "35", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "charging", energy_kwh: 10, energy_valid: false, power_samples: [] },
+        sessions: [],
+      } },
+    },
+  );
+  assert.doesNotMatch(html, /Progreso estimado por energía/);
+  assert.doesNotMatch(html, /SOC estimado/);
 });
