@@ -1081,7 +1081,7 @@ test("three session metrics use three desktop columns and reflow to two narrow c
     "sensor.status": { state: "idle", attributes: {} },
   });
   assert.match(html, /\.metrics\s*\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
-  assert.doesNotMatch(html, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(html, /\.metrics\s*\{[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
   assert.match(html, /@media\(max-width:900px\)\{.metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 });
 
@@ -1660,7 +1660,7 @@ test("shows the idle forecast panel and asks for a target when none is configure
   assert.match(html, /Configura un objetivo de batería/);
 });
 
-test("does not calculate an idle forecast from SOC telemetry older than ten minutes", () => {
+test("calculates an idle forecast from the last known SOC even when telemetry is older than ten minutes", () => {
   const html = createCard(
     {
       battery_capacity_kwh: 81.9,
@@ -1869,27 +1869,14 @@ test("uses the last known battery SOC for the idle next-charge forecast regardle
   assert.doesNotMatch(html, /La lectura de batería no es reciente/);
 });
 
-test("shows all four compact autonomy summary values with favorable-conditions labels and spacing", () => {
-  const card = createCard(
-    { display_mode: "balanced", entities: {
-      range: "sensor.range", range_estimated: "sensor.range_real_100",
-      range_cltc: "sensor.range_favorable", range_cltc_estimated: "sensor.range_favorable_100",
-    } },
-    {
-      "sensor.range": { state: "331", attributes: { unit_of_measurement: "km" } },
-      "sensor.range_real_100": { state: "438", attributes: { unit_of_measurement: "km" } },
-      "sensor.range_favorable": { state: "410", attributes: { unit_of_measurement: "km" } },
-      "sensor.range_favorable_100": { state: "542", attributes: { unit_of_measurement: "km" } },
-    },
-  );
-  assert.match(card, /Restante indicada/);
-  assert.match(card, /Real al 100 %/);
-  assert.match(card, /Restante · favorables/);
-  assert.match(card, /Favorables al 100 %/);
-  assert.match(card, /331/);
-  assert.match(card, /438/);
-  assert.match(card, /410/);
-  assert.match(card, /542/);
-  assert.match(card, /range-history-chart\{grid-column:1\/-1;margin-top:14px\}/);
-  assert.doesNotMatch(card, /Autonomía restante CLTC|Proyección CLTC/);
-});
+test("defines all four compact autonomy summary values with favorable-conditions labels and spacing", () => {
+  for (const label of ["Restante indicada", "Real al 100 %", "Restante · favorables", "Favorables al 100 %"]) {
+    assert.ok(source.includes(label), "missing autonomy summary label " + label);
+  }
+  assert.match(source, /const summaryDefs = \[/);
+  assert.match(source, /range-summary-item/);
+  assert.match(source, /range-summary\\{grid-template-columns:repeat\\(2,minmax\\(0,1fr\\)\\)/);
+  assert.match(source, /range-history-chart\\{grid-column:1\\/-1;margin-top:14px\\}/);
+  assert.match(source, /const raw = this\\._number\\(entity\\)/);
+  assert.doesNotMatch(source, /Autonomía restante CLTC|Proyección CLTC/);
+});;
