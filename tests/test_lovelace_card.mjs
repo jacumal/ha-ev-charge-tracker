@@ -1868,3 +1868,28 @@ test("uses the last known battery SOC for the idle next-charge forecast regardle
   assert.match(html, /restantes/);
   assert.doesNotMatch(html, /La lectura de batería no es reciente/);
 });
+
+test("shows all four compact autonomy summary values with favorable-conditions labels and spacing", () => {
+  const card = createCard(
+    { display_mode: "balanced", entities: {
+      range: "sensor.range", range_estimated: "sensor.range_real_100",
+      range_cltc: "sensor.range_favorable", range_cltc_estimated: "sensor.range_favorable_100",
+    } },
+    {
+      "sensor.range": { state: "331", attributes: { unit_of_measurement: "km" } },
+      "sensor.range_real_100": { state: "438", attributes: { unit_of_measurement: "km" } },
+      "sensor.range_favorable": { state: "410", attributes: { unit_of_measurement: "km" } },
+      "sensor.range_favorable_100": { state: "542", attributes: { unit_of_measurement: "km" } },
+    },
+  );
+  assert.match(card, /Restante indicada/);
+  assert.match(card, /Real al 100 %/);
+  assert.match(card, /Restante · favorables/);
+  assert.match(card, /Favorables al 100 %/);
+  assert.match(card, /331/);
+  assert.match(card, /438/);
+  assert.match(card, /410/);
+  assert.match(card, /542/);
+  assert.match(card, /range-history-chart\{grid-column:1\/-1;margin-top:14px\}/);
+  assert.doesNotMatch(card, /Autonomía restante CLTC|Proyección CLTC/);
+});
