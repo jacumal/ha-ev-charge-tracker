@@ -255,7 +255,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const socAgeMinutes = sourceAgeMinutes(e.current_soc);
     const odometerAgeMinutes = sourceAgeMinutes(e.odometer);
     const rangeAgeMinutes = sourceAgeMinutes(e.range);
-    const validSoc = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100 && socAgeMinutes !== null && socAgeMinutes <= 180;
+    const validSocValue = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100;
+    const validSoc = validSocValue && socAgeMinutes !== null && socAgeMinutes <= 180;
     const validOdometer = odometer !== null && odometer >= 0 && odometerAgeMinutes !== null && odometerAgeMinutes <= 180;
     const validRange = rangeValue !== null && rangeValue >= 0 && rangeAgeMinutes !== null && rangeAgeMinutes <= 180;
     const hasRangeSensor = Boolean(e.range);
@@ -449,7 +450,7 @@ class EVChargeTrackerCard extends HTMLElement {
       ? (socIsFresh ? currentSoc : estimatedSoc)
       : completedSession
         ? socEnd
-        : (validSoc ? currentSoc : null);
+        : (validSocValue ? currentSoc : null);
     const progressSocIsEstimated = liveSession && !socIsFresh && estimatedSoc !== null;
     const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
@@ -507,7 +508,7 @@ class EVChargeTrackerCard extends HTMLElement {
     // session is historical: never replace its recorded progress with an idle
     // forecast (or a "learn power" prompt).
     const canForecastWhileIdle = !current && !charging && !completedSession && ["idle", "disconnected", "connected"].includes(status);
-    const countdownCanRun = (charging || (canForecastWhileIdle && socIsFresh)) && progressSoc !== null && validTargetSoc &&
+    const countdownCanRun = (charging || canForecastWhileIdle) && progressSoc !== null && validTargetSoc &&
       targetSoc > progressSoc && validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null && effectivePowerKw > 0.05;
     // Convert charger-side power to battery-side power before estimating the
     // remaining time; charging losses must lengthen the countdown.
@@ -582,7 +583,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .live-hero { display:grid; grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr); gap:18px; align-items:center; margin-top:16px; padding:20px; border-radius:22px; background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 10%,var(--card-background-color)),var(--secondary-background-color) 72%); border:1px solid color-mix(in srgb,var(--primary-color) 12%,transparent); }
         .live-hero.with-range{grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr) 1px minmax(0,1fr);gap:12px}
         .live-range-column{min-width:0}.live-range-column .odo-reading{font-size:clamp(20px,4vw,29px)}
-        @media(max-width:520px){.live-hero.with-range{gap:8px;padding:12px}.live-hero.with-range .odo-reading{font-size:19px}.live-hero.with-range .live-label{font-size:8px}.live-hero.with-range .live-foot{font-size:9px}}
+        @media(max-width:520px){.range-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}.range-summary-item strong{font-size:15px}.live-hero.with-range{gap:8px;padding:12px}.live-hero.with-range .odo-reading{font-size:19px}.live-hero.with-range .live-label{font-size:8px}.live-hero.with-range .live-foot{font-size:9px}}
         .live-battery,.live-odometer { min-width:0; }
          .target-soc{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--divider-color) 75%,transparent)}
          .target-soc span{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--secondary-text-color)}
@@ -606,7 +607,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .history-head { margin-top:22px; padding-top:16px; border-top:1px solid var(--divider-color); }
         .latest { margin-top:20px; padding:18px; border-radius:20px; background:var(--secondary-background-color); }
         .charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:18px; }
-        .range-history-chart{grid-column:1/-1}.range-chart-scroll{position:relative;width:100%;overflow-x:auto;touch-action:pan-y}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}.range-chart-tooltip{position:absolute;z-index:5;display:none;min-width:145px;max-width:min(230px,80%);padding:9px 11px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);box-shadow:0 5px 18px rgba(0,0,0,.16);font-size:11px;line-height:1.45;pointer-events:none}.range-chart-tooltip.visible{display:block}.range-chart-tooltip strong{display:block;margin-bottom:5px;font-size:11px}.range-tooltip-row{display:flex;justify-content:space-between;gap:10px;white-space:nowrap}.range-tooltip-name{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}.range-tooltip-dot{width:7px;height:7px;border-radius:50%;flex:none}.chart-info{position:relative;display:flex;justify-content:center;margin-top:8px;z-index:4}.chart-info>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:25px;height:25px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:50%;color:var(--secondary-text-color);font-size:13px;font-weight:700;line-height:1;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease,border-color .18s ease}.chart-info>summary::-webkit-details-marker{display:none}.chart-info>summary:hover,.chart-info[open]>summary{background:var(--secondary-background-color);color:var(--primary-text-color);border-color:var(--primary-color)}.chart-info-popup{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);width:min(330px,calc(100vw - 64px));box-sizing:border-box;padding:12px 14px;border:1px solid var(--divider-color);border-radius:13px;background:var(--card-background-color);color:var(--secondary-text-color);box-shadow:0 8px 26px rgba(0,0,0,.24);font-size:11px;line-height:1.5;z-index:20;text-align:left}.chart-info-popup p{margin:5px 0}.chart-info-popup b{color:var(--primary-text-color);font-weight:650}.range-chart-info .chart-info-popup{width:min(390px,calc(100vw - 64px))}
+        .range-history-chart{grid-column:1/-1;margin-top:14px}.range-chart-heading{margin-bottom:7px}.range-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:2px 0 10px;padding:9px 10px;border-radius:12px;background:color-mix(in srgb,var(--card-background-color) 55%,transparent)}.range-summary-item{display:grid;grid-template-columns:8px minmax(0,1fr);column-gap:6px;align-items:center;min-width:0}.range-summary-item i{width:7px;height:7px;border-radius:50%;grid-row:1/3}.range-summary-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--secondary-text-color);font-size:9px;line-height:1.2}.range-summary-item strong{font-size:16px;line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums}.range-summary-item strong small{font-size:9px;color:var(--secondary-text-color);font-weight:500}.range-chart-scroll{position:relative;width:100%;overflow-x:auto;touch-action:pan-y}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}.range-chart-tooltip{position:absolute;z-index:5;display:none;min-width:145px;max-width:min(230px,80%);padding:9px 11px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);box-shadow:0 5px 18px rgba(0,0,0,.16);font-size:11px;line-height:1.45;pointer-events:none}.range-chart-tooltip.visible{display:block}.range-chart-tooltip strong{display:block;margin-bottom:5px;font-size:11px}.range-tooltip-row{display:flex;justify-content:space-between;gap:10px;white-space:nowrap}.range-tooltip-name{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}.range-tooltip-dot{width:7px;height:7px;border-radius:50%;flex:none}.chart-info{position:relative;display:flex;justify-content:center;margin-top:8px;z-index:4}.chart-info>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:25px;height:25px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:50%;color:var(--secondary-text-color);font-size:13px;font-weight:700;line-height:1;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease,border-color .18s ease}.chart-info>summary::-webkit-details-marker{display:none}.chart-info>summary:hover,.chart-info[open]>summary{background:var(--secondary-background-color);color:var(--primary-text-color);border-color:var(--primary-color)}.chart-info-popup{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);width:min(330px,calc(100vw - 64px));box-sizing:border-box;padding:12px 14px;border:1px solid var(--divider-color);border-radius:13px;background:var(--card-background-color);color:var(--secondary-text-color);box-shadow:0 8px 26px rgba(0,0,0,.24);font-size:11px;line-height:1.5;z-index:20;text-align:left}.chart-info-popup p{margin:5px 0}.chart-info-popup b{color:var(--primary-text-color);font-weight:650}.range-chart-info .chart-info-popup{width:min(390px,calc(100vw - 64px))}
         .chart-card { min-width:0; padding:14px; border-radius:17px; background:var(--secondary-background-color); }
         .chart-title { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:12px; font-weight:700; }
         .chart-subtitle { color:var(--secondary-text-color); font-size:10px; font-weight:400; }
@@ -723,12 +724,12 @@ class EVChargeTrackerCard extends HTMLElement {
               <span class="session-state">EN ESPERA</span>
             </div>
             ${targetSocConfigured ? `<div class="forecast-target">
-              <div class="forecast-soc-row"><div><span class="forecast-caption">BATERÍA ACTUAL</span><strong>${validSoc ? this._fmt(currentSoc,1) + "%" : "—"}</strong></div><div class="forecast-target-value"><span class="forecast-caption">OBJETIVO</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div></div>
+              <div class="forecast-soc-row"><div><span class="forecast-caption">BATERÍA ACTUAL</span><strong>${validSocValue ? this._fmt(currentSoc,1) + "%" : "—"}</strong></div><div class="forecast-target-value"><span class="forecast-caption">OBJETIVO</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div></div>
               <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSoc && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
-                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : !socIsFresh ? "La lectura de batería no es reciente para calcular la previsión." : targetSoc <= currentSoc ? "Objetivo de batería alcanzado." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : targetSoc <= currentSoc ? "Objetivo de batería alcanzado." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
                 <span class="forecast-power">${idlePowerSourceLabel}: <strong>${idlePowerKw !== null ? this._fmt(idlePowerKw,2,true) + " kW" : "Pendiente de configurar"}</strong></span>
               </div>
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura un objetivo de batería para calcular el tiempo necesario.</span></div>`}
@@ -926,9 +927,9 @@ class EVChargeTrackerCard extends HTMLElement {
 
     const defs = [
       ["range","Autonomía restante indicada","#2196F3"],
-      ["range_estimated","Proyección real al 100 %","#FF9800"],
-      ["range_cltc","Autonomía restante CLTC","#4CAF50"],
-      ["range_cltc_estimated","Proyección CLTC al 100 %","#9C27B0"]
+      ["range_estimated","Autonomía real al 100 %","#FF9800"],
+      ["range_cltc","Autonomía restante en condiciones favorables","#4CAF50"],
+      ["range_cltc_estimated","Autonomía en condiciones favorables al 100 %","#9C27B0"]
     ].filter(item => entities[item[0]] && this._rangeHistory?.[entities[item[0]]]);
 
     const rows = defs.map(item => {
@@ -1000,8 +1001,24 @@ class EVChargeTrackerCard extends HTMLElement {
       const t=Date.parse(session.started_at||""); return Number.isFinite(t)&&t>=domainStart&&t<=domainEnd;
     }) ? '<span><i class="charge-marker"></i>Cargas</span>' : "";
 
+    const summaryDefs = [
+      ["range", "Restante indicada", "#2196F3"],
+      ["range_estimated", "Real al 100 %", "#FF9800"],
+      ["range_cltc", "Restante · favorables", "#4CAF50"],
+      ["range_cltc_estimated", "Favorables al 100 %", "#9C27B0"]
+    ];
+    const summary = summaryDefs.filter(item => entities[item[0]]).map(([key,label,color]) => {
+      const entity = entities[key];
+      const raw = this._number(entity);
+      const unit = key === "range" ? currentRangeUnit : (this._attr(entity, "unit_of_measurement", "km") || "km");
+      const factor = unit === "mi" || unit === "mile" ? 1.609344 : (unit === "m" ? 0.001 : 1);
+      const value = raw !== null && Number.isFinite(Number(raw)) && Number(raw) > 0 ? this._fmt(Number(raw) * factor, 0) : "—";
+      return `<div class="range-summary-item"><i style="background:${color}"></i><span>${this._escape(label)}</span><strong>${value}<small> km</small></strong></div>`;
+    }).join("");
+
     return `<section class="chart-card range-history-chart">
-      <div class="range-chart-heading"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]} · km</span></div><div class="range-current"><strong>${currentRange === null ? "—" : this._fmt(currentRange,0) + " " + this._escape(currentRangeUnit)}</strong><small>Autonomía actual indicada por el vehículo</small></div></div>
+      <div class="range-chart-heading"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]} · km</span></div></div>
+      <div class="range-summary">${summary}</div>
       <div class="range-chart-scroll">
         <svg viewBox="0 0 710 216" role="img" aria-label="Evolución histórica de autonomía en kilómetros">
           ${yGrid}
@@ -1011,7 +1028,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="range-chart-tooltip" role="status" aria-live="polite"></div>
       </div>
       <div class="range-chart-legend">${legend}${chargingLegend}</div>
-      <details class="chart-info range-chart-info"><summary aria-label="Información sobre la gráfica de autonomía" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup"><b>Qué muestra cada línea</b>${rows.some(row=>row.key==="range") ? "<p><b>Autonomía indicada:</b> kilómetros que estima el vehículo con la batería actual.</p>" : ""}${rows.some(row=>row.key==="range_estimated") ? "<p><b>Proyección real al 100 %:</b> autonomía estimada por ChargeTrack si la batería estuviera al 100 %, según el consumo real registrado.</p>" : ""}${rows.some(row=>row.key==="range_cltc") ? "<p><b>Autonomía CLTC:</b> kilómetros restantes según la estimación CLTC del vehículo.</p>" : ""}${rows.some(row=>row.key==="range_cltc_estimated") ? "<p><b>Proyección CLTC al 100 %:</b> autonomía calculada a partir de la referencia CLTC y del SOC.</p>" : ""}${chargingLegend ? "<p><b>Marcas verticales:</b> indican cuándo comenzó una sesión de carga.</p>" : ""}<p>Toca un punto (o pasa el ratón por encima) para consultar sus valores.</p></div></details>
+      <details class="chart-info range-chart-info"><summary aria-label="Información sobre la gráfica de autonomía" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup"><b>Qué muestra cada línea</b>${rows.some(row=>row.key==="range") ? "<p><b>Autonomía indicada:</b> kilómetros que estima el vehículo con la batería actual.</p>" : ""}${rows.some(row=>row.key==="range_estimated") ? "<p><b>Proyección real al 100 %:</b> autonomía estimada por ChargeTrack si la batería estuviera al 100 %, según el consumo real registrado.</p>" : ""}${rows.some(row=>row.key==="range_cltc") ? "<p><b>Autonomía en condiciones favorables:</b> kilómetros restantes según la estimación optimista del vehículo.</p>" : ""}${rows.some(row=>row.key==="range_cltc_estimated") ? "<p><b>Autonomía en condiciones favorables al 100 %:</b> autonomía calculada a partir de la referencia favorable del vehículo y del SOC.</p>" : ""}${chargingLegend ? "<p><b>Marcas verticales:</b> indican cuándo comenzó una sesión de carga.</p>" : ""}<p>Toca un punto (o pasa el ratón por encima) para consultar sus valores.</p></div></details>
     </section>`;
   }
   _bindRangeChartInteractions() {

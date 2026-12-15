@@ -1081,7 +1081,7 @@ test("three session metrics use three desktop columns and reflow to two narrow c
     "sensor.status": { state: "idle", attributes: {} },
   });
   assert.match(html, /\.metrics\s*\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
-  assert.doesNotMatch(html, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(html, /\.metrics\s*\{[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
   assert.match(html, /@media\(max-width:900px\)\{.metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 });
 
@@ -1258,7 +1258,7 @@ test("Beta 19.32 adds a configurable autonomy history period with seven supporte
 
 test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
   assert.match(source, /Autonomía restante indicada/);
-  assert.match(source, /Proyección CLTC al 100 %/);
+  assert.match(source, /Autonomía en condiciones favorables al 100 %/);
   assert.match(source, /range_cltc_estimated/);
   assert.match(source, /started_at/);
   assert.match(source, /Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo/);
@@ -1310,8 +1310,8 @@ test("Beta 19.32 does not request autonomy history in compact display mode", () 
 test("Beta 19.32 distinguishes remaining autonomy from full-battery projections", () => {
   assert.match(source, /Autonomía restante indicada/);
   assert.match(source, /Proyección real al 100 %/);
-  assert.match(source, /Autonomía restante CLTC/);
-  assert.match(source, /Proyección CLTC al 100 %/);
+  assert.match(source, /Autonomía restante en condiciones favorables/);
+  assert.match(source, /Autonomía en condiciones favorables al 100 %/);
   assert.match(source, /Autonomía indicada/);
   assert.match(source, /Proyección real al 100 %/);
   assert.match(source, /Qué muestra cada línea/);
@@ -1660,7 +1660,7 @@ test("shows the idle forecast panel and asks for a target when none is configure
   assert.match(html, /Configura un objetivo de batería/);
 });
 
-test("does not calculate an idle forecast from SOC telemetry older than ten minutes", () => {
+test("calculates an idle forecast from the last known SOC even when telemetry is older than ten minutes", () => {
   const html = createCard(
     {
       battery_capacity_kwh: 81.9,
@@ -1673,8 +1673,8 @@ test("does not calculate an idle forecast from SOC telemetry older than ten minu
       "sensor.history": { state: "1", attributes: { sessions: [{ status: "completed", average_power_kw: 7.2 }] } },
     },
   );
-  assert.match(html, /La lectura de batería no es reciente/);
-  assert.doesNotMatch(html, /\d+ h \d+ min restantes/);
+  assert.doesNotMatch(html, /La lectura de batería no es reciente/);
+  assert.match(html, /\d+ h \d+ min restantes/);
 });
 
 test("forecasts time to target while idle using learned completed-session power", () => {
@@ -1847,4 +1847,36 @@ test("sensor-only idle forecast ignores energy/time estimates from history", () 
   assert.match(html, /Potencia medida/);
   assert.match(html, /7,05 kW/);
   assert.doesNotMatch(html, /7,23 kW/);
+});
+
+test("uses the last known battery SOC for the idle next-charge forecast regardless of age", () => {
+  const old = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: { status: "sensor.status", history: "sensor.history", current_soc: "sensor.soc", soc_target: "sensor.target" },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "1", attributes: { power_source_mode: "manual", manual_power_kw: 4.5, sessions: [] } },
+      "sensor.soc": { state: "75.6", last_updated: old, attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(html, /BATERÍA ACTUAL[\s\S]*75,6%/);
+  assert.match(html, /90%/);
+  assert.match(html, /restantes/);
+  assert.doesNotMatch(html, /La lectura de batería no es reciente/);
+});
+
+test("defines all four compact autonomy summary values with favorable-conditions labels and spacing", () => {
+  for (const label of ["Restante indicada", "Real al 100 %", "Restante · favorables", "Favorables al 100 %"]) {
+    assert.ok(source.includes(label), "missing autonomy summary label " + label);
+  }
+  assert.match(source, /const summaryDefs = \[/);
+  assert.match(source, /range-summary-item/);
+  assert.ok(source.includes("@media(max-width:520px){.range-summary{grid-template-columns:repeat(2,minmax(0,1fr))"));
+  assert.ok(source.includes(".range-history-chart{grid-column:1/-1;margin-top:14px}"));
+  assert.ok(source.includes("const raw = this._number(entity);"));
+  assert.doesNotMatch(source, /Autonomía restante CLTC|Proyección CLTC/);
 });
