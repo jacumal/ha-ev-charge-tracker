@@ -489,9 +489,11 @@ class EVChargeTrackerCard extends HTMLElement {
     // forecast (or a "learn power" prompt).
     const canForecastWhileIdle = status === "idle" && !current;
     const countdownCanRun = (charging || canForecastWhileIdle) && progressSoc !== null && validTargetSoc &&
-      targetSoc > progressSoc && validBatteryCapacity && effectivePowerKw !== null && effectivePowerKw > 0.05;
+      targetSoc > progressSoc && validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null && effectivePowerKw > 0.05;
+    // Convert charger-side power to battery-side power before estimating the
+    // remaining time; charging losses must lengthen the countdown.
     const countdownMinutes = countdownCanRun
-      ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / effectivePowerKw * 60
+      ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / (effectivePowerKw * chargingEfficiency) * 60
       : null;
     const countdownLabel = countdownCanRun && Number.isFinite(countdownMinutes)
       ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}`
