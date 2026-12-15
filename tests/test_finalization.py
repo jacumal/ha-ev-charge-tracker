@@ -605,3 +605,47 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         learning_samples = coordinator.data["session"]["learning_power_samples"]
         self.assertEqual([sample["power_kw"] for sample in learning_samples], [7.0, 7.2, 0.0])
+
+
+class PowerSampleThrottlingTests(unittest.TestCase):
+    def test_routine_power_reports_are_limited_to_one_per_ten_seconds(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.coordinator import _should_capture_power_sample
+
+        start = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        samples = [{"at": start.isoformat(), "power_kw": 7.0}]
+        self.assertFalse(_should_capture_power_sample(samples, 7.1, start + timedelta(seconds=5)))
+        self.assertTrue(_should_capture_power_sample(samples, 7.1, start + timedelta(seconds=10)))
+
+    def test_power_transition_to_zero_is_kept_immediately(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.coordinator import _should_capture_power_sample
+
+        start = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        samples = [{"at": start.isoformat(), "power_kw": 7.0}]
+        self.assertTrue(_should_capture_power_sample(samples, 0.0, start + timedelta(seconds=2)))
+
+    def test_power_transition_from_zero_to_charging_is_kept_immediately(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.coordinator import _should_capture_power_sample
+
+        start = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        samples = [{"at": start.isoformat(), "power_kw": 0.0}]
+        self.assertTrue(_should_capture_power_sample(samples, 7.0, start + timedelta(seconds=2)))
+
+    def test_repeated_zero_power_reports_are_throttled(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.coordinator import _should_capture_power_sample
+
+        start = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        samples = [{"at": start.isoformat(), "power_kw": 0.0}]
+        self.assertFalse(_should_capture_power_sample(samples, 0.0, start + timedelta(seconds=5)))
+        self.assertTrue(_should_capture_power_sample(samples, 0.0, start + timedelta(seconds=10)))
+
+    def test_legacy_naive_sample_timestamp_is_supported(self):
+        from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.coordinator import _should_capture_power_sample
+
+        start = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        samples = [{"at": "2026-12-15T10:00:00", "power_kw": 7.0}]
+        self.assertTrue(_should_capture_power_sample(samples, 7.0, start + timedelta(seconds=10)))
