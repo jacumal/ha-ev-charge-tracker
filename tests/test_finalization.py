@@ -649,3 +649,44 @@ class PowerSampleThrottlingTests(unittest.TestCase):
         start = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
         samples = [{"at": "2026-12-15T10:00:00", "power_kw": 7.0}]
         self.assertTrue(_should_capture_power_sample(samples, 7.0, start + timedelta(seconds=10)))
+
+    def test_automatic_power_learning_estimates_energy_over_session_duration(self):
+        session = {
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "status": "pending_finalization",
+            "energy_kwh": 12.5,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_max": 80.0,
+        }
+        coordinator = self.make_coordinator(session)
+        from custom_components.ev_charge_tracker.const import CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC
+        coordinator.config[CONF_POWER_SOURCE_MODE] = POWER_SOURCE_AUTOMATIC
+
+        coordinator._finalize()
+
+        self.assertEqual(coordinator.data["latest"]["average_power_kw"], 12.5)
+        self.assertEqual(coordinator.data["latest"]["average_power_source"], "energy_time_estimate")
+
+    def test_automatic_power_learning_rejects_implausible_average(self):
+        session = {
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T10:30:00+00:00",
+            "status": "pending_finalization",
+            "energy_kwh": 488.46,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "soc_max": 80.0,
+        }
+        coordinator = self.make_coordinator(session)
+        from custom_components.ev_charge_tracker.const import CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC
+        coordinator.config[CONF_POWER_SOURCE_MODE] = POWER_SOURCE_AUTOMATIC
+
+        coordinator._finalize()
+
+        self.assertNotIn("average_power_kw", coordinator.data["latest"])
