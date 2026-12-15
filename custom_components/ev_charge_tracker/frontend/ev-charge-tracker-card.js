@@ -488,8 +488,8 @@ class EVChargeTrackerCard extends HTMLElement {
     // Forecast while actively charging or while genuinely idle. A completed
     // session is historical: never replace its recorded progress with an idle
     // forecast (or a "learn power" prompt).
-    const canForecastWhileIdle = !current && !charging && !completedSession && !["pending_finalization", "needs_attention", "unavailable", "not_configured"].includes(status);
-    const countdownCanRun = (charging || canForecastWhileIdle) && progressSoc !== null && validTargetSoc &&
+    const canForecastWhileIdle = !current && !charging && !completedSession && ["idle", "disconnected", "connected"].includes(status);
+    const countdownCanRun = (charging || (canForecastWhileIdle && socIsFresh)) && progressSoc !== null && validTargetSoc &&
       targetSoc > progressSoc && validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null && effectivePowerKw > 0.05;
     // Convert charger-side power to battery-side power before estimating the
     // remaining time; charging losses must lengthen the countdown.
@@ -699,7 +699,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
           </section>
           <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo")) ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
-          ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) && targetSocConfigured && validSoc ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
+          ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
               <span class="session-state">EN ESPERA</span>
@@ -710,7 +710,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
-                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : !validSoc ? "No hay una lectura reciente de batería para calcular la previsión." : targetSoc <= currentSoc ? "Objetivo de batería alcanzado." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !learnedAveragePowerKw ? "Pendiente de aprender la potencia media de carga." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : !socIsFresh ? "La lectura de batería no es reciente para calcular la previsión." : targetSoc <= currentSoc ? "Objetivo de batería alcanzado." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !learnedAveragePowerKw ? "Pendiente de aprender la potencia media de carga." : "No se puede calcular la previsión con los datos actuales.")}</span>
                 <span class="forecast-power">Potencia habitual: <strong>${learnedAveragePowerKw !== null ? this._fmt(learnedAveragePowerKw,2,true) + " kW" : "Pendiente de aprender"}</strong></span>
               </div>
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura el SOC objetivo para calcular el tiempo necesario.</span></div>`}
