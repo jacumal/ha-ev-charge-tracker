@@ -488,7 +488,7 @@ class EVChargeTrackerCard extends HTMLElement {
     // Forecast while actively charging or while genuinely idle. A completed
     // session is historical: never replace its recorded progress with an idle
     // forecast (or a "learn power" prompt).
-    const canForecastWhileIdle = !current && !charging && !["pending_finalization", "needs_attention", "unavailable", "not_configured"].includes(status);
+    const canForecastWhileIdle = !current && !charging && !completedSession && !["pending_finalization", "needs_attention", "unavailable", "not_configured"].includes(status);
     const countdownCanRun = (charging || canForecastWhileIdle) && progressSoc !== null && validTargetSoc &&
       targetSoc > progressSoc && validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null && effectivePowerKw > 0.05;
     // Convert charger-side power to battery-side power before estimating the
@@ -709,7 +709,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSoc && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
-                <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) : "—"}</strong>
+                <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
                 <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : !validSoc ? "No hay una lectura reciente de batería para calcular la previsión." : targetSoc <= currentSoc ? "Objetivo de batería alcanzado." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !learnedAveragePowerKw ? "Pendiente de aprender la potencia media de carga." : "No se puede calcular la previsión con los datos actuales.")}</span>
                 <span class="forecast-power">Potencia habitual: <strong>${learnedAveragePowerKw !== null ? this._fmt(learnedAveragePowerKw,2,true) + " kW" : "Pendiente de aprender"}</strong></span>
               </div>
@@ -721,7 +721,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="session-energy"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA<br>ENTREGADA</span></div>
             <div class="rings">${this._socRing(socStart, "Batería inicial")}${this._socRing(displaySocEnd, "Batería final")}</div>
-            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel)}</div></div>` : ""}
+            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
             <div class="metrics">
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
               <div class="metric">
