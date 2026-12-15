@@ -1,6 +1,7 @@
 """Tests for conditional tariff price forms in the options flow."""
 
 import asyncio
+import voluptuous as vol
 
 from custom_components.ev_charge_tracker.config_flow import EVChargeTrackerOptionsFlow
 from custom_components.ev_charge_tracker.tariff import default_periods
@@ -160,3 +161,47 @@ def test_sensor_edit_preserves_profile_identity_tariffs_and_visual_options():
     assert config_entry.data["charger_id"] == "garage"
     assert config_entry.data["vehicle_name"] == "Leapmotor C10"
     assert config_entry.data["charger_name"] == "Garaje"
+
+def test_profile_form_exposes_power_source_and_manual_fallback():
+    schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "power_entity": "sensor.charger_power",
+        "power_source_mode": "automatic",
+        "manual_power_kw": 6.8,
+    })
+
+    fields = _field_names(schema)
+    assert "power_source_mode" in fields
+    assert "manual_power_kw" in fields
+    assert "power_entity" in fields
+    defaults = {key.schema: key.default() for key in schema.schema if key.default is not vol.UNDEFINED}
+    assert defaults["power_source_mode"] == "automatic"
+    assert defaults["manual_power_kw"] == 6.8
+
+
+def test_sensor_only_power_mode_requires_a_power_sensor():
+    from types import SimpleNamespace
+
+    config_entry = SimpleNamespace(
+        data={"charging_entity": "binary_sensor.charging", "energy_entity": "sensor.energy"},
+        options={},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "power_source_mode": "sensor",
+        "manual_power_kw": 7.4,
+        "energy_mode": "session",
+        "odometer_unit": "km",
+        "finalization": "immediate",
+    }))
+
+    assert result["errors"]["base"] == "power_sensor_required"
