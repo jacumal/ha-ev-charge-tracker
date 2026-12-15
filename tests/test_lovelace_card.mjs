@@ -1782,5 +1782,5 @@ test("does not estimate SOC from an invalid session energy counter", () => {
 
 test("target countdown accounts for charging efficiency and rejects invalid values", () => {
   assert.match(source, /validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null/);
-  assert.match(source, /\\/ \\(effectivePowerKw \\* chargingEfficiency\\) \\* 60/);
+  assert.ok(source.includes("/ (effectivePowerKw * chargingEfficiency) * 60"));
 });
