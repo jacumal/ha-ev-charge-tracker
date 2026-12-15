@@ -697,7 +697,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
           </section>
           <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo")) ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
-          ${!current ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
+          ${!current && ["idle", "disconnected", "connected"].includes(status) && targetSocConfigured && validSoc ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
               <span class="session-state">EN ESPERA</span>
