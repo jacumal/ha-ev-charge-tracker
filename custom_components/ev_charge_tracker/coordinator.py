@@ -628,13 +628,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if power is not None:
                     observed_at = dt_util.utcnow().isoformat()
                     sample = {"at": observed_at, "power_kw": power}
-                    # Preserve every reading for the existing tariff allocator.
-                    samples = session.setdefault("power_samples", [])
-                    samples.append(sample)
-                    if len(samples) > 2000:
-                        session["power_samples"] = samples[-2000:]
-                    # Keep zero-power observations as explicit pause boundaries
-                    # in a separate stream used only for the learned profile.
+                    # Recover the independent learning timeline before appending
+                    # this reading; otherwise the first post-restart sample would
+                    # be copied and appended twice.
                     learning_samples = session.get("learning_power_samples")
                     if not isinstance(learning_samples, list) or not learning_samples:
                         learning_samples = [
@@ -642,6 +638,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                             if isinstance(item, dict)
                         ]
                         session["learning_power_samples"] = learning_samples
+                    # Preserve every reading for the existing tariff allocator.
+                    samples = session.setdefault("power_samples", [])
+                    samples.append(sample)
+                    if len(samples) > 2000:
+                        session["power_samples"] = samples[-2000:]
+                    # Keep zero-power observations in the independent learning stream.
                     learning_samples.append(sample.copy())
                     if len(learning_samples) > 4000:
                         session["learning_power_samples"] = learning_samples[-4000:]
