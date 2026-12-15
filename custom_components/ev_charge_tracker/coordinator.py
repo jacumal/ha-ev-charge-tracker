@@ -191,6 +191,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         self.entry = entry
         self.config = {**entry.data, **entry.options}
+        # Tariff schedules are static for the lifetime of this config entry.
+        # Cache their expensive weekly validation and refresh only if options change.
+        self._tariff_validation_cache = None
         self.store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}")
         self._unsub = []
         self._configured_source_entities = set()
@@ -776,6 +779,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     session["odometer_last_at"] = changed_at.isoformat()
 
 
+    def _tariff_validation_errors(self, periods):
+        """Return cached schedule validation, recalculating only after a change."""
+        cached = getattr(self, "_tariff_validation_cache", None)
+        if cached is None or cached[0] != periods:
+            cached = (deepcopy(periods), validate_periods(periods))
+            self._tariff_validation_cache = cached
+        return cached[1]
+
     def _allocate_tariff_delta(self, session, start_utc, end_utc, energy_delta):
         """Allocate energy using tariff periods and the price valid in each interval."""
         periods = self.config.get("tariff_periods") or []
@@ -794,7 +805,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     session.get("unpriced_energy_kwh", 0.0) + energy_delta, 6
                 )
             return
-        if validate_periods(periods):
+        if self._tariff_validation_errors(periods):
             session["cost_complete"] = False
             session["unpriced_energy_kwh"] = round(
                 session.get("unpriced_energy_kwh", 0.0) + energy_delta, 6
