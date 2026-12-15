@@ -610,7 +610,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # It prevents a short pause without a zero-W sensor report from being
         # counted as continuous charging.
         observed_at = dt_util.utcnow().isoformat()
-        learning_samples = session.setdefault("learning_power_samples", [])
+        learning_samples = session.get("learning_power_samples")
+        if not isinstance(learning_samples, list) or not learning_samples:
+            # Older persisted sessions may only have the tariff/allocation stream.
+            # Preserve it before adding the stop boundary, or the boundary alone
+            # would suppress the fallback to the existing power samples.
+            learning_samples = [
+                item.copy() for item in session.get("power_samples", [])
+                if isinstance(item, dict)
+            ]
+            session["learning_power_samples"] = learning_samples
         learning_samples.append({"at": observed_at, "power_kw": 0.0})
         if len(learning_samples) > 4000:
             session["learning_power_samples"] = learning_samples[-4000:]
