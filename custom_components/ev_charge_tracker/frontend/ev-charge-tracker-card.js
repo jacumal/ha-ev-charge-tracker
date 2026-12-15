@@ -437,7 +437,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const validChargingEfficiency = Number.isFinite(chargingEfficiency) && chargingEfficiency >= 0.70 && chargingEfficiency <= 1;
     const socIsFresh = validSoc && socAgeMinutes <= 10;
     const sessionEnergyKwh = current ? Number(current.energy_kwh) : NaN;
-    const validSessionEnergy = Number.isFinite(sessionEnergyKwh) && sessionEnergyKwh >= 0;
+    const validSessionEnergy = current?.energy_valid === true && Number.isFinite(sessionEnergyKwh) && sessionEnergyKwh >= 0;
     const estimatedSoc = liveSession && !socIsFresh && validBatteryCapacity && validChargingEfficiency &&
       socStart !== null && socStart >= 0 && socStart <= 100 && validSessionEnergy
       ? Math.min(100, socStart + (sessionEnergyKwh * chargingEfficiency / batteryCapacityKwh * 100))
