@@ -608,6 +608,20 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PowerSampleThrottlingTests(unittest.TestCase):
+    def make_coordinator(self, session):
+        from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_IMMEDIATE
+
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.config = {CONF_FINALIZATION: FINALIZE_IMMEDIATE}
+        coordinator.data = {
+            "status": "pending_finalization",
+            "session": session,
+            "latest": None,
+            "history": [],
+            "diagnostic": "",
+        }
+        return coordinator
+
     def test_routine_power_reports_are_limited_to_one_per_ten_seconds(self):
         from datetime import datetime, timezone
         from custom_components.ev_charge_tracker.coordinator import _should_capture_power_sample
