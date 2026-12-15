@@ -1009,7 +1009,7 @@ class EVChargeTrackerCard extends HTMLElement {
     ];
     const summary = summaryDefs.filter(item => entities[item[0]]).map(([key,label,color]) => {
       const entity = entities[key];
-      const raw = key === "range" ? currentRange : this._number(entity);
+      const raw = this._number(entity);
       const unit = key === "range" ? currentRangeUnit : (this._attr(entity, "unit_of_measurement", "km") || "km");
       const factor = unit === "mi" || unit === "mile" ? 1.609344 : (unit === "m" ? 0.001 : 1);
       const value = raw !== null && Number.isFinite(Number(raw)) && Number(raw) > 0 ? this._fmt(Number(raw) * factor, 0) : "—";
