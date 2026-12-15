@@ -42,6 +42,7 @@ from .const import (
     CONF_CURRENCY,
     STORAGE_VERSION,
     UPDATE_INTERVAL,
+    POWER_SAMPLE_INTERVAL_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -122,6 +123,41 @@ def _session_recovery_action(charging_state: str | None, session: dict | None) -
     if session is not None and session.get("ended_at") is None:
         return "stop"
     return "idle"
+
+
+def _should_capture_power_sample(samples: list, power_kw: float, observed_at: datetime) -> bool:
+    """Limit routine power samples while preserving charging/pause boundaries."""
+    if not samples or not isinstance(samples[-1], dict):
+        return True
+
+    previous = samples[-1]
+    previous_power = _number(previous.get("power_kw"))
+    try:
+        previous_at = datetime.fromisoformat(previous.get("at") or "")
+    except (TypeError, ValueError):
+        return True
+
+    # Normalize legacy naive timestamps before comparing with current UTC time.
+    if previous_at.tzinfo is None:
+        previous_at = previous_at.replace(tzinfo=timezone.utc)
+    else:
+        previous_at = previous_at.astimezone(timezone.utc)
+    if observed_at.tzinfo is None:
+        observed_at = observed_at.replace(tzinfo=timezone.utc)
+    else:
+        observed_at = observed_at.astimezone(timezone.utc)
+
+    # Always retain transitions into/out of a pause. Repeated zero/low-power
+    # reports are redundant and are covered by the normal sampling interval.
+    if previous_power is not None:
+        was_charging = previous_power > 0.05
+        is_charging = power_kw > 0.05
+        if was_charging != is_charging:
+            return True
+
+    elapsed = (observed_at - previous_at).total_seconds()
+    return elapsed >= POWER_SAMPLE_INTERVAL_SECONDS
+
 
 def _normalize_odometer(value: float | None, sensor_unit: str, configured_unit: str = "km") -> float | None:
     """Normalize odometer readings to km, preferring an explicit HA unit.
@@ -635,11 +671,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if self.config.get(CONF_POWER_ENTITY) == entity_id:
                 power = self._read_power_kw()
                 if power is not None:
-                    observed_at = dt_util.utcnow().isoformat()
-                    sample = {"at": observed_at, "power_kw": power}
-                    # Recover the independent learning timeline before appending
-                    # this reading; otherwise the first post-restart sample would
-                    # be copied and appended twice.
+                    observed_at_dt = dt_util.utcnow()
+                    observed_at = observed_at_dt.isoformat()
+                    # Recover the independent learning timeline before deciding
+                    # whether this reading is due; tariff allocation may consume
+                    # its own rolling power_samples window between energy updates.
                     learning_samples = session.get("learning_power_samples")
                     if not isinstance(learning_samples, list) or not learning_samples:
                         learning_samples = [
@@ -647,15 +683,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                             if isinstance(item, dict)
                         ]
                         session["learning_power_samples"] = learning_samples
-                    # Preserve every reading for the existing tariff allocator.
-                    samples = session.setdefault("power_samples", [])
-                    samples.append(sample)
-                    if len(samples) > 2000:
-                        session["power_samples"] = samples[-2000:]
-                    # Keep zero-power observations in the independent learning stream.
-                    learning_samples.append(sample.copy())
-                    if len(learning_samples) > 4000:
-                        session["learning_power_samples"] = learning_samples[-4000:]
+
+                    if _should_capture_power_sample(learning_samples, power, observed_at_dt):
+                        sample = {"at": observed_at, "power_kw": power}
+                        # Keep both timelines aligned. Charging/pause edges are
+                        # always retained; routine readings are capped at 1/10s.
+                        samples = session.setdefault("power_samples", [])
+                        samples.append(sample)
+                        if len(samples) > 2000:
+                            session["power_samples"] = samples[-2000:]
+                        learning_samples.append(sample.copy())
+                        if len(learning_samples) > 4000:
+                            session["learning_power_samples"] = learning_samples[-4000:]
     
             if entity_id == self.config[CONF_ENERGY_ENTITY]:
                 value = self._read_energy_kwh()
