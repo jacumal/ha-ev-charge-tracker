@@ -444,7 +444,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
   const html = createCard(
     { entities: { status: "sensor.status", cost: "sensor.cost" } },
     {
-      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.status": { state: "completed", attributes: {} },
       "sensor.cost": { state: "3.25", attributes: { cost_status: "complete", known_cost: 3.25, tariff_estimated: false } },
     },
   );
@@ -542,7 +542,7 @@ test("labels a calculated fixed-price cost as applied, not measured", () => {
   const html = createCard(
     { entities: { status: "sensor.status", cost: "sensor.cost" } },
     {
-      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.status": { state: "completed", attributes: {} },
       "sensor.cost": {
         state: "3.25",
         attributes: { cost_status: "complete", known_cost: 3.25, price_per_kwh: 0.22, price_source: "manual", tariff_estimated: false },
