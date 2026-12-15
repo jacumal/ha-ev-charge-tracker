@@ -175,7 +175,7 @@ def test_profile_form_exposes_power_source_and_manual_fallback():
     assert "power_source_mode" in fields
     assert "manual_power_kw" in fields
     assert "power_entity" in fields
-    defaults = {key.schema: key.default() for key in schema.schema if key.default is not vol.UNDEFINED}
+    defaults = {key.schema: key.default() for key in schema.schema if callable(key.default)}
     assert defaults["power_source_mode"] == "automatic"
     assert defaults["manual_power_kw"] == 6.8
 
