@@ -1848,3 +1848,23 @@ test("sensor-only idle forecast ignores energy/time estimates from history", () 
   assert.match(html, /7,05 kW/);
   assert.doesNotMatch(html, /7,23 kW/);
 });
+
+test("uses the last known battery SOC for the idle next-charge forecast regardless of age", () => {
+  const old = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: { status: "sensor.status", history: "sensor.history", current_soc: "sensor.soc", soc_target: "sensor.target" },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "1", attributes: { power_source_mode: "manual", manual_power_kw: 4.5, sessions: [] } },
+      "sensor.soc": { state: "75.6", last_updated: old, attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(html, /BATERÍA ACTUAL[\\s\\S]*75,6%/);
+  assert.match(html, /90%/);
+  assert.match(html, /restantes/);
+  assert.doesNotMatch(html, /La lectura de batería no es reciente/);
+});
