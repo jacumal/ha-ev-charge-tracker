@@ -363,7 +363,8 @@ test("estimates remaining time to target SOC from battery capacity and live char
       "sensor.power": { state: "11000", attributes: { unit_of_measurement: "W" } },
     },
   );
-  assert.match(html, /2 h 59 min restantes/);
+  // 40% of an 81.9 kWh battery at 11 kW and 90% efficiency: 199 minutes.
+  assert.match(html, /3 h 19 min restantes/);
   assert.match(html, /live-countdown/);
   assert.doesNotMatch(html, /Inicio 20% · Actual 40%/);
 });
@@ -1177,8 +1178,9 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
 });
 
 test("battery capacity editor persists the optional field and allows clearing it", () => {
-  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh"\]\.forEach/);
+  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"\]\.forEach/);
   assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
+  assert.match(source, /else if \(id === "charging_efficiency"\) next\[id\] = Math\.min\(1, Math\.max\(0\.70, Number\(value\) \|\| 0\.90\)\)/);
 });
 
 test("charging scene uses the new transparent car-and-charger animation", () => {
@@ -1604,4 +1606,182 @@ test("creates the minute freshness timer only when time-dependent telemetry is c
   card.setConfig({ entities: { status: "sensor.status" } });
   assert.equal(timers.size, 0, "removing all time-dependent telemetry must clear the timer");
   assert.equal(card._telemetryRefreshTimer, null);
+});
+
+
+test("falls back to energy-derived SOC and recent average power when vehicle SOC is stale", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      charging_efficiency: 0.90,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_start: "sensor.soc_start",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.vehicle_soc": { state: "35", last_updated: new Date(Date.now() - 20 * 60 * 1000).toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_start": { state: "35", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "1", attributes: {
+        current_session: {
+          status: "charging",
+          soc_start: 35,
+          energy_kwh: 10,
+          energy_valid: true,
+          power_samples: [
+            { at: new Date(Date.now() - 2 * 60 * 1000).toISOString(), power_kw: 7.2 },
+            { at: new Date(Date.now() - 1 * 60 * 1000).toISOString(), power_kw: 7.4 },
+            { at: new Date().toISOString(), power_kw: 7.3 },
+          ],
+        },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /Progreso estimado por energía/);
+  assert.match(html, /SOC estimado/);
+  assert.match(html, /restantes/);
+});
+
+test("forecasts time to target while idle using learned completed-session power", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.vehicle_soc": { state: "35", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "3", attributes: {
+        current_session: null,
+        sessions: [
+          { status: "completed", average_power_kw: 7.2 },
+          { status: "completed", average_power_kw: 7.4 },
+          { status: "completed", average_power_kw: 7.1 },
+        ],
+      } },
+    },
+  );
+  assert.match(html, /Potencia habitual/);
+  assert.match(html, /restantes/);
+});
+
+ 
+test("idle target forecast uses the vehicle's current SOC, not the previous completed session SOC", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_end: "sensor.soc_end",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.vehicle_soc": { state: "55", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_end": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "90", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "1", attributes: {
+        current_session: null,
+        latest_session: { status: "completed", soc_end: 80 },
+        sessions: [{ status: "completed", average_power_kw: 7.2 }],
+      } },
+    },
+  );
+  assert.match(html, /55/);
+  assert.match(html, /restantes/);
+  assert.doesNotMatch(html, /Progreso registrado: 100%/);
+});
+
+test("last_reported keeps an unchanged but actively reported SOC fresh", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      charging_efficiency: 0.90,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_start: "sensor.soc_start",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.vehicle_soc": {
+        state: "35",
+        last_updated: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+        last_reported: new Date().toISOString(),
+        attributes: { unit_of_measurement: "%" },
+      },
+      "sensor.soc_start": { state: "35", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "1", attributes: {
+        current_session: {
+          status: "charging",
+          soc_start: 35,
+          energy_kwh: 10,
+          power_samples: [
+            { at: new Date(Date.now() - 2 * 60 * 1000).toISOString(), power_kw: 7.2 },
+            { at: new Date(Date.now() - 1 * 60 * 1000).toISOString(), power_kw: 7.4 },
+            { at: new Date().toISOString(), power_kw: 7.3 },
+          ],
+        },
+        sessions: [],
+      } },
+    },
+  );
+  assert.doesNotMatch(html, /Progreso estimado por energía/);
+  // Fresh last_reported SOC keeps the live countdown; stale SOC would add the energy-estimate label.
+  assert.match(html, /restantes/);
+  assert.doesNotMatch(html, /Progreso estimado por energía/);
+});
+
+
+test("does not estimate SOC from an invalid session energy counter", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      charging_efficiency: 0.90,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_start: "sensor.soc_start",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.vehicle_soc": { state: "35", last_updated: new Date(Date.now() - 20 * 60 * 1000).toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_start": { state: "35", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "1", attributes: {
+        current_session: { status: "charging", energy_kwh: 10, energy_valid: false, power_samples: [] },
+        sessions: [],
+      } },
+    },
+  );
+  assert.doesNotMatch(html, /Progreso estimado por energía/);
+  assert.doesNotMatch(html, /SOC estimado/);
+});
+
+
+test("target countdown accounts for charging efficiency and rejects invalid values", () => {
+  assert.match(source, /validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null/);
+  assert.ok(source.includes("/ (effectivePowerKw * chargingEfficiency) * 60"));
 });
