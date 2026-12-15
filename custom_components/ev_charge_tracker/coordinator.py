@@ -27,6 +27,8 @@ from .const import (
     CONF_PRICE,
     CONF_PRICE_ENTITY,
     CONF_POWER_ENTITY,
+    CONF_POWER_SOURCE_MODE,
+    POWER_SOURCE_AUTOMATIC,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
@@ -1656,6 +1658,26 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["average_power_kw"] = round(
                 weighted_power_hours / charging_hours, 3
             )
+            session["average_power_source"] = "sensor"
+        # When no usable instantaneous power profile exists, automatic mode can
+        # learn an effective session-average from delivered energy / wall time.
+        # This is deliberately labelled as an estimate: pauses are included.
+        if (
+            "average_power_kw" not in session
+            and self.config.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC) == POWER_SOURCE_AUTOMATIC
+            and session.get("energy_valid")
+        ):
+            try:
+                started = datetime.fromisoformat(session.get("started_at") or "")
+                ended = datetime.fromisoformat(session.get("ended_at") or "")
+                elapsed_hours = (ended - started).total_seconds() / 3600
+                delivered_kwh = _number(session.get("energy_kwh"))
+                estimated_power = delivered_kwh / elapsed_hours if delivered_kwh is not None and elapsed_hours > 0 else None
+            except (TypeError, ValueError, OverflowError):
+                estimated_power = None
+            if estimated_power is not None and 0.05 < estimated_power <= 100:
+                session["average_power_kw"] = round(estimated_power, 3)
+                session["average_power_source"] = "energy_time_estimate"
         # Raw telemetry is only needed while allocating the active session.
         # Keep the compact tariff result, not thousands of power samples, in history.
         session.pop("power_samples", None)

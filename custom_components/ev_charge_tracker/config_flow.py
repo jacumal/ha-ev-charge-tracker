@@ -19,6 +19,8 @@ from .const import (
     CONF_CHARGING_ENTITY,
     CONF_ENERGY_ENTITY,
     CONF_POWER_ENTITY,
+    CONF_POWER_SOURCE_MODE,
+    CONF_MANUAL_POWER_KW,
     CONF_ENERGY_MODE,
     CONF_FINALIZATION,
     CONF_ODOMETER_ENTITY,
@@ -34,6 +36,9 @@ from .const import (
     DOMAIN,
     ENERGY_MODE_SESSION,
     ENERGY_MODE_CUMULATIVE,
+    POWER_SOURCE_MANUAL,
+    POWER_SOURCE_SENSOR,
+    POWER_SOURCE_AUTOMATIC,
     FINALIZE_IMMEDIATE,
     FINALIZE_ODOMETER,
     FINALIZE_MANUAL,
@@ -67,6 +72,8 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "name_required"
             elif user_input[CONF_PRICE_MODE] == PRICE_MODE_SENSOR and not user_input.get(CONF_PRICE_ENTITY):
                 errors["base"] = "price_sensor_required"
+            elif user_input.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC) == POWER_SOURCE_SENSOR and not user_input.get(CONF_POWER_ENTITY):
+                errors["base"] = "power_sensor_required"
             elif (
                 user_input.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER
                 and (
@@ -116,6 +123,17 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_POWER_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
+                vol.Required(CONF_POWER_SOURCE_MODE, default=POWER_SOURCE_AUTOMATIC): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            {"value": POWER_SOURCE_MANUAL, "label": "Manual — usar siempre la potencia introducida"},
+                            {"value": POWER_SOURCE_SENSOR, "label": "Sensor — usar exclusivamente la potencia medida"},
+                            {"value": POWER_SOURCE_AUTOMATIC, "label": "Automático — aprendizaje con respaldo manual"},
+                        ],
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Optional(CONF_MANUAL_POWER_KW, default=7.4): All(Coerce(float), Range(min=0.1, max=100)),
                 vol.Required(CONF_ENERGY_MODE, default=ENERGY_MODE_SESSION): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
@@ -187,6 +205,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=schema,
             errors=errors,
             description_placeholders={
+                "power_help": "Elige cómo estimar la potencia para la previsión. Manual: valor fijo en kW. Sensor: requiere un sensor instantáneo en W o kW. Automático: aprende de sesiones válidas mediante energía/tiempo y utiliza el valor manual hasta disponer de aprendizaje. La media energía/tiempo es una estimación de sesión y puede incluir pausas.",
                 "charging_help": "binary_sensor: on = cargando; off = no cargando. unknown/unavailable no finalizan una sesión.",
                 "energy_help": "sensor en kWh o Wh. Debe representar la energía entregada en la sesión actual.",
                 "soc_help": "sensor en %. Es opcional; si falta, los datos de batería quedarán pendientes.",
@@ -235,6 +254,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             # Por odómetro reproduces the original two-phase workflow and
             # therefore cannot be selected without both required vehicle signals.
             if (
+                user_input.get(CONF_POWER_SOURCE_MODE, current.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC)) == POWER_SOURCE_SENSOR
+                and not user_input.get(CONF_POWER_ENTITY, current.get(CONF_POWER_ENTITY))
+            ):
+                errors["base"] = "power_sensor_required"
+            elif (
                 user_input.get(CONF_FINALIZATION, current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)) == FINALIZE_ODOMETER
                 and (
                     not user_input.get(CONF_ODOMETER_ENTITY)
@@ -286,6 +310,17 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             ),
             plugged_key: plugged_selector,
             power_key: power_selector,
+                vol.Required(CONF_POWER_SOURCE_MODE, default=current.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC)): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            {"value": POWER_SOURCE_MANUAL, "label": "Manual — usar siempre la potencia introducida"},
+                            {"value": POWER_SOURCE_SENSOR, "label": "Sensor — usar exclusivamente la potencia medida"},
+                            {"value": POWER_SOURCE_AUTOMATIC, "label": "Automático — aprendizaje con respaldo manual"},
+                        ],
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Optional(CONF_MANUAL_POWER_KW, default=current.get(CONF_MANUAL_POWER_KW, 7.4)): All(Coerce(float), Range(min=0.1, max=100)),
             vol.Required(CONF_ENERGY_MODE, default=current.get(CONF_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[

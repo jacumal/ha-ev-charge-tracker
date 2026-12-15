@@ -431,6 +431,8 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "tariff_estimated": (current or latest or {}).get("tariff_estimated", False),
             "configured_source_diagnostics": self._configured_source_diagnostics(),
             "finalization_mode": self.coordinator.config.get(CONF_FINALIZATION),
+            "power_source_mode": self.coordinator.config.get("power_source_mode", "automatic"),
+            "manual_power_kw": self.coordinator.config.get("manual_power_kw", 7.4),
             **self._energy_source_diagnostic(),
         }
 

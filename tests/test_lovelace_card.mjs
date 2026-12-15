@@ -1702,7 +1702,7 @@ test("forecasts time to target while idle using learned completed-session power"
       } },
     },
   );
-  assert.match(html, /Potencia habitual/);
+  assert.match(html, /Potencia aprendida/);
   assert.match(html, /restantes/);
 });
 
@@ -1814,4 +1814,37 @@ test("does not estimate SOC from an invalid session energy counter", () => {
 test("target countdown accounts for charging efficiency and rejects invalid values", () => {
   assert.match(source, /validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null/);
   assert.ok(source.includes("/ (effectivePowerKw * chargingEfficiency) * 60"));
+});
+
+
+test("sensor-only idle forecast ignores energy/time estimates from history", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: {
+        status: "sensor.status",
+        current_soc: "sensor.vehicle_soc",
+        soc_target: "sensor.soc_target",
+        history: "sensor.history",
+      },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.vehicle_soc": { state: "35", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "3", attributes: {
+        power_source_mode: "sensor",
+        manual_power_kw: 7.4,
+        sessions: [
+          { status: "completed", average_power_kw: 7.2, average_power_source: "energy_time_estimate" },
+          { status: "completed", average_power_kw: 7.4, average_power_source: "energy_time_estimate" },
+          { status: "completed", average_power_kw: 7.1, average_power_source: "sensor" },
+          { status: "completed", average_power_kw: 7.0 },
+        ],
+      } },
+    },
+  );
+  assert.match(html, /Potencia medida/);
+  assert.match(html, /7,05 kW/);
+  assert.doesNotMatch(html, /7,23 kW/);
 });
