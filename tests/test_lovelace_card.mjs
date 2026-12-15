@@ -1702,7 +1702,7 @@ test("forecasts time to target while idle using learned completed-session power"
       } },
     },
   );
-  assert.match(html, /Potencia habitual/);
+  assert.match(html, /Potencia aprendida/);
   assert.match(html, /restantes/);
 });
 
