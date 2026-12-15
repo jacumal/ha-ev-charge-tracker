@@ -482,9 +482,23 @@ class EVChargeTrackerCard extends HTMLElement {
     const learnedAveragePowerKw = learnedPowerValues.length
       ? learnedPowerValues.reduce((sum, value) => sum + value, 0) / learnedPowerValues.length
       : null;
+    const powerSourceMode = this._attr(e.history, "power_source_mode", "automatic");
+    const manualPowerKw = Number(this._attr(e.history, "manual_power_kw", 7.4));
+    const validManualPowerKw = Number.isFinite(manualPowerKw) && manualPowerKw > 0.05 && manualPowerKw <= 100
+      ? manualPowerKw : null;
+    const idlePowerKw = powerSourceMode === "manual"
+      ? validManualPowerKw
+      : powerSourceMode === "sensor"
+        ? learnedAveragePowerKw
+        : (learnedAveragePowerKw ?? validManualPowerKw);
+    const idlePowerSourceLabel = powerSourceMode === "manual"
+      ? "Potencia manual"
+      : learnedAveragePowerKw !== null
+        ? (powerSourceMode === "automatic" ? "Potencia aprendida" : "Potencia medida")
+        : (validManualPowerKw !== null ? "Potencia manual · respaldo" : "Pendiente de aprender");
     const effectivePowerKw = charging
       ? (recentAveragePowerKw ?? (chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : null))
-      : (!current ? learnedAveragePowerKw : null);
+      : (!current ? idlePowerKw : null);
     // Forecast while actively charging or while genuinely idle. A completed
     // session is historical: never replace its recorded progress with an idle
     // forecast (or a "learn power" prompt).
@@ -711,7 +725,7 @@ class EVChargeTrackerCard extends HTMLElement {
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
                 <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : !socIsFresh ? "La lectura de batería no es reciente para calcular la previsión." : targetSoc <= currentSoc ? "Objetivo de batería alcanzado." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !learnedAveragePowerKw ? "Pendiente de aprender la potencia media de carga." : "No se puede calcular la previsión con los datos actuales.")}</span>
-                <span class="forecast-power">Potencia habitual: <strong>${learnedAveragePowerKw !== null ? this._fmt(learnedAveragePowerKw,2,true) + " kW" : "Pendiente de aprender"}</strong></span>
+                <span class="forecast-power">${idlePowerSourceLabel}: <strong>${idlePowerKw !== null ? this._fmt(idlePowerKw,2,true) + " kW" : "Pendiente de configurar"}</strong></span>
               </div>
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura un objetivo de batería para calcular el tiempo necesario.</span></div>`}
           </section>` : `          <div class="latest mode-${displayMode}">
