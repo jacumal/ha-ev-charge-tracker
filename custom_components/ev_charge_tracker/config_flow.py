@@ -310,7 +310,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             ),
             plugged_key: plugged_selector,
             power_key: power_selector,
-                vol.Required(CONF_POWER_SOURCE_MODE, default=POWER_SOURCE_AUTOMATIC): selector.SelectSelector(
+                vol.Required(CONF_POWER_SOURCE_MODE, default=current.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC)): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
                             {"value": POWER_SOURCE_MANUAL, "label": "Manual — usar siempre la potencia introducida"},
@@ -320,7 +320,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                         mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
-                vol.Optional(CONF_MANUAL_POWER_KW, default=7.4): All(Coerce(float), Range(min=0.1, max=100)),
+                vol.Optional(CONF_MANUAL_POWER_KW, default=current.get(CONF_MANUAL_POWER_KW, 7.4)): All(Coerce(float), Range(min=0.1, max=100)),
             vol.Required(CONF_ENERGY_MODE, default=current.get(CONF_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
