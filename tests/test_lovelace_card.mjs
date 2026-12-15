@@ -1744,5 +1744,7 @@ test("last_reported keeps an unchanged but actively reported SOC fresh", () => {
     },
   );
   assert.doesNotMatch(html, /Progreso estimado por energía/);
-  assert.match(html, /Progreso hacia el objetivo/);
+  // Fresh last_reported SOC keeps the live countdown; stale SOC would add the energy-estimate label.
+  assert.match(html, /restantes/);
+  assert.doesNotMatch(html, /Progreso estimado por energía/);
 });
