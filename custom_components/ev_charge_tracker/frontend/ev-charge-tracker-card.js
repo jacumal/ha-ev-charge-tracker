@@ -497,7 +497,9 @@ class EVChargeTrackerCard extends HTMLElement {
         ? (powerSourceMode === "automatic" ? "Potencia aprendida" : "Potencia medida")
         : (validManualPowerKw !== null ? "Potencia manual · respaldo" : "Pendiente de aprender");
     const effectivePowerKw = charging
-      ? (recentAveragePowerKw ?? (chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : (powerSourceMode === "sensor" ? null : validManualPowerKw)))
+      ? (powerSourceMode === "manual"
+        ? validManualPowerKw
+        : (recentAveragePowerKw ?? (chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : (powerSourceMode === "automatic" ? validManualPowerKw : null))))
       : (!current ? idlePowerKw : null);
     // Forecast while actively charging or while genuinely idle. A completed
     // session is historical: never replace its recorded progress with an idle
