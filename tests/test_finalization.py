@@ -551,6 +551,7 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
 
     def test_learned_power_normalizes_mixed_legacy_timezones(self):
         from datetime import datetime, timezone
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 
         start = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
         samples = [
@@ -559,16 +560,23 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
             {"at": "malformed-timestamp", "power_kw": 7.4},
             {"at": "2026-11-19T10:03:00", "power_kw": 7.6},
         ]
-        coordinator = self.make_coordinator({
-            "started_at": start.isoformat(),
-            "ended_at": (start + timedelta(minutes=4)).isoformat(),
-            "energy_kwh": 3.0,
-            "energy_valid": True,
-            "price_per_kwh": 0.2,
-            "cost_complete": True,
-            "tariff_breakdown": {},
-            "learning_power_samples": samples,
-        })
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.config = {}
+        coordinator.data = {
+            "status": "pending_finalization",
+            "session": {
+                "started_at": start.isoformat(),
+                "ended_at": (start + timedelta(minutes=4)).isoformat(),
+                "energy_kwh": 3.0,
+                "energy_valid": True,
+                "price_per_kwh": 0.2,
+                "cost_complete": True,
+                "tariff_breakdown": {},
+                "learning_power_samples": samples,
+            },
+            "latest": None,
+            "history": [],
+        }
 
         coordinator._finalize()
 
@@ -576,14 +584,20 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(coordinator.data["latest"]["average_power_kw"], 0)
 
     def test_stop_session_adds_learning_boundary_for_pause(self):
-        coordinator = self.make_coordinator({
-            "started_at": "2026-11-19T10:00:00+00:00",
-            "energy_kwh": 1.0,
-            "energy_valid": True,
-            "learning_power_samples": [
-                {"at": "2026-11-19T10:00:00+00:00", "power_kw": 7.0}
-            ],
-        })
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.data = {
+            "status": "charging",
+            "session": {
+                "started_at": "2026-11-19T10:00:00+00:00",
+                "energy_kwh": 1.0,
+                "energy_valid": True,
+                "learning_power_samples": [
+                    {"at": "2026-11-19T10:00:00+00:00", "power_kw": 7.0}
+                ],
+            },
+        }
 
         coordinator._stop_session()
 
