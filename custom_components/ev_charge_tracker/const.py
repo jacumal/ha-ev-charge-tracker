@@ -40,6 +40,9 @@ FINALIZE_MANUAL = "manual"
 STORAGE_VERSION = 1
 UPDATE_INTERVAL = timedelta(seconds=15)
 
+# Maximum cadence for power telemetry retained during an active session.
+POWER_SAMPLE_INTERVAL_SECONDS = 10
+
 DEFAULT_PRICE = 0.0
 MAX_HISTORY = 500
 MAX_PRICE_SEGMENTS = 100
