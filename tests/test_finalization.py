@@ -593,12 +593,15 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
                 "started_at": "2026-11-19T10:00:00+00:00",
                 "energy_kwh": 1.0,
                 "energy_valid": True,
-                "learning_power_samples": [
-                    {"at": "2026-11-19T10:00:00+00:00", "power_kw": 7.0}
+                # Legacy persisted sessions may not have the independent stream yet.
+                "power_samples": [
+                    {"at": "2026-11-19T10:00:00+00:00", "power_kw": 7.0},
+                    {"at": "2026-11-19T10:01:00+00:00", "power_kw": 7.2},
                 ],
             },
         }
 
         coordinator._stop_session()
 
-        self.assertEqual(coordinator.data["session"]["learning_power_samples"][-1]["power_kw"], 0.0)
+        learning_samples = coordinator.data["session"]["learning_power_samples"]
+        self.assertEqual([sample["power_kw"] for sample in learning_samples], [7.0, 7.2, 0.0])
