@@ -1839,11 +1839,12 @@ test("sensor-only idle forecast ignores energy/time estimates from history", () 
           { status: "completed", average_power_kw: 7.2, average_power_source: "energy_time_estimate" },
           { status: "completed", average_power_kw: 7.4, average_power_source: "energy_time_estimate" },
           { status: "completed", average_power_kw: 7.1, average_power_source: "sensor" },
+          { status: "completed", average_power_kw: 7.0 },
         ],
       } },
     },
   );
   assert.match(html, /Potencia medida/);
-  assert.match(html, /7,10 kW/);
+  assert.match(html, /7,05 kW/);
   assert.doesNotMatch(html, /7,23 kW/);
 });
