@@ -24,7 +24,9 @@
           "finalization": "When to finalize a charge",
           "power_entity": "Instantaneous charging power (W/kW, optional)",
           "plugged_entity": "Cable connected sensor (optional)",
-          "range_cltc_entity": "Favorable-condition range (optional sensor)"
+          "range_cltc_entity": "Favorable-condition range (optional sensor)",
+          "power_source_mode": "Power forecast source",
+          "manual_power_kw": "Manual fallback power (kW)"
         },
         "data_description": {
           "vehicle_name": "Vehicle identifier, e.g. Leapmotor C10. Used for the integration device and generated entity names.",
@@ -46,7 +48,9 @@
           "power_entity": "Optional instantaneous power sensor in W or kW. It improves tariff-period energy allocation; the energy counter remains authoritative for total delivered energy. If unavailable, time-based allocation is used and marked as an estimate.",
           "plugged_entity": "OPTIONAL · Binary sensor indicating that the cable is physically connected to the vehicle. It distinguishes connected-but-idle from disconnected; it does not replace the charging-state sensor.",
           "range_entity": "OPTIONAL · Vehicle-reported remaining range, usually in km or mi. ChargeTrack combines it with SOC to calculate a full-battery range estimate and display historical statistics.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric.",
+          "power_source_mode": "Choose how the idle charging-time forecast obtains power. Manual always uses the value below. Sensor requires an instantaneous power sensor in W or kW and uses measured session averages. Automatic learns an effective average from valid completed-session energy divided by elapsed time, and uses the manual value until learning is available. The energy/time method is an estimate and includes pauses.",
+          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used."
         }
       }
     },
@@ -55,7 +59,8 @@
       "price_sensor_required": "Select a price sensor to use automatic pricing.",
       "odometer_required": "Select an odometer sensor or choose a different finalization method.",
       "odometer_soc_required": "Por odómetro requires both an odometer sensor and a vehicle SOC sensor.",
-      "resource_conflict": "The charging-state or energy-counter entity is already assigned to another profile. Each profile must use its own charging and energy entities to avoid ambiguous attribution."
+      "resource_conflict": "The charging-state or energy-counter entity is already assigned to another profile. Each profile must use its own charging and energy entities to avoid ambiguous attribution.",
+      "power_sensor_required": "Select an instantaneous power sensor when the Sensor-only mode is selected."
     },
     "abort": {
       "already_configured": "This vehicle and charger profile is already configured.",
@@ -127,7 +132,9 @@
           "soc_target": "Manual target battery (%)",
           "charging_confirm_entity": "Second charging state (vehicle or charger)",
           "charge_complete_entity": "Vehicle charge-complete sensor",
-          "range_cltc_entity": "Favorable-condition range (optional sensor)"
+          "range_cltc_entity": "Favorable-condition range (optional sensor)",
+          "power_source_mode": "Power forecast source",
+          "manual_power_kw": "Manual fallback power (kW)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
@@ -144,7 +151,9 @@
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
           "charging_confirm_entity": "OPTIONAL · Independent secondary binary sensor for charging state, for example from the charger. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
-          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric."
+          "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric.",
+          "power_source_mode": "Choose how the idle charging-time forecast obtains power. Manual always uses the value below. Sensor requires an instantaneous power sensor in W or kW and uses measured session averages. Automatic learns an effective average from valid completed-session energy divided by elapsed time, and uses the manual value until learning is available. The energy/time method is an estimate and includes pauses.",
+          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used."
         }
       },
       "tariffs": {
