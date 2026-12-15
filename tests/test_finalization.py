@@ -547,3 +547,44 @@ class ManualFinalizeSafetyTests(unittest.IsolatedAsyncioTestCase):
         coordinator._finalize.assert_called_once()
         coordinator._async_save.assert_awaited_once()
 
+
+
+    def test_learned_power_normalizes_mixed_legacy_timezones(self):
+        from datetime import datetime, timezone
+
+        start = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
+        samples = [
+            {"at": "2026-11-19T10:00:00", "power_kw": 7.0},
+            {"at": "2026-11-19T10:01:00+00:00", "power_kw": 7.2},
+            {"at": "malformed-timestamp", "power_kw": 7.4},
+            {"at": "2026-11-19T10:03:00", "power_kw": 7.6},
+        ]
+        coordinator = self.make_coordinator({
+            "started_at": start.isoformat(),
+            "ended_at": (start + timedelta(minutes=4)).isoformat(),
+            "energy_kwh": 3.0,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "learning_power_samples": samples,
+        })
+
+        coordinator._finalize()
+
+        self.assertIn("average_power_kw", coordinator.data["latest"])
+        self.assertGreater(coordinator.data["latest"]["average_power_kw"], 0)
+
+    def test_stop_session_adds_learning_boundary_for_pause(self):
+        coordinator = self.make_coordinator({
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "energy_kwh": 1.0,
+            "energy_valid": True,
+            "learning_power_samples": [
+                {"at": "2026-11-19T10:00:00+00:00", "power_kw": 7.0}
+            ],
+        })
+
+        coordinator._stop_session()
+
+        self.assertEqual(coordinator.data["session"]["learning_power_samples"][-1]["power_kw"], 0.0)
