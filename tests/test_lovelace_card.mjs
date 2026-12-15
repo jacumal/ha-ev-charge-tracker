@@ -1648,6 +1648,35 @@ test("falls back to energy-derived SOC and recent average power when vehicle SOC
   assert.match(html, /restantes/);
 });
 
+test("shows the idle forecast panel and asks for a target when none is configured", () => {
+  const html = createCard(
+    { entities: { status: "sensor.status", current_soc: "sensor.vehicle_soc" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.vehicle_soc": { state: "42", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(html, /aria-label="Previsión de próxima carga"/);
+  assert.match(html, /Configura un objetivo de batería/);
+});
+
+test("does not calculate an idle forecast from SOC telemetry older than ten minutes", () => {
+  const html = createCard(
+    {
+      battery_capacity_kwh: 81.9,
+      entities: { status: "sensor.status", current_soc: "sensor.vehicle_soc", soc_target: "sensor.soc_target", history: "sensor.history" },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.vehicle_soc": { state: "42", last_updated: new Date(Date.now() - 20 * 60 * 1000).toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "1", attributes: { sessions: [{ status: "completed", average_power_kw: 7.2 }] } },
+    },
+  );
+  assert.match(html, /La lectura de batería no es reciente/);
+  assert.doesNotMatch(html, /\d+ h \d+ min restantes/);
+});
+
 test("forecasts time to target while idle using learned completed-session power", () => {
   const html = createCard(
     {
