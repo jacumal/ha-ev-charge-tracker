@@ -58,3 +58,10 @@ def test_capacity_is_available_without_nominal_reference_but_soh_is_not():
     assert result["soh"] is None
     assert result["degradation_kwh"] is None
     assert result["samples"] == 3
+
+
+
+def test_rejects_invalid_efficiency_values():
+    record = _record()
+    assert session_capacity_sample(record, efficiency="not-a-number") is None
+    assert session_capacity_sample(record, efficiency=1.5) is None
