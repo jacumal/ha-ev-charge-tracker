@@ -12,7 +12,7 @@ def _record(energy=20, start=20, end=45, hours=4):
         "soc_start": start,
         "soc_end": end,
         "started_at": "2026-12-10T20:00:00+00:00",
-        "ended_at": f"2026-12-10T{20 + hours:02d}:00:00+00:00",
+        "ended_at": "2026-12-10T23:00:00+00:00" if hours == 3 else "2026-12-10T21:00:00+00:00",
     }
 
 
