@@ -1892,7 +1892,7 @@ test("supports optional consumption history chart with configured Leapmotor stat
   assert.match(source, /consumption_total_energy/);
   assert.match(source, /consumption_total_mileage/);
   assert.match(source, /consumption_six_week_average/);
-  assert.match(source, /recorder\\/statistics_during_period/);
+  assert.ok(source.includes("recorder/statistics_during_period"));
   assert.match(source, /Evolución del consumo/);
   assert.match(source, /Consumo real/);
   assert.match(source, /Media 6 semanas/);
