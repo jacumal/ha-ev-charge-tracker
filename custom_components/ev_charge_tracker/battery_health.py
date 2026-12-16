@@ -45,7 +45,8 @@ def session_capacity_sample(record: dict, efficiency: float = DEFAULT_CHARGING_E
     delta_soc = soc_end - soc_start
     if not (MIN_SOC_DELTA <= delta_soc <= 90):
         return None
-    if not (0 < efficiency <= 1):
+    efficiency_value = _finite_number(efficiency)
+    if efficiency_value is None or not (0 < efficiency_value <= 1):
         return None
     try:
         from datetime import datetime
@@ -57,7 +58,7 @@ def session_capacity_sample(record: dict, efficiency: float = DEFAULT_CHARGING_E
     if not (0 < elapsed <= MAX_SESSION_HOURS):
         return None
     # Convert grid energy to estimated energy stored in the traction battery.
-    return round(energy * efficiency / (delta_soc / 100), 3)
+    return round(energy * efficiency_value / (delta_soc / 100), 3)
 
 
 def estimate_battery_health(records, reference_capacity_kwh: float, efficiency: float = DEFAULT_CHARGING_EFFICIENCY):
@@ -77,13 +78,14 @@ def estimate_battery_health(records, reference_capacity_kwh: float, efficiency: 
         return {
             "soh": None, "capacity_kwh": round(capacity, 2),
             "degradation_kwh": None, "samples": len(samples),
-            "confidence": confidence, "efficiency_assumption": efficiency,
+            "confidence": confidence, "efficiency_assumption": efficiency_value,
         }
     soh = max(0.0, min(100.0, capacity / reference * 100))
     return {
         "soh": round(soh, 1),
         "capacity_kwh": round(capacity, 2),
         "degradation_kwh": round(max(0.0, reference - capacity), 2),
+        "reference_capacity_kwh": reference,
         "samples": len(samples),
         "confidence": confidence,
         "efficiency_assumption": efficiency,
