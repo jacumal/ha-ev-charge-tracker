@@ -162,6 +162,78 @@ def test_sensor_edit_preserves_profile_identity_tariffs_and_visual_options():
     assert config_entry.data["vehicle_name"] == "Leapmotor C10"
     assert config_entry.data["charger_name"] == "Garaje"
 
+def test_removing_optional_sensor_persists_none_instead_of_restoring_config_entry_data():
+    from types import SimpleNamespace
+
+    config_entry = SimpleNamespace(
+        data={
+            "charging_entity": "binary_sensor.charging",
+            "energy_entity": "sensor.energy",
+            "plugged_entity": "binary_sensor.old_plugged",
+            "power_entity": "sensor.old_power",
+            "soc_entity": "sensor.old_soc",
+            "soc_target_entity": "sensor.old_target",
+            "charging_confirm_entity": "binary_sensor.old_confirm",
+            "charge_complete_entity": "binary_sensor.old_complete",
+            "range_entity": "sensor.old_range",
+            "range_cltc_entity": "sensor.old_cltc",
+            "odometer_entity": "sensor.old_odometer",
+        },
+        options={"tariff_periods": [{"name": "Valle", "price": 0.1}]},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+
+    # Simulate Home Assistant omitting optional selectors after the user clears them.
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "energy_mode": "session",
+        "odometer_unit": "km",
+        "finalization": "immediate",
+    }))
+
+    for key in (
+        "plugged_entity", "power_entity", "soc_entity", "soc_target_entity",
+        "charging_confirm_entity", "charge_complete_entity", "range_entity",
+        "range_cltc_entity", "odometer_entity",
+    ):
+        assert result["data"][key] is None, f"{key} should remain cleared"
+    assert result["data"]["tariff_periods"] == config_entry.options["tariff_periods"]
+
+
+def test_explicit_none_from_cleared_optional_sensor_is_persisted():
+    from types import SimpleNamespace
+
+    config_entry = SimpleNamespace(
+        data={"charging_entity": "binary_sensor.charging", "energy_entity": "sensor.energy"},
+        options={"range_entity": "sensor.old_range"},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "range_entity": None,
+        "energy_mode": "session",
+        "odometer_unit": "km",
+        "finalization": "immediate",
+    }))
+    assert result["data"]["range_entity"] is None
+
+
 def test_profile_form_exposes_power_source_and_manual_fallback():
     schema = EVChargeTrackerOptionsFlow._profile_schema({
         "charging_entity": "binary_sensor.charging",
