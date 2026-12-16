@@ -270,9 +270,29 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             else:
                 # Pricing is configured only in the tariff section. Legacy
                 # global price values remain stored for backwards compatibility.
-                return self.async_create_entry(
-                    title="", data={**self.config_entry.options, **user_input}
+                #
+                # Optional entity selectors may omit a cleared field from
+                # user_input entirely. Merge alone would then resurrect the
+                # previous value from ConfigEntry.data/options on the next
+                # visit to this form. Persist an explicit None for every
+                # optional sensor mapping so an intentional removal wins
+                # over the original ConfigEntry.data value as well.
+                updated_options = {**self.config_entry.options, **user_input}
+                optional_entity_keys = (
+                    CONF_PLUGGED_ENTITY,
+                    CONF_POWER_ENTITY,
+                    CONF_SOC_ENTITY,
+                    CONF_SOC_TARGET_ENTITY,
+                    CONF_CHARGING_CONFIRM_ENTITY,
+                    CONF_CHARGE_COMPLETE_ENTITY,
+                    CONF_RANGE_ENTITY,
+                    CONF_RANGE_CLTC_ENTITY,
+                    CONF_ODOMETER_ENTITY,
                 )
+                for key in optional_entity_keys:
+                    updated_options[key] = user_input.get(key) or None
+
+                return self.async_create_entry(title="", data=updated_options)
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
