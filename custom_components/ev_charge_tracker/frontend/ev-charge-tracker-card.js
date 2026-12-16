@@ -275,6 +275,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
+    const batteryHealthSoh = this._number(e.battery_health_soh);
+    const batteryHealthCapacity = this._number(e.battery_health_capacity);
+    const batteryHealthDegradation = this._number(e.battery_health_degradation);
+    const batteryHealthSamples = this._number(e.battery_health_samples) ?? 0;
+    const batteryHealthConfidence = this._value(e.battery_health_confidence, "insufficient");
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
     const current = this._attr(e.history, "current_session", null);
     const currentPaused = current?.status === "paused";
@@ -667,6 +672,10 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
         .latest{margin-top:12px}
+        .battery-health{margin-top:14px;padding:14px;border:1px solid color-mix(in srgb,var(--primary-color) 20%,var(--divider-color));border-radius:17px;background:linear-gradient(145deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 88%,var(--secondary-background-color)))}
+        .battery-health-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.battery-health-head strong{font-size:13px}.battery-health-state{font-size:10px;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}
+        .battery-health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.battery-health-item{min-width:0;padding:10px;border-radius:12px;background:var(--card-background-color)}.battery-health-item strong{display:block;font-size:clamp(15px,2.2vw,21px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.battery-health-item span{display:block;margin-top:4px;font-size:9px;color:var(--secondary-text-color);line-height:1.3}.battery-health-note{margin-top:9px;font-size:10px;line-height:1.45;color:var(--secondary-text-color)}
+        @media(max-width:520px){.battery-health-grid{gap:6px}.battery-health-item{padding:9px 7px}.battery-health-item span{font-size:8px}}
         .manual-finalize{display:flex;flex-direction:column;gap:7px;margin-top:14px;padding:12px;border:1px solid color-mix(in srgb,var(--primary-color) 28%,var(--divider-color));border-radius:14px;background:color-mix(in srgb,var(--primary-color) 6%,var(--card-background-color))}
         .manual-finalize-button{width:100%;min-height:44px;padding:11px 16px;border:0;border-radius:12px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-size:14px;font-weight:700;cursor:pointer}
         .manual-finalize-button:disabled{opacity:.55;cursor:wait}
@@ -753,6 +762,7 @@ class EVChargeTrackerCard extends HTMLElement {
             ${showManualFinalize ? '<div class="manual-finalize"><button class="manual-finalize-button" type="button"' + (canManualFinalize ? "" : " disabled") + '>Confirmar y guardar carga</button><span>' + (canManualFinalize ? "La carga está detenida. Confirma para guardar esta sesión en el histórico." : "Esperando señales de carga en OFF y una lectura válida de potencia igual a 0 W.") + '</span></div>' : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>`}
+          ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(batteryHealthConfidence === "insufficient" ? "Recopilando datos" : batteryHealthConfidence === "low" ? "Confianza baja" : batteryHealthConfidence === "medium" ? "Confianza media" : "Confianza alta")}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : this._fmt(batteryHealthSoh,1) + "%"}</strong><span>SOH estimado</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>Pérdida estimada</span></div></div><div class="battery-health-note">${batteryHealthSamples} sesiones válidas · Estimación basada en energía de red y eficiencia configurada; no es una lectura oficial del BMS.</div></section>` : ""}
           ${rangeChartMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
@@ -1133,7 +1143,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
       ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
-      ["duration","Duración"],["history","Histórico"],["manual_finalize","Confirmar finalización manual"],
+      ["duration","Duración"],["history","Histórico"],["battery_health_soh","Battery Health · SOH"],["battery_health_capacity","Battery Health · Capacidad"],["battery_health_degradation","Battery Health · Pérdida"],["battery_health_samples","Battery Health · Muestras"],["battery_health_confidence","Battery Health · Confianza"],["manual_finalize","Confirmar finalización manual"],
     ];
     this.shadowRoot.innerHTML = [
       "<style>",
