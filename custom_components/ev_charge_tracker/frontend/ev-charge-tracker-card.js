@@ -1179,8 +1179,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
       "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
       "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
-      "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
-      "<label class='field'>Eficiencia de carga estimada (70–100 %)<input id='charging_efficiency' type='number' min='0.70' max='1' step='0.01' placeholder='0.90'></label>",
+       "<p class='hint'>La capacidad nominal y la eficiencia de carga se configuran una sola vez en ChargeTrack → Opciones → Sensores y comportamiento. La tarjeta reutiliza esos mismos valores para la previsión y la salud de batería.</p>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
       fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (["soc_target", "power"].includes(key) ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
@@ -1198,7 +1197,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -1271,8 +1270,6 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("range_history_period").value = this._config.range_history_period || "30d";
     get("show_range_history").value = this._config.show_range_history === false ? "false" : "true";
     get("max_history").value = this._config.max_history || 8;
-    get("battery_capacity_kwh").value = this._config.battery_capacity_kwh ?? "";
-    get("charging_efficiency").value = this._config.charging_efficiency ?? 0.90;
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
     get("entityFields").classList.toggle("hidden", !this._manualMode);
@@ -1287,14 +1284,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
       else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
       else if (id === "show_range_history") next[id] = value !== "false";
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
-      else if (id === "battery_capacity_kwh") next[id] = Math.min(500, Math.max(1, Number(value) || 0));
-      else if (id === "charging_efficiency") next[id] = Math.min(1, Math.max(0.70, Number(value) || 0.90));
       else next[id] = value;
     });
     this._config = next;
