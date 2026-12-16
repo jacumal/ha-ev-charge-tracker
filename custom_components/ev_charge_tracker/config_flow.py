@@ -29,6 +29,7 @@ from .const import (
     CONF_PRICE_ENTITY,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
+    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_RANGE_CLTC_ENTITY,
@@ -338,6 +339,8 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             range_key: range_selector,
             range_cltc_key: range_cltc_selector,
             odometer_key: odometer_selector,
+            vol.Optional(CONF_BATTERY_REFERENCE_CAPACITY_KWH, default=current.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH, 0)): All(Coerce(float), Range(min=0, max=250)),
+            vol.Optional(CONF_BATTERY_CHARGING_EFFICIENCY, default=current.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)): All(Coerce(float), Range(min=0.70, max=1.0)),
             vol.Required(CONF_ODOMETER_UNIT, default=current.get(CONF_ODOMETER_UNIT, "km")): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
