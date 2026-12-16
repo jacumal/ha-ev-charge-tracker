@@ -495,7 +495,7 @@ class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "battery_health_soh", "Salud estimada de batería", "mdi:battery-heart-variant")
+        super().__init__(coordinator, entry, "battery_health_soh", "Salud de batería · SOH estimado", "mdi:battery-heart-variant")
 
     @property
     def native_value(self):
@@ -513,11 +513,15 @@ class EVChargeBatteryHealthCapacitySensor(EVChargeBaseSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "battery_health_capacity", "Capacidad estimada de batería", "mdi:battery-sync-outline")
+        super().__init__(coordinator, entry, "battery_health_capacity", "Salud de batería · Capacidad estimada", "mdi:battery-sync-outline")
 
     @property
     def native_value(self):
         return (self.coordinator.data.get("battery_health") or {}).get("capacity_kwh")
+
+    @property
+    def extra_state_attributes(self):
+        return {"description": "Capacidad útil estimada a partir de energía de red, aumento de SOC y eficiencia configurada."}
 
 
 class EVChargeBatteryHealthDegradationSensor(EVChargeBaseSensor):
@@ -527,11 +531,20 @@ class EVChargeBatteryHealthDegradationSensor(EVChargeBaseSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "battery_health_degradation", "Degradación estimada de batería", "mdi:battery-minus-outline")
+        super().__init__(coordinator, entry, "battery_health_degradation", "Salud de batería · Pérdida estimada", "mdi:battery-minus-outline")
 
     @property
     def native_value(self):
         return (self.coordinator.data.get("battery_health") or {}).get("degradation_kwh")
+
+    @property
+    def extra_state_attributes(self):
+        health = self.coordinator.data.get("battery_health") or {}
+        return {
+            "description": "Diferencia entre la capacidad nominal configurada y la capacidad útil estimada. No baja de cero.",
+            "reference_capacity_kwh": health.get("reference_capacity_kwh"),
+            "estimated_capacity_kwh": health.get("capacity_kwh"),
+        }
 
 
 class EVChargeBatteryHealthSamplesSensor(EVChargeBaseSensor):
@@ -540,19 +553,30 @@ class EVChargeBatteryHealthSamplesSensor(EVChargeBaseSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "battery_health_samples", "Muestras válidas Battery Health", "mdi:counter")
+        super().__init__(coordinator, entry, "battery_health_samples", "Salud de batería · Sesiones válidas", "mdi:counter")
 
     @property
     def native_value(self):
         return (self.coordinator.data.get("battery_health") or {}).get("samples", 0)
+
+    @property
+    def extra_state_attributes(self):
+        return {"description": "Número de sesiones completas que han superado los filtros de validez y se usan en la estimación."}
 
 
 class EVChargeBatteryHealthConfidenceSensor(EVChargeBaseSensor):
     """Confidence label for the battery-health estimate."""
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "battery_health_confidence", "Confianza Battery Health", "mdi:shield-check-outline")
+        super().__init__(coordinator, entry, "battery_health_confidence", "Salud de batería · Confianza", "mdi:shield-check-outline")
 
     @property
     def native_value(self):
         return (self.coordinator.data.get("battery_health") or {}).get("confidence", "insufficient")
+
+    @property
+    def extra_state_attributes(self):
+        return {
+            "description": "Nivel orientativo según el número de sesiones válidas: baja (3–5), media (6–11), buena (12 o más); insuficiente (menos de 3).",
+            "valid_sessions": (self.coordinator.data.get("battery_health") or {}).get("samples", 0),
+        }
