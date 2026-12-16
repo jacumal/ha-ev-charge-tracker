@@ -105,9 +105,13 @@ class EVChargeTrackerCard extends HTMLElement {
       const next = { ...previous, entities: { ...(previous.entities || {}) } };
       if (!next.profile_manual_override) next.entities = { ...(profile.entities || {}) };
       if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
+      next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
+      next.battery_charging_efficiency = profile.battery_charging_efficiency ?? 0.90;
       const configurationChanged =
         JSON.stringify(next.entities) !== JSON.stringify(previous.entities) ||
-        JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {});
+        JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {}) ||
+        next.battery_reference_capacity_kwh !== previous.battery_reference_capacity_kwh ||
+        next.battery_charging_efficiency !== previous.battery_charging_efficiency;
       this.config = next;
       this._ensureTelemetryRefreshTimer();
       // Profile polling is periodic; avoid rebuilding the card when the
@@ -437,9 +441,12 @@ class EVChargeTrackerCard extends HTMLElement {
     // Prefer vehicle SOC while its source has reported within the last 10 minutes.
     // If it stops reporting, estimate battery SOC from this session's delivered
     // energy; this estimate is UI-only and never replaces the real SOC/history.
-    const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
+    const profileCapacity = Number(this.config.battery_reference_capacity_kwh);
+    // Keep legacy card values as fallback for existing dashboards.
+    const batteryCapacityKwh = Number.isFinite(profileCapacity) && profileCapacity > 0
+      ? profileCapacity : Number(this.config.battery_capacity_kwh);
     const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
-    const chargingEfficiency = Number(this.config.charging_efficiency ?? 0.90);
+    const chargingEfficiency = Number(this.config.battery_charging_efficiency ?? this.config.charging_efficiency ?? 0.90);
     const validChargingEfficiency = Number.isFinite(chargingEfficiency) && chargingEfficiency >= 0.70 && chargingEfficiency <= 1;
     const socIsFresh = validSoc && socAgeMinutes <= 10;
     const sessionEnergyKwh = current ? Number(current.energy_kwh) : NaN;
@@ -1247,6 +1254,8 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       vehicle_visual_override: false,
       entities: { ...(profile.entities || {}) },
       vehicle_visual: { ...(profile.vehicle_visual || {}) },
+      battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
+      battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
     };
     this._config = next;
     this._syncControls();
