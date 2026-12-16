@@ -20,7 +20,7 @@ MAX_SAMPLES = 30
 def _finite_number(value):
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if number == number and abs(number) != float("inf") else None
 
@@ -64,6 +64,7 @@ def session_capacity_sample(record: dict, efficiency: float = DEFAULT_CHARGING_E
 def estimate_battery_health(records, reference_capacity_kwh: float, efficiency: float = DEFAULT_CHARGING_EFFICIENCY):
     """Summarize recent valid samples using a median and bounded history."""
     reference = _finite_number(reference_capacity_kwh)
+    efficiency_value = _finite_number(efficiency)
     samples = [
         value for record in (records or [])
         if (value := session_capacity_sample(record, efficiency)) is not None
@@ -88,5 +89,5 @@ def estimate_battery_health(records, reference_capacity_kwh: float, efficiency: 
         "reference_capacity_kwh": reference,
         "samples": len(samples),
         "confidence": confidence,
-        "efficiency_assumption": efficiency,
+        "efficiency_assumption": efficiency_value,
     }
