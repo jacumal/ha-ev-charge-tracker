@@ -1876,7 +1876,7 @@ test("uses the last known battery SOC for the idle next-charge forecast regardle
 
 test("renders autonomy summary values without labels, titles or hidden text", () => {
   const summaryLabels = ["Restante indicada", "Real al 100 %", "Restante · favorables", "Favorables al 100 %"];
-  assert.match(source, /const summaryDefs = \\[/);
+  assert.match(source, /const summaryDefs = \[/);
   assert.match(source, /range-summary-item/);
   assert.ok(source.includes("@media(max-width:520px){.range-summary{grid-template-columns:repeat(4,minmax(0,1fr))"));
   assert.doesNotMatch(source, /range-summary-item[^`]*title=/);
