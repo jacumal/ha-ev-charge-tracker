@@ -199,23 +199,30 @@ jobs:
             const version = tag.slice(1);
             const assetPath = path.join('dist', `charge-track-${version}.zip`);
             const stat = fs.statSync(assetPath);
-            const { data: release } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              name: `ChargeTrack v${version}`,
-              generate_release_notes: true,
-              draft: false,
-              prerelease: false,
-            });
-            await github.rest.repos.uploadReleaseAsset({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: release.id,
-              name: path.basename(assetPath),
-              data: fs.readFileSync(assetPath),
-              headers: {
-                'content-type': 'application/zip',
-                'content-length': stat.size,
-              },
-            });
+            let release;
+            try {
+              const response = await github.rest.repos.getReleaseByTag({ owner: context.repo.owner, repo: context.repo.repo, tag });
+              release = response.data;
+              core.info(`Reusing existing release for ${tag} (id ${release.id}).`);
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              const response = await github.rest.repos.createRelease({
+                owner: context.repo.owner, repo: context.repo.repo, tag,
+                name: `ChargeTrack v${version}`, generate_release_notes: true, draft: false, prerelease: false,
+              });
+              release = response.data;
+              core.info(`Created release for ${tag} (id ${release.id}).`);
+            }
+            const { data: currentRelease } = await github.rest.repos.getRelease({ owner: context.repo.owner, repo: context.repo.repo, release_id: release.id });
+            const assetName = path.basename(assetPath);
+            const existingAsset = (currentRelease.assets || []).find(asset => asset.name === assetName);
+            if (existingAsset) {
+              core.info(`Release asset ${assetName} already exists; skipping duplicate upload.`);
+            } else {
+              await github.rest.repos.uploadReleaseAsset({
+                owner: context.repo.owner, repo: context.repo.repo, release_id: release.id, name: assetName,
+                data: fs.readFileSync(assetPath),
+                headers: { "content-type": "application/zip", "content-length": stat.size },
+              });
+              core.info(`Uploaded validated package ${assetName}.`);
+            }
