@@ -40,6 +40,8 @@ def session_capacity_sample(record: dict, efficiency: float = DEFAULT_CHARGING_E
         return None
     if not (MIN_ENERGY_KWH <= energy <= MAX_ENERGY_KWH):
         return None
+    if not (0 <= soc_start <= 100 and 0 <= soc_end <= 100):
+        return None
     delta_soc = soc_end - soc_start
     if not (MIN_SOC_DELTA <= delta_soc <= 90):
         return None
