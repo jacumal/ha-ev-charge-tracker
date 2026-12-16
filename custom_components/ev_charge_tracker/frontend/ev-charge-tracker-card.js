@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.12";
+const CARD_VERSION = "0.2.13";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -276,7 +276,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
     const showRangeHistory = this.config.show_range_history !== false;
+    const showConsumptionHistory = this.config.show_consumption_history === true;
     if (displayMode !== "compact" && showRangeHistory && e.range) this._loadRangeHistory(e, rangePeriod);
+    if (displayMode !== "compact" && showConsumptionHistory) this._loadConsumptionHistory(e, rangePeriod);
 
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
@@ -287,6 +289,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const batteryHealthSamples = this._number(e.battery_health_samples) ?? 0;
     const batteryHealthConfidence = this._value(e.battery_health_confidence, "insufficient");
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
+    const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, rangePeriod) : "";
     const current = this._attr(e.history, "current_session", null);
     const currentPaused = current?.status === "paused";
     const manualFinalizeState = this._state(e.manual_finalize);
@@ -773,6 +776,7 @@ class EVChargeTrackerCard extends HTMLElement {
           </div>`}
           ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(batteryHealthConfidence === "insufficient" ? "Recopilando datos" : batteryHealthConfidence === "low" ? "Confianza baja" : batteryHealthConfidence === "medium" ? "Confianza media" : "Confianza alta")}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : this._fmt(batteryHealthSoh,1) + "%"}</strong><span>SOH estimado</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>Pérdida estimada</span></div></div><div class="battery-health-note">${batteryHealthSamples} sesiones válidas · Solo se cuentan cargas completas con lecturas válidas de energía y SOC. Se requieren al menos 3 sesiones; la eficiencia es una hipótesis configurable, no una lectura del BMS.</div></section>` : ""}
           ${rangeChartMarkup}
+          ${consumptionChartMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
@@ -837,6 +841,7 @@ class EVChargeTrackerCard extends HTMLElement {
       customVehicleImage = previousVehicleImage;
     }
     this._bindRangeChartInteractions();
+    this._bindConsumptionChartInteractions();
     const manualFinalizeButton = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".manual-finalize-button") : null;
     if (manualFinalizeButton && canManualFinalize) {
@@ -938,6 +943,89 @@ class EVChargeTrackerCard extends HTMLElement {
     } finally {
       if (this._rangeHistoryLoading === key) this._rangeHistoryLoading = null;
     }
+  }
+
+  async _loadConsumptionHistory(entities, period) {
+    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(key => entities[key]);
+    if (ids.some(id => !id)) return;
+    const key = period + "|" + ids.join("|");
+    if (this._consumptionHistoryKey === key || this._consumptionHistoryLoading === key) return;
+    this._consumptionHistoryLoading = key;
+    const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
+    const end = new Date();
+    const start = period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
+    try {
+      const results = await Promise.allSettled(ids.map(async id => [id, await this._hass.callWS({
+        type:"recorder/statistics_during_period", start_time:start.toISOString(), end_time:end.toISOString(),
+        statistic_ids:[id], period:period === "all" ? "month" : "day", types:["state","mean"]
+      })]));
+      if (this._consumptionHistoryLoading !== key) return;
+      this._consumptionHistory = Object.fromEntries(results.filter(r=>r.status==="fulfilled").map(r=>[r.value[0],r.value[1]?.[r.value[0]]||[]]));
+      this._consumptionHistoryKey = key;
+      this._consumptionHistoryError = results.some(r=>r.status!=="fulfilled");
+      this._consumptionHistoryLoading = null;
+      if (this.isConnected && this.config) this._render();
+    } catch (_) {
+      if (this._consumptionHistoryLoading !== key) return;
+      this._consumptionHistory = {};
+      this._consumptionHistoryError = true;
+      this._consumptionHistoryKey = key;
+      this._consumptionHistoryLoading = null;
+      if (this.isConnected && this.config) this._render();
+    }
+  }
+
+  _consumptionChartMarkup(entities, period) {
+    const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
+    const ids = ["consumption_total_energy","consumption_total_mileage","consumption_six_week_average"].map(key=>entities[key]);
+    if (ids.some(id=>!id)) return "";
+    const maps = ids.map(id=>new Map((this._consumptionHistory?.[id]||[]).map(row=>[new Date(row.start).toISOString().slice(0,10),row])));
+    const days = [...new Set(maps.flatMap(m=>[...m.keys()]))].sort();
+    let previousMileage = null;
+    const data = days.map(day=>{
+      const energy=Number(maps[0].get(day)?.state), mileage=Number(maps[1].get(day)?.state), average=Number(maps[2].get(day)?.mean ?? maps[2].get(day)?.state);
+      const consumption=Number.isFinite(energy)&&energy>=0&&Number.isFinite(mileage)&&mileage>0?energy/mileage*100:null;
+      const km=Number.isFinite(mileage)&&mileage>0&&previousMileage!==null&&mileage>=previousMileage?mileage-previousMileage:null;
+      if(Number.isFinite(mileage)&&mileage>0) previousMileage=mileage;
+      return {day,time:new Date(day+"T12:00:00").getTime(),consumption,average:Number.isFinite(average)&&average>0?average:null,km};
+    });
+    const now=Date.now(), spans={"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
+    const start=period==="all"?(data[0]?.time||now):now-spans[period]*86400000, end=now;
+    const points=data.filter(p=>p.time>=start&&(p.consumption!==null||p.average!==null||p.km!==null));
+    const vals=points.flatMap(p=>[p.consumption,p.average]).filter(v=>v!==null);
+    if(!points.length||!vals.length) {
+      const msg=this._consumptionHistoryLoading?"Consultando estadísticas de Home Assistant…":(this._consumptionHistoryError?"No se han podido consultar las estadísticas. Comprueba que los tres sensores tienen estadísticas de largo plazo.":"La gráfica aparecerá cuando existan estadísticas de los tres sensores.");
+      return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>"+msg+"</div></section>";
+    }
+    const minY=Math.max(0,Math.floor(Math.min(...vals)/2)*2), max0=Math.ceil(Math.max(...vals)/2)*2, maxY=max0>minY?max0:minY+2, maxKm=Math.max(1,...points.map(p=>p.km||0));
+    const left=54,right=692,top=18,bottom=184, px=t=>left+(t-start)/Math.max(1,end-start)*(right-left), py=v=>top+(maxY-v)/Math.max(1,maxY-minY)*(bottom-top);
+    const grid=Array.from({length:5},(_,i)=>{const v=minY+(maxY-minY)*i/4,y=py(v);return "<line x1='"+left+"' y1='"+y+"' x2='"+right+"' y2='"+y+"' stroke='var(--divider-color)' opacity='.55'/><text x='"+(left-9)+"' y='"+(y+3)+"' text-anchor='end' fill='var(--secondary-text-color)' font-size='10'>"+this._fmt(v,0)+"</text>";}).join("");
+    const bars=points.filter(p=>p.km>0).map(p=>{const x=px(p.time),h=p.km/maxKm*(bottom-top)*.34,y=bottom-h;return "<g><rect x='"+(x-3.5)+"' y='"+y+"' width='7' height='"+h+"' fill='#4CAF50' opacity='.8'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='Kilómetros' data-value='"+this._fmt(p.km,1)+"' data-unit='km' data-color='#4CAF50' cx='"+x+"' cy='"+y+"' r='8' fill='#4CAF50' fill-opacity='.001' tabindex='0' role='button'/></g>";}).join("");
+    const line=(key,name,color)=>{const rows=points.filter(p=>p[key]!==null);if(!rows.length)return "";const coords=rows.map(p=>px(p.time).toFixed(1)+","+py(p[key]).toFixed(1)).join(" ");const dots=rows.map(p=>"<circle class='consumption-data-point' data-time='"+p.time+"' data-series='"+name+"' data-value='"+this._fmt(p[key],2)+"' data-unit='kWh/100 km' data-color='"+color+"' cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='8' fill='"+color+"' fill-opacity='.001' tabindex='0' role='button'/>").join("");return "<polyline points='"+coords+"' fill='none' stroke='"+color+"' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"+dots;};
+    const xlabels=Array.from({length:4},(_,i)=>{const t=start+(end-start)*i/3,x=px(t),label=new Date(t).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});return "<text x='"+x+"' y='202' text-anchor='middle' fill='var(--secondary-text-color)' font-size='10'>"+label+"</text>";}).join("");
+    return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div><div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real, media de seis semanas y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+line("average","Media 6 semanas","#FF9800")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span><span><i style='background:#FF9800'></i>Media 6 semanas</span><span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros diarios</span></div><details class='chart-info'><summary aria-label='Información sobre la gráfica de consumo' title='Información'><span aria-hidden='true'>i</span></summary><div class='chart-info-popup'><b>Qué muestra cada serie</b><p><b>Consumo real:</b> energía total acumulada / kilómetros totales × 100.</p><p><b>Media 6 semanas:</b> estadística media diaria del sensor Leapmotor.</p><p><b>Barras verdes:</b> diferencia diaria del kilometraje acumulado.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p></div></details></section>";
+  }
+
+  _bindConsumptionChartInteractions() {
+    const chart=this.shadowRoot?.querySelector(".consumption-history-chart"), svg=chart?.querySelector("svg"), tooltip=chart?.querySelector(".consumption-chart-tooltip"), viewport=chart?.querySelector(".range-chart-scroll");
+    if(!svg||!tooltip||!viewport||svg.dataset.interactionsBound==="true")return;
+    svg.dataset.interactionsBound="true";
+    const hide=()=>tooltip.classList.remove("visible");
+    const show=point=>{
+      const time=Number(point.dataset.time), date=new Date(time).toLocaleDateString(this._hass?.locale?.language||"es-ES",{day:"2-digit",month:"short",year:"numeric"});
+      const same=[...svg.querySelectorAll(".consumption-data-point")].filter(item=>Number(item.dataset.time)===time);
+      const rows=same.map(item=>"<div class='range-tooltip-row'><span class='range-tooltip-name'><i class='range-tooltip-dot' style='background:"+item.dataset.color+"'></i>"+this._escape(item.dataset.series)+"</span><b>"+this._escape(item.dataset.value)+" "+this._escape(item.dataset.unit)+"</b></div>").join("");
+      tooltip.innerHTML="<strong>"+this._escape(date)+"</strong>"+rows;tooltip.classList.add("visible");
+      const rect=viewport.getBoundingClientRect(),pr=point.getBoundingClientRect(),x=pr.left-rect.left+pr.width/2+viewport.scrollLeft,y=pr.top-rect.top+pr.height/2+viewport.scrollTop,w=tooltip.offsetWidth,h=tooltip.offsetHeight,min=viewport.scrollLeft+4,max=Math.max(min,viewport.scrollLeft+viewport.clientWidth-w-4);
+      tooltip.style.left=Math.max(min,Math.min(max,x+12+w<=viewport.scrollLeft+viewport.clientWidth-4?x+12:x-w-12))+"px";
+      tooltip.style.top=Math.max(viewport.scrollTop+4,Math.min(viewport.scrollTop+viewport.clientHeight-h-4,y-h-8))+"px";
+    };
+    svg.addEventListener("pointerover",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
+    svg.addEventListener("pointermove",e=>{const p=e.target.closest?.(".consumption-data-point");if(p&&e.pointerType!=="touch")show(p);});
+    svg.addEventListener("pointerdown",e=>{const p=e.target.closest?.(".consumption-data-point");if(p){e.preventDefault();show(p);}});
+    svg.addEventListener("focusin",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
+    svg.addEventListener("pointerleave",hide);svg.addEventListener("focusout",hide);
   }
 
   _rangeChartMarkup(entities, period, sessions, currentRange = null, currentRangeUnit = "km") {
@@ -1153,7 +1241,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
-      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
+      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["consumption_total_energy","Consumo · Energía total acumulada"],["consumption_total_mileage","Consumo · Kilometraje total acumulado"],["consumption_six_week_average","Consumo · Media de 6 semanas"],["plugged","Cable conectado"],
       ["duration","Duración"],["history","Histórico"],["battery_health_soh","Salud batería · SOH"],["battery_health_capacity","Salud batería · Capacidad"],["battery_health_degradation","Salud batería · Pérdida"],["battery_health_samples","Salud batería · Sesiones válidas"],["battery_health_confidence","Salud batería · Confianza"],["manual_finalize","Confirmar finalización manual"],
     ];
     this.shadowRoot.innerHTML = [
@@ -1183,6 +1271,8 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
       "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
       "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
+      "<label class='field'>Mostrar gráfica de evolución del consumo<select id='show_consumption_history'><option value='false'>No</option><option value='true'>Sí</option></select></label>",
+      "<p class='hint'>Selecciona los tres sensores de consumo en «Editar entidades manualmente». Deben disponer de estadísticas de largo plazo en Home Assistant.</p>",
        "<p class='hint'>La capacidad nominal y la eficiencia de carga se configuran una sola vez en ChargeTrack → Opciones → Sensores y comportamiento. La tarjeta reutiliza esos mismos valores para la previsión y la salud de batería.</p>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
@@ -1201,7 +1291,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","show_consumption_history","max_history"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -1273,6 +1363,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("theme_mode").value = this._config.theme_mode || "auto";
     get("range_history_period").value = this._config.range_history_period || "30d";
     get("show_range_history").value = this._config.show_range_history === false ? "false" : "true";
+    get("show_consumption_history").value = this._config.show_consumption_history === true ? "true" : "false";
     get("max_history").value = this._config.max_history || 8;
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
@@ -1293,6 +1384,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       if (value === "") delete next[id];
       else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
       else if (id === "show_range_history") next[id] = value !== "false";
+      else if (id === "show_consumption_history") next[id] = value === "true";
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
       else next[id] = value;
     });
