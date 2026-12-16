@@ -1177,10 +1177,12 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
   assert.doesNotMatch(html, /Actual 95%/);
 });
 
-test("battery capacity editor persists the optional field and allows clearing it", () => {
-  assert.match(source, /\["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"\]\.forEach/);
-  assert.match(source, /else if \(id === "battery_capacity_kwh"\) next\[id\] = Math\.min\(500, Math\.max\(1, Number\(value\) \|\| 0\)\)/);
-  assert.match(source, /else if \(id === "charging_efficiency"\) next\[id\] = Math\.min\(1, Math\.max\(0\.70, Number\(value\) \|\| 0\.90\)\)/);
+test("battery health settings are managed once by the integration profile, not duplicated in the card editor", () => {
+  assert.match(source, /battery_reference_capacity_kwh: profile\.battery_reference_capacity_kwh \?\? 0/);
+  assert.match(source, /battery_charging_efficiency: profile\.battery_charging_efficiency \?\? 0\.90/);
+  assert.doesNotMatch(source, /id=['"]battery_capacity_kwh['"]/);
+  assert.doesNotMatch(source, /id=['"]charging_efficiency['"]/);
+  assert.match(source, /La capacidad nominal y la eficiencia de carga se configuran una sola vez en ChargeTrack/);
 });
 
 test("charging scene uses the new transparent car-and-charger animation", () => {
