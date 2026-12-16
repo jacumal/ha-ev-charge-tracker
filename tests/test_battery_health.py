@@ -1,0 +1,44 @@
+from custom_components.ev_charge_tracker.battery_health import (
+    estimate_battery_health,
+    session_capacity_sample,
+)
+
+
+def _record(energy=20, start=20, end=45, hours=4):
+    return {
+        "status": "completed",
+        "energy_valid": True,
+        "energy_kwh": energy,
+        "soc_start": start,
+        "soc_end": end,
+        "started_at": "2026-12-10T20:00:00+00:00",
+        "ended_at": f"2026-12-10T{20 + hours:02d}:00:00+00:00",
+    }
+
+
+def test_capacity_sample_converts_grid_energy_with_efficiency():
+    assert session_capacity_sample(_record()) == 72.0
+
+
+def test_rejects_small_soc_delta_and_invalid_energy():
+    assert session_capacity_sample(_record(start=40, end=45)) is None
+    assert session_capacity_sample(_record(energy=0)) is None
+
+
+def test_requires_three_valid_sessions_for_soh():
+    result = estimate_battery_health([_record(), _record(), _record()], 81.9)
+    assert result["samples"] == 3
+    assert result["soh"] == 87.9
+    assert result["confidence"] == "low"
+
+
+def test_rejects_unfinished_session():
+    record = _record()
+    record["status"] = "active"
+    assert session_capacity_sample(record) is None
+
+
+def test_insufficient_data_does_not_publish_soh():
+    result = estimate_battery_health([_record(), _record()], 81.9)
+    assert result["soh"] is None
+    assert result["confidence"] == "insufficient"
