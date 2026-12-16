@@ -40,6 +40,11 @@ async def async_setup_entry(
         EVChargeSocIncreaseSensor(coordinator, entry),
         EVChargeDurationSensor(coordinator, entry),
         EVChargeHistorySensor(coordinator, entry),
+        EVChargeBatteryHealthSohSensor(coordinator, entry),
+        EVChargeBatteryHealthCapacitySensor(coordinator, entry),
+        EVChargeBatteryHealthDegradationSensor(coordinator, entry),
+        EVChargeBatteryHealthSamplesSensor(coordinator, entry),
+        EVChargeBatteryHealthConfidenceSensor(coordinator, entry),
     ]
     if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"))
@@ -481,3 +486,73 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
 
         estimate = remaining_km / (soc / 100)
         return round(estimate, 0) if math.isfinite(estimate) else None
+
+
+class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
+    """Estimated battery state of health; withheld until enough valid sessions exist."""
+    _attr_native_unit_of_measurement = "%"
+    _attr_suggested_display_precision = 1
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "battery_health_soh", "Salud estimada de batería", "mdi:battery-heart-variant")
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data.get("battery_health") or {}).get("soh")
+
+    @property
+    def extra_state_attributes(self):
+        return {key: value for key, value in (self.coordinator.data.get("battery_health") or {}).items() if key != "soh"}
+
+
+class EVChargeBatteryHealthCapacitySensor(EVChargeBaseSensor):
+    """Estimated usable battery capacity."""
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 2
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "battery_health_capacity", "Capacidad estimada de batería", "mdi:battery-sync-outline")
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data.get("battery_health") or {}).get("capacity_kwh")
+
+
+class EVChargeBatteryHealthDegradationSensor(EVChargeBaseSensor):
+    """Estimated capacity loss against the configured reference."""
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 2
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "battery_health_degradation", "Degradación estimada de batería", "mdi:battery-minus-outline")
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data.get("battery_health") or {}).get("degradation_kwh")
+
+
+class EVChargeBatteryHealthSamplesSensor(EVChargeBaseSensor):
+    """Number of valid completed charging sessions used by the estimate."""
+    _attr_native_unit_of_measurement = "sesiones"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "battery_health_samples", "Muestras válidas Battery Health", "mdi:counter")
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data.get("battery_health") or {}).get("samples", 0)
+
+
+class EVChargeBatteryHealthConfidenceSensor(EVChargeBaseSensor):
+    """Confidence label for the battery-health estimate."""
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "battery_health_confidence", "Confianza Battery Health", "mdi:shield-check-outline")
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data.get("battery_health") or {}).get("confidence", "insufficient")
