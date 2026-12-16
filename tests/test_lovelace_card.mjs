@@ -1886,3 +1886,19 @@ test("renders autonomy summary values without labels, titles or hidden text", ()
   assert.ok(source.includes("const raw = this._number(entity);"));
   assert.doesNotMatch(source, /Autonomía restante CLTC|Proyección CLTC/);
 });
+
+test("supports optional consumption history chart with configured Leapmotor statistics", () => {
+  assert.match(source, /show_consumption_history === true/);
+  assert.match(source, /consumption_total_energy/);
+  assert.match(source, /consumption_total_mileage/);
+  assert.match(source, /consumption_six_week_average/);
+  assert.match(source, /recorder\\/statistics_during_period/);
+  assert.match(source, /Evolución del consumo/);
+  assert.match(source, /Consumo real/);
+  assert.match(source, /Media 6 semanas/);
+  assert.match(source, /Kilómetros diarios/);
+  assert.match(source, /_bindConsumptionChartInteractions/);
+  assert.match(source, /show_consumption_history/);
+  assert.match(source, /show_consumption_history === true \? "true" : "false"/);
+});
+
