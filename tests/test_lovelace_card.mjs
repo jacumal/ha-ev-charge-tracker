@@ -1124,7 +1124,10 @@ test("battery-side energy comparison is not rendered in session summaries", () =
     "sensor.end": { state: "55", attributes: {} },
   });
   assert.doesNotMatch(html, /Batería: .*kWh estimados/);
-  assert.match(source, /Capacidad útil de batería \(kWh\) · Opcional/);
+  // Battery capacity is configured in the integration profile, not duplicated
+  // as an optional card-level field.
+  assert.match(source, /battery_reference_capacity_kwh: profile\.battery_reference_capacity_kwh \?\? 0/);
+  assert.doesNotMatch(source, /Capacidad útil de batería \(kWh\) · Opcional/);
 });
 
 test("waiting without a connected cable is neutral rather than green", () => {
