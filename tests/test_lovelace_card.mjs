@@ -1258,7 +1258,7 @@ test("Beta 19.32 adds a configurable autonomy history period with seven supporte
   }
   assert.match(source, /range_history_period/);
   assert.match(source, /_loadRangeHistory/);
-  assert.match(source, /recorder\/statistics_during_period/);
+  assert.ok(source.includes("recorder/statistics_during_period"));
 });
 
 test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
