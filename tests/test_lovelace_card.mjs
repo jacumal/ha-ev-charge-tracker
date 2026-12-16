@@ -1874,13 +1874,15 @@ test("uses the last known battery SOC for the idle next-charge forecast regardle
   assert.doesNotMatch(html, /La lectura de batería no es reciente/);
 });
 
-test("defines all four compact autonomy summary values with favorable-conditions labels and spacing", () => {
+test("renders four concise color-coded autonomy summary values with mobile single-row spacing", () => {
   for (const label of ["Restante indicada", "Real al 100 %", "Restante · favorables", "Favorables al 100 %"]) {
     assert.ok(source.includes(label), "missing autonomy summary label " + label);
   }
   assert.match(source, /const summaryDefs = \[/);
   assert.match(source, /range-summary-item/);
-  assert.ok(source.includes("@media(max-width:520px){.range-summary{grid-template-columns:repeat(2,minmax(0,1fr))"));
+  assert.ok(source.includes("@media(max-width:520px){.range-summary{grid-template-columns:repeat(4,minmax(0,1fr))"));
+  assert.match(source, /range-summary-item\" title=/);
+  assert.doesNotMatch(source, /range-summary-item[^`]*<span>/);
   assert.ok(source.includes(".range-history-chart{grid-column:1/-1;margin-top:14px}"));
   assert.ok(source.includes("const raw = this._number(entity);"));
   assert.doesNotMatch(source, /Autonomía restante CLTC|Proyección CLTC/);
