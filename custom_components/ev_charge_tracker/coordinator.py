@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .tariff import allocate_energy_by_time, validate_periods
 from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
 from .units import convert_unit, normalize_currency_code
+from .battery_health import estimate_battery_health
 
 from .const import (
     CONF_CHARGING_ENTITY,
@@ -31,6 +32,7 @@ from .const import (
     POWER_SOURCE_AUTOMATIC,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
+    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY,
     DOMAIN,
@@ -201,6 +203,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "session": None,
             "latest": None,
             "history": [],
+            "battery_health": {"soh": None, "capacity_kwh": None, "degradation_kwh": None, "samples": 0, "confidence": "insufficient"},
             "diagnostic": "Esperando una nueva carga",
         }
 
@@ -210,6 +213,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if isinstance(saved, dict):
             self.data.update(saved)
         persisted_state_changed = self._bound_persisted_data()
+        self._refresh_battery_health()
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
@@ -1511,6 +1515,21 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # No strategy may fall through to a generic multi-signal finalization path.
         return
 
+    def _refresh_battery_health(self) -> None:
+        """Recalculate the cached estimate only at restore/finalization boundaries."""
+        try:
+            reference = self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            efficiency = self.config.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)
+            self.data["battery_health"] = estimate_battery_health(
+                self.data.get("history", []), reference, efficiency
+            )
+        except (TypeError, ValueError, OverflowError):
+            _LOGGER.warning("Battery Health estimate could not be refreshed for profile %s", self.entry.entry_id, exc_info=True)
+            self.data["battery_health"] = {
+                "soh": None, "capacity_kwh": None, "degradation_kwh": None,
+                "samples": 0, "confidence": "insufficient",
+            }
+
     def _finalize(self) -> None:
         """Commit an immutable summary to history."""
         session = self.data.get("session")
@@ -1687,6 +1706,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
         self.data["history"] = ([record] + self.data.get("history", []))[:MAX_HISTORY]
+        # Battery Health is derived after a session is committed; failures here
+        # must never interfere with V2C completion events or session finalization.
+        self._refresh_battery_health()
 
         # Keep compatibility with the original two-phase C10 automation:
         # downstream automations may subscribe to this event after (and only
