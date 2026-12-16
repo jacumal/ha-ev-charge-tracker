@@ -134,7 +134,9 @@
           "charge_complete_entity": "Vehicle charge-complete sensor",
           "range_cltc_entity": "Favorable-condition range (optional sensor)",
           "power_source_mode": "Power forecast source",
-          "manual_power_kw": "Manual fallback power (kW)"
+          "manual_power_kw": "Manual fallback power (kW)",
+          "battery_reference_capacity_kwh": "Nominal battery capacity (kWh; required to calculate SOH)",
+          "battery_charging_efficiency": "Estimated charging efficiency (70–100%)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
@@ -153,7 +155,9 @@
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
           "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric.",
           "power_source_mode": "Choose how the idle charging-time forecast obtains power. Manual always uses the value below. Sensor requires an instantaneous power sensor in W or kW and uses measured session averages. Automatic learns an effective average from valid completed-session energy divided by elapsed time, and uses the manual value until learning is available. The energy/time method is an estimate and includes pauses.",
-          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used."
+          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used.",
+          "battery_reference_capacity_kwh": "Manufacturer-declared nominal usable battery capacity for this vehicle profile. If left at 0, ChargeTrack can estimate capacity but will not publish SOH or degradation. No universal capacity is assumed for all vehicles.",
+          "battery_charging_efficiency": "Factor used to convert grid energy into estimated energy stored in the battery. This is a configurable assumption, not a BMS measurement."
         }
       },
       "tariffs": {
