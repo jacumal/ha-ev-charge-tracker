@@ -46,3 +46,15 @@ def test_insufficient_data_does_not_publish_soh():
     result = estimate_battery_health([_record(), _record()], 81.9)
     assert result["soh"] is None
     assert result["confidence"] == "insufficient"
+
+
+def test_rejects_soc_outside_physical_range():
+    assert session_capacity_sample(_record(start=105, end=130)) is None
+
+
+def test_capacity_is_available_without_nominal_reference_but_soh_is_not():
+    result = estimate_battery_health([_record(), _record(), _record()], None)
+    assert result["capacity_kwh"] == 72.0
+    assert result["soh"] is None
+    assert result["degradation_kwh"] is None
+    assert result["samples"] == 3
