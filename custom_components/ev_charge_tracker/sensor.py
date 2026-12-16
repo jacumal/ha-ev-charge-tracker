@@ -503,7 +503,11 @@ class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
 
     @property
     def extra_state_attributes(self):
-        return {key: value for key, value in (self.coordinator.data.get("battery_health") or {}).items() if key != "soh"}
+        health = self.coordinator.data.get("battery_health") or {}
+        return {
+            **{key: value for key, value in health.items() if key != "soh"},
+            "description": "Porcentaje estimado de capacidad actual respecto a la capacidad útil nominal configurada. No es una lectura oficial del BMS.",
+        }
 
 
 class EVChargeBatteryHealthCapacitySensor(EVChargeBaseSensor):
