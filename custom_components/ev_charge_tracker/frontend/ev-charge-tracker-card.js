@@ -107,11 +107,13 @@ class EVChargeTrackerCard extends HTMLElement {
       if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
       next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
       next.battery_charging_efficiency = profile.battery_charging_efficiency ?? 0.90;
+      const previousBatteryCapacity = Number(previous.battery_reference_capacity_kwh ?? 0);
+      const previousChargingEfficiency = Number(previous.battery_charging_efficiency ?? 0.90);
       const configurationChanged =
         JSON.stringify(next.entities) !== JSON.stringify(previous.entities) ||
         JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {}) ||
-        next.battery_reference_capacity_kwh !== previous.battery_reference_capacity_kwh ||
-        next.battery_charging_efficiency !== previous.battery_charging_efficiency;
+        Number(next.battery_reference_capacity_kwh) !== previousBatteryCapacity ||
+        Number(next.battery_charging_efficiency) !== previousChargingEfficiency;
       this.config = next;
       this._ensureTelemetryRefreshTimer();
       // Profile polling is periodic; avoid rebuilding the card when the
