@@ -134,7 +134,9 @@
           "charge_complete_entity": "Vehicle charge-complete sensor",
           "range_cltc_entity": "Autonomía en condiciones favorables (sensor opcional)",
           "power_source_mode": "Origen de potencia para la previsión",
-          "manual_power_kw": "Potencia manual de respaldo (kW)"
+          "manual_power_kw": "Potencia manual de respaldo (kW)",
+          "battery_reference_capacity_kwh": "Capacidad nominal de batería (kWh; necesaria para calcular SOH)",
+          "battery_charging_efficiency": "Eficiencia de carga estimada (70–100 %)"
         },
         "data_description": {
           "charging_entity": "Required binary sensor that is ON while charging and OFF when charging stops. Unknown/unavailable values are ignored.",
@@ -153,7 +155,9 @@
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
           "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable. La diferencia respecto a la autonomía estimada habitual depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica.",
           "power_source_mode": "Elige cómo obtiene ChargeTrack la potencia para la previsión del tiempo de carga. Manual utiliza siempre el valor inferior. Sensor requiere un sensor de potencia instantánea en W o kW y utiliza las medias medidas de las sesiones. Automático aprende una media efectiva dividiendo la energía válida de cada sesión completada por su duración total y utiliza el valor manual hasta disponer de aprendizaje. El método energía/tiempo es una estimación e incluye las pausas.",
-          "manual_power_kw": "Potencia de carga de respaldo en kW. Introduce la potencia habitual que quieres utilizar en la previsión (por ejemplo, 7,4 para una carga AC monofásica típica). En modo Automático se utiliza hasta disponer de una media aprendida válida. En modo Manual se utiliza siempre."
+          "manual_power_kw": "Potencia de carga de respaldo en kW. Introduce la potencia habitual que quieres utilizar en la previsión (por ejemplo, 7,4 para una carga AC monofásica típica). En modo Automático se utiliza hasta disponer de una media aprendida válida. En modo Manual se utiliza siempre.",
+          "battery_reference_capacity_kwh": "Capacidad útil nominal declarada por el fabricante para este perfil de vehículo. Si se deja en 0, ChargeTrack podrá estimar capacidad, pero no publicará SOH ni degradación. No se presupone una capacidad universal para todos los vehículos.",
+          "battery_charging_efficiency": "Factor aplicado para convertir la energía tomada de la red en energía estimada almacenada en la batería. Es una hipótesis configurable, no una medición del BMS."
         }
       },
       "tariffs": {
