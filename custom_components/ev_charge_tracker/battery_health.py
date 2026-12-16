@@ -61,18 +61,23 @@ def session_capacity_sample(record: dict, efficiency: float = DEFAULT_CHARGING_E
 def estimate_battery_health(records, reference_capacity_kwh: float, efficiency: float = DEFAULT_CHARGING_EFFICIENCY):
     """Summarize recent valid samples using a median and bounded history."""
     reference = _finite_number(reference_capacity_kwh)
-    if reference is None or reference <= 0:
-        return {"soh": None, "capacity_kwh": None, "samples": 0, "confidence": "insufficient"}
     samples = [
         value for record in (records or [])
         if (value := session_capacity_sample(record, efficiency)) is not None
     ][:MAX_SAMPLES]
     if len(samples) < 3:
-        return {"soh": None, "capacity_kwh": None, "samples": len(samples), "confidence": "insufficient"}
+        return {"soh": None, "capacity_kwh": None, "degradation_kwh": None, "samples": len(samples), "confidence": "insufficient"}
     # Median rejects isolated outliers without a costly statistical dependency.
     capacity = median(samples)
-    soh = max(0.0, min(100.0, capacity / reference * 100))
     confidence = "low" if len(samples) < 6 else "medium" if len(samples) < 12 else "good"
+    # Capacity can be estimated without a nominal reference, but SOH cannot.
+    if reference is None or reference <= 0:
+        return {
+            "soh": None, "capacity_kwh": round(capacity, 2),
+            "degradation_kwh": None, "samples": len(samples),
+            "confidence": confidence, "efficiency_assumption": efficiency,
+        }
+    soh = max(0.0, min(100.0, capacity / reference * 100))
     return {
         "soh": round(soh, 1),
         "capacity_kwh": round(capacity, 2),
