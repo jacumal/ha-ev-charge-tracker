@@ -20,6 +20,11 @@ SENSOR_KEYS = (
     "history",
     "range_estimated",
     "range_cltc_estimated",
+    "battery_health_soh",
+    "battery_health_capacity",
+    "battery_health_degradation",
+    "battery_health_samples",
+    "battery_health_confidence",
 )
 
 
