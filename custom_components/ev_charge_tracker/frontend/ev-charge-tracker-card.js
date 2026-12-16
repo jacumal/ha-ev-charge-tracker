@@ -105,9 +105,15 @@ class EVChargeTrackerCard extends HTMLElement {
       const next = { ...previous, entities: { ...(previous.entities || {}) } };
       if (!next.profile_manual_override) next.entities = { ...(profile.entities || {}) };
       if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
+      next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
+      next.battery_charging_efficiency = profile.battery_charging_efficiency ?? 0.90;
+      const previousBatteryCapacity = Number(previous.battery_reference_capacity_kwh ?? 0);
+      const previousChargingEfficiency = Number(previous.battery_charging_efficiency ?? 0.90);
       const configurationChanged =
         JSON.stringify(next.entities) !== JSON.stringify(previous.entities) ||
-        JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {});
+        JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {}) ||
+        Number(next.battery_reference_capacity_kwh) !== previousBatteryCapacity ||
+        Number(next.battery_charging_efficiency) !== previousChargingEfficiency;
       this.config = next;
       this._ensureTelemetryRefreshTimer();
       // Profile polling is periodic; avoid rebuilding the card when the
@@ -275,6 +281,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
+    const batteryHealthSoh = this._number(e.battery_health_soh);
+    const batteryHealthCapacity = this._number(e.battery_health_capacity);
+    const batteryHealthDegradation = this._number(e.battery_health_degradation);
+    const batteryHealthSamples = this._number(e.battery_health_samples) ?? 0;
+    const batteryHealthConfidence = this._value(e.battery_health_confidence, "insufficient");
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
     const current = this._attr(e.history, "current_session", null);
     const currentPaused = current?.status === "paused";
@@ -432,9 +443,12 @@ class EVChargeTrackerCard extends HTMLElement {
     // Prefer vehicle SOC while its source has reported within the last 10 minutes.
     // If it stops reporting, estimate battery SOC from this session's delivered
     // energy; this estimate is UI-only and never replaces the real SOC/history.
-    const batteryCapacityKwh = Number(this.config.battery_capacity_kwh);
+    const profileCapacity = Number(this.config.battery_reference_capacity_kwh);
+    // Keep legacy card values as fallback for existing dashboards.
+    const batteryCapacityKwh = Number.isFinite(profileCapacity) && profileCapacity > 0
+      ? profileCapacity : Number(this.config.battery_capacity_kwh);
     const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
-    const chargingEfficiency = Number(this.config.charging_efficiency ?? 0.90);
+    const chargingEfficiency = Number(this.config.battery_charging_efficiency ?? this.config.charging_efficiency ?? 0.90);
     const validChargingEfficiency = Number.isFinite(chargingEfficiency) && chargingEfficiency >= 0.70 && chargingEfficiency <= 1;
     const socIsFresh = validSoc && socAgeMinutes <= 10;
     const sessionEnergyKwh = current ? Number(current.energy_kwh) : NaN;
@@ -667,6 +681,10 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
         .latest{margin-top:12px}
+        .battery-health{margin-top:14px;padding:14px;border:1px solid color-mix(in srgb,var(--primary-color) 20%,var(--divider-color));border-radius:17px;background:linear-gradient(145deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 88%,var(--secondary-background-color)))}
+        .battery-health-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.battery-health-head strong{font-size:13px}.battery-health-state{font-size:10px;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}
+        .battery-health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.battery-health-item{min-width:0;padding:10px;border-radius:12px;background:var(--card-background-color)}.battery-health-item strong{display:block;font-size:clamp(15px,2.2vw,21px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.battery-health-item span{display:block;margin-top:4px;font-size:9px;color:var(--secondary-text-color);line-height:1.3}.battery-health-note{margin-top:9px;font-size:10px;line-height:1.45;color:var(--secondary-text-color)}
+        @media(max-width:520px){.battery-health-grid{gap:6px}.battery-health-item{padding:9px 7px}.battery-health-item span{font-size:8px}}
         .manual-finalize{display:flex;flex-direction:column;gap:7px;margin-top:14px;padding:12px;border:1px solid color-mix(in srgb,var(--primary-color) 28%,var(--divider-color));border-radius:14px;background:color-mix(in srgb,var(--primary-color) 6%,var(--card-background-color))}
         .manual-finalize-button{width:100%;min-height:44px;padding:11px 16px;border:0;border-radius:12px;background:var(--primary-color);color:var(--text-primary-color,var(--primary-background-color));font-size:14px;font-weight:700;cursor:pointer}
         .manual-finalize-button:disabled{opacity:.55;cursor:wait}
@@ -753,6 +771,7 @@ class EVChargeTrackerCard extends HTMLElement {
             ${showManualFinalize ? '<div class="manual-finalize"><button class="manual-finalize-button" type="button"' + (canManualFinalize ? "" : " disabled") + '>Confirmar y guardar carga</button><span>' + (canManualFinalize ? "La carga está detenida. Confirma para guardar esta sesión en el histórico." : "Esperando señales de carga en OFF y una lectura válida de potencia igual a 0 W.") + '</span></div>' : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>`}
+          ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(batteryHealthConfidence === "insufficient" ? "Recopilando datos" : batteryHealthConfidence === "low" ? "Confianza baja" : batteryHealthConfidence === "medium" ? "Confianza media" : "Confianza alta")}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : this._fmt(batteryHealthSoh,1) + "%"}</strong><span>SOH estimado</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>Pérdida estimada</span></div></div><div class="battery-health-note">${batteryHealthSamples} sesiones válidas · Solo se cuentan cargas completas con lecturas válidas de energía y SOC. Se requieren al menos 3 sesiones; la eficiencia es una hipótesis configurable, no una lectura del BMS.</div></section>` : ""}
           ${rangeChartMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
@@ -1133,7 +1152,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
       ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
-      ["duration","Duración"],["history","Histórico"],["manual_finalize","Confirmar finalización manual"],
+      ["duration","Duración"],["history","Histórico"],["battery_health_soh","Salud batería · SOH"],["battery_health_capacity","Salud batería · Capacidad"],["battery_health_degradation","Salud batería · Pérdida"],["battery_health_samples","Salud batería · Sesiones válidas"],["battery_health_confidence","Salud batería · Confianza"],["manual_finalize","Confirmar finalización manual"],
     ];
     this.shadowRoot.innerHTML = [
       "<style>",
@@ -1162,8 +1181,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Apariencia<select id='theme_mode'><option value='auto'>Automática</option><option value='light'>Clara</option><option value='dark'>Oscura</option></select></label>",
       "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
       "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
-      "<label class='field'>Capacidad útil de batería (kWh) · Opcional<input id='battery_capacity_kwh' type='number' min='1' max='500' step='0.1' placeholder='Ej. 81.9'></label>",
-      "<label class='field'>Eficiencia de carga estimada (70–100 %)<input id='charging_efficiency' type='number' min='0.70' max='1' step='0.01' placeholder='0.90'></label>",
+       "<p class='hint'>La capacidad nominal y la eficiencia de carga se configuran una sola vez en ChargeTrack → Opciones → Sensores y comportamiento. La tarjeta reutiliza esos mismos valores para la previsión y la salud de batería.</p>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
       fields.map(([key,label]) => "<label class='field'>" + label + "<ha-entity-picker data-key='" + key + "'" + (["soc_target", "power"].includes(key) ? "" : " allow-custom-entity") + "></ha-entity-picker></label>").join(""),
@@ -1181,7 +1199,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -1237,6 +1255,8 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       vehicle_visual_override: false,
       entities: { ...(profile.entities || {}) },
       vehicle_visual: { ...(profile.vehicle_visual || {}) },
+      battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
+      battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
     };
     this._config = next;
     this._syncControls();
@@ -1252,8 +1272,6 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("range_history_period").value = this._config.range_history_period || "30d";
     get("show_range_history").value = this._config.show_range_history === false ? "false" : "true";
     get("max_history").value = this._config.max_history || 8;
-    get("battery_capacity_kwh").value = this._config.battery_capacity_kwh ?? "";
-    get("charging_efficiency").value = this._config.charging_efficiency ?? 0.90;
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
     get("entityFields").classList.toggle("hidden", !this._manualMode);
@@ -1268,14 +1286,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history","battery_capacity_kwh","charging_efficiency"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
       else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
       else if (id === "show_range_history") next[id] = value !== "false";
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));
-      else if (id === "battery_capacity_kwh") next[id] = Math.min(500, Math.max(1, Number(value) || 0));
-      else if (id === "charging_efficiency") next[id] = Math.min(1, Math.max(0.70, Number(value) || 0.90));
       else next[id] = value;
     });
     this._config = next;

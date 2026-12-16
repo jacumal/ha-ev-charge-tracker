@@ -116,7 +116,7 @@
       },
       "profile": {
         "title": "Sensors and behavior",
-        "description": "Change the entities mapped to the vehicle and charger, energy counter type, and session finalization behavior. Electricity pricing is configured only in Electricity tariffs. Existing history is preserved.",
+        "description": "Configure vehicle and charger sensors, finalization behavior, and battery-health estimation. Battery Health reuses the existing energy and SOC sensors; no additional source sensors are required. The nominal capacity and charging-efficiency assumption are configured once per vehicle profile.",
         "data": {
           "charging_entity": "Charging state (binary_sensor)",
           "energy_entity": "Delivered energy (kWh/Wh)",
@@ -134,7 +134,9 @@
           "charge_complete_entity": "Vehicle charge-complete sensor",
           "range_cltc_entity": "Favorable-condition range (optional sensor)",
           "power_source_mode": "Power forecast source",
-          "manual_power_kw": "Manual fallback power (kW)"
+          "manual_power_kw": "Manual fallback power (kW)",
+          "battery_reference_capacity_kwh": "Nominal battery capacity (kWh; required to calculate SOH)",
+          "battery_charging_efficiency": "Estimated charging efficiency (70–100%)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
@@ -153,7 +155,9 @@
           "charge_complete_entity": "OPTIONAL · Vehicle binary_sensor that turns on when the vehicle reports charging complete. It is cross-checked against recent SOC and energy readings.",
           "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric.",
           "power_source_mode": "Choose how the idle charging-time forecast obtains power. Manual always uses the value below. Sensor requires an instantaneous power sensor in W or kW and uses measured session averages. Automatic learns an effective average from valid completed-session energy divided by elapsed time, and uses the manual value until learning is available. The energy/time method is an estimate and includes pauses.",
-          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used."
+          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used.",
+          "battery_reference_capacity_kwh": "Manufacturer-declared usable battery capacity for this vehicle profile, in kWh. Set 0 if unknown; capacity estimation can still be shown, but SOH and capacity loss remain unavailable until a reference is configured. This is not a sensor to select.",
+          "battery_charging_efficiency": "Estimated fraction of grid energy stored in the battery (0.70–1.00). This is a modelling assumption, not a BMS reading. The same profile value is reused by the Lovelace charge forecast and Battery Health."
         }
       },
       "tariffs": {

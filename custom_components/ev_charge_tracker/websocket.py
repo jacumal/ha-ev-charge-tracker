@@ -20,6 +20,11 @@ SENSOR_KEYS = (
     "history",
     "range_estimated",
     "range_cltc_estimated",
+    "battery_health_soh",
+    "battery_health_capacity",
+    "battery_health_degradation",
+    "battery_health_samples",
+    "battery_health_confidence",
 )
 
 
@@ -53,6 +58,8 @@ async def websocket_get_profiles(hass, connection, msg):
                 "entry_id": entry_id,
                 "vehicle_name": profile.get("vehicle_name") or "Vehículo",
                 "charger_name": profile.get("charger_name") or "Cargador",
+                "battery_reference_capacity_kwh": profile.get("battery_reference_capacity_kwh", 0),
+                "battery_charging_efficiency": profile.get("battery_charging_efficiency", 0.90),
                 "vehicle_visual": profile.get("vehicle_visual") or {},
                 "entities": entities,
             }
