@@ -1044,14 +1044,21 @@ class EVChargeTrackerCard extends HTMLElement {
           return [id, response];
         }));
         const history = { ...cached };
+        const statisticTimestamp = value => typeof value === "number" ? value : Date.parse(value);
         let failures = 0;
         for (const result of results) {
           if (result.status !== "fulfilled") { failures++; continue; }
           const [id, response] = result.value, incoming = response?.[id] || [];
           const merged = new Map((history[id] || []).map(row => [String(row.start), row]));
-          for (const row of incoming) if (row?.start && Number.isFinite(Date.parse(row.start))) merged.set(String(row.start), row);
+          for (const row of incoming) {
+            if (row?.start !== null && row?.start !== undefined && Number.isFinite(statisticTimestamp(row.start))) {
+              merged.set(String(row.start), row);
+            }
+          }
           const rangeStart = period === "all" ? null : end.getTime() - (days[period] || 30) * 86400000;
-          history[id] = [...merged.values()].filter(row => rangeStart === null || Date.parse(row.start) >= rangeStart).sort((x,y) => Date.parse(x.start)-Date.parse(y.start));
+          history[id] = [...merged.values()]
+            .filter(row => rangeStart === null || statisticTimestamp(row.start) >= rangeStart)
+            .sort((x, y) => statisticTimestamp(x.start) - statisticTimestamp(y.start));
         }
         const result = { history, updatedAt:Date.now(), error:failures > 0 };
         if (cache.get(key) === pendingEntry) cache.set(key, result);
