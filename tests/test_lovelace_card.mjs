@@ -1258,7 +1258,7 @@ test("Beta 19.32 adds a configurable autonomy history period with seven supporte
   }
   assert.match(source, /range_history_period/);
   assert.match(source, /_loadRangeHistory/);
-  assert.match(source, /recorder\/statistics_during_period/);
+  assert.ok(source.includes("recorder/statistics_during_period"));
 });
 
 test("Beta 19.32 charts only available autonomy statistics and retains charging session markers", () => {
@@ -1885,4 +1885,551 @@ test("renders autonomy summary values without labels, titles or hidden text", ()
   assert.ok(source.includes(".range-history-chart{grid-column:1/-1;margin-top:14px}"));
   assert.ok(source.includes("const raw = this._number(entity);"));
   assert.doesNotMatch(source, /Autonomía restante CLTC|Proyección CLTC/);
+});
+
+test("supports optional consumption history chart with configured Leapmotor statistics", () => {
+  assert.match(source, /show_consumption_history === true/);
+  assert.match(source, /consumption_total_energy/);
+  assert.match(source, /consumption_total_mileage/);
+  assert.match(source, /consumption_six_week_average/);
+  assert.ok(source.includes("recorder/statistics_during_period"));
+  assert.match(source, /Evolución del consumo/);
+  assert.match(source, /Consumo real/);
+  assert.match(source, /Media 6 semanas/);
+  assert.match(source, /Kilómetros \(escala visual propia\)/);
+  assert.match(source, /_bindConsumptionChartInteractions/);
+  assert.match(source, /show_consumption_history/);
+  assert.match(source, /show_consumption_history === true \? "true" : "false"/);
+});
+
+
+test("skips optional consumption chart interaction binding when the host has no DOM query API", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.shadowRoot = { innerHTML: "" };
+  assert.doesNotThrow(() => card._bindConsumptionChartInteractions());
+});
+
+
+test("calculates historical consumption from consecutive cumulative energy and mileage deltas", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } }, "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } } } };
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._consumptionHistory = {
+    "sensor.energy": [
+      { start: yesterday, state: 1000 },
+      { start: today, state: 1010 },
+    ],
+    "sensor.mileage": [
+      { start: yesterday, state: 5000 },
+      { start: today, state: 5050 },
+    ],
+    "sensor.average": [
+      { start: yesterday, mean: 19.0 },
+      { start: today, mean: 19.2 },
+    ],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Kilómetros' data-value='50'/);
+  assert.match(html, /Kilómetros \(escala visual propia\)/);
+  assert.match(html, /variación de energía acumulada/);
+});
+
+test("does not draw historical consumption across cumulative counter resets", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } }, "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } } } };
+  const dates = [2, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: dates[2], state: 1000 }, { start: dates[1], state: 2 }, { start: dates[0], state: 12 }],
+    "sensor.mileage": [{ start: dates[2], state: 5000 }, { start: dates[1], state: 10 }, { start: dates[0], state: 60 }],
+    "sensor.average": [{ start: dates[2], mean: 19 }, { start: dates[1], mean: 19 }, { start: dates[0], mean: 19 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+});
+
+
+test("keeps the integration manifest and Lovelace card version synchronized at 0.2.12", () => {
+  assert.equal(manifest.version, "0.2.12");
+  assert.match(source, /const CARD_VERSION = "0\.2\.12";/);
+});
+
+
+test("persists the consumption chart toggle from the Lovelace editor", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init.detail; } },
+    window: {},
+  });
+  const Editor = registry.get("ev-charge-tracker-card-editor");
+  const editor = new Editor();
+  const values = {
+    name: "Mi vehículo",
+    display_mode: "balanced",
+    theme_mode: "auto",
+    range_history_period: "30d",
+    show_range_history: "true",
+    show_consumption_history: "true",
+    max_history: "8",
+  };
+  editor._config = { entities: {} };
+  editor.shadowRoot = {
+    getElementById: id => ({ value: values[id] }),
+  };
+  let emitted = null;
+  editor.dispatchEvent = event => { emitted = event.detail.config; };
+  editor._updateSimpleConfig();
+  assert.equal(emitted.show_consumption_history, true);
+  values.show_consumption_history = "false";
+  editor._updateSimpleConfig();
+  assert.equal(emitted.show_consumption_history, false);
+});
+
+test("does not calculate a daily consumption value across missing statistics periods", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } }, "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } } } };
+  const dates = [3, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: dates[0], state: 1000 }, { start: dates[1], state: 1020 }, { start: dates[2], state: 1030 }],
+    "sensor.mileage": [{ start: dates[0], state: 5000 }, { start: dates[1], state: 5100 }, { start: dates[2], state: 5150 }],
+    "sensor.average": [{ start: dates[0], mean: 19 }, { start: dates[1], mean: 19 }, { start: dates[2], mean: 19 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.doesNotMatch(html, /data-series='Consumo real' data-value='10'/);
+});
+
+
+test("normalizes Wh and metres to kWh and kilometres in consumption history", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "Wh" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "m" } },
+    "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } },
+  } };
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: yesterday, state: 1000000 }, { start: today, state: 1010000 }],
+    "sensor.mileage": [{ start: yesterday, state: 500000 }, { start: today, state: 550000 }],
+    "sensor.average": [{ start: yesterday, mean: 19 }, { start: today, mean: 19 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Kilómetros' data-value='50'/);
+});
+
+test("refuses to calculate consumption when cumulative sensor units are unknown or incompatible", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "MJ" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "mi" } },
+  } };
+  card._consumptionHistory = {};
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(html, /Unidades no compatibles/);
+});
+
+test("consumption history schedules a thirty-minute refresh after successful statistics loading", async () => {
+  const registry = new Map();
+  const timers = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.isConnected = true;
+  card._render = () => {};
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  } };
+  card._hass = { callWS: async ({ statistic_ids }) => ({ [statistic_ids[0]]: [{ start: new Date().toISOString(), state: 1, mean: 1 }] }) };
+  await card._loadConsumptionHistory(card.config.entities, "30d");
+  assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
+  assert.ok(timers.at(-1).delay <= 1800000 && timers.at(-1).delay >= 1799000, `expected refresh close to thirty minutes, got ${timers.at(-1).delay}ms`);
+});
+
+test("consumption history retries empty statistics no more than every thirty minutes", async () => {
+  const registry = new Map();
+  const timers = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.isConnected = true;
+  card._render = () => {};
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  } };
+  card._hass = { callWS: async () => ({}) };
+  await card._loadConsumptionHistory(card.config.entities, "30d");
+  assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
+  assert.equal(timers.at(-1).delay, 1800000);
+});
+
+
+test("refreshes only a three-day overlap instead of re-querying years of cached daily statistics", async () => {
+  const registry = new Map();
+  const requests = [];
+  const timers = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {
+      setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; },
+      clearTimeout: () => {},
+    },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.isConnected = true;
+  card._render = () => {};
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "3y", entities };
+  card._consumptionHistoryCacheKey = "3y|sensor.energy|sensor.mileage|sensor.average";
+  card._consumptionHistoryLastUpdated = Date.now();
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: "2026-01-01T00:00:00Z", state: 100 }],
+    "sensor.mileage": [{ start: "2026-01-01T00:00:00Z", state: 1000 }],
+    "sensor.average": [],
+  };
+  card._hass = {
+    callWS: async args => {
+      requests.push(args);
+      return { [args.statistic_ids[0]]: [{ start: new Date().toISOString(), state: 101, mean: 20 }] };
+    },
+  };
+  await card._loadConsumptionHistory(entities, "3y");
+  assert.equal(requests.length, 3, "the refresh keeps the three independent, fault-isolated series requests");
+  const oldestRequested = Math.min(...requests.map(request => Date.parse(request.start_time)));
+  assert.ok(Date.now() - oldestRequested < 4 * 86400000, "cached three-year history must only refresh a short overlap window");
+  assert.equal(timers.at(-1).delay, 1800000, "successful refreshes wait thirty minutes");
+  assert.ok(card._consumptionHistory["sensor.energy"].length >= 2, "new buckets merge with older cached history");
+});
+
+
+test("deduplicates consumption history Recorder requests across card instances", async () => {
+  const registry = new Map();
+  const requests = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  const hass = {
+    callWS: async args => {
+      requests.push(args);
+      return { [args.statistic_ids[0]]: [{ start: new Date().toISOString(), state: 1, mean: 1 }] };
+    },
+  };
+  const makeCard = () => {
+    const card = new Card();
+    card.isConnected = false;
+    card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
+    card._hass = hass;
+    return card;
+  };
+  const first = makeCard(), second = makeCard();
+  await Promise.all([first._loadConsumptionHistory(entities, "30d"), second._loadConsumptionHistory(entities, "30d")]);
+  assert.equal(requests.length, 3, "cards using the same HA connection share one set of Recorder requests");
+  assert.deepEqual(second._consumptionHistory, first._consumptionHistory);
+});
+
+test("shared history request completes for other cards when its initiating card disconnects", async () => {
+  const registry = new Map(), pending = [], requests = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: () => 1, clearTimeout: () => {}, clearInterval: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const entities = { consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average" };
+  const hass = { callWS: args => { requests.push(args); return new Promise(resolve => pending.push(() => resolve({ [args.statistic_ids[0]]: [{ start: "2026-12-17T00:00:00Z", state: 10, mean: 20 }] }))); } };
+  const makeCard = () => {
+    const card = new Card(); card.isConnected = true;
+    card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
+    card._hass = hass; card._render = () => {};
+    return card;
+  };
+  const owner = makeCard(), waiter = makeCard();
+  const ownerLoad = owner._loadConsumptionHistory(entities, "30d");
+  const waiterLoad = waiter._loadConsumptionHistory(entities, "30d");
+  assert.equal(requests.length, 3);
+  owner.disconnectedCallback();
+  pending.forEach(resolve => resolve());
+  await Promise.all([ownerLoad, waiterLoad]);
+  assert.equal(owner._consumptionHistory, undefined, "a disconnected card must not receive stale UI state");
+  assert.equal(waiter._consumptionHistory["sensor.energy"][0].state, 10, "the waiting card receives the independently cached result");
+  assert.equal(requests.length, 3, "disconnecting the owner must not trigger duplicate Recorder requests");
+});
+
+test("isolates shared consumption history cache between Home Assistant connections", async () => {
+  const registry = new Map(), requests = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const entities = { consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average" };
+  const makeHass = value => ({ callWS: async args => {
+    requests.push(value);
+    return { [args.statistic_ids[0]]: [{ start: "2026-12-17T00:00:00Z", state: value, mean: value }] };
+  } });
+  const makeCard = hass => {
+    const card = new Card(); card.isConnected = false;
+    card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
+    card._hass = hass; return card;
+  };
+  const first = makeCard(makeHass(11)), second = makeCard(makeHass(22));
+  await Promise.all([first._loadConsumptionHistory(entities, "30d"), second._loadConsumptionHistory(entities, "30d")]);
+  assert.equal(requests.length, 6, "each HA connection must perform its own three statistics requests");
+  assert.equal(first._consumptionHistory["sensor.energy"][0].state, 11);
+  assert.equal(second._consumptionHistory["sensor.energy"][0].state, 22);
+});
+
+test("refresh timer uses the remaining shared-cache lifetime", () => {
+  const registry = new Map(), timers = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  card.isConnected = true;
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
+    consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
+  } };
+  card._scheduleConsumptionHistoryRefresh("30d|sensor.energy|sensor.mileage|sensor.average", Date.now() - 20 * 60 * 1000);
+  assert.ok(timers[0].delay >= 9 * 60 * 1000 && timers[0].delay <= 10 * 60 * 1000);
+});
+
+test("validates and normalizes the six-week average sensor unit", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+    "sensor.average": { attributes: { unit_of_measurement: "Wh/100 km" } },
+  } };
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: yesterday, state: 100 }, { start: today, state: 110 }],
+    "sensor.mileage": [{ start: yesterday, state: 1000 }, { start: today, state: 1050 }],
+    "sensor.average": [{ start: yesterday, mean: 19000 }, { start: today, mean: 20000 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(html, /data-series='Media 6 semanas' data-value='20'/);
+  card._hass.states["sensor.average"].attributes.unit_of_measurement = "mi/100km";
+  const invalid = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(invalid, /Unidades no compatibles/);
+});
+
+test("clears stale in-flight state when consumption chart entities are removed", async () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  card._consumptionHistoryLoading = "30d|sensor.energy|sensor.mileage|sensor.average";
+  card._consumptionHistoryKey = card._consumptionHistoryLoading;
+  await card._loadConsumptionHistory({ consumption_total_energy: "sensor.energy" }, "30d");
+  assert.equal(card._consumptionHistoryLoading, null);
+  assert.equal(card._consumptionHistoryKey, null);
+});
+
+test("shows actionable guidance when optional consumption history entities are missing", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  const html = card._consumptionChartMarkup({}, "30d");
+  assert.match(html, /Configura los tres sensores/);
+});
+
+test("retries missing all-history statistics with a ninety-five-day overlap, not a full-history query", async () => {
+  const registry = new Map();
+  const requests = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.isConnected = false;
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "all", entities };
+  card._consumptionHistoryCacheKey = "all|sensor.energy|sensor.mileage|sensor.average";
+  card._consumptionHistoryLastUpdated = Date.now();
+  card._consumptionHistory = { "sensor.energy": [], "sensor.mileage": [], "sensor.average": [] };
+  card._hass = { callWS: async args => { requests.push(args); return {}; } };
+  await card._loadConsumptionHistory(entities, "all");
+  assert.equal(requests.length, 3);
+  const oldestRequested = Math.min(...requests.map(request => Date.parse(request.start_time)));
+  assert.ok(Date.now() - oldestRequested < 96 * 86400000, "missing monthly series must retry only the recent overlap");
+});
+
+test("loads Home Assistant Recorder statistics with numeric millisecond timestamps", async () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  const midnight = new Date();
+  midnight.setUTCHours(0, 0, 0, 0);
+  const starts = [2, 1, 0].map(daysAgo => midnight.getTime() - daysAgo * 86400000);
+  const series = {
+    "sensor.energy": starts.map((start, index) => ({ start, state: [1000, 1020, 1030][index] })),
+    "sensor.mileage": starts.map((start, index) => ({ start, state: [5000, 5100, 5150][index] })),
+    "sensor.average": starts.map(start => ({ start, mean: 19 })),
+  };
+  card.isConnected = false;
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
+  card._hass = {
+    locale: { language: "es-ES" },
+    states: {
+      "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+      "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+      "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } },
+    },
+    callWS: async ({ statistic_ids }) => ({ [statistic_ids[0]]: series[statistic_ids[0]] }),
+  };
+  await card._loadConsumptionHistory(entities, "30d");
+  assert.equal(card._consumptionHistory["sensor.energy"].length, 3, "numeric Recorder timestamps must not be discarded");
+  assert.equal(card._consumptionHistory["sensor.mileage"].length, 3);
+  assert.equal(card._consumptionHistory["sensor.average"].length, 3);
+  const html = card._consumptionChartMarkup(entities, "30d");
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Media 6 semanas' data-value='19'/);
 });
