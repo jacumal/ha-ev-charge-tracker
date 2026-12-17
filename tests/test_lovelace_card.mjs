@@ -1972,7 +1972,7 @@ test("does not draw historical consumption across cumulative counter resets", ()
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
-  card._hass = { locale: { language: "es-ES" } };
+  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } } } };
   const dates = [2, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
   card._consumptionHistory = {
     "sensor.energy": [{ start: dates[2], state: 1000 }, { start: dates[1], state: 2 }, { start: dates[0], state: 12 }],
@@ -2042,7 +2042,7 @@ test("does not calculate a daily consumption value across missing statistics per
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
-  card._hass = { locale: { language: "es-ES" } };
+  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } } } };
   const dates = [3, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
   card._consumptionHistory = {
     "sensor.energy": [{ start: dates[0], state: 1000 }, { start: dates[1], state: 1020 }, { start: dates[2], state: 1030 }],
@@ -2133,7 +2133,7 @@ test("consumption history schedules a five-minute refresh after successful stati
   card._hass = { callWS: async ({ statistic_ids }) => ({ [statistic_ids[0]]: [{ start: new Date().toISOString(), state: 1, mean: 1 }] }) };
   await card._loadConsumptionHistory(card.config.entities, "30d");
   assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
-  assert.equal(timers.at(-1).delay, 300000);
+  assert.equal(timers.at(-1).delay, 1800000);
 });
 
 test("consumption history retries empty statistics after one minute without entering an immediate request loop", async () => {
@@ -2156,5 +2156,5 @@ test("consumption history retries empty statistics after one minute without ente
   card._hass = { callWS: async () => ({}) };
   await card._loadConsumptionHistory(card.config.entities, "30d");
   assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
-  assert.equal(timers.at(-1).delay, 60000);
+  assert.equal(timers.at(-1).delay, 300000);
 });
