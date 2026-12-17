@@ -278,6 +278,12 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
+                # A cleared entity picker may be omitted by some HA frontend
+                # versions instead of submitting None/""; persist an explicit
+                # tombstone so legacy ConfigEntry.data cannot restore it.
+                for key in (CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_SIX_WEEK_AVERAGE):
+                    if key not in user_input:
+                        normalized_input[key] = None
                 return self.async_create_entry(
                     title="", data={**self.config_entry.options, **normalized_input}
                 )
