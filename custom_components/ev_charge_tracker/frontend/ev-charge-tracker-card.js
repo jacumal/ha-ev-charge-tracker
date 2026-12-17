@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.13";
+const CARD_VERSION = "0.2.12";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -982,12 +982,22 @@ class EVChargeTrackerCard extends HTMLElement {
     if (ids.some(id=>!id)) return "";
     const maps = ids.map(id=>new Map((this._consumptionHistory?.[id]||[]).map(row=>[new Date(row.start).toISOString().slice(0,10),row])));
     const days = [...new Set(maps.flatMap(m=>[...m.keys()]))].sort();
-    let previousMileage = null;
+    let previousEnergy = null, previousMileage = null;
     const data = days.map(day=>{
-      const energy=Number(maps[0].get(day)?.state), mileage=Number(maps[1].get(day)?.state), average=Number(maps[2].get(day)?.mean ?? maps[2].get(day)?.state);
-      const consumption=Number.isFinite(energy)&&energy>=0&&Number.isFinite(mileage)&&mileage>0?energy/mileage*100:null;
-      const km=Number.isFinite(mileage)&&mileage>0&&previousMileage!==null&&mileage>=previousMileage?mileage-previousMileage:null;
-      if(Number.isFinite(mileage)&&mileage>0) previousMileage=mileage;
+      const rawEnergy=maps[0].get(day)?.state, rawMileage=maps[1].get(day)?.state;
+      const energy=rawEnergy===null||rawEnergy===undefined||rawEnergy===""?null:Number(rawEnergy);
+      const mileage=rawMileage===null||rawMileage===undefined||rawMileage===""?null:Number(rawMileage);
+      const rawAverage=maps[2].get(day)?.mean ?? maps[2].get(day)?.state;
+      const average=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);
+      let consumption=null, km=null;
+      const validCounters=Number.isFinite(energy)&&energy>=0&&Number.isFinite(mileage)&&mileage>=0;
+      if(validCounters&&previousEnergy!==null&&previousMileage!==null&&energy>=previousEnergy&&mileage>=previousMileage){
+        const energyDelta=energy-previousEnergy, mileageDelta=mileage-previousMileage;
+        if(mileageDelta>0){consumption=energyDelta/mileageDelta*100;km=mileageDelta;}
+      }
+      // A counter reset establishes a new baseline; never plot a negative or
+      // misleading jump across the reset boundary.
+      if(validCounters){previousEnergy=energy;previousMileage=mileage;}
       return {day,time:new Date(day+"T12:00:00").getTime(),consumption,average:Number.isFinite(average)&&average>0?average:null,km};
     });
     const now=Date.now(), spans={"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
@@ -1004,7 +1014,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const bars=points.filter(p=>p.km>0).map(p=>{const x=px(p.time),h=p.km/maxKm*(bottom-top)*.34,y=bottom-h;return "<g><rect x='"+(x-3.5)+"' y='"+y+"' width='7' height='"+h+"' fill='#4CAF50' opacity='.8'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='Kilómetros' data-value='"+this._fmt(p.km,1)+"' data-unit='km' data-color='#4CAF50' cx='"+x+"' cy='"+y+"' r='8' fill='#4CAF50' fill-opacity='.001' tabindex='0' role='button'/></g>";}).join("");
     const line=(key,name,color)=>{const rows=points.filter(p=>p[key]!==null);if(!rows.length)return "";const coords=rows.map(p=>px(p.time).toFixed(1)+","+py(p[key]).toFixed(1)).join(" ");const dots=rows.map(p=>"<circle class='consumption-data-point' data-time='"+p.time+"' data-series='"+name+"' data-value='"+this._fmt(p[key],2)+"' data-unit='kWh/100 km' data-color='"+color+"' cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='8' fill='"+color+"' fill-opacity='.001' tabindex='0' role='button'/>").join("");return "<polyline points='"+coords+"' fill='none' stroke='"+color+"' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"+dots;};
     const xlabels=Array.from({length:4},(_,i)=>{const t=start+(end-start)*i/3,x=px(t),label=new Date(t).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});return "<text x='"+x+"' y='202' text-anchor='middle' fill='var(--secondary-text-color)' font-size='10'>"+label+"</text>";}).join("");
-    return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div><div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real, media de seis semanas y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+line("average","Media 6 semanas","#FF9800")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span><span><i style='background:#FF9800'></i>Media 6 semanas</span><span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros diarios</span></div><details class='chart-info'><summary aria-label='Información sobre la gráfica de consumo' title='Información'><span aria-hidden='true'>i</span></summary><div class='chart-info-popup'><b>Qué muestra cada serie</b><p><b>Consumo real:</b> energía total acumulada / kilómetros totales × 100.</p><p><b>Media 6 semanas:</b> estadística media diaria del sensor Leapmotor.</p><p><b>Barras verdes:</b> diferencia diaria del kilometraje acumulado.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p></div></details></section>";
+    return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div><div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real, media de seis semanas y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+line("average","Media 6 semanas","#FF9800")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span><span><i style='background:#FF9800'></i>Media 6 semanas</span><span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros del periodo</span></div><details class='chart-info'><summary aria-label='Información sobre la gráfica de consumo' title='Información'><span aria-hidden='true'>i</span></summary><div class='chart-info-popup'><b>Qué muestra cada serie</b><p><b>Consumo real:</b> variación de energía acumulada / variación de kilómetros acumulados × 100.</p><p><b>Media 6 semanas:</b> estadística media diaria del sensor Leapmotor.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p></div></details></section>";
   }
 
   _bindConsumptionChartInteractions() {
