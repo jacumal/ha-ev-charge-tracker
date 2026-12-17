@@ -2003,6 +2003,7 @@ test("persists the consumption chart toggle from the Lovelace editor", () => {
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init.detail; } },
     window: {},
   });
   const Editor = registry.get("ev-charge-tracker-card-editor");
