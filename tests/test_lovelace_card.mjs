@@ -2190,7 +2190,7 @@ test("refreshes only a three-day overlap instead of re-querying years of cached 
   card._consumptionHistory = {
     "sensor.energy": [{ start: "2026-01-01T00:00:00Z", state: 100 }],
     "sensor.mileage": [{ start: "2026-01-01T00:00:00Z", state: 1000 }],
-    "sensor.average": [{ start: "2026-01-01T00:00:00Z", mean: 20 }],
+    "sensor.average": [],
   };
   card._hass = {
     callWS: async args => {
@@ -2246,4 +2246,34 @@ test("deduplicates consumption history Recorder requests across card instances",
     first._consumptionHistory,
     "the second card reuses the first card's completed history",
   );
+});
+
+
+
+test("retries missing all-history statistics with a ninety-five-day overlap, not a full-history query", async () => {
+  const registry = new Map();
+  const requests = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.isConnected = false;
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "all", entities };
+  card._consumptionHistoryCacheKey = "all|sensor.energy|sensor.mileage|sensor.average";
+  card._consumptionHistoryLastUpdated = Date.now();
+  card._consumptionHistory = { "sensor.energy": [], "sensor.mileage": [], "sensor.average": [] };
+  card._hass = { callWS: async args => { requests.push(args); return {}; } };
+  await card._loadConsumptionHistory(entities, "all");
+  assert.equal(requests.length, 3);
+  const oldestRequested = Math.min(...requests.map(request => Date.parse(request.start_time)));
+  assert.ok(Date.now() - oldestRequested < 96 * 86400000, "missing monthly series must retry only the recent overlap");
 });
