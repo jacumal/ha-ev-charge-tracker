@@ -3,7 +3,23 @@
  */
 const CARD_VERSION = "0.2.12";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
-const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new Map();
+const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
+const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
+const CHARGETRACK_CONSUMPTION_HISTORY_MAX_AGE = 21600000;
+const CHARGETRACK_CONSUMPTION_HISTORY_MAX_ENTRIES = 24;
+function chargeTrackConsumptionHistoryCache(hass) {
+  if (!hass || (typeof hass !== "object" && typeof hass !== "function")) return null;
+  let cache = CHARGETRACK_CONSUMPTION_HISTORY_SHARED.get(hass);
+  if (!cache) { cache = new Map(); CHARGETRACK_CONSUMPTION_HISTORY_SHARED.set(hass, cache); }
+  const now = Date.now();
+  for (const [key, entry] of cache) if (!entry.promise && now - (entry.updatedAt || entry.startedAt || 0) > CHARGETRACK_CONSUMPTION_HISTORY_MAX_AGE) cache.delete(key);
+  while (cache.size > CHARGETRACK_CONSUMPTION_HISTORY_MAX_ENTRIES) {
+    const oldest = [...cache].find(([, entry]) => !entry.promise);
+    if (!oldest) break;
+    cache.delete(oldest[0]);
+  }
+  return cache;
+}
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -961,141 +977,105 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   _clearConsumptionHistoryRefresh() {
-    if (this._consumptionHistoryRefreshTimer && typeof window?.clearTimeout === "function") {
-      window.clearTimeout(this._consumptionHistoryRefreshTimer);
-    }
+    if (this._consumptionHistoryRefreshTimer && typeof window?.clearTimeout === "function") window.clearTimeout(this._consumptionHistoryRefreshTimer);
     this._consumptionHistoryRefreshTimer = null;
   }
 
-  _scheduleConsumptionHistoryRefresh(key, delay = 1800000) {
+  _scheduleConsumptionHistoryRefresh(key, updatedAt = Date.now()) {
     this._clearConsumptionHistoryRefresh();
-    if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true) return;
-    if (typeof window?.setTimeout !== "function") return;
+    if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true || typeof window?.setTimeout !== "function") return;
+    const delay = Math.max(1000, CHARGETRACK_CONSUMPTION_HISTORY_TTL - (Date.now() - updatedAt));
     this._consumptionHistoryRefreshTimer = window.setTimeout(() => {
       this._consumptionHistoryRefreshTimer = null;
       if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true) return;
       const entities = this.config.entities || {};
       const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => entities[name]);
-      const currentPeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
-      const currentKey = [currentPeriod, ...ids].join("|");
-      if (currentKey !== key) return;
+      const period = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
+      if ([period, ...ids].join("|") !== key) return;
       this._consumptionHistoryKey = null;
       this._render();
     }, delay);
   }
 
   async _loadConsumptionHistory(entities, period) {
-    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function") return;
     const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(key => entities[key]);
     if (ids.some(id => !id)) return;
     const key = period + "|" + ids.join("|");
     if (this._consumptionHistoryKey === key || this._consumptionHistoryLoading === key) return;
-    const shared = CHARGETRACK_CONSUMPTION_HISTORY_SHARED.get(key);
-    if (shared?.history && Date.now() - shared.updatedAt < 1800000) {
+    const cache = chargeTrackConsumptionHistoryCache(hass);
+    if (!cache) return;
+    const now = Date.now(), shared = cache.get(key);
+    if (shared?.history && now - shared.updatedAt < CHARGETRACK_CONSUMPTION_HISTORY_TTL) {
       this._consumptionHistory = shared.history;
       this._consumptionHistoryCacheKey = key;
       this._consumptionHistoryLastUpdated = shared.updatedAt;
       this._consumptionHistoryError = shared.error === true;
       this._consumptionHistoryKey = key;
       this._consumptionHistoryLoading = null;
-      this._scheduleConsumptionHistoryRefresh(key, 1800000);
+      this._scheduleConsumptionHistoryRefresh(key, shared.updatedAt);
       return;
     }
-    if (shared?.promise) {
-      this._consumptionHistoryLoading = key;
-      try {
-        await shared.promise;
-        if (this._consumptionHistoryLoading !== key) return;
-        const completed = CHARGETRACK_CONSUMPTION_HISTORY_SHARED.get(key);
-        if (!completed?.history) {
-          CHARGETRACK_CONSUMPTION_HISTORY_SHARED.delete(key);
-          this._consumptionHistoryLoading = null;
-          return this._loadConsumptionHistory(entities, period);
-        }
-        this._consumptionHistory = completed.history;
-        this._consumptionHistoryCacheKey = key;
-        this._consumptionHistoryLastUpdated = completed.updatedAt;
-        this._consumptionHistoryError = completed.error === true;
-        this._consumptionHistoryKey = key;
-        this._consumptionHistoryLoading = null;
-        this._scheduleConsumptionHistoryRefresh(key, 1800000);
-        if (this.isConnected && this.config) this._render();
-      } catch (_) {
-        this._consumptionHistoryLoading = null;
-      }
-      return;
-    }
-    this._clearConsumptionHistoryRefresh();
     this._consumptionHistoryLoading = key;
+    this._clearConsumptionHistoryRefresh();
     const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
     const end = new Date();
-    const cacheMatches = this._consumptionHistoryCacheKey === key;
-    const cacheFresh = cacheMatches && this._consumptionHistoryLastUpdated && Date.now() - this._consumptionHistoryLastUpdated < 6 * 60 * 60 * 1000;
-    const cached = cacheMatches ? (this._consumptionHistory || {}) : {};
-    // Initial load retrieves the selected range once. Every subsequent
-    // refresh, including retries for an empty series, only revisits a short
-    // overlap window. A full reload is reserved for a cache older than six hours.
-    const overlapDays = period === "all" ? 95 : 3;
-    const start = cacheFresh
-      ? new Date(end.getTime() - overlapDays * 86400000)
-      : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
+    const localMatches = this._consumptionHistoryCacheKey === key;
+    const cached = shared?.history || (localMatches ? (this._consumptionHistory || {}) : {});
+    const cachedAt = shared?.updatedAt || (localMatches ? this._consumptionHistoryLastUpdated : 0);
+    const cacheFresh = Boolean(cachedAt && now - cachedAt < CHARGETRACK_CONSUMPTION_HISTORY_MAX_AGE);
+    const start = cacheFresh ? new Date(end.getTime() - (period === "all" ? 95 : 3) * 86400000)
+      : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - (days[period] || 30) * 86400000);
+    let entry = shared;
+    if (!entry?.promise) {
+      const promise = (async () => {
+        const results = await Promise.allSettled(ids.map(async id => {
+          const response = await hass.callWS({
+            type:"recorder/statistics_during_period", start_time:start.toISOString(), end_time:end.toISOString(),
+            statistic_ids:[id], period:period === "all" ? "month" : "day", types:["state","mean"]
+          });
+          return [id, response];
+        }));
+        const history = { ...cached };
+        let failures = 0;
+        for (const result of results) {
+          if (result.status !== "fulfilled") { failures++; continue; }
+          const [id, response] = result.value, incoming = response?.[id] || [];
+          const merged = new Map((history[id] || []).map(row => [String(row.start), row]));
+          for (const row of incoming) if (row?.start && Number.isFinite(Date.parse(row.start))) merged.set(String(row.start), row);
+          const rangeStart = period === "all" ? null : end.getTime() - (days[period] || 30) * 86400000;
+          history[id] = [...merged.values()].filter(row => rangeStart === null || Date.parse(row.start) >= rangeStart).sort((x,y) => Date.parse(x.start)-Date.parse(y.start));
+        }
+        const result = { history, updatedAt:Date.now(), error:failures > 0 };
+        cache.set(key, result);
+        chargeTrackConsumptionHistoryCache(hass);
+        return result;
+      })();
+      entry = { promise, startedAt:now };
+      cache.set(key, entry);
+    }
     try {
-      const requestPromise = Promise.allSettled(ids.map(async id => {
-        const seriesStart = cacheFresh ? start : (period === "all"
-          ? new Date("2000-01-01T00:00:00Z")
-          : new Date(end.getTime() - days[period] * 86400000));
-        const response = await this._hass.callWS({
-          type:"recorder/statistics_during_period", start_time:seriesStart.toISOString(), end_time:end.toISOString(),
-          statistic_ids:[id], period:period === "all" ? "month" : "day", types:["state","mean"]
-        });
-        return [id, response];
-      }));
-      CHARGETRACK_CONSUMPTION_HISTORY_SHARED.set(key, { promise: requestPromise });
-      const results = await requestPromise;
-      if (this._consumptionHistoryLoading !== key) return;
-      const nextHistory = { ...cached };
-      let failures = 0, missing = 0;
-      for (const result of results) {
-        if (result.status !== "fulfilled") { failures++; continue; }
-        const [id, response] = result.value;
-        const incoming = response?.[id] || [];
-        if (!incoming.length) missing++;
-        // Merge on the statistics bucket start, retaining older cached buckets
-        // and replacing overlapping buckets with the latest recorder values.
-        const merged = new Map((nextHistory[id] || []).map(row => [String(row.start), row]));
-        for (const row of incoming) merged.set(String(row.start), row);
-        const rangeStart = period === "all" ? null : end.getTime() - days[period] * 86400000;
-        nextHistory[id] = [...merged.values()]
-          .filter(row => rangeStart === null || Date.parse(row.start) >= rangeStart)
-          .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-      }
-      this._consumptionHistory = nextHistory;
+      const completed = await entry.promise;
+      // The request populates shared cache even if its initiating card disconnects.
+      if (this._consumptionHistoryLoading !== key || this._hass !== hass) return;
+      const configured = this.config?.entities || {};
+      const currentIds = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => configured[name]);
+      const currentPeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config?.range_history_period) ? this.config.range_history_period : "30d";
+      if ([currentPeriod, ...currentIds].join("|") !== key || this.config?.show_consumption_history !== true || this.config?.display_mode === "compact") return;
+      this._consumptionHistory = completed.history;
       this._consumptionHistoryCacheKey = key;
-      this._consumptionHistoryLastUpdated = Date.now();
-      this._consumptionHistoryError = failures > 0;
-      CHARGETRACK_CONSUMPTION_HISTORY_SHARED.set(key, {
-        history: nextHistory,
-        updatedAt: this._consumptionHistoryLastUpdated,
-        error: this._consumptionHistoryError,
-      });
+      this._consumptionHistoryLastUpdated = completed.updatedAt;
+      this._consumptionHistoryError = completed.error === true;
       this._consumptionHistoryKey = key;
       this._consumptionHistoryLoading = null;
-      // A low-frequency refresh is enough for historical statistics; retry
-      // unavailable/empty recorder data slowly to avoid hammering Home Assistant.
-      this._scheduleConsumptionHistoryRefresh(key, 1800000);
+      this._scheduleConsumptionHistoryRefresh(key, completed.updatedAt);
       if (this.isConnected && this.config) this._render();
     } catch (_) {
-      if (this._consumptionHistoryLoading !== key) return;
+      if (this._consumptionHistoryLoading !== key || this._hass !== hass) return;
       this._consumptionHistoryError = true;
-      CHARGETRACK_CONSUMPTION_HISTORY_SHARED.set(key, {
-        history: cacheMatches ? cached : {},
-        updatedAt: Date.now(),
-        error: true,
-      });
-      this._consumptionHistoryKey = key;
-      this._consumptionHistoryCacheKey = cacheMatches ? key : null;
       this._consumptionHistoryLoading = null;
-      this._scheduleConsumptionHistoryRefresh(key, 1800000);
+      this._scheduleConsumptionHistoryRefresh(key, Date.now());
       if (this.isConnected && this.config) this._render();
     }
   }
@@ -1112,7 +1092,10 @@ class EVChargeTrackerCard extends HTMLElement {
       : ["wh", "w⋅h", "watt-hour", "watt hours"].includes(energyUnit) ? 0.001 : null;
     const mileageFactor = ["km", "kilometer", "kilometers", "kilometre", "kilometres"].includes(mileageUnit) ? 1
       : ["m", "meter", "meters", "metre", "metres"].includes(mileageUnit) ? 0.001 : null;
-    const unitsValid = energyFactor !== null && mileageFactor !== null;
+    const averageUnit = String(this._attr(ids[2], "unit_of_measurement", "") || "").trim().toLowerCase().replace(/\s+/g, "");
+    const averageFactor = ["kwh/100km","kwh/100kilometer","kwh/100kilometers","kwh/100kilometre","kwh/100kilometres"].includes(averageUnit) ? 1
+      : ["wh/100km","wh/100kilometer","wh/100kilometers","wh/100kilometre","wh/100kilometres"].includes(averageUnit) ? 0.001 : null;
+    const unitsValid = energyFactor !== null && mileageFactor !== null && averageFactor !== null;
     let previousEnergy = null, previousMileage = null, previousDay = null;
     const data = days.map(day=>{
       const rawEnergy=maps[0].get(day)?.state, rawMileage=maps[1].get(day)?.state;
@@ -1121,7 +1104,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const energy=unitsValid&&Number.isFinite(energyRaw)?energyRaw*energyFactor:null;
       const mileage=unitsValid&&Number.isFinite(mileageRaw)?mileageRaw*mileageFactor:null;
       const rawAverage=maps[2].get(day)?.mean ?? maps[2].get(day)?.state;
-      const average=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);
+      const averageRaw=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);\n      const average=Number.isFinite(averageRaw)&&averageFactor!==null?averageRaw*averageFactor:null;
       let consumption=null, km=null;
       const validCounters=Number.isFinite(energy)&&energy>=0&&Number.isFinite(mileage)&&mileage>=0;
       const consecutive=previousDay!==null&&(
@@ -1144,7 +1127,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const points=data.filter(p=>p.time>=start&&(p.consumption!==null||p.average!==null||p.km!==null));
     const vals=points.flatMap(p=>[p.consumption,p.average]).filter(v=>v!==null);
     if(!points.length||!vals.length) {
-      const msg=!unitsValid?"Unidades no compatibles: configura energía en kWh o Wh y kilometraje en km o m.":(this._consumptionHistoryLoading?"Consultando estadísticas de Home Assistant…":(this._consumptionHistoryError?"No se han podido consultar las estadísticas. Se volverá a intentar automáticamente. Comprueba que los tres sensores tienen estadísticas de largo plazo.":"La gráfica aparecerá cuando existan estadísticas de los tres sensores."));
+      const msg=!unitsValid?"Unidades no compatibles: energía en kWh o Wh, kilometraje en km o m y media en kWh/100 km o Wh/100 km.":(this._consumptionHistoryLoading?"Consultando estadísticas de Home Assistant…":(this._consumptionHistoryError?"No se han podido consultar las estadísticas. Se volverá a intentar automáticamente. Comprueba que los tres sensores tienen estadísticas de largo plazo.":"La gráfica aparecerá cuando existan estadísticas de los tres sensores."));
       return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>"+msg+"</div></section>";
     }
     const minY=Math.max(0,Math.floor(Math.min(...vals)/2)*2), max0=Math.ceil(Math.max(...vals)/2)*2, maxY=max0>minY?max0:minY+2, maxKm=Math.max(1,...points.map(p=>p.km||0));
@@ -1153,7 +1136,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const bars=points.filter(p=>p.km>0).map(p=>{const x=px(p.time),h=p.km/maxKm*(bottom-top)*.34,y=bottom-h;return "<g><rect x='"+(x-3.5)+"' y='"+y+"' width='7' height='"+h+"' fill='#4CAF50' opacity='.8'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='Kilómetros' data-value='"+this._fmt(p.km,1)+"' data-unit='km' data-color='#4CAF50' cx='"+x+"' cy='"+y+"' r='8' fill='#4CAF50' fill-opacity='.001' tabindex='0' role='button'/></g>";}).join("");
     const line=(key,name,color)=>{const rows=points.filter(p=>p[key]!==null);if(!rows.length)return "";const coords=rows.map(p=>px(p.time).toFixed(1)+","+py(p[key]).toFixed(1)).join(" ");const dots=rows.map(p=>"<circle class='consumption-data-point' data-time='"+p.time+"' data-series='"+name+"' data-value='"+this._fmt(p[key],2)+"' data-unit='kWh/100 km' data-color='"+color+"' cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='8' fill='"+color+"' fill-opacity='.001' tabindex='0' role='button'/>").join("");return "<polyline points='"+coords+"' fill='none' stroke='"+color+"' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"+dots;};
     const xlabels=Array.from({length:4},(_,i)=>{const t=start+(end-start)*i/3,x=px(t),label=new Date(t).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});return "<text x='"+x+"' y='202' text-anchor='middle' fill='var(--secondary-text-color)' font-size='10'>"+label+"</text>";}).join("");
-    return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div><div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real, media de seis semanas y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+line("average","Media 6 semanas","#FF9800")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span><span><i style='background:#FF9800'></i>Media 6 semanas</span><span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros del periodo</span></div><details class='chart-info'><summary aria-label='Información sobre la gráfica de consumo' title='Información'><span aria-hidden='true'>i</span></summary><div class='chart-info-popup'><b>Qué muestra cada serie</b><p><b>Consumo real:</b> variación de energía acumulada / variación de kilómetros acumulados × 100.</p><p><b>Media 6 semanas:</b> estadística media diaria del sensor Leapmotor.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p></div></details></section>";
+    return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div><div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real, media de seis semanas y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+line("average","Media 6 semanas","#FF9800")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span><span><i style='background:#FF9800'></i>Media 6 semanas</span><span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros (escala visual propia)</span></div><details class='chart-info'><summary aria-label='Información sobre la gráfica de consumo' title='Información'><span aria-hidden='true'>i</span></summary><div class='chart-info-popup'><b>Qué muestra cada serie</b><p><b>Consumo real:</b> variación de energía acumulada / variación de kilómetros acumulados × 100.</p><p><b>Media 6 semanas:</b> estadística media diaria del sensor Leapmotor.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo. Utilizan una escala visual independiente de las líneas de consumo.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p></div></details></section>";
   }
 
   _bindConsumptionChartInteractions() {
