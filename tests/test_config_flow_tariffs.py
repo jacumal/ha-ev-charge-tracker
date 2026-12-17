@@ -276,15 +276,19 @@ def test_optional_entity_selector_accepts_empty_string_clear_event():
     assert validator("") == ""
 
 
-def test_profile_options_normalize_empty_entity_clear_to_none_tombstone():
+def test_profile_options_normalize_cleared_optional_sensors_to_none_tombstones():
     from types import SimpleNamespace
 
+    optional_sensors = {
+        "plugged_entity": "binary_sensor.old_plugged",
+        "charge_complete_entity": "binary_sensor.old_complete",
+        "range_entity": "sensor.old_range",
+        "range_cltc_entity": "sensor.old_cltc_range",
+        "consumption_total_energy": "sensor.old_total_energy",
+        "consumption_six_week_average": "sensor.old_average",
+    }
     config_entry = SimpleNamespace(
-        data={
-            "charging_entity": "binary_sensor.charging",
-            "energy_entity": "sensor.energy",
-            "charge_complete_entity": "binary_sensor.old_complete",
-        },
+        data={"charging_entity": "binary_sensor.charging", "energy_entity": "sensor.energy", **optional_sensors},
         options={},
     )
 
@@ -298,9 +302,10 @@ def test_profile_options_normalize_empty_entity_clear_to_none_tombstone():
     result = asyncio.run(flow.async_step_profile({
         "charging_entity": "binary_sensor.charging",
         "energy_entity": "sensor.energy",
-        "charge_complete_entity": "",
+        **{key: "" for key in optional_sensors},
         "energy_mode": "session",
         "odometer_unit": "km",
         "finalization": "immediate",
     }))
-    assert result["data"]["charge_complete_entity"] is None
+    for key in optional_sensors:
+        assert result["data"][key] is None
