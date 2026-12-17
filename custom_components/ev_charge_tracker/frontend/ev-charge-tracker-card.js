@@ -989,7 +989,7 @@ class EVChargeTrackerCard extends HTMLElement {
       this._consumptionHistoryRefreshTimer = null;
       if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true) return;
       const entities = this.config.entities || {};
-      const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => entities[name]);
+      const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => entities[name]).filter(Boolean);
       const period = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
       if ([period, ...ids].join("|") !== key) return;
       this._consumptionHistoryKey = null;
