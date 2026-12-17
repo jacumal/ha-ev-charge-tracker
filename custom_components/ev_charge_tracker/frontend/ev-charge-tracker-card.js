@@ -289,6 +289,7 @@ class EVChargeTrackerCard extends HTMLElement {
     else {
       this._clearConsumptionHistoryRefresh();
       this._consumptionHistoryKey = null;
+      this._consumptionHistoryCacheKey = null;
     }
 
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
@@ -990,8 +991,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
     const end = new Date();
     const cacheMatches = this._consumptionHistoryCacheKey === key;
+    const cacheFresh = cacheMatches && this._consumptionHistoryLastUpdated && Date.now() - this._consumptionHistoryLastUpdated < 6 * 60 * 60 * 1000;
     const cached = cacheMatches ? (this._consumptionHistory || {}) : {};
-    const hasCachedRows = ids.some(id => Array.isArray(cached[id]) && cached[id].length);
+    const hasCachedRows = cacheFresh && ids.some(id => Array.isArray(cached[id]) && cached[id].length);
     // Initial load retrieves the selected range once. Refreshes only revisit a
     // short overlap window so recorder is not asked to rebuild years of data.
     const overlapDays = period === "all" ? 95 : 3;
@@ -1000,7 +1002,7 @@ class EVChargeTrackerCard extends HTMLElement {
       : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
     try {
       const results = await Promise.allSettled(ids.map(async id => {
-        const hasSeriesCache = Array.isArray(cached[id]) && cached[id].length > 0;
+        const hasSeriesCache = cacheFresh && Array.isArray(cached[id]) && cached[id].length > 0;
         const seriesStart = hasSeriesCache ? start : (period === "all"
           ? new Date("2000-01-01T00:00:00Z")
           : new Date(end.getTime() - days[period] * 86400000));
@@ -1029,12 +1031,13 @@ class EVChargeTrackerCard extends HTMLElement {
       }
       this._consumptionHistory = nextHistory;
       this._consumptionHistoryCacheKey = key;
+      this._consumptionHistoryLastUpdated = Date.now();
       this._consumptionHistoryError = failures > 0;
       this._consumptionHistoryKey = key;
       this._consumptionHistoryLoading = null;
       // A low-frequency refresh is enough for historical statistics; retry
       // unavailable/empty recorder data slowly to avoid hammering Home Assistant.
-      this._scheduleConsumptionHistoryRefresh(key, failures || missing ? 300000 : 1800000);
+      this._scheduleConsumptionHistoryRefresh(key, 1800000);
       if (this.isConnected && this.config) this._render();
     } catch (_) {
       if (this._consumptionHistoryLoading !== key) return;
@@ -1042,7 +1045,7 @@ class EVChargeTrackerCard extends HTMLElement {
       this._consumptionHistoryKey = key;
       this._consumptionHistoryCacheKey = cacheMatches ? key : null;
       this._consumptionHistoryLoading = null;
-      this._scheduleConsumptionHistoryRefresh(key, 300000);
+      this._scheduleConsumptionHistoryRefresh(key, 1800000);
       if (this.isConnected && this.config) this._render();
     }
   }
