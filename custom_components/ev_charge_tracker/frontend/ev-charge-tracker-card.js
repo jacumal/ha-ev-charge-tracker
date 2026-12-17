@@ -991,7 +991,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const hasMissingSeries = ids.some(id => !(this._consumptionHistory[id] || []).length);
       const hasFailures = available.length !== ids.length;
       this._consumptionHistoryError = hasFailures;
-      this._consumptionHistoryKey = hasFailures || hasMissingSeries ? null : key;
+      this._consumptionHistoryKey = key;
       this._consumptionHistoryLoading = null;
       this._scheduleConsumptionHistoryRefresh(key, hasFailures || hasMissingSeries ? 60000 : 300000);
       if (this.isConnected && this.config) this._render();
@@ -999,7 +999,7 @@ class EVChargeTrackerCard extends HTMLElement {
       if (this._consumptionHistoryLoading !== key) return;
       this._consumptionHistory = {};
       this._consumptionHistoryError = true;
-      this._consumptionHistoryKey = null;
+      this._consumptionHistoryKey = key;
       this._consumptionHistoryLoading = null;
       this._scheduleConsumptionHistoryRefresh(key, 30000);
       if (this.isConnected && this.config) this._render();
