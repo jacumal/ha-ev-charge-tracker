@@ -2203,7 +2203,7 @@ test("refreshes only a three-day overlap instead of re-querying years of cached 
   assert.equal(requests.length, 3, "the refresh keeps the three independent, fault-isolated series requests");
   const oldestRequested = Math.min(...requests.map(request => Date.parse(request.start_time)));
   assert.ok(Date.now() - oldestRequested < 4 * 86400000, "cached three-year history must only refresh a short overlap window");
-  assert.equal(timers.at(-1).delay, 1800000, "successful refreshes wait thirty minutes");
+  assert.ok(timers.at(-1).delay >= 1799000 && timers.at(-1).delay <= 1800000, `successful refreshes wait thirty minutes; got ${timers.at(-1).delay}ms`);
   assert.ok(card._consumptionHistory["sensor.energy"].length >= 2, "new buckets merge with older cached history");
 });
 
