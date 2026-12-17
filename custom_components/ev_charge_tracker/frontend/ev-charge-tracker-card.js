@@ -91,6 +91,10 @@ class EVChargeTrackerCard extends HTMLElement {
       window.clearTimeout(this._rangeHistoryRetryTimer);
       this._rangeHistoryRetryTimer = null;
     }
+    if (this._consumptionHistoryRefreshTimer && typeof window?.clearTimeout === "function") {
+      window.clearTimeout(this._consumptionHistoryRefreshTimer);
+      this._consumptionHistoryRefreshTimer = null;
+    }
   }
 
   async _syncSelectedProfile(force = false) {
@@ -945,12 +949,33 @@ class EVChargeTrackerCard extends HTMLElement {
     }
   }
 
+  _scheduleConsumptionHistoryRefresh(key, delay = 300000) {
+    if (this._consumptionHistoryRefreshTimer && typeof window?.clearTimeout === "function") {
+      window.clearTimeout(this._consumptionHistoryRefreshTimer);
+    }
+    if (typeof window?.setTimeout !== "function") return;
+    this._consumptionHistoryRefreshTimer = window.setTimeout(() => {
+      this._consumptionHistoryRefreshTimer = null;
+      if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true) return;
+      const entities = this.config.entities || {};
+      const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => entities[name]);
+      const currentKey = [this.config.range_history_period || "30d", ...ids].join("|");
+      if (currentKey !== key) return;
+      this._consumptionHistoryKey = null;
+      this._render();
+    }, delay);
+  }
+
   async _loadConsumptionHistory(entities, period) {
     if (!this._hass || typeof this._hass.callWS !== "function") return;
     const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(key => entities[key]);
     if (ids.some(id => !id)) return;
     const key = period + "|" + ids.join("|");
     if (this._consumptionHistoryKey === key || this._consumptionHistoryLoading === key) return;
+    if (this._consumptionHistoryRefreshTimer && typeof window?.clearTimeout === "function") {
+      window.clearTimeout(this._consumptionHistoryRefreshTimer);
+      this._consumptionHistoryRefreshTimer = null;
+    }
     this._consumptionHistoryLoading = key;
     const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
     const end = new Date();
@@ -961,17 +986,22 @@ class EVChargeTrackerCard extends HTMLElement {
         statistic_ids:[id], period:period === "all" ? "month" : "day", types:["state","mean"]
       })]));
       if (this._consumptionHistoryLoading !== key) return;
-      this._consumptionHistory = Object.fromEntries(results.filter(r=>r.status==="fulfilled").map(r=>[r.value[0],r.value[1]?.[r.value[0]]||[]]));
-      this._consumptionHistoryKey = key;
-      this._consumptionHistoryError = results.some(r=>r.status!=="fulfilled");
+      const available = results.filter(result => result.status === "fulfilled");
+      this._consumptionHistory = Object.fromEntries(available.map(result => [result.value[0], result.value[1]?.[result.value[0]] || []]));
+      const hasMissingSeries = ids.some(id => !(this._consumptionHistory[id] || []).length);
+      const hasFailures = available.length !== ids.length;
+      this._consumptionHistoryError = hasFailures;
+      this._consumptionHistoryKey = hasFailures || hasMissingSeries ? null : key;
       this._consumptionHistoryLoading = null;
+      this._scheduleConsumptionHistoryRefresh(key, hasFailures || hasMissingSeries ? 60000 : 300000);
       if (this.isConnected && this.config) this._render();
     } catch (_) {
       if (this._consumptionHistoryLoading !== key) return;
       this._consumptionHistory = {};
       this._consumptionHistoryError = true;
-      this._consumptionHistoryKey = key;
+      this._consumptionHistoryKey = null;
       this._consumptionHistoryLoading = null;
+      this._scheduleConsumptionHistoryRefresh(key, 30000);
       if (this.isConnected && this.config) this._render();
     }
   }
@@ -982,11 +1012,20 @@ class EVChargeTrackerCard extends HTMLElement {
     if (ids.some(id=>!id)) return "";
     const maps = ids.map(id=>new Map((this._consumptionHistory?.[id]||[]).map(row=>[new Date(row.start).toISOString().slice(0,10),row])));
     const days = [...new Set(maps.flatMap(m=>[...m.keys()]))].sort();
+    const energyUnit = String(this._attr(ids[0], "unit_of_measurement", "") || "").trim().toLowerCase();
+    const mileageUnit = String(this._attr(ids[1], "unit_of_measurement", "") || "").trim().toLowerCase();
+    const energyFactor = ["kwh", "kw⋅h", "kilowatt-hour", "kilowatt hours"].includes(energyUnit) ? 1
+      : ["wh", "w⋅h", "watt-hour", "watt hours"].includes(energyUnit) ? 0.001 : null;
+    const mileageFactor = ["km", "kilometer", "kilometers", "kilometre", "kilometres"].includes(mileageUnit) ? 1
+      : ["m", "meter", "meters", "metre", "metres"].includes(mileageUnit) ? 0.001 : null;
+    const unitsValid = energyFactor !== null && mileageFactor !== null;
     let previousEnergy = null, previousMileage = null, previousDay = null;
     const data = days.map(day=>{
       const rawEnergy=maps[0].get(day)?.state, rawMileage=maps[1].get(day)?.state;
-      const energy=rawEnergy===null||rawEnergy===undefined||rawEnergy===""?null:Number(rawEnergy);
-      const mileage=rawMileage===null||rawMileage===undefined||rawMileage===""?null:Number(rawMileage);
+      const energyRaw=rawEnergy===null||rawEnergy===undefined||rawEnergy===""?null:Number(rawEnergy);
+      const mileageRaw=rawMileage===null||rawMileage===undefined||rawMileage===""?null:Number(rawMileage);
+      const energy=unitsValid&&Number.isFinite(energyRaw)?energyRaw*energyFactor:null;
+      const mileage=unitsValid&&Number.isFinite(mileageRaw)?mileageRaw*mileageFactor:null;
       const rawAverage=maps[2].get(day)?.mean ?? maps[2].get(day)?.state;
       const average=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);
       let consumption=null, km=null;
@@ -1011,7 +1050,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const points=data.filter(p=>p.time>=start&&(p.consumption!==null||p.average!==null||p.km!==null));
     const vals=points.flatMap(p=>[p.consumption,p.average]).filter(v=>v!==null);
     if(!points.length||!vals.length) {
-      const msg=this._consumptionHistoryLoading?"Consultando estadísticas de Home Assistant…":(this._consumptionHistoryError?"No se han podido consultar las estadísticas. Comprueba que los tres sensores tienen estadísticas de largo plazo.":"La gráfica aparecerá cuando existan estadísticas de los tres sensores.");
+      const msg=!unitsValid?"Unidades no compatibles: configura energía en kWh o Wh y kilometraje en km o m.":(this._consumptionHistoryLoading?"Consultando estadísticas de Home Assistant…":(this._consumptionHistoryError?"No se han podido consultar las estadísticas. Se volverá a intentar automáticamente. Comprueba que los tres sensores tienen estadísticas de largo plazo.":"La gráfica aparecerá cuando existan estadísticas de los tres sensores."));
       return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>"+msg+"</div></section>";
     }
     const minY=Math.max(0,Math.floor(Math.min(...vals)/2)*2), max0=Math.ceil(Math.max(...vals)/2)*2, maxY=max0>minY?max0:minY+2, maxKm=Math.max(1,...points.map(p=>p.km||0));
