@@ -2339,6 +2339,21 @@ test("validates and normalizes the six-week average sensor unit", () => {
   assert.match(invalid, /Unidades no compatibles/);
 });
 
+test("clears stale in-flight state when consumption chart entities are removed", async () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  card._consumptionHistoryLoading = "30d|sensor.energy|sensor.mileage|sensor.average";
+  card._consumptionHistoryKey = card._consumptionHistoryLoading;
+  await card._loadConsumptionHistory({ consumption_total_energy: "sensor.energy" }, "30d");
+  assert.equal(card._consumptionHistoryLoading, null);
+  assert.equal(card._consumptionHistoryKey, null);
+});
+
 test("shows actionable guidance when optional consumption history entities are missing", () => {
   const registry = new Map();
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
