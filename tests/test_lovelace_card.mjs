@@ -2136,7 +2136,7 @@ test("consumption history schedules a five-minute refresh after successful stati
   assert.equal(timers.at(-1).delay, 1800000);
 });
 
-test("consumption history retries empty statistics after one minute without entering an immediate request loop", async () => {
+test("consumption history retries empty statistics no more than every thirty minutes", async () => {
   const registry = new Map();
   const timers = [];
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
@@ -2156,7 +2156,7 @@ test("consumption history retries empty statistics after one minute without ente
   card._hass = { callWS: async () => ({}) };
   await card._loadConsumptionHistory(card.config.entities, "30d");
   assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
-  assert.equal(timers.at(-1).delay, 300000);
+  assert.equal(timers.at(-1).delay, 1800000);
 });
 
 
@@ -2183,6 +2183,7 @@ test("refreshes only a three-day overlap instead of re-querying years of cached 
   };
   card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "3y", entities };
   card._consumptionHistoryCacheKey = "3y|sensor.energy|sensor.mileage|sensor.average";
+  card._consumptionHistoryLastUpdated = Date.now();
   card._consumptionHistory = {
     "sensor.energy": [{ start: "2026-01-01T00:00:00Z", state: 100 }],
     "sensor.mileage": [{ start: "2026-01-01T00:00:00Z", state: 1000 }],
