@@ -2,6 +2,8 @@
  * Copyright (c) ChargeTrack contributors. MIT.
  */
 const CARD_VERSION = "0.2.12";
+// Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
+const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new Map();
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -988,6 +990,41 @@ class EVChargeTrackerCard extends HTMLElement {
     if (ids.some(id => !id)) return;
     const key = period + "|" + ids.join("|");
     if (this._consumptionHistoryKey === key || this._consumptionHistoryLoading === key) return;
+    const shared = CHARGETRACK_CONSUMPTION_HISTORY_SHARED.get(key);
+    if (shared?.history && Date.now() - shared.updatedAt < 1800000) {
+      this._consumptionHistory = shared.history;
+      this._consumptionHistoryCacheKey = key;
+      this._consumptionHistoryLastUpdated = shared.updatedAt;
+      this._consumptionHistoryError = shared.error === true;
+      this._consumptionHistoryKey = key;
+      this._consumptionHistoryLoading = null;
+      this._scheduleConsumptionHistoryRefresh(key, 1800000);
+      return;
+    }
+    if (shared?.promise) {
+      this._consumptionHistoryLoading = key;
+      try {
+        await shared.promise;
+        if (this._consumptionHistoryLoading !== key) return;
+        const completed = CHARGETRACK_CONSUMPTION_HISTORY_SHARED.get(key);
+        if (!completed?.history) {
+          CHARGETRACK_CONSUMPTION_HISTORY_SHARED.delete(key);
+          this._consumptionHistoryLoading = null;
+          return this._loadConsumptionHistory(entities, period);
+        }
+        this._consumptionHistory = completed.history;
+        this._consumptionHistoryCacheKey = key;
+        this._consumptionHistoryLastUpdated = completed.updatedAt;
+        this._consumptionHistoryError = completed.error === true;
+        this._consumptionHistoryKey = key;
+        this._consumptionHistoryLoading = null;
+        this._scheduleConsumptionHistoryRefresh(key, 1800000);
+        if (this.isConnected && this.config) this._render();
+      } catch (_) {
+        this._consumptionHistoryLoading = null;
+      }
+      return;
+    }
     this._clearConsumptionHistoryRefresh();
     this._consumptionHistoryLoading = key;
     const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
@@ -1003,7 +1040,7 @@ class EVChargeTrackerCard extends HTMLElement {
       ? new Date(end.getTime() - overlapDays * 86400000)
       : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
     try {
-      const results = await Promise.allSettled(ids.map(async id => {
+      const requestPromise = Promise.allSettled(ids.map(async id => {
         const hasSeriesCache = cacheFresh && Array.isArray(cached[id]) && cached[id].length > 0;
         const seriesStart = hasSeriesCache ? start : (period === "all"
           ? new Date("2000-01-01T00:00:00Z")
@@ -1014,6 +1051,8 @@ class EVChargeTrackerCard extends HTMLElement {
         });
         return [id, response];
       }));
+      CHARGETRACK_CONSUMPTION_HISTORY_SHARED.set(key, { promise: requestPromise });
+      const results = await requestPromise;
       if (this._consumptionHistoryLoading !== key) return;
       const nextHistory = { ...cached };
       let failures = 0, missing = 0;
@@ -1035,6 +1074,11 @@ class EVChargeTrackerCard extends HTMLElement {
       this._consumptionHistoryCacheKey = key;
       this._consumptionHistoryLastUpdated = Date.now();
       this._consumptionHistoryError = failures > 0;
+      CHARGETRACK_CONSUMPTION_HISTORY_SHARED.set(key, {
+        history: nextHistory,
+        updatedAt: this._consumptionHistoryLastUpdated,
+        error: this._consumptionHistoryError,
+      });
       this._consumptionHistoryKey = key;
       this._consumptionHistoryLoading = null;
       // A low-frequency refresh is enough for historical statistics; retry
@@ -1044,6 +1088,11 @@ class EVChargeTrackerCard extends HTMLElement {
     } catch (_) {
       if (this._consumptionHistoryLoading !== key) return;
       this._consumptionHistoryError = true;
+      CHARGETRACK_CONSUMPTION_HISTORY_SHARED.set(key, {
+        history: cacheMatches ? cached : {},
+        updatedAt: Date.now(),
+        error: true,
+      });
       this._consumptionHistoryKey = key;
       this._consumptionHistoryCacheKey = cacheMatches ? key : null;
       this._consumptionHistoryLoading = null;
