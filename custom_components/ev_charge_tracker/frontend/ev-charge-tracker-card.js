@@ -1095,8 +1095,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const averageUnit = String(this._attr(ids[2], "unit_of_measurement", "") || "").trim().toLowerCase().replace(/\s+/g, "");
     const averageFactor = ["kwh/100km","kwh/100kilometer","kwh/100kilometers","kwh/100kilometre","kwh/100kilometres"].includes(averageUnit) ? 1
       : ["wh/100km","wh/100kilometer","wh/100kilometers","wh/100kilometre","wh/100kilometres"].includes(averageUnit) ? 0.001 : null;
-    const unitsValid = energyFactor !== null && mileageFactor !== null;
-    const averageUnitsValid = averageFactor !== null;
+    const unitsValid = energyFactor !== null && mileageFactor !== null && averageFactor !== null;
     let previousEnergy = null, previousMileage = null, previousDay = null;
     const data = days.map(day=>{
       const rawEnergy=maps[0].get(day)?.state, rawMileage=maps[1].get(day)?.state;
@@ -1106,7 +1105,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const mileage=unitsValid&&Number.isFinite(mileageRaw)?mileageRaw*mileageFactor:null;
       const rawAverage=maps[2].get(day)?.mean ?? maps[2].get(day)?.state;
       const averageRaw=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);
-      const average=Number.isFinite(averageRaw)&&averageUnitsValid?averageRaw*averageFactor:null;
+      const average=Number.isFinite(averageRaw)&&averageFactor!==null?averageRaw*averageFactor:null;
       let consumption=null, km=null;
       const validCounters=Number.isFinite(energy)&&energy>=0&&Number.isFinite(mileage)&&mileage>=0;
       const consecutive=previousDay!==null&&(
