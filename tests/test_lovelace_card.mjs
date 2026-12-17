@@ -2354,6 +2354,48 @@ test("clears stale in-flight state when consumption chart entities are removed",
   assert.equal(card._consumptionHistoryKey, null);
 });
 
+test("renders consumption history without the optional six-week average sensor", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+  } };
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: yesterday, state: 100 }, { start: today, state: 110 }],
+    "sensor.mileage": [{ start: yesterday, state: 1000 }, { start: today, state: 1050 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+  }, "30d");
+  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Kilómetros'/);
+  assert.doesNotMatch(html, /Media 6 semanas/);
+  assert.doesNotMatch(html, /#FF9800/);
+});
+
+test("refresh key remains stable when the optional six-week average sensor is absent", () => {
+  const registry = new Map(), timers = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  card.isConnected = true;
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
+    consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage",
+  } };
+  card._scheduleConsumptionHistoryRefresh("30d|sensor.energy|sensor.mileage", Date.now());
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 1000);
+});
+
 test("shows actionable guidance when optional consumption history entities are missing", () => {
   const registry = new Map();
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
