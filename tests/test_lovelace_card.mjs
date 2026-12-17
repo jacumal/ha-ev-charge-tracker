@@ -2124,7 +2124,8 @@ test("consumption history schedules a thirty-minute refresh after successful sta
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
-  card.isConnected = false;
+  card.isConnected = true;
+  card._render = () => {};
   card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
     consumption_total_energy: "sensor.energy",
     consumption_total_mileage: "sensor.mileage",
@@ -2147,7 +2148,8 @@ test("consumption history retries empty statistics no more than every thirty min
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
-  card.isConnected = false;
+  card.isConnected = true;
+  card._render = () => {};
   card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
     consumption_total_energy: "sensor.energy",
     consumption_total_mileage: "sensor.mileage",
@@ -2175,7 +2177,8 @@ test("refreshes only a three-day overlap instead of re-querying years of cached 
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
-  card.isConnected = false;
+  card.isConnected = true;
+  card._render = () => {};
   const entities = {
     consumption_total_energy: "sensor.energy",
     consumption_total_mileage: "sensor.mileage",
