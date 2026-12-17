@@ -2435,40 +2435,10 @@ test("loads Home Assistant Recorder statistics with numeric millisecond timestam
 });
 
 
-test("exposes all three consumption history entity pickers outside the hidden manual entity section", () => {
-  const keys = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"];
-  for (const key of keys) {
-    const picker = source.indexOf("data-key='" + key + "'");
-    const hiddenSection = source.indexOf("<div id='entityFields' class='hidden'>");
-    const nextSection = source.indexOf("</div>", hiddenSection);
-    assert.ok(picker >= 0, "missing visible picker for " + key);
-    assert.ok(picker < hiddenSection || picker > nextSection, "consumption picker must not be hidden with manual entities: " + key);
+test("consumption history sensor selection is removed from the card editor and sourced from the profile", () => {
+  for (const key of ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"]) {
+    assert.doesNotMatch(source, new RegExp("data-key='" + key + "'"));
   }
-  assert.match(source, /Consumption statistics are Lovelace-card sources/);
-});
-
-
-test("preserves consumption history sources when a different vehicle profile is selected", () => {
-  const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
-  runInNewContext(source, {
-    HTMLElement,
-    customElements: { define: (name, constructor) => registry.set(name, constructor) },
-    window: {},
-  });
-  const Editor = registry.get("ev-charge-tracker-card-editor");
-  const editor = new Editor();
-  editor._config = { entities: {
-    consumption_total_energy: "sensor.total_energy",
-    consumption_total_mileage: "sensor.total_distance",
-    consumption_six_week_average: "sensor.average",
-  } };
-  editor._syncControls = () => {};
-  editor._fireConfigChanged = () => {};
-  editor._applyProfile({ entry_id: "profile-2", entities: { energy: "sensor.session_energy" } });
-
-  assert.equal(editor._config.entities.energy, "sensor.session_energy");
-  assert.equal(editor._config.entities.consumption_total_energy, "sensor.total_energy");
-  assert.equal(editor._config.entities.consumption_total_mileage, "sensor.total_distance");
-  assert.equal(editor._config.entities.consumption_six_week_average, "sensor.average");
+  assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
+  assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
 });
