@@ -1896,7 +1896,7 @@ test("supports optional consumption history chart with configured Leapmotor stat
   assert.match(source, /Evolución del consumo/);
   assert.match(source, /Consumo real/);
   assert.match(source, /Media 6 semanas/);
-  assert.match(source, /Kilómetros \\(escala visual propia\\)/);
+  assert.match(source, /Kilómetros \(escala visual propia\)/);
   assert.match(source, /_bindConsumptionChartInteractions/);
   assert.match(source, /show_consumption_history/);
   assert.match(source, /show_consumption_history === true \? "true" : "false"/);
@@ -1956,7 +1956,7 @@ test("calculates historical consumption from consecutive cumulative energy and m
   }, "30d");
   assert.match(html, /data-series='Consumo real' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
-  assert.match(html, /Kilómetros \\(escala visual propia\\)/);
+  assert.match(html, /Kilómetros \(escala visual propia\)/);
   assert.match(html, /variación de energía acumulada/);
 });
 
