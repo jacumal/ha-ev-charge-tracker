@@ -2074,7 +2074,8 @@ test("normalizes Wh and metres to kWh and kilometres in consumption history", ()
   const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
   card._hass = { locale: { language: "es-ES" }, states: {
     "sensor.energy": { attributes: { unit_of_measurement: "Wh" } },
-    "sensor.mileage": { attributes: { unit_of_measurement: "m" } },\n    "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "m" } },
+    "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } },
   } };
   card._consumptionHistory = {
     "sensor.energy": [{ start: yesterday, state: 1000000 }, { start: today, state: 1010000 }],
