@@ -1107,14 +1107,14 @@ class EVChargeTrackerCard extends HTMLElement {
     const energyMap=mapFor(energyId), mileageMap=mapFor(mileageId), averageMap=averageId?mapFor(averageId):new Map();
     const maps=[energyMap,mileageMap,averageMap];
     const days = [...new Set(maps.flatMap(m=>[...m.keys()]))].sort();
-    const energyUnit = String(this._attr(ids[0], "unit_of_measurement", "") || "").trim().toLowerCase();
-    const mileageUnit = String(this._attr(ids[1], "unit_of_measurement", "") || "").trim().toLowerCase();
+    const energyUnit = String(this._attr(energyId, "unit_of_measurement", "") || "").trim().toLowerCase();
+    const mileageUnit = String(this._attr(mileageId, "unit_of_measurement", "") || "").trim().toLowerCase();
     const energyFactor = ["kwh", "kw⋅h", "kilowatt-hour", "kilowatt hours"].includes(energyUnit) ? 1
       : ["wh", "w⋅h", "watt-hour", "watt hours"].includes(energyUnit) ? 0.001 : null;
     const mileageFactor = ["km", "kilometer", "kilometers", "kilometre", "kilometres"].includes(mileageUnit) ? 1
       : ["m", "meter", "meters", "metre", "metres"].includes(mileageUnit) ? 0.001 : null;
     const averageUnit = averageId ? String(this._attr(averageId, "unit_of_measurement", "") || "").trim().toLowerCase().replace(/\s+/g, "") : "";
-    const averageFactor = ["kwh/100km","kwh/100kilometer","kwh/100kilometers","kwh/100kilometre","kwh/100kilometres"].includes(averageUnit) ? 1
+    const averageFactor = !averageId ? null : ["kwh/100km","kwh/100kilometer","kwh/100kilometers","kwh/100kilometre","kwh/100kilometres"].includes(averageUnit) ? 1
       : ["wh/100km","wh/100kilometer","wh/100kilometers","wh/100kilometre","wh/100kilometres"].includes(averageUnit) ? 0.001 : null;
     const unitsValid = energyFactor !== null && mileageFactor !== null && (!averageId || averageFactor !== null);
     let previousEnergy = null, previousMileage = null, previousDay = null;
