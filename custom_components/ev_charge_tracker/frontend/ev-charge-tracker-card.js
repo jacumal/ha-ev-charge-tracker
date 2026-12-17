@@ -1104,7 +1104,8 @@ class EVChargeTrackerCard extends HTMLElement {
       const energy=unitsValid&&Number.isFinite(energyRaw)?energyRaw*energyFactor:null;
       const mileage=unitsValid&&Number.isFinite(mileageRaw)?mileageRaw*mileageFactor:null;
       const rawAverage=maps[2].get(day)?.mean ?? maps[2].get(day)?.state;
-      const averageRaw=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);\n      const average=Number.isFinite(averageRaw)&&averageFactor!==null?averageRaw*averageFactor:null;
+      const averageRaw=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);
+      const average=Number.isFinite(averageRaw)&&averageFactor!==null?averageRaw*averageFactor:null;
       let consumption=null, km=null;
       const validCounters=Number.isFinite(energy)&&energy>=0&&Number.isFinite(mileage)&&mileage>=0;
       const consecutive=previousDay!==null&&(
