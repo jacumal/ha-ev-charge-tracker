@@ -250,3 +250,58 @@ def test_profile_options_keep_explicit_none_to_clear_legacy_data_value():
 
     assert "plugged_entity" in result["data"]
     assert result["data"]["plugged_entity"] is None
+
+
+
+def test_profile_options_include_consumption_history_sources():
+    schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+    })
+    fields = _field_names(schema)
+    assert {
+        "consumption_total_energy",
+        "consumption_total_mileage",
+        "consumption_six_week_average",
+    }.issubset(fields)
+
+
+def test_optional_entity_selector_accepts_empty_string_clear_event():
+    schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "charge_complete_entity": "binary_sensor.old_complete",
+    })
+    marker = next(key for key in schema.schema if key.schema == "charge_complete_entity")
+    validator = schema.schema[marker]
+    assert validator("") == ""
+
+
+def test_profile_options_normalize_empty_entity_clear_to_none_tombstone():
+    from types import SimpleNamespace
+
+    config_entry = SimpleNamespace(
+        data={
+            "charging_entity": "binary_sensor.charging",
+            "energy_entity": "sensor.energy",
+            "charge_complete_entity": "binary_sensor.old_complete",
+        },
+        options={},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "charge_complete_entity": "",
+        "energy_mode": "session",
+        "odometer_unit": "km",
+        "finalization": "immediate",
+    }))
+    assert result["data"]["charge_complete_entity"] is None
