@@ -14,9 +14,9 @@ function chargeTrackConsumptionHistoryCache(hass) {
   const now = Date.now();
   for (const [key, entry] of cache) if (!entry.promise && now - (entry.updatedAt || entry.startedAt || 0) > CHARGETRACK_CONSUMPTION_HISTORY_MAX_AGE) cache.delete(key);
   while (cache.size > CHARGETRACK_CONSUMPTION_HISTORY_MAX_ENTRIES) {
-    const oldest = [...cache].find(([, entry]) => !entry.promise);
-    if (!oldest) break;
-    cache.delete(oldest[0]);
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
   }
   return cache;
 }
@@ -1034,6 +1034,7 @@ class EVChargeTrackerCard extends HTMLElement {
       : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - (days[period] || 30) * 86400000);
     let entry = shared;
     if (!entry?.promise) {
+      const pendingEntry = { startedAt: now, promise: null };
       const promise = (async () => {
         const results = await Promise.allSettled(ids.map(async id => {
           const response = await hass.callWS({
@@ -1053,12 +1054,14 @@ class EVChargeTrackerCard extends HTMLElement {
           history[id] = [...merged.values()].filter(row => rangeStart === null || Date.parse(row.start) >= rangeStart).sort((x,y) => Date.parse(x.start)-Date.parse(y.start));
         }
         const result = { history, updatedAt:Date.now(), error:failures > 0 };
-        cache.set(key, result);
+        if (cache.get(key) === pendingEntry) cache.set(key, result);
         chargeTrackConsumptionHistoryCache(hass);
         return result;
       })();
-      entry = { promise, startedAt:now };
+      pendingEntry.promise = promise;
+      entry = pendingEntry;
       cache.set(key, entry);
+      chargeTrackConsumptionHistoryCache(hass);
     }
     try {
       const completed = await entry.promise;
