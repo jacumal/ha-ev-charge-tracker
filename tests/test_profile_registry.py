@@ -116,10 +116,6 @@ class ProfileRegistryTests(unittest.TestCase):
         self.assertEqual(profile["soc_target"], 85)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_consumption_history_sources_are_exposed_from_integration_options(self):
         from types import SimpleNamespace
         entry = SimpleNamespace(
@@ -149,3 +145,7 @@ if __name__ == "__main__":
         )
         profile = build_profile_registry([entry])["profiles"]["entry_cleared"]
         self.assertIsNone(profile.get("charge_complete_entity"))
+
+
+if __name__ == "__main__":
+    unittest.main()
