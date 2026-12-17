@@ -33,7 +33,7 @@ from .const import (
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_RANGE_CLTC_ENTITY,
-    CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_TOTAL_MILEAGE,
+    CONF_CONSUMPTION_TOTAL_ENERGY,
     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
     CONF_VEHICLE_NAME,
     DOMAIN,
@@ -309,7 +309,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         range_key, range_selector = optional_entity(CONF_RANGE_ENTITY, "sensor")
         range_cltc_key, range_cltc_selector = optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")
         consumption_energy_key, consumption_energy_selector = optional_entity(CONF_CONSUMPTION_TOTAL_ENERGY, "sensor")
-        consumption_mileage_key, consumption_mileage_selector = optional_entity(CONF_CONSUMPTION_TOTAL_MILEAGE, "sensor")
         consumption_average_key, consumption_average_selector = optional_entity(CONF_CONSUMPTION_SIX_WEEK_AVERAGE, "sensor")
         odometer_key, odometer_selector = optional_entity(CONF_ODOMETER_ENTITY, "sensor")
         return vol.Schema({
@@ -349,7 +348,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             range_key: range_selector,
             range_cltc_key: range_cltc_selector,
             consumption_energy_key: consumption_energy_selector,
-            consumption_mileage_key: consumption_mileage_selector,
             consumption_average_key: consumption_average_selector,
             odometer_key: odometer_selector,
             vol.Optional(CONF_BATTERY_REFERENCE_CAPACITY_KWH, default=current.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH, 0)): All(Coerce(float), Range(min=0, max=250)),
