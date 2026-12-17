@@ -123,7 +123,7 @@ class ProfileRegistryTests(unittest.TestCase):
             data={"vehicle_id": "c10", "charger_id": "garage", "vehicle_name": "C10", "charger_name": "Garaje"},
             options={
                 "consumption_total_energy": "sensor.total_energy",
-                "consumption_total_mileage": "sensor.total_mileage",
+                "odometer_entity": "sensor.total_mileage",
                 "consumption_six_week_average": "sensor.average_six_weeks",
             },
         )
