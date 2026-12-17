@@ -1902,3 +1902,19 @@ test("supports optional consumption history chart with configured Leapmotor stat
   assert.match(source, /show_consumption_history === true \? "true" : "false"/);
 });
 
+
+test("skips optional consumption chart interaction binding when the host has no DOM query API", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.shadowRoot = { innerHTML: "" };
+  assert.doesNotThrow(() => card._bindConsumptionChartInteractions());
+});
