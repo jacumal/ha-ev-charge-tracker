@@ -2390,3 +2390,46 @@ test("retries missing all-history statistics with a ninety-five-day overlap, not
   const oldestRequested = Math.min(...requests.map(request => Date.parse(request.start_time)));
   assert.ok(Date.now() - oldestRequested < 96 * 86400000, "missing monthly series must retry only the recent overlap");
 });
+
+test("loads Home Assistant Recorder statistics with numeric millisecond timestamps", async () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  const midnight = new Date();
+  midnight.setUTCHours(0, 0, 0, 0);
+  const starts = [2, 1, 0].map(daysAgo => midnight.getTime() - daysAgo * 86400000);
+  const series = {
+    "sensor.energy": starts.map((start, index) => ({ start, state: [1000, 1020, 1030][index] })),
+    "sensor.mileage": starts.map((start, index) => ({ start, state: [5000, 5100, 5150][index] })),
+    "sensor.average": starts.map(start => ({ start, mean: 19 })),
+  };
+  card.isConnected = false;
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
+  card._hass = {
+    locale: { language: "es-ES" },
+    states: {
+      "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+      "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+      "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } },
+    },
+    callWS: async ({ statistic_ids }) => ({ [statistic_ids[0]]: series[statistic_ids[0]] }),
+  };
+  await card._loadConsumptionHistory(entities, "30d");
+  assert.equal(card._consumptionHistory["sensor.energy"].length, 3, "numeric Recorder timestamps must not be discarded");
+  assert.equal(card._consumptionHistory["sensor.mileage"].length, 3);
+  assert.equal(card._consumptionHistory["sensor.average"].length, 3);
+  const html = card._consumptionChartMarkup(entities, "30d");
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Media 6 semanas' data-value='19'/);
+});
