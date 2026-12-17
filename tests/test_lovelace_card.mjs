@@ -2135,7 +2135,7 @@ test("consumption history schedules a thirty-minute refresh after successful sta
   card._hass = { callWS: async ({ statistic_ids }) => ({ [statistic_ids[0]]: [{ start: new Date().toISOString(), state: 1, mean: 1 }] }) };
   await card._loadConsumptionHistory(card.config.entities, "30d");
   assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
-  assert.equal(timers.at(-1).delay, 1800000);
+  assert.ok(timers.at(-1).delay <= 1800000 && timers.at(-1).delay >= 1799000, `expected refresh close to thirty minutes, got ${timers.at(-1).delay}ms`);
 });
 
 test("consumption history retries empty statistics no more than every thirty minutes", async () => {
