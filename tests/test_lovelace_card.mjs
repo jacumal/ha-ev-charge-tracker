@@ -2360,7 +2360,7 @@ test("shows actionable guidance when optional consumption history entities are m
   runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
   const Card = registry.get("ev-charge-tracker-card"), card = new Card();
   const html = card._consumptionChartMarkup({}, "30d");
-  assert.match(html, /Configura los tres sensores/);
+  assert.match(html, /Configura el sensor de energía total acumulada y utiliza el odómetro ya configurado en ChargeTrack/);
 });
 
 test("retries missing all-history statistics with a ninety-five-day overlap, not a full-history query", async () => {
