@@ -99,7 +99,7 @@ def build_profile_registry(config_entries: Iterable[object]) -> dict[str, dict]:
             "range_entity": config.get("range_entity"),
             "range_cltc_entity": config.get("range_cltc_entity"),
             "consumption_total_energy": config.get("consumption_total_energy"),
-            "consumption_total_mileage": config.get("consumption_total_mileage"),
+            "consumption_total_mileage": config.get("odometer_entity"),
             "consumption_six_week_average": config.get("consumption_six_week_average"),
             "odometer_entity": config.get("odometer_entity"),
             "power_entity": config.get("power_entity"),
