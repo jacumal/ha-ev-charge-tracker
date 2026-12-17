@@ -996,10 +996,17 @@ class EVChargeTrackerCard extends HTMLElement {
       ? new Date(end.getTime() - overlapDays * 86400000)
       : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
     try {
-      const results = await Promise.allSettled(ids.map(async id => [id, await this._hass.callWS({
-        type:"recorder/statistics_during_period", start_time:start.toISOString(), end_time:end.toISOString(),
-        statistic_ids:[id], period:period === "all" ? "month" : "day", types:["state","mean"]
-      })]));
+      const results = await Promise.allSettled(ids.map(async id => {
+        const hasSeriesCache = Array.isArray(cached[id]) && cached[id].length > 0;
+        const seriesStart = hasSeriesCache ? start : (period === "all"
+          ? new Date("2000-01-01T00:00:00Z")
+          : new Date(end.getTime() - days[period] * 86400000));
+        const response = await this._hass.callWS({
+          type:"recorder/statistics_during_period", start_time:seriesStart.toISOString(), end_time:end.toISOString(),
+          statistic_ids:[id], period:period === "all" ? "month" : "day", types:["state","mean"]
+        });
+        return [id, response];
+      }));
       if (this._consumptionHistoryLoading !== key) return;
       const nextHistory = { ...cached };
       let failures = 0, missing = 0;
@@ -1012,7 +1019,10 @@ class EVChargeTrackerCard extends HTMLElement {
         // and replacing overlapping buckets with the latest recorder values.
         const merged = new Map((nextHistory[id] || []).map(row => [String(row.start), row]));
         for (const row of incoming) merged.set(String(row.start), row);
-        nextHistory[id] = [...merged.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+        const rangeStart = period === "all" ? null : end.getTime() - days[period] * 86400000;
+        nextHistory[id] = [...merged.values()]
+          .filter(row => rangeStart === null || Date.parse(row.start) >= rangeStart)
+          .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
       }
       this._consumptionHistory = nextHistory;
       this._consumptionHistoryCacheKey = key;
