@@ -998,8 +998,6 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   async _loadConsumptionHistory(entities, period) {
-    const hass = this._hass;
-    if (!hass || typeof hass.callWS !== "function") return;
     const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(key => entities[key]);
     if (ids.some(id => !id)) {
       this._clearConsumptionHistoryRefresh();
@@ -1007,6 +1005,8 @@ class EVChargeTrackerCard extends HTMLElement {
       this._consumptionHistoryLoading = null;
       return;
     }
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function") return;
     const key = period + "|" + ids.join("|");
     if (this._consumptionHistoryKey === key || this._consumptionHistoryLoading === key) return;
     const cache = chargeTrackConsumptionHistoryCache(hass);
@@ -1091,7 +1091,9 @@ class EVChargeTrackerCard extends HTMLElement {
   _consumptionChartMarkup(entities, period) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
     const ids = ["consumption_total_energy","consumption_total_mileage","consumption_six_week_average"].map(key=>entities[key]);
-    if (ids.some(id=>!id)) return "";
+    if (ids.some(id=>!id)) {
+      return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>Configura los tres sensores: energía total acumulada, kilometraje total acumulado y media de consumo de seis semanas.</div></section>";
+    }
     const maps = ids.map(id=>new Map((this._consumptionHistory?.[id]||[]).map(row=>[new Date(row.start).toISOString().slice(0,10),row])));
     const days = [...new Set(maps.flatMap(m=>[...m.keys()]))].sort();
     const energyUnit = String(this._attr(ids[0], "unit_of_measurement", "") || "").trim().toLowerCase();
