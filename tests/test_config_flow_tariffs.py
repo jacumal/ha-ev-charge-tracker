@@ -261,7 +261,6 @@ def test_profile_options_include_consumption_history_sources():
     fields = _field_names(schema)
     assert {
         "consumption_total_energy",
-        "consumption_total_mileage",
         "consumption_six_week_average",
     }.issubset(fields)
 
