@@ -2113,7 +2113,7 @@ test("refuses to calculate consumption when cumulative sensor units are unknown 
   assert.match(html, /Unidades no compatibles/);
 });
 
-test("consumption history schedules a five-minute refresh after successful statistics loading", async () => {
+test("consumption history schedules a thirty-minute refresh after successful statistics loading", async () => {
   const registry = new Map();
   const timers = [];
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
@@ -2201,4 +2201,46 @@ test("refreshes only a three-day overlap instead of re-querying years of cached 
   assert.ok(Date.now() - oldestRequested < 4 * 86400000, "cached three-year history must only refresh a short overlap window");
   assert.equal(timers.at(-1).delay, 1800000, "successful refreshes wait thirty minutes");
   assert.ok(card._consumptionHistory["sensor.energy"].length >= 2, "new buckets merge with older cached history");
+});
+
+
+test("deduplicates consumption history Recorder requests across card instances", async () => {
+  const registry = new Map();
+  const requests = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  const makeCard = () => {
+    const card = new Card();
+    card.isConnected = false;
+    card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
+    card._hass = {
+      callWS: async args => {
+        requests.push(args);
+        return { [args.statistic_ids[0]]: [{ start: new Date().toISOString(), state: 1, mean: 1 }] };
+      },
+    };
+    return card;
+  };
+  const first = makeCard();
+  const second = makeCard();
+  await Promise.all([
+    first._loadConsumptionHistory(entities, "30d"),
+    second._loadConsumptionHistory(entities, "30d"),
+  ]);
+  assert.equal(requests.length, 3, "two card instances must share one set of three Recorder requests");
+  assert.deepEqual(
+    second._consumptionHistory,
+    first._consumptionHistory,
+    "the second card reuses the first card's completed history",
+  );
 });
