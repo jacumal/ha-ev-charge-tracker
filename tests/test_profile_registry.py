@@ -118,3 +118,34 @@ class ProfileRegistryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_consumption_history_sources_are_exposed_from_integration_options(self):
+        from types import SimpleNamespace
+        entry = SimpleNamespace(
+            entry_id="entry_consumption",
+            data={"vehicle_id": "c10", "charger_id": "garage", "vehicle_name": "C10", "charger_name": "Garaje"},
+            options={
+                "consumption_total_energy": "sensor.total_energy",
+                "consumption_total_mileage": "sensor.total_mileage",
+                "consumption_six_week_average": "sensor.average_six_weeks",
+            },
+        )
+        profile = build_profile_registry([entry])["profiles"]["entry_consumption"]
+        self.assertEqual(profile["consumption_total_energy"], "sensor.total_energy")
+        self.assertEqual(profile["consumption_total_mileage"], "sensor.total_mileage")
+        self.assertEqual(profile["consumption_six_week_average"], "sensor.average_six_weeks")
+
+    def test_explicit_none_clearing_overrides_legacy_profile_data(self):
+        from types import SimpleNamespace
+        entry = SimpleNamespace(
+            entry_id="entry_cleared",
+            data={
+                "vehicle_id": "c10", "charger_id": "garage",
+                "vehicle_name": "C10", "charger_name": "Garaje",
+                "charge_complete_entity": "binary_sensor.old_complete",
+            },
+            options={"charge_complete_entity": None},
+        )
+        profile = build_profile_registry([entry])["profiles"]["entry_cleared"]
+        self.assertIsNone(profile.get("charge_complete_entity"))
