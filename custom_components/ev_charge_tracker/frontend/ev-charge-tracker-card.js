@@ -286,7 +286,10 @@ class EVChargeTrackerCard extends HTMLElement {
     const showConsumptionHistory = this.config.show_consumption_history === true;
     if (displayMode !== "compact" && showRangeHistory && e.range) this._loadRangeHistory(e, rangePeriod);
     if (displayMode !== "compact" && showConsumptionHistory) this._loadConsumptionHistory(e, rangePeriod);
-    else this._clearConsumptionHistoryRefresh();
+    else {
+      this._clearConsumptionHistoryRefresh();
+      this._consumptionHistoryKey = null;
+    }
 
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
