@@ -1896,7 +1896,7 @@ test("supports optional consumption history chart with configured Leapmotor stat
   assert.match(source, /Evolución del consumo/);
   assert.match(source, /Consumo real/);
   assert.match(source, /Media 6 semanas/);
-  assert.match(source, /Kilómetros del periodo/);
+  assert.match(source, /Kilómetros \\(escala visual propia\\)/);
   assert.match(source, /_bindConsumptionChartInteractions/);
   assert.match(source, /show_consumption_history/);
   assert.match(source, /show_consumption_history === true \? "true" : "false"/);
@@ -1956,7 +1956,7 @@ test("calculates historical consumption from consecutive cumulative energy and m
   }, "30d");
   assert.match(html, /data-series='Consumo real' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
-  assert.match(html, /Kilómetros del periodo/);
+  assert.match(html, /Kilómetros \\(escala visual propia\\)/);
   assert.match(html, /variación de energía acumulada/);
 });
 
@@ -1972,7 +1972,7 @@ test("does not draw historical consumption across cumulative counter resets", ()
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
-  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } } } };
+  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } }, "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } } } };
   const dates = [2, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
   card._consumptionHistory = {
     "sensor.energy": [{ start: dates[2], state: 1000 }, { start: dates[1], state: 2 }, { start: dates[0], state: 12 }],
