@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.11";
+const CARD_VERSION = "0.2.12";
 const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   // Match Home Assistant visibility breakpoints: mobile, tablet (768px), desktop (1024px), wide (1280px).
   // The approved mobile/iPhone composition is intentionally unchanged.
@@ -1020,19 +1020,21 @@ class EVChargeTrackerCard extends HTMLElement {
       const t=Date.parse(session.started_at||""); return Number.isFinite(t)&&t>=domainStart&&t<=domainEnd;
     }) ? '<span><i class="charge-marker"></i>Cargas</span>' : "";
 
+    // The compact autonomy summary intentionally shows only color + value.
+    // Descriptive names remain in the chart legend and information panel.
     const summaryDefs = [
-      ["range", "Restante indicada", "#2196F3"],
-      ["range_estimated", "Real al 100 %", "#FF9800"],
-      ["range_cltc", "Restante · favorables", "#4CAF50"],
-      ["range_cltc_estimated", "Favorables al 100 %", "#9C27B0"]
+      ["range", "#2196F3"],
+      ["range_estimated", "#FF9800"],
+      ["range_cltc", "#4CAF50"],
+      ["range_cltc_estimated", "#9C27B0"]
     ];
-    const summary = summaryDefs.filter(item => entities[item[0]]).map(([key,label,color]) => {
+    const summary = summaryDefs.filter(item => entities[item[0]]).map(([key,color]) => {
       const entity = entities[key];
       const raw = this._number(entity);
       const unit = key === "range" ? currentRangeUnit : (this._attr(entity, "unit_of_measurement", "km") || "km");
       const factor = unit === "mi" || unit === "mile" ? 1.609344 : (unit === "m" ? 0.001 : 1);
       const value = raw !== null && Number.isFinite(Number(raw)) && Number(raw) > 0 ? this._fmt(Number(raw) * factor, 0) : "—";
-      return `<div class="range-summary-item" title="${this._escape(label)}"><i style="background:${color}" aria-hidden="true"></i><strong>${value}<small> km</small></strong></div>`;
+      return `<div class="range-summary-item"><i style="background:${color}" aria-hidden="true"></i><strong>${value}<small> km</small></strong></div>`;
     }).join("");
 
     return `<section class="chart-card range-history-chart">
