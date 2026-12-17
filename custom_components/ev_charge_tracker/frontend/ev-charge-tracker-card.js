@@ -982,7 +982,7 @@ class EVChargeTrackerCard extends HTMLElement {
     if (ids.some(id=>!id)) return "";
     const maps = ids.map(id=>new Map((this._consumptionHistory?.[id]||[]).map(row=>[new Date(row.start).toISOString().slice(0,10),row])));
     const days = [...new Set(maps.flatMap(m=>[...m.keys()]))].sort();
-    let previousEnergy = null, previousMileage = null;
+    let previousEnergy = null, previousMileage = null, previousDay = null;
     const data = days.map(day=>{
       const rawEnergy=maps[0].get(day)?.state, rawMileage=maps[1].get(day)?.state;
       const energy=rawEnergy===null||rawEnergy===undefined||rawEnergy===""?null:Number(rawEnergy);
@@ -991,13 +991,19 @@ class EVChargeTrackerCard extends HTMLElement {
       const average=rawAverage===null||rawAverage===undefined||rawAverage===""?null:Number(rawAverage);
       let consumption=null, km=null;
       const validCounters=Number.isFinite(energy)&&energy>=0&&Number.isFinite(mileage)&&mileage>=0;
-      if(validCounters&&previousEnergy!==null&&previousMileage!==null&&energy>=previousEnergy&&mileage>=previousMileage){
+      const consecutive=previousDay!==null&&(
+        period==="all"
+          ? (()=>{const a=new Date(previousDay+"T00:00:00Z"),b=new Date(day+"T00:00:00Z");return b.getUTCFullYear()*12+b.getUTCMonth()===a.getUTCFullYear()*12+a.getUTCMonth()+1;})()
+          : Date.parse(day+"T00:00:00Z")-Date.parse(previousDay+"T00:00:00Z")===86400000
+      );
+      if(validCounters&&consecutive&&previousEnergy!==null&&previousMileage!==null&&energy>=previousEnergy&&mileage>=previousMileage){
         const energyDelta=energy-previousEnergy, mileageDelta=mileage-previousMileage;
         if(mileageDelta>0){consumption=energyDelta/mileageDelta*100;km=mileageDelta;}
       }
-      // A counter reset establishes a new baseline; never plot a negative or
-      // misleading jump across the reset boundary.
-      if(validCounters){previousEnergy=energy;previousMileage=mileage;}
+      // Resets, invalid readings and missing periods establish a fresh baseline.
+      // Never attribute a multi-day/month gap to a single chart interval.
+      if(validCounters){previousEnergy=energy;previousMileage=mileage;previousDay=day;}
+      else {previousEnergy=null;previousMileage=null;previousDay=null;}
       return {day,time:new Date(day+"T12:00:00").getTime(),consumption,average:Number.isFinite(average)&&average>0?average:null,km};
     });
     const now=Date.now(), spans={"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
@@ -1393,7 +1399,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","max_history"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","show_range_history","show_consumption_history","max_history"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
       else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
