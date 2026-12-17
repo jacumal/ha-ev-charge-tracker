@@ -2158,3 +2158,46 @@ test("consumption history retries empty statistics after one minute without ente
   assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
   assert.equal(timers.at(-1).delay, 300000);
 });
+
+
+test("refreshes only a three-day overlap instead of re-querying years of cached daily statistics", async () => {
+  const registry = new Map();
+  const requests = [];
+  const timers = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {
+      setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; },
+      clearTimeout: () => {},
+    },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.isConnected = false;
+  const entities = {
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  };
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "3y", entities };
+  card._consumptionHistoryCacheKey = "3y|sensor.energy|sensor.mileage|sensor.average";
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: "2026-01-01T00:00:00Z", state: 100 }],
+    "sensor.mileage": [{ start: "2026-01-01T00:00:00Z", state: 1000 }],
+    "sensor.average": [{ start: "2026-01-01T00:00:00Z", mean: 20 }],
+  };
+  card._hass = {
+    callWS: async args => {
+      requests.push(args);
+      return { [args.statistic_ids[0]]: [{ start: new Date().toISOString(), state: 101, mean: 20 }] };
+    },
+  };
+  await card._loadConsumptionHistory(entities, "3y");
+  assert.equal(requests.length, 3, "the refresh keeps the three independent, fault-isolated series requests");
+  const oldestRequested = Math.min(...requests.map(request => Date.parse(request.start_time)));
+  assert.ok(Date.now() - oldestRequested < 4 * 86400000, "cached three-year history must only refresh a short overlap window");
+  assert.equal(timers.at(-1).delay, 1800000, "successful refreshes wait thirty minutes");
+  assert.ok(card._consumptionHistory["sensor.energy"].length >= 2, "new buckets merge with older cached history");
+});
