@@ -1993,3 +1993,67 @@ test("keeps the integration manifest and Lovelace card version synchronized at 0
   assert.equal(manifest.version, "0.2.12");
   assert.match(source, /const CARD_VERSION = "0\.2\.12";/);
 });
+
+
+test("persists the consumption chart toggle from the Lovelace editor", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Editor = registry.get("ev-charge-tracker-card-editor");
+  const editor = new Editor();
+  const values = {
+    name: "Mi vehículo",
+    display_mode: "balanced",
+    theme_mode: "auto",
+    range_history_period: "30d",
+    show_range_history: "true",
+    show_consumption_history: "true",
+    max_history: "8",
+  };
+  editor._config = { entities: {} };
+  editor.shadowRoot = {
+    getElementById: id => ({ value: values[id] }),
+  };
+  let emitted = null;
+  editor.dispatchEvent = event => { emitted = event.detail.config; };
+  editor._updateSimpleConfig();
+  assert.equal(emitted.show_consumption_history, true);
+  values.show_consumption_history = "false";
+  editor._updateSimpleConfig();
+  assert.equal(emitted.show_consumption_history, false);
+});
+
+test("does not calculate a daily consumption value across missing statistics periods", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card._hass = { locale: { language: "es-ES" } };
+  const dates = [3, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: dates[0], state: 1000 }, { start: dates[1], state: 1020 }, { start: dates[2], state: 1030 }],
+    "sensor.mileage": [{ start: dates[0], state: 5000 }, { start: dates[1], state: 5100 }, { start: dates[2], state: 5150 }],
+    "sensor.average": [{ start: dates[0], mean: 19 }, { start: dates[1], mean: 19 }, { start: dates[2], mean: 19 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.doesNotMatch(html, /data-series='Consumo real' data-value='10'/);
+});
