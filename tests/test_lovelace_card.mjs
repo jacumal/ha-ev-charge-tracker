@@ -1991,7 +1991,7 @@ test("does not draw historical consumption across cumulative counter resets", ()
 
 test("keeps the integration manifest and Lovelace card version synchronized at 0.2.13", () => {
   assert.equal(manifest.version, "0.2.13");
-  assert.match(source, /const CARD_VERSION = "0\.2\.12";/);
+  assert.match(source, /const CARD_VERSION = "0\.2\.13";/);
 });
 
 
