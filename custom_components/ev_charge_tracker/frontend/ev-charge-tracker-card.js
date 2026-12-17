@@ -1395,7 +1395,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
-      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["consumption_total_energy","Consumo · Energía total acumulada"],["consumption_total_mileage","Consumo · Kilometraje total acumulado"],["consumption_six_week_average","Consumo · Media de 6 semanas"],["plugged","Cable conectado"],
+      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
       ["duration","Duración"],["history","Histórico"],["battery_health_soh","Salud batería · SOH"],["battery_health_capacity","Salud batería · Capacidad"],["battery_health_degradation","Salud batería · Pérdida"],["battery_health_samples","Salud batería · Sesiones válidas"],["battery_health_confidence","Salud batería · Confianza"],["manual_finalize","Confirmar finalización manual"],
     ];
     this.shadowRoot.innerHTML = [
@@ -1426,7 +1426,10 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
       "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
       "<label class='field'>Mostrar gráfica de evolución del consumo<select id='show_consumption_history'><option value='false'>No</option><option value='true'>Sí</option></select></label>",
-      "<p class='hint'>Selecciona los tres sensores de consumo en «Editar entidades manualmente». Deben disponer de estadísticas de largo plazo en Home Assistant.</p>",
+      "<div class='field'><label for='consumptionEnergy'>Energía total acumulada (kWh/Wh)</label><ha-entity-picker id='consumptionEnergy' data-key='consumption_total_energy' allow-custom-entity></ha-entity-picker></div>",
+      "<div class='field'><label for='consumptionMileage'>Kilometraje total acumulado (km/m)</label><ha-entity-picker id='consumptionMileage' data-key='consumption_total_mileage' allow-custom-entity></ha-entity-picker></div>",
+      "<div class='field'><label for='consumptionAverage'>Media de consumo de seis semanas</label><ha-entity-picker id='consumptionAverage' data-key='consumption_six_week_average' allow-custom-entity></ha-entity-picker></div>",
+      "<p class='hint'>Los tres sensores deben disponer de estadísticas de largo plazo en Home Assistant. La energía y el kilometraje deben ser contadores acumulativos.</p>",
        "<p class='hint'>La capacidad nominal y la eficiencia de carga se configuran una sola vez en ChargeTrack → Opciones → Sensores y comportamiento. La tarjeta reutiliza esos mismos valores para la previsión y la salud de batería.</p>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
       "<div id='entityFields' class='hidden'>",
@@ -1499,7 +1502,17 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       profile_entry_id: profile.entry_id,
       profile_manual_override: false,
       vehicle_visual_override: false,
-      entities: { ...(profile.entities || {}) },
+      entities: {
+        ...(profile.entities || {}),
+        // Consumption statistics are Lovelace-card sources, not charging
+        // profile telemetry. Preserve their explicit card-editor selections
+        // when switching the linked vehicle/charger profile.
+        ...Object.fromEntries(
+          ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"]
+            .filter(key => this._config.entities?.[key])
+            .map(key => [key, this._config.entities[key]])
+        ),
+      },
       vehicle_visual: { ...(profile.vehicle_visual || {}) },
       battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
       battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,

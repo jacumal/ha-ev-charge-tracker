@@ -282,13 +282,13 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
     def _profile_schema(current):
         """Build the sensor/behavior form without duplicate electricity pricing."""
         def optional_entity(key, domain):
-            """Omit the selector default when no entity is configured.
-
-            Passing default=None makes Home Assistant validate None as an entity ID
-            when the options form is submitted.
-            """
+            """Allow explicit clearing while retaining configured defaults."""
             marker = vol.Optional(key, default=current[key]) if current.get(key) else vol.Optional(key)
-            return marker, selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
+            entity_selector = selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
+            # HA's entity picker submits None when the user presses its clear
+            # control. Accept that explicit empty value instead of restoring
+            # the previous selector default on the next options render.
+            return marker, vol.Any(None, entity_selector)
 
         plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
@@ -301,7 +301,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         range_key, range_selector = optional_entity(CONF_RANGE_ENTITY, "sensor")
         range_cltc_key, range_cltc_selector = optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")
         odometer_key, odometer_selector = optional_entity(CONF_ODOMETER_ENTITY, "sensor")
-
         return vol.Schema({
             vol.Required(CONF_CHARGING_ENTITY, default=current[CONF_CHARGING_ENTITY]): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor")
