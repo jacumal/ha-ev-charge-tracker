@@ -95,6 +95,9 @@ class EVChargeTrackerCard extends HTMLElement {
       window.clearTimeout(this._consumptionHistoryRefreshTimer);
       this._consumptionHistoryRefreshTimer = null;
     }
+    // A disconnected Lovelace card must not keep stale in-flight history work.
+    this._consumptionHistoryLoading = null;
+    this._consumptionHistoryKey = null;
   }
 
   async _syncSelectedProfile(force = false) {
@@ -283,6 +286,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const showConsumptionHistory = this.config.show_consumption_history === true;
     if (displayMode !== "compact" && showRangeHistory && e.range) this._loadRangeHistory(e, rangePeriod);
     if (displayMode !== "compact" && showConsumptionHistory) this._loadConsumptionHistory(e, rangePeriod);
+    else this._clearConsumptionHistoryRefresh();
 
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
@@ -949,17 +953,23 @@ class EVChargeTrackerCard extends HTMLElement {
     }
   }
 
-  _scheduleConsumptionHistoryRefresh(key, delay = 300000) {
+  _clearConsumptionHistoryRefresh() {
     if (this._consumptionHistoryRefreshTimer && typeof window?.clearTimeout === "function") {
       window.clearTimeout(this._consumptionHistoryRefreshTimer);
     }
+    this._consumptionHistoryRefreshTimer = null;
+  }
+
+  _scheduleConsumptionHistoryRefresh(key, delay = 1800000) {
+    this._clearConsumptionHistoryRefresh();
     if (typeof window?.setTimeout !== "function") return;
     this._consumptionHistoryRefreshTimer = window.setTimeout(() => {
       this._consumptionHistoryRefreshTimer = null;
       if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true) return;
       const entities = this.config.entities || {};
       const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => entities[name]);
-      const currentKey = [this.config.range_history_period || "30d", ...ids].join("|");
+      const currentPeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
+      const currentKey = [currentPeriod, ...ids].join("|");
       if (currentKey !== key) return;
       this._consumptionHistoryKey = null;
       this._render();
@@ -972,36 +982,54 @@ class EVChargeTrackerCard extends HTMLElement {
     if (ids.some(id => !id)) return;
     const key = period + "|" + ids.join("|");
     if (this._consumptionHistoryKey === key || this._consumptionHistoryLoading === key) return;
-    if (this._consumptionHistoryRefreshTimer && typeof window?.clearTimeout === "function") {
-      window.clearTimeout(this._consumptionHistoryRefreshTimer);
-      this._consumptionHistoryRefreshTimer = null;
-    }
+    this._clearConsumptionHistoryRefresh();
     this._consumptionHistoryLoading = key;
     const days = {"30d":30,"3m":92,"9m":274,"1y":366,"2y":731,"3y":1096};
     const end = new Date();
-    const start = period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
+    const cacheMatches = this._consumptionHistoryCacheKey === key;
+    const cached = cacheMatches ? (this._consumptionHistory || {}) : {};
+    const hasCachedRows = ids.some(id => Array.isArray(cached[id]) && cached[id].length);
+    // Initial load retrieves the selected range once. Refreshes only revisit a
+    // short overlap window so recorder is not asked to rebuild years of data.
+    const overlapDays = period === "all" ? 95 : 3;
+    const start = hasCachedRows
+      ? new Date(end.getTime() - overlapDays * 86400000)
+      : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
     try {
       const results = await Promise.allSettled(ids.map(async id => [id, await this._hass.callWS({
         type:"recorder/statistics_during_period", start_time:start.toISOString(), end_time:end.toISOString(),
         statistic_ids:[id], period:period === "all" ? "month" : "day", types:["state","mean"]
       })]));
       if (this._consumptionHistoryLoading !== key) return;
-      const available = results.filter(result => result.status === "fulfilled");
-      this._consumptionHistory = Object.fromEntries(available.map(result => [result.value[0], result.value[1]?.[result.value[0]] || []]));
-      const hasMissingSeries = ids.some(id => !(this._consumptionHistory[id] || []).length);
-      const hasFailures = available.length !== ids.length;
-      this._consumptionHistoryError = hasFailures;
+      const nextHistory = { ...cached };
+      let failures = 0, missing = 0;
+      for (const result of results) {
+        if (result.status !== "fulfilled") { failures++; continue; }
+        const [id, response] = result.value;
+        const incoming = response?.[id] || [];
+        if (!incoming.length) missing++;
+        // Merge on the statistics bucket start, retaining older cached buckets
+        // and replacing overlapping buckets with the latest recorder values.
+        const merged = new Map((nextHistory[id] || []).map(row => [String(row.start), row]));
+        for (const row of incoming) merged.set(String(row.start), row);
+        nextHistory[id] = [...merged.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+      }
+      this._consumptionHistory = nextHistory;
+      this._consumptionHistoryCacheKey = key;
+      this._consumptionHistoryError = failures > 0;
       this._consumptionHistoryKey = key;
       this._consumptionHistoryLoading = null;
-      this._scheduleConsumptionHistoryRefresh(key, hasFailures || hasMissingSeries ? 60000 : 300000);
+      // A low-frequency refresh is enough for historical statistics; retry
+      // unavailable/empty recorder data slowly to avoid hammering Home Assistant.
+      this._scheduleConsumptionHistoryRefresh(key, failures || missing ? 300000 : 1800000);
       if (this.isConnected && this.config) this._render();
     } catch (_) {
       if (this._consumptionHistoryLoading !== key) return;
-      this._consumptionHistory = {};
       this._consumptionHistoryError = true;
       this._consumptionHistoryKey = key;
+      this._consumptionHistoryCacheKey = cacheMatches ? key : null;
       this._consumptionHistoryLoading = null;
-      this._scheduleConsumptionHistoryRefresh(key, 30000);
+      this._scheduleConsumptionHistoryRefresh(key, 300000);
       if (this.isConnected && this.config) this._render();
     }
   }
