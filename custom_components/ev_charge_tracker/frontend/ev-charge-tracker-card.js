@@ -289,6 +289,7 @@ class EVChargeTrackerCard extends HTMLElement {
     else {
       this._clearConsumptionHistoryRefresh();
       this._consumptionHistoryKey = null;
+      this._consumptionHistoryLoading = null;
       this._consumptionHistoryCacheKey = null;
     }
 
@@ -966,6 +967,7 @@ class EVChargeTrackerCard extends HTMLElement {
 
   _scheduleConsumptionHistoryRefresh(key, delay = 1800000) {
     this._clearConsumptionHistoryRefresh();
+    if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true) return;
     if (typeof window?.setTimeout !== "function") return;
     this._consumptionHistoryRefreshTimer = window.setTimeout(() => {
       this._consumptionHistoryRefreshTimer = null;
