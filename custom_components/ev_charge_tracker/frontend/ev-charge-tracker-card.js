@@ -1008,7 +1008,11 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   _bindConsumptionChartInteractions() {
-    const chart=this.shadowRoot?.querySelector(".consumption-history-chart"), svg=chart?.querySelector("svg"), tooltip=chart?.querySelector(".consumption-chart-tooltip"), viewport=chart?.querySelector(".range-chart-scroll");
+    // The card is also rendered in lightweight test/configuration hosts whose
+    // shadowRoot stub only exposes innerHTML. Bind interactions only when the
+    // real DOM query API is available; this must never interrupt card render.
+    if (typeof this.shadowRoot?.querySelector !== "function") return;
+    const chart=this.shadowRoot.querySelector(".consumption-history-chart"), svg=chart?.querySelector("svg"), tooltip=chart?.querySelector(".consumption-chart-tooltip"), viewport=chart?.querySelector(".range-chart-scroll");
     if(!svg||!tooltip||!viewport||svg.dataset.interactionsBound==="true")return;
     svg.dataset.interactionsBound="true";
     const hide=()=>tooltip.classList.remove("visible");
