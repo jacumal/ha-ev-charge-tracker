@@ -2446,3 +2446,29 @@ test("exposes all three consumption history entity pickers outside the hidden ma
   }
   assert.match(source, /Consumption statistics are Lovelace-card sources/);
 });
+
+
+test("preserves consumption history sources when a different vehicle profile is selected", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Editor = registry.get("ev-charge-tracker-card-editor");
+  const editor = new Editor();
+  editor._config = { entities: {
+    consumption_total_energy: "sensor.total_energy",
+    consumption_total_mileage: "sensor.total_distance",
+    consumption_six_week_average: "sensor.average",
+  } };
+  editor._syncControls = () => {};
+  editor._fireConfigChanged = () => {};
+  editor._applyProfile({ entry_id: "profile-2", entities: { energy: "sensor.session_energy" } });
+
+  assert.equal(editor._config.entities.energy, "sensor.session_energy");
+  assert.equal(editor._config.entities.consumption_total_energy, "sensor.total_energy");
+  assert.equal(editor._config.entities.consumption_total_mileage, "sensor.total_distance");
+  assert.equal(editor._config.entities.consumption_six_week_average, "sensor.average");
+});
