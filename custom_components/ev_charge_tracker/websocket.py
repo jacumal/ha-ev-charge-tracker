@@ -51,7 +51,7 @@ async def websocket_get_profiles(hass, connection, msg):
         entities["range"] = profile.get("range_entity")
         entities["range_cltc"] = profile.get("range_cltc_entity")
         entities["consumption_total_energy"] = profile.get("consumption_total_energy")
-        entities["consumption_total_mileage"] = profile.get("consumption_total_mileage")
+        entities["consumption_total_mileage"] = profile.get("odometer_entity")
         entities["consumption_six_week_average"] = profile.get("consumption_six_week_average")
         entities["odometer"] = profile.get("odometer_entity")
         entities["plugged"] = profile.get("plugged_entity")
