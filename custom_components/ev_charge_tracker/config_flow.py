@@ -33,6 +33,8 @@ from .const import (
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_RANGE_CLTC_ENTITY,
+    CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_TOTAL_MILEAGE,
+    CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
     CONF_VEHICLE_NAME,
     DOMAIN,
     ENERGY_MODE_SESSION,
@@ -270,8 +272,14 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             else:
                 # Pricing is configured only in the tariff section. Legacy
                 # global price values remain stored for backwards compatibility.
+                # Normalize both None and empty-string clear events to an explicit
+                # tombstone, preventing legacy ConfigEntry.data values returning.
+                normalized_input = {
+                    key: (None if value == "" else value)
+                    for key, value in user_input.items()
+                }
                 return self.async_create_entry(
-                    title="", data={**self.config_entry.options, **user_input}
+                    title="", data={**self.config_entry.options, **normalized_input}
                 )
 
         return self.async_show_form(
@@ -288,7 +296,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             # HA's entity picker submits None when the user presses its clear
             # control. Accept that explicit empty value instead of restoring
             # the previous selector default on the next options render.
-            return marker, vol.Any(None, entity_selector)
+            return marker, vol.Any(None, "", entity_selector)
 
         plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
@@ -300,6 +308,9 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         )
         range_key, range_selector = optional_entity(CONF_RANGE_ENTITY, "sensor")
         range_cltc_key, range_cltc_selector = optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")
+        consumption_energy_key, consumption_energy_selector = optional_entity(CONF_CONSUMPTION_TOTAL_ENERGY, "sensor")
+        consumption_mileage_key, consumption_mileage_selector = optional_entity(CONF_CONSUMPTION_TOTAL_MILEAGE, "sensor")
+        consumption_average_key, consumption_average_selector = optional_entity(CONF_CONSUMPTION_SIX_WEEK_AVERAGE, "sensor")
         odometer_key, odometer_selector = optional_entity(CONF_ODOMETER_ENTITY, "sensor")
         return vol.Schema({
             vol.Required(CONF_CHARGING_ENTITY, default=current[CONF_CHARGING_ENTITY]): selector.EntitySelector(
@@ -337,6 +348,9 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             complete_key: complete_selector,
             range_key: range_selector,
             range_cltc_key: range_cltc_selector,
+            consumption_energy_key: consumption_energy_selector,
+            consumption_mileage_key: consumption_mileage_selector,
+            consumption_average_key: consumption_average_selector,
             odometer_key: odometer_selector,
             vol.Optional(CONF_BATTERY_REFERENCE_CAPACITY_KWH, default=current.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH, 0)): All(Coerce(float), Range(min=0, max=250)),
             vol.Optional(CONF_BATTERY_CHARGING_EFFICIENCY, default=current.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)): All(Coerce(float), Range(min=0.70, max=1.0)),
