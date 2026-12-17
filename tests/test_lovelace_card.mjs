@@ -1918,3 +1918,78 @@ test("skips optional consumption chart interaction binding when the host has no 
   card.shadowRoot = { innerHTML: "" };
   assert.doesNotThrow(() => card._bindConsumptionChartInteractions());
 });
+
+
+test("calculates historical consumption from consecutive cumulative energy and mileage deltas", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card._hass = { locale: { language: "es-ES" } };
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._consumptionHistory = {
+    "sensor.energy": [
+      { start: yesterday, state: 1000 },
+      { start: today, state: 1010 },
+    ],
+    "sensor.mileage": [
+      { start: yesterday, state: 5000 },
+      { start: today, state: 5050 },
+    ],
+    "sensor.average": [
+      { start: yesterday, mean: 19.0 },
+      { start: today, mean: 19.2 },
+    ],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Kilómetros' data-value='50,0'/);
+  assert.match(html, /Kilómetros del periodo/);
+  assert.match(html, /variación de energía acumulada/);
+});
+
+test("does not draw historical consumption across cumulative counter resets", () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card._hass = { locale: { language: "es-ES" } };
+  const dates = [2, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: dates[2], state: 1000 }, { start: dates[1], state: 2 }, { start: dates[0], state: 12 }],
+    "sensor.mileage": [{ start: dates[2], state: 5000 }, { start: dates[1], state: 10 }, { start: dates[0], state: 60 }],
+    "sensor.average": [{ start: dates[2], mean: 19 }, { start: dates[1], mean: 19 }, { start: dates[0], mean: 19 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo real' data-value='20'/);
+});
+
+
+test("keeps the integration manifest and Lovelace card version synchronized at 0.2.12", () => {
+  assert.equal(manifest.version, "0.2.12");
+  assert.match(source, /const CARD_VERSION = "0\.2\.12";/);
+});
