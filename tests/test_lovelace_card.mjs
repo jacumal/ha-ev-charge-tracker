@@ -1955,7 +1955,7 @@ test("calculates historical consumption from consecutive cumulative energy and m
     consumption_six_week_average: "sensor.average",
   }, "30d");
   assert.match(html, /data-series='Consumo real' data-value='20'/);
-  assert.match(html, /data-series='Kilómetros' data-value='50,0'/);
+  assert.match(html, /data-series='Kilómetros' data-value='50'/);
   assert.match(html, /Kilómetros del periodo/);
   assert.match(html, /variación de energía acumulada/);
 });
