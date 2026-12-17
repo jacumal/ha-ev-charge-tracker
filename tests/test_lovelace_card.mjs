@@ -2042,7 +2042,7 @@ test("does not calculate a daily consumption value across missing statistics per
   });
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
-  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } } } };
+  card._hass = { locale: { language: "es-ES" }, states: { "sensor.energy": { attributes: { unit_of_measurement: "kWh" } }, "sensor.mileage": { attributes: { unit_of_measurement: "km" } }, "sensor.average": { attributes: { unit_of_measurement: "kWh/100 km" } } } };
   const dates = [3, 1, 0].map(daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) + "T00:00:00Z");
   card._consumptionHistory = {
     "sensor.energy": [{ start: dates[0], state: 1000 }, { start: dates[1], state: 1020 }, { start: dates[2], state: 1030 }],
