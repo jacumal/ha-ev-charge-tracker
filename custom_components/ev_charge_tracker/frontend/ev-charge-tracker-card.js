@@ -1032,17 +1032,16 @@ class EVChargeTrackerCard extends HTMLElement {
     const cacheMatches = this._consumptionHistoryCacheKey === key;
     const cacheFresh = cacheMatches && this._consumptionHistoryLastUpdated && Date.now() - this._consumptionHistoryLastUpdated < 6 * 60 * 60 * 1000;
     const cached = cacheMatches ? (this._consumptionHistory || {}) : {};
-    const hasCachedRows = cacheFresh && ids.some(id => Array.isArray(cached[id]) && cached[id].length);
-    // Initial load retrieves the selected range once. Refreshes only revisit a
-    // short overlap window so recorder is not asked to rebuild years of data.
+    // Initial load retrieves the selected range once. Every subsequent
+    // refresh, including retries for an empty series, only revisits a short
+    // overlap window. A full reload is reserved for a cache older than six hours.
     const overlapDays = period === "all" ? 95 : 3;
-    const start = hasCachedRows
+    const start = cacheFresh
       ? new Date(end.getTime() - overlapDays * 86400000)
       : period === "all" ? new Date("2000-01-01T00:00:00Z") : new Date(end.getTime() - days[period] * 86400000);
     try {
       const requestPromise = Promise.allSettled(ids.map(async id => {
-        const hasSeriesCache = cacheFresh && Array.isArray(cached[id]) && cached[id].length > 0;
-        const seriesStart = hasSeriesCache ? start : (period === "all"
+        const seriesStart = cacheFresh ? start : (period === "all"
           ? new Date("2000-01-01T00:00:00Z")
           : new Date(end.getTime() - days[period] * 86400000));
         const response = await this._hass.callWS({
