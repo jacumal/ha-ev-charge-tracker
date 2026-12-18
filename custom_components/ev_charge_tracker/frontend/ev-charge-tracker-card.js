@@ -322,7 +322,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const rangeRate = this._number(e.range_rate);
     const vampireDrain = this._attr(e.history, "vampire_drain", {}) || {};
     const vampireDrainValue = this._number(e.vampire_drain);
-    const vampireDrainStatus = this._value(vampireDrain.status, "not_configured");
+    const vampireDrainStatus = vampireDrain.status || "not_configured";
     const batteryHealthCapacity = this._number(e.battery_health_capacity);
     const batteryHealthDegradation = this._number(e.battery_health_degradation);
     const batteryHealthSamples = this._number(e.battery_health_samples) ?? 0;
