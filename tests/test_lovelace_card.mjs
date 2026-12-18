@@ -2631,3 +2631,43 @@ test("does not render a charging curve when no session telemetry exists", () => 
   );
   assert.doesNotMatch(html, /Curva de carga multivariable/);
 });
+
+
+test("renders parked battery drain analysis when explicit parked and unplugged sensors are configured", () => {
+  const html = createCard(
+    {
+      display_mode: "balanced",
+      entities: {
+        status: "sensor.status",
+        history: "sensor.history",
+        vampire_drain: "sensor.vampire_drain",
+        parked: "binary_sensor.parked",
+        plugged: "binary_sensor.plugged",
+      },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "0", attributes: { vampire_drain: {
+        status: "available", soc_percent_per_day: 1.5, average_power_w: 52.1, window_hours: 24, sample_count: 8,
+      } } },
+      "sensor.vampire_drain": { state: "1.25", attributes: { unit_of_measurement: "kWh/d" } },
+      "binary_sensor.parked": { state: "on", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+    },
+  );
+  assert.match(html, /Consumo de batería en reposo/);
+  assert.match(html, /1,25 kWh/);
+  assert.match(html, /1,50 %/);
+  assert.match(html, /52,1 W/);
+});
+
+test("does not show parked battery drain panel without explicit parked and unplugged sensors", () => {
+  const html = createCard({
+    display_mode: "balanced",
+    entities: { history: "sensor.history", vampire_drain: "sensor.vampire_drain" },
+  }, {
+    "sensor.history": { state: "0", attributes: { vampire_drain: { status: "available" } } },
+    "sensor.vampire_drain": { state: "1.25", attributes: {} },
+  });
+  assert.doesNotMatch(html, /Consumo de batería en reposo/);
+});
