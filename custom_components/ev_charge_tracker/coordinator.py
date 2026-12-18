@@ -638,6 +638,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "last_energy_sample_at": now if energy_reading is not None else None,
             "dc_energy_kwh": 0.0,
             "dc_energy_valid": False,
+            "dc_energy_source_entity": self.config.get(CONF_DC_ENERGY_ENTITY),
             "dc_energy_baseline_kwh": (
                 dc_energy_reading
                 if self.config.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION) == ENERGY_MODE_CUMULATIVE
