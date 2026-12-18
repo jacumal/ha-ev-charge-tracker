@@ -279,14 +279,29 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
-                persisted = {**current, **normalized_input}
-                # Options is the writable layer. Copy the effective profile
-                # mapping into it, while preserving all unrelated saved options.
-                # The explicit None tombstones ensure cleared legacy data cannot
-                # reappear through the data/options merge on the next render.
-                return self.async_create_entry(
-                    title="", data={**persisted, **self.config_entry.options, **normalized_input}
-                )
+                persisted = {**self.config_entry.options, **normalized_input}
+                # Home Assistant's normal form submission includes every field,
+                # but partial payloads (including tests and older frontends) may
+                # omit selectors. Store their effective current values in options
+                # so the saved options remain complete. Explicit None tombstones
+                # must win to prevent a cleared legacy ConfigEntry.data value
+                # from resurfacing on the next data/options merge.
+                for key in (
+                    CONF_PLUGGED_ENTITY,
+                    CONF_POWER_ENTITY,
+                    CONF_SOC_ENTITY,
+                    CONF_SOC_TARGET_ENTITY,
+                    CONF_CHARGING_CONFIRM_ENTITY,
+                    CONF_CHARGE_COMPLETE_ENTITY,
+                    CONF_RANGE_ENTITY,
+                    CONF_RANGE_CLTC_ENTITY,
+                    CONF_CONSUMPTION_TOTAL_ENERGY,
+                    CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
+                    CONF_ODOMETER_ENTITY,
+                ):
+                    if key not in normalized_input and key in current:
+                        persisted[key] = current[key]
+                return self.async_create_entry(title="", data=persisted)
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
