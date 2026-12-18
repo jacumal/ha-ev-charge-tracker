@@ -678,11 +678,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.config[CONF_ENERGY_ENTITY],
                 str(energy_reading * 1000 if self._energy_unit_is_wh() else energy_reading),
             )
-        if self.config.get(CONF_DC_ENERGY_ENTITY) and dc_energy_reading is not None:
-            dc_state = self.hass.states.get(self.config[CONF_DC_ENERGY_ENTITY])
-            dc_unit = (dc_state.attributes.get("unit_of_measurement") or "") if dc_state else ""
-            if self.config.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION) != ENERGY_MODE_CUMULATIVE:
-                self._capture_dc_energy_measurement(dc_energy_reading)
+        if (
+            self.config.get(CONF_DC_ENERGY_ENTITY)
+            and dc_energy_reading is not None
+            and self.config.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION) != ENERGY_MODE_CUMULATIVE
+        ):
+            self._capture_dc_energy_measurement(dc_energy_reading)
         self._capture_curve_sample(force=True)
 
     def _energy_unit_is_wh(self) -> bool:
