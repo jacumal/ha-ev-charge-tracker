@@ -41,7 +41,7 @@ La energía se estima como capacidad de referencia × porcentaje perdido. No es 
 - Nuevo sensor «Batería en reposo · Consumo estimado», expresado en kWh/día.
 - Atributos con estado de recopilación, SOC/día, potencia equivalente, duración y número de observaciones.
 - La tarjeta Lovelace muestra el panel en modos equilibrado y completo, solo cuando están configurados los sensores de aparcado y cable.
-- El editor permite seleccionar el sensor de vehículo aparcado; el sensor de cable desconectado reutiliza el mapping existente.
+- El editor permite seleccionar el sensor de vehículo aparcado; el sensor de cable desconectado reutiliza el mapping existente. El campo se declara de forma idéntica en `strings.json` y en ambas traducciones para mantener la validación de estructura.
 
 ## Compatibilidad
 
