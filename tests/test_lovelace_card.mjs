@@ -2686,6 +2686,26 @@ test("renders AC/DC efficiency with explicit estimated-energy labels", () => {
   assert.match(html, /No se aplica un porcentaje fijo de pérdidas/);
 });
 
+test("labels a configured direct DC energy reading as measured", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        energy_efficiency: {
+          status: "available", ac_energy_kwh: 20, dc_energy_kwh: 18,
+          losses_kwh: 2, efficiency_pct: 90, estimated: false,
+          method: "direct_dc_sensor",
+        },
+        current_session: null, latest_session: { status: "completed" }, sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /MEDICIÓN DIRECTA/);
+  assert.match(html, /ENERGÍA DC · MEDIDA/);
+  assert.match(html, /DC de la entidad de energía de batería configurada/);
+});
+
 test("withholds AC/DC efficiency values when the energy estimate is inconsistent", () => {
   const html = createCard(
     { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
