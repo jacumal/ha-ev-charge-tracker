@@ -35,7 +35,7 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
         result["status"] = "no_session"
         return result
 
-    ac = _finite(record.get("energy_kwh")) if record.get("energy_valid") else None
+    ac = _finite(record.get("energy_kwh")) if record.get("energy_valid") and record.get("energy_efficiency_ac_valid", True) else None
     if ac is None or ac <= 0:
         result["status"] = "missing_ac_energy"
         return result
