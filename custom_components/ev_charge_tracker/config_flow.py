@@ -285,13 +285,16 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     for key, value in user_input.items()
                 }
                 persisted = {**self.config_entry.options, **normalized_input}
-                # The odometer and SOC are required by odometer-based session
-                # finalization. They are not optional selectors: retain their
-                # current ConfigEntry values when HA omits them from a partial
-                # options payload.
-                for key in (CONF_ODOMETER_ENTITY, CONF_SOC_ENTITY):
-                    if key not in normalized_input and current.get(key):
-                        persisted[key] = current[key]
+                # Odometer and SOC are required only by odometer-based
+                # finalization. In charger/manual modes they remain optional
+                # and must be clearable like the other optional selectors.
+                selected_finalization = normalized_input.get(
+                    CONF_FINALIZATION, current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
+                )
+                if selected_finalization == FINALIZE_ODOMETER:
+                    for key in (CONF_ODOMETER_ENTITY, CONF_SOC_ENTITY):
+                        if key not in normalized_input and current.get(key):
+                            persisted[key] = current[key]
 
                 # Home Assistant may omit an entity-selector key after the
                 # user clears it with the X button. Never fall back to the
@@ -315,6 +318,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     CONF_RANGE_CLTC_ENTITY,
                     CONF_CONSUMPTION_TOTAL_ENERGY,
                     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
+                    *(
+                        (CONF_ODOMETER_ENTITY, CONF_SOC_ENTITY)
+                        if selected_finalization != FINALIZE_ODOMETER
+                        else ()
+                    ),
                 ):
                     if key not in normalized_input:
                         persisted[key] = None
