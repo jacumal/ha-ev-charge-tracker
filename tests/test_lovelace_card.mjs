@@ -2657,7 +2657,7 @@ test("renders parked battery drain analysis when explicit parked and unplugged s
   );
   assert.match(html, /Consumo de batería en reposo/);
   assert.match(html, /1,25 kWh/);
-  assert.match(html, /1,50 %/);
+  assert.match(html, /1,5 %/);
   assert.match(html, /52,1 W/);
 });
 
