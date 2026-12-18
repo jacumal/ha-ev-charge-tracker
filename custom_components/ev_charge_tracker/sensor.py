@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import EVChargeConfigEntry
 from .const import (
-    CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
+    CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY, CONF_PARKED_ENTITY,
     CONF_FINALIZATION,
     CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
@@ -126,6 +126,7 @@ async def async_setup_entry(
         EVChargeBatteryHealthSamplesSensor(coordinator, entry),
         EVChargeBatteryHealthConfidenceSensor(coordinator, entry),
         EVChargeSocRateSensor(coordinator, entry),
+        EVChargeVampireDrainSensor(coordinator, entry),
     ]
     if coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeRangeRateSensor(coordinator, entry))
@@ -293,6 +294,30 @@ class EVChargeRangeRateSensor(EVChargeBaseSensor):
         return _telemetry_rate_per_hour((session or {}).get("curve_samples"), "range_km", 500.0)
 
 
+class EVChargeVampireDrainSensor(EVChargeBaseSensor):
+    """Conservative battery drain estimate while explicitly parked and unplugged."""
+
+    _attr_native_unit_of_measurement = "kWh/d"
+    _attr_suggested_display_precision = 3
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "vampire_drain", "Batería en reposo · Consumo estimado", "mdi:battery-clock-outline")
+
+    @property
+    def native_value(self):
+        result = self.coordinator.data.get("vampire_drain") or {}
+        return result.get("energy_kwh_per_day") if result.get("status") == "available" else None
+
+    @property
+    def extra_state_attributes(self):
+        result = self.coordinator.data.get("vampire_drain") or {}
+        return {
+            **result,
+            "description": "Estimación a partir de la caída observada del SOC durante un periodo explícitamente marcado como aparcado, desconectado y sin carga. Requiere capacidad de batería configurada. No es una lectura directa del BMS y puede incluir variaciones de temperatura o recalibración.",
+        }
+
+
 class EVChargeSocStartSensor(EVChargeBaseSensor):
     """SOC at session start."""
 
@@ -432,6 +457,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             (CONF_RANGE_ENTITY, "vehicle_range", "number"),
             (CONF_RANGE_CLTC_ENTITY, "vehicle_range_cltc", "number"),
             (CONF_PLUGGED_ENTITY, "plugged_state", "binary"),
+            (CONF_PARKED_ENTITY, "parked_state", "binary"),
         )
         now = dt_util.utcnow()
         result = {}
@@ -564,6 +590,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "finalization_mode": self.coordinator.config.get(CONF_FINALIZATION),
             "power_source_mode": self.coordinator.config.get("power_source_mode", "automatic"),
             "manual_power_kw": self.coordinator.config.get("manual_power_kw", 7.4),
+            "vampire_drain": self.coordinator.data.get("vampire_drain", {}),
             **self._energy_source_diagnostic(),
         }
 
