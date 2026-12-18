@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.16";
+const CARD_VERSION = "0.2.17";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
