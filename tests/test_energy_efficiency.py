@@ -43,6 +43,12 @@ def test_efficiency_is_in_progress_without_publishing_final_soc():
     assert result["dc_energy_kwh"] == 7.0
 
 
+def test_efficiency_rejects_stale_ac_energy_even_when_last_total_is_present():
+    result = calculate_session_efficiency(_record(energy_efficiency_ac_valid=False), 80)
+    assert result["status"] == "missing_ac_energy"
+    assert result["efficiency_pct"] is None
+
+
 def test_efficiency_requires_measured_ac_energy_and_reference_capacity():
     assert calculate_session_efficiency(_record(energy_valid=False), 80)["status"] == "missing_ac_energy"
     assert calculate_session_efficiency(_record(), None)["status"] == "capacity_not_configured"
