@@ -16,6 +16,8 @@ SENSOR_KEYS = (
     "soc_start",
     "soc_end",
     "soc_increase",
+    "soc_rate",
+    "range_rate",
     "duration",
     "history",
     "range_estimated",
