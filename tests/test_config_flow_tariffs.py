@@ -217,7 +217,9 @@ def test_optional_profile_entity_selector_accepts_explicit_clear_and_keeps_exist
     validator = schema.schema[marker]
 
     assert marker.default() == "binary_sensor.plugged"
-    assert validator(None) is None
+    # HA selectors must remain the direct schema validator; wrapping one in
+    # vol.Any makes current Core fail to serialize the options form.
+    assert not isinstance(validator, vol.Any)
 
 
 def test_profile_options_keep_explicit_none_to_clear_legacy_data_value():
@@ -265,15 +267,15 @@ def test_profile_options_include_consumption_history_sources():
     }.issubset(fields)
 
 
-def test_optional_entity_selector_accepts_empty_string_clear_event():
+def test_optional_entity_selector_is_serializable_direct_selector():
     schema = EVChargeTrackerOptionsFlow._profile_schema({
         "charging_entity": "binary_sensor.charging",
         "energy_entity": "sensor.energy",
         "charge_complete_entity": "binary_sensor.old_complete",
     })
     marker = next(key for key in schema.schema if key.schema == "charge_complete_entity")
-    validator = schema.schema[marker]
-    assert validator("") == ""
+    assert marker.default() == "binary_sensor.old_complete"
+    assert not isinstance(schema.schema[marker], vol.Any)
 
 
 def test_profile_options_persist_clear_when_consumption_picker_key_is_omitted():
