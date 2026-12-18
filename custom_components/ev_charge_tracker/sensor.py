@@ -24,6 +24,30 @@ from .coordinator import EVChargeCoordinator
 from .units import convert_unit
 
 
+MAX_FRONTEND_CURVE_SAMPLES = 300
+
+
+def _frontend_curve_record(record: dict | None, include_curve: bool = True) -> dict | None:
+    """Return a shallow session payload with a bounded curve for Lovelace."""
+    if not isinstance(record, dict):
+        return None
+    payload = dict(record)
+    if not include_curve:
+        payload.pop("curve_samples", None)
+        return payload
+    samples = payload.get("curve_samples")
+    if not isinstance(samples, list):
+        return payload
+    if len(samples) > MAX_FRONTEND_CURVE_SAMPLES:
+        last_index = len(samples) - 1
+        indices = {
+            round(index * last_index / (MAX_FRONTEND_CURVE_SAMPLES - 1))
+            for index in range(MAX_FRONTEND_CURVE_SAMPLES)
+        }
+        payload["curve_samples"] = [samples[index] for index in sorted(indices)]
+    return payload
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EVChargeConfigEntry,
@@ -427,10 +451,17 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
     def extra_state_attributes(self):
         current = self.coordinator.data.get("session")
         latest = self.coordinator.data.get("latest")
+        # Keep the Recorder-facing history summary compact. Detailed curves
+        # are exposed once: the active session, or the latest completed session.
+        sessions = [
+            {key: value for key, value in record.items() if key != "curve_samples"}
+            for record in self.coordinator.data.get("history", [])
+            if isinstance(record, dict)
+        ]
         return {
-            "sessions": self.coordinator.data.get("history", []),
-            "current_session": current,
-            "latest_session": latest,
+            "sessions": sessions,
+            "current_session": _frontend_curve_record(current),
+            "latest_session": _frontend_curve_record(latest, include_curve=current is None),
             "diagnostic": self.coordinator.data.get("diagnostic"),
             "tariff_breakdown": (current or latest or {}).get("tariff_breakdown", {}),
             "tariff_estimated": (current or latest or {}).get("tariff_estimated", False),
