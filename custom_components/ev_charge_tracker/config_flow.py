@@ -270,22 +270,38 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             ):
                 errors["base"] = "odometer_soc_required"
             else:
-                # Pricing is configured only in the tariff section. Legacy
-                # global price values remain stored for backwards compatibility.
-                # Normalize both None and empty-string clear events to an explicit
-                # tombstone, preventing legacy ConfigEntry.data values returning.
+                # The profile form is rendered from data + options, but stored
+                # profile settings live in both locations on older installations.
+                # Preserve omitted values from the effective current config;
+                # explicit None/empty strings are deliberate clears.
                 normalized_input = {
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
-                # Only an explicit empty value is a clear operation. If HA
-                # omits a field from a partial options payload, preserve its
-                # current value instead of silently deleting another sensor.
-                # Explicit None/empty-string values remain tombstones so legacy
-                # ConfigEntry.data values cannot reappear after a clear.
-                return self.async_create_entry(
-                    title="", data={**self.config_entry.options, **normalized_input}
-                )
+                updated_options = {**current, **normalized_input}
+                # Keep identity and legacy metadata out of options: only values
+                # submitted by this profile form are persisted alongside the
+                # pre-existing options. The effective fallback above is for
+                # omitted fields, not a migration of ConfigEntry.data.
+                persisted = {**self.config_entry.options, **normalized_input}
+                for key in (
+                    CONF_PLUGGED_ENTITY,
+                    CONF_POWER_ENTITY,
+                    CONF_SOC_ENTITY,
+                    CONF_SOC_TARGET_ENTITY,
+                    CONF_CHARGING_CONFIRM_ENTITY,
+                    CONF_CHARGE_COMPLETE_ENTITY,
+                    CONF_RANGE_ENTITY,
+                    CONF_RANGE_CLTC_ENTITY,
+                    CONF_CONSUMPTION_TOTAL_ENERGY,
+                    CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
+                    CONF_ODOMETER_ENTITY,
+                ):
+                    if key not in normalized_input and key in current:
+                        # Preserve the effective value, including a prior
+                        # explicit None tombstone from options.
+                        persisted[key] = current[key]
+                return self.async_create_entry(title="", data=persisted)
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
