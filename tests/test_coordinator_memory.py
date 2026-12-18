@@ -320,7 +320,7 @@ class CoordinatorMemoryTests(unittest.TestCase):
         states = {}
         self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
         start = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
-        for hours, soc in ((0, 60), (3, 59.4), (6, 58.8)):
+        for hours, soc in ((0, 60), (2, 59.6), (4, 59.2), (6, 58.8)):
             now = start + timedelta(hours=hours)
             states.update({
                 "binary_sensor.parked": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
