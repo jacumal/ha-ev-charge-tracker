@@ -1113,6 +1113,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if not (parked_entity and plugged_entity and soc_entity):
             return False
         if self.data.get("session") is not None or self.data.get("status") == "charging":
+            samples = self.data.setdefault("vampire_drain_samples", [])
+            if samples:
+                samples.clear()
+                self._refresh_vampire_drain()
+                return True
             return False
         now = dt_util.utcnow()
         parked = self.hass.states.get(parked_entity)
