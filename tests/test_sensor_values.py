@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, _frontend_curve_record
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -254,6 +254,24 @@ class SensorValueTests(unittest.TestCase):
         )
         sensor._range_config_key = "range_entity"
         self.assertIsNone(sensor.native_value)
+
+
+    def test_frontend_curve_payload_is_downsampled_without_losing_endpoints(self):
+        samples = [{"at": f"2026-12-18T12:{index // 60:02d}:{index % 60:02d}+00:00", "soc_pct": index / 10} for index in range(1000)]
+        payload = _frontend_curve_record({"status": "completed", "curve_samples": samples})
+
+        self.assertEqual(len(payload["curve_samples"]), 300)
+        self.assertEqual(payload["curve_samples"][0], samples[0])
+        self.assertEqual(payload["curve_samples"][-1], samples[-1])
+        self.assertEqual(len(samples), 1000, "downsampling must not mutate persisted coordinator data")
+
+    def test_frontend_curve_payload_can_omit_previous_latest_curve_during_live_session(self):
+        payload = _frontend_curve_record({
+            "status": "completed",
+            "curve_samples": [{"at": "2026-12-18T12:00:00+00:00"}],
+        }, include_curve=False)
+
+        self.assertNotIn("curve_samples", payload)
 
 
 if __name__ == "__main__":
