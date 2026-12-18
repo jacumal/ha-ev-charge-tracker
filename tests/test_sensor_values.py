@@ -2,8 +2,10 @@
 
 import unittest
 from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, _frontend_curve_record
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeSocRateSensor, EVChargeRangeRateSensor, _frontend_curve_record, _telemetry_rate_per_hour
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -255,6 +257,65 @@ class SensorValueTests(unittest.TestCase):
         sensor._range_config_key = "range_entity"
         self.assertIsNone(sensor.native_value)
 
+
+    def test_soc_rate_uses_a_fresh_five_minute_regression_window(self):
+        now = datetime.now(timezone.utc)
+        samples = [
+            {"at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "soc_pct": 40 + index * 2}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "soc_pct", 100), 12.0, places=1)
+
+    def test_range_rate_uses_source_observation_timestamp(self):
+        now = datetime.now(timezone.utc)
+        samples = [
+            {"at": now.isoformat(), "range_at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "range_km": 180 + index * 5}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "range_km", 500), 30.0, places=1)
+
+    def test_telemetry_rate_requires_enough_span_and_fresh_samples(self):
+        now = datetime.now(timezone.utc)
+        short = [
+            {"at": (now - timedelta(minutes=2 - index)).isoformat(), "soc_pct": 40 + index}
+            for index in range(3)
+        ]
+        stale = [
+            {"at": (now - timedelta(minutes=40 - index * 5)).isoformat(), "soc_pct": 40 + index * 2}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertIsNone(_telemetry_rate_per_hour(short, "soc_pct", 100))
+            self.assertIsNone(_telemetry_rate_per_hour(stale, "soc_pct", 100))
+
+    def test_telemetry_rate_rejects_negative_and_implausible_slopes(self):
+        now = datetime.now(timezone.utc)
+        falling = [
+            {"at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "soc_pct": 50 - index * 2}
+            for index in range(3)
+        ]
+        excessive = [
+            {"at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "soc_pct": 10 + index * 20}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertIsNone(_telemetry_rate_per_hour(falling, "soc_pct", 100))
+            self.assertIsNone(_telemetry_rate_per_hour(excessive, "soc_pct", 100))
+
+    def test_live_rate_sensors_are_hidden_when_not_charging(self):
+        for sensor_class in (EVChargeSocRateSensor, EVChargeRangeRateSensor):
+            sensor = object.__new__(sensor_class)
+            sensor.coordinator = SimpleNamespace(data={
+                "status": "paused",
+                "session": {"curve_samples": [
+                    {"at": "2026-12-18T10:00:00+00:00", "soc_pct": 40},
+                    {"at": "2026-12-18T10:05:00+00:00", "soc_pct": 41},
+                    {"at": "2026-12-18T10:10:00+00:00", "soc_pct": 42},
+                ]},
+            })
+            self.assertIsNone(sensor.native_value)
 
     def test_frontend_curve_payload_is_downsampled_without_losing_endpoints(self):
         samples = [{"at": f"2026-12-18T12:{index // 60:02d}:{index % 60:02d}+00:00", "soc_pct": index / 10} for index in range(1000)]
