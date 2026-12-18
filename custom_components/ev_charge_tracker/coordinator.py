@@ -1131,7 +1131,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._refresh_vampire_drain()
                 return True
             return False
-        if not all(_state_is_fresh(item, now, 600) for item in (parked, plugged, charging, soc_state)):
+        sources = (parked, plugged, charging, soc_state)
+        if any(
+            item is None
+            or item.state in ("unknown", "unavailable", "none")
+            or not _state_is_fresh(item, now, 600)
+            for item in sources
+        ):
+            samples = self.data.setdefault("vampire_drain_samples", [])
+            if samples:
+                samples.clear()
+                self._refresh_vampire_drain()
+                return True
             return False
         if parked.state != "on" or plugged.state != "off" or charging.state != "off":
             return False
