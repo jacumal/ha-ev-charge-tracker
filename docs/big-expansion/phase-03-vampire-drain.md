@@ -18,9 +18,9 @@ No se deduce que el coche esté aparcado a partir de potencia cero, ausencia de 
 
 ## Muestreo y protección contra falsos positivos
 
-- Solo se aceptan estados recientes (máximo 10 minutos) y valores SOC válidos con unidad %.
+- Los estados binarios deben estar disponibles y ser explícitos; el SOC debe ser válido, estar en % y tener una observación de origen de menos de dos horas.
 - Cada observación se toma una sola vez por marca temporal de origen del sensor SOC; los polls repetidos no duplican muestras.
-- La ventana se invalida al detectar vehículo en movimiento/no aparcado, cable conectado, carga activa, telemetría desconocida/caducada o una interrupción superior a dos horas.
+- La ventana se invalida al detectar vehículo en movimiento/no aparcado, cable conectado, carga activa, telemetría desconocida/caducada o una interrupción superior a dos horas o telemetría de SOC con más de dos horas.
 - Un incremento del SOC superior a 0,5 puntos porcentuales reinicia la ventana para evitar interpretar recalibraciones del BMS como consumo negativo o mezclar periodos incompatibles.
 - Se requieren al menos 6 horas de observación y una caída neta mínima de 0,5 puntos de SOC.
 - Se descartan tasas superiores a 10 puntos de SOC por día.
