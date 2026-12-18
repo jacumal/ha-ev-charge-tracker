@@ -2562,6 +2562,42 @@ test("consumption history sensor selection is removed from the card editor and s
 });
 
 
+test("renders live SOC and range charging rates when integration sensors are mapped", () => {
+  const html = createCard(
+    {
+      display_mode: "balanced",
+      entities: {
+        status: "sensor.status",
+        history: "sensor.history",
+        soc_rate: "sensor.soc_rate",
+        range_rate: "sensor.range_rate",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.history": { state: "0", attributes: { current_session: { status: "charging" }, sessions: [] } },
+      "sensor.soc_rate": { state: "2.4", attributes: { unit_of_measurement: "%/h" } },
+      "sensor.range_rate": { state: "18.6", attributes: { unit_of_measurement: "km/h" } },
+    },
+  );
+  assert.match(html, /2,4/);
+  assert.match(html, /SOC\/h/);
+  assert.match(html, /18,6/);
+  assert.match(html, /km\/h de autonomía/);
+});
+
+test("does not display charging rates while a session is paused", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history", soc_rate: "sensor.soc_rate" } },
+    {
+      "sensor.status": { state: "paused", attributes: {} },
+      "sensor.history": { state: "0", attributes: { current_session: { status: "paused" }, sessions: [] } },
+      "sensor.soc_rate": { state: "unknown", attributes: { unit_of_measurement: "%/h" } },
+    },
+  );
+  assert.doesNotMatch(html, /SOC\/h/);
+});
+
 test("renders a multivariable charging curve from the integration session telemetry", () => {
   const samples = [
     { at: "2026-12-18T10:00:00Z", soc_pct: 40, power_kw: 3.6, energy_kwh: 0.1 },
