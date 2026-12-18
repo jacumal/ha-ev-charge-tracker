@@ -1216,7 +1216,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 result["status"] = "collecting"
             elif drop < 0.5:
                 result["status"] = "below_resolution"
-            elif drop / hours * 24 > 10 or capacity is None or capacity <= 0:
+            elif drop / hours * 24 > 10:
+                result["status"] = "implausible_rate"
+            elif capacity is None or capacity <= 0:
                 result["status"] = "invalid_or_unconfigured_capacity"
             else:
                 percent_per_day = round(drop / hours * 24, 3)
