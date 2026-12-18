@@ -1064,6 +1064,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
         if session is None or session.get("ended_at") is not None or not entity_id:
             return
+        if session.get("dc_energy_source_entity") != entity_id:
+            # A mapping change mid-session must never mix two unrelated meters.
+            # Discard the partial direct reading and use SOC-based fallback until
+            # the newly selected source establishes its own baseline and delta.
+            session["dc_energy_source_entity"] = entity_id
+            session["dc_energy_kwh"] = 0.0
+            session["dc_energy_valid"] = False
+            session["dc_energy_baseline_kwh"] = None
+            session["last_dc_energy_sample_kwh"] = None
         value = self._read_dc_energy_kwh() if value is None else value
         if value is None:
             return
@@ -1832,8 +1841,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # estimate; a stale SOC cannot be reused as a current observation.
         if isinstance(record, dict) and self.data.get("session") is not None:
             calculation_record = dict(record)
+            configured_dc_entity = self.config.get(CONF_DC_ENERGY_ENTITY)
+            if calculation_record.get("dc_energy_source_entity") != configured_dc_entity:
+                calculation_record["dc_energy_valid"] = False
             if calculation_record.get("dc_energy_valid") and self._read_dc_energy_kwh() is None:
                 calculation_record["dc_energy_valid"] = False
+            if self._read_energy_kwh() is None:
+                calculation_record["energy_valid"] = False
             if not calculation_record.get("dc_energy_valid") and self._read_soc() is None:
                 calculation_record["soc_last"] = None
                 calculation_record["soc_max"] = None
@@ -1967,8 +1981,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
             # Do not treat an old DC counter value as a complete session reading.
             session["dc_energy_valid"] = False
+        efficiency_record = session
+        if self._read_energy_kwh() is None:
+            efficiency_record = dict(session)
+            efficiency_record["energy_valid"] = False
         session["energy_efficiency"] = calculate_session_efficiency(
-            session, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            efficiency_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = session["energy_efficiency"]
         # Learn effective charging power using a time-weighted trapezoidal
