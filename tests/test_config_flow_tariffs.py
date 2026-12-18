@@ -2,6 +2,7 @@
 
 import asyncio
 import voluptuous as vol
+from homeassistant.helpers import selector
 
 from custom_components.ev_charge_tracker.config_flow import EVChargeTrackerOptionsFlow
 from custom_components.ev_charge_tracker.tariff import default_periods
@@ -410,6 +411,15 @@ def test_profile_options_schema_simulates_clearing_and_omitting_optional_entity(
 
     # Clearing the picker must submit an explicit null, which must survive
     # the real voluptuous schema validation (not just a direct method call).
+    selector_validator = next(
+        schema.schema[key]
+        for key in schema.schema
+        if getattr(key, "schema", None) == "plugged_entity"
+    )
+    assert isinstance(selector_validator, selector.EntitySelector)
+    assert selector_validator(None) is None
+    assert selector_validator("") is None
+
     clear_payload = schema({**base_payload, "plugged_entity": None})
     assert clear_payload["plugged_entity"] is None
 
