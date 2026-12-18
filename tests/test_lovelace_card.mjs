@@ -2009,7 +2009,7 @@ test("consumption chart displays a right-side kilometre axis and visible data ma
 
 test("keeps the integration manifest and Lovelace card version synchronized at 0.2.17", () => {
   assert.equal(manifest.version, "0.2.17");
-  assert.match(source, /const CARD_VERSION = "0\.2\.16";/);
+  assert.match(source, /const CARD_VERSION = "0\.2\.17";/);
 });
 
 
