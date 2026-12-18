@@ -16,6 +16,7 @@ from .profile_registry import build_profile_identity, find_resource_conflicts
 from .const import (
     CONF_CHARGER_NAME,
     CONF_PLUGGED_ENTITY,
+    CONF_PARKED_ENTITY,
     CONF_CHARGING_ENTITY,
     CONF_ENERGY_ENTITY,
     CONF_POWER_ENTITY,
@@ -310,6 +311,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 # omission is an explicit clear for every optional entity field.
                 for key in (
                     CONF_PLUGGED_ENTITY,
+                    CONF_PARKED_ENTITY,
                     CONF_POWER_ENTITY,
                     CONF_SOC_TARGET_ENTITY,
                     CONF_CHARGING_CONFIRM_ENTITY,
@@ -345,6 +347,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             return marker, entity_selector
 
         plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
+        parked_key, parked_selector = optional_entity(CONF_PARKED_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
         soc_key, soc_selector = optional_entity(CONF_SOC_ENTITY, "sensor")
         target_key, target_selector = optional_entity(CONF_SOC_TARGET_ENTITY, "sensor")
@@ -365,6 +368,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain="sensor")
             ),
             plugged_key: plugged_selector,
+            parked_key: parked_selector,
             power_key: power_selector,
                 vol.Required(CONF_POWER_SOURCE_MODE, default=current.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC)): selector.SelectSelector(
                     selector.SelectSelectorConfig(
