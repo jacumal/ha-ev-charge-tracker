@@ -310,9 +310,13 @@ def test_profile_options_preserve_optional_sensors_omitted_from_partial_payload(
         "finalization": "odometer",
     }))
 
+    # Optional selectors omitted by HA after clearing must stay cleared;
+    # required/conditionally-required odometer and SOC mappings are preserved.
     for key in ("plugged_entity", "consumption_total_energy",
-                "consumption_six_week_average", "odometer_entity", "soc_entity"):
-        assert result["data"][key] == config_entry.data[key]
+                "consumption_six_week_average"):
+        assert result["data"][key] is None
+    assert result["data"]["odometer_entity"] == config_entry.data["odometer_entity"]
+    assert result["data"]["soc_entity"] == config_entry.data["soc_entity"]
 
 
 def test_profile_options_preserve_current_odometer_and_soc_when_validating_partial_payload():
