@@ -2679,10 +2679,10 @@ test("renders AC/DC efficiency with explicit estimated-energy labels", () => {
     },
   );
   assert.match(html, /Eficiencia de carga AC\/DC/);
-  assert.match(html, /20,00 kWh/);
-  assert.match(html, /16,00 kWh/);
-  assert.match(html, /4,00 kWh/);
-  assert.match(html, /80,0%/);
+  assert.match(html, /20 kWh/);
+  assert.match(html, /16 kWh/);
+  assert.match(html, /4 kWh/);
+  assert.match(html, /80%/);
   assert.match(html, /No se aplica un porcentaje fijo de pérdidas/);
 });
 
