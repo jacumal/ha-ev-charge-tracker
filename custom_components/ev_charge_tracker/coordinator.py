@@ -23,6 +23,8 @@ from .const import (
     CONF_PLUGGED_ENTITY,
     CONF_PARKED_ENTITY,
     CONF_ENERGY_ENTITY,
+    CONF_DC_ENERGY_ENTITY,
+    CONF_DC_ENERGY_MODE,
     CONF_ENERGY_MODE,
     CONF_FINALIZATION,
     CONF_ODOMETER_ENTITY,
@@ -244,7 +246,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
-        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY, CONF_PARKED_ENTITY):
+        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY, CONF_PARKED_ENTITY, CONF_DC_ENERGY_ENTITY):
             if self.config.get(key):
                 entities.append(self.config[key])
         # A tariff price sensor can also be the primary price sensor. Subscribe
@@ -594,6 +596,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         soc = self._read_soc(require_fresh=False)
         odo = self._read_odometer()
         energy_reading = self._read_energy_kwh()
+        dc_energy_reading = self._read_dc_energy_kwh()
         energy_baseline = (
             energy_reading
             if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
@@ -633,6 +636,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 else (0.0 if energy_reading is not None else None)
             ),
             "last_energy_sample_at": now if energy_reading is not None else None,
+            "dc_energy_kwh": 0.0,
+            "dc_energy_valid": False,
+            "dc_energy_baseline_kwh": (
+                dc_energy_reading
+                if self.config.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION) == ENERGY_MODE_CUMULATIVE
+                else 0.0
+            ),
+            "last_dc_energy_sample_kwh": (
+                dc_energy_reading
+                if self.config.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION) == ENERGY_MODE_CUMULATIVE
+                else (0.0 if dc_energy_reading is not None else None)
+            ),
+            "last_dc_energy_sample_at": now if dc_energy_reading is not None else None,
             "power_samples": [],
             # Independent telemetry stream: tariff allocation consumes and trims
             # power_samples, while learning needs the full session timeline.
@@ -661,6 +677,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.config[CONF_ENERGY_ENTITY],
                 str(energy_reading * 1000 if self._energy_unit_is_wh() else energy_reading),
             )
+        if self.config.get(CONF_DC_ENERGY_ENTITY) and dc_energy_reading is not None:
+            dc_state = self.hass.states.get(self.config[CONF_DC_ENERGY_ENTITY])
+            dc_unit = (dc_state.attributes.get("unit_of_measurement") or "") if dc_state else ""
+            if self.config.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION) != ENERGY_MODE_CUMULATIVE:
+                self._capture_dc_energy_measurement(dc_energy_reading)
         self._capture_curve_sample(force=True)
 
     def _energy_unit_is_wh(self) -> bool:
@@ -774,6 +795,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                             f"Unidad de energía no compatible: {unit or 'sin unidad'}"
                         )
     
+            if self.config.get(CONF_DC_ENERGY_ENTITY) == entity_id:
+                self._capture_dc_energy_measurement()
+
             if self.config.get(CONF_SOC_ENTITY) == entity_id:
                 state = self.hass.states.get(entity_id)
                 unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
@@ -1021,6 +1045,43 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return None
         unit = state.attributes.get("unit_of_measurement") or ""
         return _normalize_energy(state.state, unit)
+
+    def _read_dc_energy_kwh(self) -> float | None:
+        """Read an optional direct battery-side energy sensor in kWh."""
+        entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if not _state_is_fresh(state, dt_util.utcnow()):
+            return None
+        unit = state.attributes.get("unit_of_measurement") or ""
+        return _normalize_energy(state.state, unit)
+
+    def _capture_dc_energy_measurement(self, value: float | None = None) -> None:
+        """Accumulate a direct DC energy sensor delta for the active session."""
+        session = self.data.get("session")
+        entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
+        if session is None or session.get("ended_at") is not None or not entity_id:
+            return
+        value = self._read_dc_energy_kwh() if value is None else value
+        if value is None:
+            return
+        previous = session.get("last_dc_energy_sample_kwh")
+        now = dt_util.utcnow().isoformat()
+        if previous is None:
+            session["last_dc_energy_sample_kwh"] = value
+            session["last_dc_energy_sample_at"] = now
+            session["dc_energy_baseline_kwh"] = value
+            return
+        delta = _energy_delta(previous, value)
+        if delta is None:
+            # Counter reset: establish a new baseline, never a negative delta.
+            session["last_dc_energy_sample_kwh"] = value
+            session["last_dc_energy_sample_at"] = now
+            return
+        if delta > 0:
+            session["dc_energy_kwh"] = round((session.get("dc_energy_kwh") or 0.0) + delta, 4)
+            session["dc_energy_valid"] = True
+        session["last_dc_energy_sample_kwh"] = value
+        session["last_dc_energy_sample_at"] = now
 
     def _read_number(self, config_key: str) -> float | None:
         entity_id = self.config.get(config_key)
