@@ -16,6 +16,7 @@ from .tariff import allocate_energy_by_time, validate_periods
 from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
 from .units import convert_unit, normalize_currency_code
 from .battery_health import estimate_battery_health
+from .energy_efficiency import calculate_session_efficiency
 
 from .const import (
     CONF_CHARGING_ENTITY,
@@ -205,6 +206,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "latest": None,
             "history": [],
             "battery_health": {"soh": None, "capacity_kwh": None, "degradation_kwh": None, "samples": 0, "confidence": "insufficient"},
+            "energy_efficiency": {"status": "no_session", "estimated": True},
             "diagnostic": "Esperando una nueva carga",
         }
 
@@ -216,6 +218,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         persisted_state_changed = self._bound_persisted_data()
         self._refresh_battery_health()
         self._refresh_vampire_drain()
+        self._refresh_energy_efficiency()
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
@@ -412,7 +415,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         curve_updated = self._capture_curve_sample()
         drain_updated = self._capture_vampire_drain_observation()
         self._try_finalize()
-        if diagnostics_changed or soc_updated or curve_updated or drain_updated or (previous_session is not None and self.data.get("session") is None):
+        previous_efficiency = self.data.get("energy_efficiency")
+        self._refresh_energy_efficiency()
+        efficiency_changed = previous_efficiency != self.data.get("energy_efficiency")
+        if diagnostics_changed or soc_updated or curve_updated or drain_updated or efficiency_changed or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -574,6 +580,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._capture_curve_sample(force=bool(session and session.get("ended_at")))
 
         self._try_finalize()
+        self._refresh_energy_efficiency()
         self._refresh_source_diagnostic()
         self.async_set_updated_data(self.data)
         self._schedule_save()
@@ -1752,6 +1759,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # No strategy may fall through to a generic multi-signal finalization path.
         return
 
+    def _refresh_energy_efficiency(self) -> None:
+        """Refresh AC/DC efficiency using measured AC energy and SOC/capacity."""
+        record = self.data.get("session") or self.data.get("latest")
+        result = calculate_session_efficiency(
+            record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
+        self.data["energy_efficiency"] = result
+        if isinstance(record, dict):
+            record["energy_efficiency"] = result
+
     def _refresh_battery_health(self) -> None:
         """Recalculate the cached estimate only at restore/finalization boundaries."""
         try:
@@ -1872,6 +1889,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
+        session["energy_efficiency"] = calculate_session_efficiency(
+            session, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
+        self.data["energy_efficiency"] = session["energy_efficiency"]
         # Learn effective charging power using a time-weighted trapezoidal
         # average. Ignore zero/near-zero samples (pauses) and long gaps so a
         # stale reading cannot distort the profile.
