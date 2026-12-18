@@ -441,3 +441,53 @@ def test_profile_options_schema_simulates_clearing_and_omitting_optional_entity(
     assert result["data"]["consumption_six_week_average"] == "sensor.old_average"
     assert result["data"]["odometer_entity"] == "sensor.odometer"
     assert result["data"]["soc_entity"] == "sensor.soc"
+
+
+def test_cleared_charge_complete_sensor_stays_cleared_when_home_assistant_omits_field():
+    """A cleared optional selector must not fall back to the legacy entry data."""
+    from types import SimpleNamespace
+
+    config_entry = SimpleNamespace(
+        data={
+            "charging_entity": "binary_sensor.charging",
+            "energy_entity": "sensor.energy",
+            "charge_complete_entity": "binary_sensor.old_complete",
+        },
+        options={},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+
+    def save_options(**kwargs):
+        config_entry.options = kwargs["data"]
+        return kwargs
+
+    flow.async_create_entry = save_options
+
+    # Reproduce the frontend behavior reported by the user: after pressing X,
+    # Home Assistant omits charge_complete_entity from the submitted payload.
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "energy_mode": "session",
+        "odometer_unit": "km",
+        "finalization": "immediate",
+    }))
+
+    assert result["data"]["charge_complete_entity"] is None
+    assert config_entry.options["charge_complete_entity"] is None
+
+    # Reopen the form using the newly persisted options. The old value in
+    # ConfigEntry.data must not become the selector's default again.
+    reopened = TestOptionsFlow()
+    form = asyncio.run(reopened.async_step_profile())
+    marker = next(
+        key for key in form["data_schema"].schema
+        if key.schema == "charge_complete_entity"
+    )
+    assert marker.default is vol.UNDEFINED

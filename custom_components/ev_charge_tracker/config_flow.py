@@ -145,7 +145,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
-                vol.Optional(CONF_MANUAL_POWER_KW, default=7.4): All(Coerce(float), Range(min=0.1, max=100)),
+                vol.Optional(CONF_MANUAL_POWER_KW, default=7.4): All(Coerce(float), Range(min=0.1, max=500)),
                 vol.Required(CONF_ENERGY_MODE, default=ENERGY_MODE_SESSION): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
@@ -285,16 +285,23 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     for key, value in user_input.items()
                 }
                 persisted = {**self.config_entry.options, **normalized_input}
-                # Options is the writable layer. Preserve effective values from
-                # legacy ConfigEntry.data only when the submitted form omitted
-                # the key. An explicit None/empty value is a deliberate clear.
+                # Home Assistant may omit an entity-selector key after the
+                # user clears it with the X button. Never fall back to the
+                # legacy ConfigEntry.data value for this optional completion
+                # signal: write an explicit None tombstone so reopening the
+                # form cannot resurrect the previously selected entity.
+                if CONF_CHARGE_COMPLETE_ENTITY not in normalized_input:
+                    persisted[CONF_CHARGE_COMPLETE_ENTITY] = None
+
+                # Preserve other optional mappings when a partial payload
+                # omits them; their existing defaults may still be active.
+                # Explicit None/empty values remain deliberate clears.
                 for key in (
                     CONF_PLUGGED_ENTITY,
                     CONF_POWER_ENTITY,
                     CONF_SOC_ENTITY,
                     CONF_SOC_TARGET_ENTITY,
                     CONF_CHARGING_CONFIRM_ENTITY,
-                    CONF_CHARGE_COMPLETE_ENTITY,
                     CONF_RANGE_ENTITY,
                     CONF_RANGE_CLTC_ENTITY,
                     CONF_CONSUMPTION_TOTAL_ENERGY,
@@ -353,7 +360,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                         mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
-                vol.Optional(CONF_MANUAL_POWER_KW, default=current.get(CONF_MANUAL_POWER_KW, 7.4)): All(Coerce(float), Range(min=0.1, max=100)),
+                vol.Optional(CONF_MANUAL_POWER_KW, default=current.get(CONF_MANUAL_POWER_KW, 7.4)): All(Coerce(float), Range(min=0.1, max=500)),
             vol.Required(CONF_ENERGY_MODE, default=current.get(CONF_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[

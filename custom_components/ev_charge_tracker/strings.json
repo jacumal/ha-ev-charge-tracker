@@ -122,7 +122,7 @@
           "energy_entity": "Delivered energy (kWh/Wh)",
           "energy_mode": "Energy counter type",
           "soc_entity": "Battery state of charge (SOC, optional)",
-          "odometer_entity": "Odometer (optional)",
+          "odometer_entity": "Odómetro",
           "odometer_unit": "Odometer unit",
           "finalization": "When to finalize a charge",
           "power_entity": "Potencia instantánea de carga (W/kW, opcional)",
@@ -136,7 +136,9 @@
           "power_source_mode": "Origen de potencia para la previsión",
           "manual_power_kw": "Potencia manual de respaldo (kW)",
           "battery_reference_capacity_kwh": "Capacidad nominal de batería (kWh; necesaria para calcular SOH)",
-          "battery_charging_efficiency": "Eficiencia de carga estimada (70–100 %)"
+          "battery_charging_efficiency": "Eficiencia de carga estimada (70–100 %)",
+          "consumption_total_energy": "Energía total acumulada (histórico)",
+          "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)"
         },
         "data_description": {
           "charging_entity": "Required binary sensor that is ON while charging and OFF when charging stops. Unknown/unavailable values are ignored.",
@@ -144,7 +146,7 @@
           "energy_mode": "Choose session energy or a cumulative lifetime counter.",
           "soc_entity": "Optional vehicle battery state-of-charge sensor in percent.",
           "range_entity": "Optional vehicle-reported range sensor, usually in km or mi. Display only; range is never calculated or inferred from SOC or consumption.",
-          "odometer_entity": "Optional total-distance sensor. Required when finalizing by odometer increase.",
+          "odometer_entity": "NECESARIO si eliges «Por odómetro» como método de finalización. Selecciona el sensor de distancia total recorrida (km o mi); ChargeTrack lo utiliza para confirmar el movimiento después de la carga y también lo reutiliza como fuente de kilometraje en la gráfica de consumo. No selecciones un sensor de autonomía.",
           "odometer_unit": "The actual unit reported by the odometer sensor.",
           "finalization": "Por odómetro: el cargador detecta el fin y la sesión queda pendiente hasta que un incremento posterior del odómetro confirma el movimiento; requiere sensores de odómetro y SOC. Por cargador: consolida tras la señal de fin del cargador, con comprobación de estados y estabilidad. Manual: espera la confirmación del usuario.",
           "power_entity": "Optional instantaneous charging power sensor in W or kW. It improves energy allocation across tariff periods; the energy counter remains the reference for total delivered energy. If unavailable, time-based allocation is used and marked as an estimate.",
@@ -157,7 +159,9 @@
           "power_source_mode": "Elige cómo obtiene ChargeTrack la potencia para la previsión del tiempo de carga. Manual utiliza siempre el valor inferior. Sensor requiere un sensor de potencia instantánea en W o kW y utiliza las medias medidas de las sesiones. Automático aprende una media efectiva dividiendo la energía válida de cada sesión completada por su duración total y utiliza el valor manual hasta disponer de aprendizaje. El método energía/tiempo es una estimación e incluye las pausas.",
           "manual_power_kw": "Potencia de carga de respaldo en kW. Introduce la potencia habitual que quieres utilizar en la previsión (por ejemplo, 7,4 para una carga AC monofásica típica). En modo Automático se utiliza hasta disponer de una media aprendida válida. En modo Manual se utiliza siempre.",
           "battery_reference_capacity_kwh": "Capacidad útil nominal declarada por el fabricante para este vehículo, en kWh. Introduce 0 si no la conoces; se podrá mostrar la capacidad estimada, pero SOH y pérdida permanecerán sin valor hasta configurar una referencia. No es un sensor que tengas que seleccionar.",
-          "battery_charging_efficiency": "Fracción estimada de la energía tomada de la red que queda almacenada en la batería (0,70–1,00). Es una hipótesis de cálculo, no una lectura del BMS. El mismo valor del perfil se reutiliza en la previsión de carga y en Salud de batería."
+          "battery_charging_efficiency": "Fracción estimada de la energía tomada de la red que queda almacenada en la batería (0,70–1,00). Es una hipótesis de cálculo, no una lectura del BMS. El mismo valor del perfil se reutiliza en la previsión de carga y en Salud de batería.",
+          "consumption_total_energy": "NECESARIO para mostrar la gráfica de evolución del consumo. Selecciona un contador de energía TOTAL acumulada del vehículo o cargador, en kWh o Wh, que siga aumentando con el uso. Junto con el odómetro ya configurado, ChargeTrack calcula el consumo real a partir de las diferencias entre lecturas consecutivas. No selecciones el contador de energía de una sola sesión ni un sensor de potencia.",
+          "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando."
         }
       },
       "tariffs": {

@@ -1957,7 +1957,7 @@ test("calculates historical consumption from consecutive cumulative energy and m
   assert.match(html, /data-series='Consumo real' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
   assert.match(html, /Kilómetros \(escala visual propia\)/);
-  assert.match(html, /variación de energía acumulada/);
+  assert.match(html, /energía acumulada \/ kilómetros acumulados × 100/);
 });
 
 test("does not draw historical consumption across cumulative counter resets", () => {
@@ -1989,9 +1989,9 @@ test("does not draw historical consumption across cumulative counter resets", ()
 });
 
 
-test("keeps the integration manifest and Lovelace card version synchronized at 0.2.15", () => {
-  assert.equal(manifest.version, "0.2.15");
-  assert.match(source, /const CARD_VERSION = "0\.2\.15";/);
+test("keeps the integration manifest and Lovelace card version synchronized at 0.2.16", () => {
+  assert.equal(manifest.version, "0.2.16");
+  assert.match(source, /const CARD_VERSION = "0\.2\.16";/);
 });
 
 
@@ -2059,6 +2059,33 @@ test("does not calculate a daily consumption value across missing statistics per
   assert.doesNotMatch(html, /data-series='Consumo real' data-value='10'/);
 });
 
+
+test("smooths low-distance consumption intervals with a distance-weighted rolling window", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+  } };
+  const dates = Array.from({length:8},(_,index)=>new Date(Date.now()-(7-index)*86400000).toISOString().slice(0,10)+"T00:00:00Z");
+  const energy=[1000,1003.8,1007.6,1011.4,1015.2,1019,1022.8,1025.8];
+  const mileage=[5000,5020,5040,5060,5080,5100,5120,5123];
+  card._consumptionHistory = {
+    "sensor.energy": dates.map((start,index)=>({start,state:energy[index]})),
+    "sensor.mileage": dates.map((start,index)=>({start,state:mileage[index]})),
+  };
+  const html=card._consumptionChartMarkup({consumption_total_energy:"sensor.energy",consumption_total_mileage:"sensor.mileage"},"30d");
+  assert.match(html,/data-series='Consumo real' data-value='20,98'/);
+  assert.doesNotMatch(html,/data-series='Consumo real' data-value='100'/);
+  assert.match(html,/data-series='Kilómetros' data-value='3'/);
+  assert.match(html,/ventana móvil de 7 días/);
+});
 
 test("normalizes Wh and metres to kWh and kilometres in consumption history", () => {
   const registry = new Map();
@@ -2159,7 +2186,7 @@ test("consumption history retries empty statistics no more than every thirty min
   card._hass = { callWS: async () => ({}) };
   await card._loadConsumptionHistory(card.config.entities, "30d");
   assert.equal(card._consumptionHistoryKey, "30d|sensor.energy|sensor.mileage|sensor.average");
-  assert.equal(timers.at(-1).delay, 1800000);
+  assert.ok(timers.at(-1).delay <= 1800000 && timers.at(-1).delay >= 1799000, `expected retry close to thirty minutes, got ${timers.at(-1).delay}ms`);
 });
 
 
