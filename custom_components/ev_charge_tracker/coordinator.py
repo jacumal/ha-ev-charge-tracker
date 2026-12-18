@@ -1121,6 +1121,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         soc = self._read_soc()
         if soc is not None:
             sample["soc_pct"] = round(soc, 2)
+            soc_entity = self.config.get(CONF_SOC_ENTITY)
+            soc_state = self.hass.states.get(soc_entity) if soc_entity else None
+            soc_observed_at = (
+                getattr(soc_state, "last_reported", None)
+                or getattr(soc_state, "last_updated", None)
+            ) if soc_state is not None else None
+            if soc_observed_at is not None:
+                sample["soc_at"] = soc_observed_at.isoformat()
 
         power_entity = self.config.get(CONF_POWER_ENTITY)
         power_state = self.hass.states.get(power_entity) if power_entity else None
