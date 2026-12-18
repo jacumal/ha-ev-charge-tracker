@@ -72,7 +72,13 @@ def _telemetry_rate_per_hour(samples: list | None, key: str, max_rate: float) ->
             points.append((at.timestamp(), value))
         except (TypeError, ValueError, OverflowError):
             continue
-    points.sort(key=lambda point: point[0])
+    # A slow-updating vehicle range sensor can be copied into many curve
+    # samples with the same source timestamp. Treat each source observation
+    # once so repeated coordinator polls cannot overweight a stale reading.
+    unique_points = {}
+    for timestamp, value in points:
+        unique_points[timestamp] = value
+    points = sorted(unique_points.items())
     if len(points) < 3 or now.timestamp() - points[-1][0] > 600:
         return None
     # Limit the regression to the latest 30 minutes and require five minutes
