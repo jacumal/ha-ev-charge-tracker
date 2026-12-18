@@ -2315,6 +2315,30 @@ test("shared history request completes for other cards when its initiating card 
   assert.equal(requests.length, 3, "disconnecting the owner must not trigger duplicate Recorder requests");
 });
 
+test("consumption history releases loading after Recorder failure during hass refresh", async () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: () => 1, clearTimeout: () => {}, clearInterval: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const entities = { consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage" };
+  const rejectRequests = [];
+  const hass = { callWS: () => new Promise((_, reject) => { rejectRequests.push(reject); }) };
+  const card = new Card();
+  card.isConnected = true;
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
+  card._hass = hass;
+  card._render = () => {};
+  const loading = card._loadConsumptionHistory(entities, "30d");
+  card._hass = { callWS: async () => ({}) };
+  rejectRequests.forEach(reject => reject(new Error("Recorder unavailable")));
+  await loading;
+  assert.equal(card._consumptionHistoryLoading, null, "failed requests must never leave the chart permanently loading");
+  assert.equal(card._consumptionHistoryError, true, "the failed refresh must be recorded");
+});
+
 test("isolates shared consumption history cache between Home Assistant connections", async () => {
   const registry = new Map(), requests = [];
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
