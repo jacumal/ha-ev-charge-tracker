@@ -2336,7 +2336,10 @@ test("validates and normalizes the six-week average sensor unit", () => {
   const invalid = card._consumptionChartMarkup({
     consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(invalid, /Unidades no compatibles/);
+  assert.match(invalid, /data-series='Consumo real'/);
+  assert.match(invalid, /data-series='Kilómetros'/);
+  assert.doesNotMatch(invalid, /data-series='Media 6 semanas'/);
+  assert.doesNotMatch(invalid, /Unidades no compatibles/);
 });
 
 test("clears stale in-flight state when consumption chart entities are removed", async () => {
