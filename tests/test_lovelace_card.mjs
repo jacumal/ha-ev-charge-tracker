@@ -2324,8 +2324,8 @@ test("consumption history releases loading after Recorder failure during hass re
   });
   const Card = registry.get("ev-charge-tracker-card");
   const entities = { consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage" };
-  let rejectRequests;
-  const hass = { callWS: () => new Promise((_, reject) => { rejectRequests = reject; }) };
+  const rejectRequests = [];
+  const hass = { callWS: () => new Promise((_, reject) => { rejectRequests.push(reject); }) };
   const card = new Card();
   card.isConnected = true;
   card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities };
@@ -2333,7 +2333,7 @@ test("consumption history releases loading after Recorder failure during hass re
   card._render = () => {};
   const loading = card._loadConsumptionHistory(entities, "30d");
   card._hass = { callWS: async () => ({}) };
-  rejectRequests(new Error("Recorder unavailable"));
+  rejectRequests.forEach(reject => reject(new Error("Recorder unavailable")));
   await loading;
   assert.equal(card._consumptionHistoryLoading, null, "failed requests must never leave the chart permanently loading");
   assert.equal(card._consumptionHistoryError, true, "the failed refresh must be recorded");
