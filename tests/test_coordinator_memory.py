@@ -376,5 +376,27 @@ class CoordinatorMemoryTests(unittest.TestCase):
             self.assertTrue(self.coordinator._capture_vampire_drain_observation())
         self.assertEqual(self.coordinator.data["vampire_drain_samples"], [])
 
+    def test_vampire_drain_rejects_implausible_soc_drop(self):
+        end = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {
+            "vampire_drain_samples": [
+                {"at": (end - timedelta(hours=6)).isoformat(), "soc_pct": 50},
+                {"at": (end - timedelta(hours=4)).isoformat(), "soc_pct": 48},
+                {"at": (end - timedelta(hours=2)).isoformat(), "soc_pct": 46},
+                {"at": end.isoformat(), "soc_pct": 45},
+            ],
+        }
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
+            self.coordinator._refresh_vampire_drain()
+        self.assertEqual(self.coordinator.data["vampire_drain"]["status"], "implausible_rate")
+        self.assertIsNone(self.coordinator.data["vampire_drain"]["energy_kwh_per_day"])
+
 if __name__ == "__main__":
     unittest.main()
