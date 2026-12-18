@@ -490,4 +490,4 @@ def test_cleared_charge_complete_sensor_stays_cleared_when_home_assistant_omits_
         key for key in form["data_schema"].schema
         if key.schema == "charge_complete_entity"
     )
-    assert marker.default() is vol.UNDEFINED
+    assert marker.default is vol.UNDEFINED
