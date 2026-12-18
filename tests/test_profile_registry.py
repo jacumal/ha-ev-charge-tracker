@@ -147,5 +147,17 @@ class ProfileRegistryTests(unittest.TestCase):
         self.assertIsNone(profile.get("charge_complete_entity"))
 
 
+    def test_optional_parked_entity_is_preserved_in_profile_registry(self):
+        from types import SimpleNamespace
+        entry = SimpleNamespace(
+            entry_id="entry_parked",
+            data={"vehicle_id": "c10", "charger_id": "garage", "vehicle_name": "C10", "charger_name": "Garaje"},
+            options={"parked_entity": "binary_sensor.c10_parked", "plugged_entity": "binary_sensor.c10_plugged"},
+        )
+        profile = build_profile_registry([entry])["profiles"]["entry_parked"]
+        self.assertEqual(profile["parked_entity"], "binary_sensor.c10_parked")
+        self.assertEqual(profile["plugged_entity"], "binary_sensor.c10_plugged")
+
+
 if __name__ == "__main__":
     unittest.main()
