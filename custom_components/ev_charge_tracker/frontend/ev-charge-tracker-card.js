@@ -339,6 +339,9 @@ class EVChargeTrackerCard extends HTMLElement {
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
     const latest = this._attr(e.history, "latest_session", null);
+    const chargingCurveMarkup = displayMode !== "compact"
+      ? this._chargingCurveMarkup(current || latest)
+      : "";
     const completedSession = Boolean(!current && status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
@@ -654,6 +657,15 @@ class EVChargeTrackerCard extends HTMLElement {
         .telemetry-freshness.stale i { background:var(--warning-color); }
         .telemetry-freshness.missing i { background:var(--secondary-text-color); }
         .latest,.chart-card { border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent); }
+        .charging-curve-chart{margin-top:14px;padding:15px;border-radius:18px;background:var(--card-background-color)}
+        .curve-series-list{display:grid;gap:12px;margin-top:12px}
+        .curve-series{display:grid;grid-template-columns:88px minmax(0,1fr) 76px;align-items:center;gap:9px;min-width:0}
+        .curve-series-label{font-size:11px;color:var(--secondary-text-color);font-weight:650}
+        .curve-series svg{display:block;width:100%;height:42px;overflow:visible}
+        .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+        .curve-series-value{text-align:right;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+        .curve-axis{display:flex;justify-content:space-between;margin:5px 85px 0 97px;color:var(--secondary-text-color);font-size:9px}
+        @media(max-width:520px){.curve-series{grid-template-columns:68px minmax(0,1fr) 65px;gap:6px}.curve-axis{margin-left:74px;margin-right:71px}}
         .section-title { font-size:11px; letter-spacing:.1em; text-transform:uppercase; font-weight:750; color:var(--secondary-text-color); }
         .history-head { margin-top:22px; padding-top:16px; border-top:1px solid var(--divider-color); }
         .latest { margin-top:20px; padding:18px; border-radius:20px; background:var(--secondary-background-color); }
@@ -811,6 +823,7 @@ class EVChargeTrackerCard extends HTMLElement {
           ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(batteryHealthConfidence === "insufficient" ? "Recopilando datos" : batteryHealthConfidence === "low" ? "Confianza baja" : batteryHealthConfidence === "medium" ? "Confianza media" : "Confianza alta")}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : this._fmt(batteryHealthSoh,1) + "%"}</strong><span>SOH estimado</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>Pérdida estimada</span></div></div><div class="battery-health-note">${batteryHealthSamples} sesiones válidas · Solo se cuentan cargas completas con lecturas válidas de energía y SOC. Se requieren al menos 3 sesiones; la eficiencia es una hipótesis configurable, no una lectura del BMS.</div></section>` : ""}
           ${rangeChartMarkup}
           ${consumptionChartMarkup}
+          ${chargingCurveMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
@@ -1100,6 +1113,49 @@ class EVChargeTrackerCard extends HTMLElement {
     }
   }
 
+  _chargingCurveMarkup(record) {
+    const samples = Array.isArray(record?.curve_samples) ? record.curve_samples
+      .filter(sample => sample && Number.isFinite(Date.parse(sample.at || "")))
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+      : [];
+    if (!samples.length) return "";
+
+    const definitions = [
+      { key: "soc_pct", label: "Batería", unit: "%", color: "#0a84ff", digits: 1 },
+      { key: "power_kw", label: "Potencia", unit: "kW", color: "#30d158", digits: 2 },
+      { key: "energy_kwh", label: "Energía", unit: "kWh", color: "#ff9f0a", digits: 2 },
+    ];
+    const firstAt = Date.parse(samples[0].at);
+    const lastAt = Date.parse(samples[samples.length - 1].at);
+    const span = Math.max(1, lastAt - firstAt);
+    const rows = definitions.map(definition => {
+      const points = samples.map(sample => ({ at: Date.parse(sample.at), value: Number(sample[definition.key]) }))
+        .filter(point => Number.isFinite(point.value));
+      if (points.length < 2) return "";
+      const values = points.map(point => point.value);
+      const min = Math.min(...values), max = Math.max(...values);
+      const range = max - min || 1;
+      const path = points.map((point, index) => {
+        const x = ((point.at - firstAt) / span) * 320;
+        const y = 44 - ((point.value - min) / range) * 36;
+        return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+      }).join(" ");
+      const latestValue = values[values.length - 1];
+      return '<div class="curve-series" style="--curve-color:' + definition.color + '">' +
+        '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit + '</span>' +
+        '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path></svg>' +
+        '<strong class="curve-series-value">' + this._fmt(latestValue, definition.digits) + ' ' + definition.unit + '</strong></div>';
+    }).filter(Boolean);
+    if (!rows.length) {
+      return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga"><div class="chart-title">Curva de carga <span class="chart-subtitle">Telemetría de sesión</span></div><div class="chart-empty">Recopilando datos suficientes para dibujar la curva.</div></section>';
+    }
+    const locale = this._hass?.locale?.language || "es-ES";
+    const timeLabel = value => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+    return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga multivariable">' +
+      '<div class="chart-title">Curva de carga <span class="chart-subtitle">Evolución durante la sesión</span></div>' +
+      '<div class="curve-series-list">' + rows.join("") + '</div>' +
+      '<div class="curve-axis"><span>' + timeLabel(firstAt) + '</span><span>' + timeLabel(lastAt) + '</span></div></section>';
+  }
   _consumptionChartMarkup(entities, period) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
     const energyId=entities.consumption_total_energy, mileageId=entities.consumption_total_mileage, averageId=entities.consumption_six_week_average || null;
