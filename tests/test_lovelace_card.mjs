@@ -2380,6 +2380,33 @@ test("renders consumption history without the optional six-week average sensor",
   assert.doesNotMatch(html, /#FF9800/);
 });
 
+test("unsupported optional average units do not disable real consumption and mileage", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+    "sensor.average": { attributes: { unit_of_measurement: "%" } },
+  } };
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: yesterday, state: 100 }, { start: today, state: 110 }],
+    "sensor.mileage": [{ start: yesterday, state: 1000 }, { start: today, state: 1050 }],
+    "sensor.average": [{ start: yesterday, mean: 20 }, { start: today, mean: 21 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Kilómetros'/);
+  assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
+});
+
 test("refresh key remains stable when the optional six-week average sensor is absent", () => {
   const registry = new Map(), timers = [];
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
