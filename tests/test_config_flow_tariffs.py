@@ -82,6 +82,8 @@ def test_profile_form_does_not_duplicate_tariff_price_settings():
     assert "price_entity" not in fields
     assert "charging_entity" in fields
     assert "energy_entity" in fields
+    assert "dc_energy_entity" in fields
+    assert "dc_energy_mode" in fields
 
 
 def test_changing_from_single_to_two_periods_refreshes_default_names():
