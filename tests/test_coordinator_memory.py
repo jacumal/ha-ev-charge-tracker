@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, MAX_HISTORY, MAX_PRICE_SEGMENTS
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_RANGE_ENTITY, MAX_HISTORY, MAX_PRICE_SEGMENTS
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -236,6 +236,39 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertEqual(sample["soc_pct"], 35.0)
         self.assertEqual(sample["energy_kwh"], 1.25)
         self.assertNotIn("power_kw", sample)
+
+    def test_curve_sample_captures_configured_vehicle_range_in_kilometres(self):
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_POWER_ENTITY: "sensor.power",
+            CONF_RANGE_ENTITY: "sensor.range",
+        }
+        self.coordinator.data = {"session": {
+            "ended_at": None, "energy_valid": False, "curve_samples": [],
+        }}
+        states = {
+            "sensor.power": SimpleNamespace(
+                state="0", last_updated=now, last_reported=now,
+                attributes={"unit_of_measurement": "W"},
+            ),
+            "sensor.range": SimpleNamespace(
+                state="120", last_updated=now, last_reported=now,
+                attributes={"unit_of_measurement": "km"},
+            ),
+        }
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+        )
+        with (
+            patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now),
+            patch.object(self.coordinator, "_read_soc", return_value=52.0),
+            patch.object(self.coordinator, "_read_power_kw", return_value=0.0),
+        ):
+            self.assertTrue(self.coordinator._capture_curve_sample())
+
+        sample = self.coordinator.data["session"]["curve_samples"][0]
+        self.assertEqual(sample["range_km"], 120.0)
+        self.assertEqual(sample["range_at"], now.isoformat())
 
     def test_curve_history_is_retained_only_for_twenty_most_recent_sessions(self):
         self.coordinator.data = {
