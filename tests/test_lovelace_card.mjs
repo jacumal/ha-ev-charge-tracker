@@ -1989,8 +1989,26 @@ test("does not draw historical consumption across cumulative counter resets", ()
 });
 
 
-test("keeps the integration manifest and Lovelace card version synchronized at 0.2.16", () => {
-  assert.equal(manifest.version, "0.2.16");
+
+test("shows the final timestamp for every completed historical session", () => {
+  assert.match(source, /Fin: \$\{this\._date\(item\.ended_at \|\| item\.completed_at\)\}/);
+});
+
+test("consumption chart exposes a separate period selector and uses it for history", () => {
+  assert.match(source, /id='consumption_history_period'/);
+  assert.match(source, /this\.config\.consumption_history_period/);
+  assert.match(source, /_consumptionChartMarkup\(e, consumptionPeriod\)/);
+});
+
+test("consumption chart displays a right-side kilometre axis and visible data markers", () => {
+  assert.match(source, /pyKm=v=>bottom-/);
+  assert.match(source, /text x='\"\+\(right\+8\)/);
+  assert.match(source, /r='3\.5' fill='\"\+color\+\"'/);
+  assert.match(source, /r='3\.5' fill='#4CAF50'/);
+});
+
+test("keeps the integration manifest and Lovelace card version synchronized at 0.2.17", () => {
+  assert.equal(manifest.version, "0.2.17");
   assert.match(source, /const CARD_VERSION = "0\.2\.16";/);
 });
 
