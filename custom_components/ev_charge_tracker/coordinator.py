@@ -1167,11 +1167,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     previous_at = previous_at.replace(tzinfo=timezone.utc)
                 if observed_at <= previous_at:
                     return False
-                if (observed_at - previous_at).total_seconds() > 7200:
+                elapsed = (observed_at - previous_at).total_seconds()
+                if elapsed > 7200:
                     samples.clear()
                 elif value > _number(samples[-1].get("soc_pct")) + 0.5:
                     # An upward jump invalidates the apparent drain window.
                     samples.clear()
+                elif elapsed < 300:
+                    # The coordinator may poll every few seconds. Keep at most
+                    # one SOC observation per five minutes so the 300-sample
+                    # buffer can cover at least 25 hours, not just a few hours.
+                    return False
             except (TypeError, ValueError):
                 samples.clear()
         samples.append({"at": observed_at.isoformat(), "soc_pct": round(value, 2)})
