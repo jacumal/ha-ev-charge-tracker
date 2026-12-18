@@ -660,7 +660,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .charging-curve-chart{margin-top:14px;padding:15px;border-radius:18px;background:var(--card-background-color)}
         .curve-series-list{display:grid;gap:12px;margin-top:12px}
         .curve-series{display:grid;grid-template-columns:88px minmax(0,1fr) 76px;align-items:center;gap:9px;min-width:0}
-        .curve-series-label{font-size:11px;color:var(--secondary-text-color);font-weight:650}
+        .curve-series-label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--secondary-text-color);font-weight:650}.curve-series-range{font-size:9px;font-weight:500;opacity:.8}
         .curve-series svg{display:block;width:100%;height:42px;overflow:visible}
         .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
         .curve-series-value{text-align:right;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -1142,7 +1142,8 @@ class EVChargeTrackerCard extends HTMLElement {
       }).join(" ");
       const latestValue = values[values.length - 1];
       return '<div class="curve-series" style="--curve-color:' + definition.color + '">' +
-        '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit + '</span>' +
+        '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit +
+          '<small class="curve-series-range">' + this._fmt(min, definition.digits) + '–' + this._fmt(max, definition.digits) + ' ' + definition.unit + '</small></span>' +
         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path></svg>' +
         '<strong class="curve-series-value">' + this._fmt(latestValue, definition.digits) + ' ' + definition.unit + '</strong></div>';
     }).filter(Boolean);
