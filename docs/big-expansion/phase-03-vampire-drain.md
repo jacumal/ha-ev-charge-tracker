@@ -23,7 +23,7 @@ No se deduce que el coche esté aparcado a partir de potencia cero, ausencia de 
 - La ventana se invalida al detectar vehículo en movimiento/no aparcado, cable conectado, carga activa, telemetría desconocida/caducada o una interrupción superior a dos horas o telemetría de SOC con más de dos horas.
 - Un incremento del SOC superior a 0,5 puntos porcentuales reinicia la ventana para evitar interpretar recalibraciones del BMS como consumo negativo o mezclar periodos incompatibles.
 - Se requieren al menos 6 horas de observación y una caída neta mínima de 0,5 puntos de SOC.
-- Se descartan tasas superiores a 10 puntos de SOC por día.
+- Se descartan tasas superiores a 10 puntos de SOC por día y se comprueba la frescura de la última observación al restaurar Home Assistant.
 - Se conservan como máximo 300 observaciones.
 
 ## Métricas
