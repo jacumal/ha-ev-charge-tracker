@@ -1981,8 +1981,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
             # Do not treat an old DC counter value as a complete session reading.
             session["dc_energy_valid"] = False
+        session["energy_efficiency_ac_valid"] = self._read_energy_kwh() is not None
         efficiency_record = session
-        if self._read_energy_kwh() is None:
+        if not session["energy_efficiency_ac_valid"]:
             efficiency_record = dict(session)
             efficiency_record["energy_valid"] = False
         session["energy_efficiency"] = calculate_session_efficiency(
