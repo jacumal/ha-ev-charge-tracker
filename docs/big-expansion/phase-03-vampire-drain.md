@@ -1,0 +1,55 @@
+# BIG-EXPANSION · Fase 3: consumo de batería en reposo
+
+## Objetivo
+
+Estimar la pérdida de batería mientras el vehículo permanece explícitamente aparcado, desconectado del cargador y sin una sesión de carga activa. La función no pretende sustituir una lectura directa del BMS.
+
+## Fuentes necesarias
+
+La función solo se activa cuando el perfil tiene configurados:
+
+- Sensor binario de vehículo aparcado (ON mientras está aparcado).
+- Sensor binario de cable conectado (debe indicar OFF).
+- Sensor de carga activo (debe indicar OFF; ya es obligatorio en el perfil).
+- Sensor de SOC en porcentaje.
+- Capacidad de referencia de batería en kWh, configurada en el perfil.
+
+No se deduce que el coche esté aparcado a partir de potencia cero, ausencia de movimiento, presencia en el garaje ni autonomía. Si falta cualquiera de las señales, el análisis no produce una estimación.
+
+## Muestreo y protección contra falsos positivos
+
+- Solo se aceptan estados recientes (máximo 10 minutos) y valores SOC válidos con unidad %.
+- Cada observación se toma una sola vez por marca temporal de origen del sensor SOC; los polls repetidos no duplican muestras.
+- La ventana se invalida al detectar vehículo en movimiento/no aparcado, cable conectado, carga activa, telemetría desconocida/caducada o una interrupción superior a dos horas.
+- Un incremento del SOC superior a 0,5 puntos porcentuales reinicia la ventana para evitar interpretar recalibraciones del BMS como consumo negativo o mezclar periodos incompatibles.
+- Se requieren al menos 6 horas de observación y una caída neta mínima de 0,5 puntos de SOC.
+- Se descartan tasas superiores a 10 puntos de SOC por día.
+- Se conservan como máximo 300 observaciones.
+
+## Métricas
+
+Con la caída observada del SOC y la capacidad de referencia configurada, se calculan:
+
+- SOC perdido por día (%/día).
+- Energía equivalente estimada (kWh/día).
+- Potencia media equivalente (W).
+
+La energía se estima como capacidad de referencia × porcentaje perdido. No es una medida eléctrica directa: puede incluir climatización, electrónica en espera, gestión térmica, variaciones de temperatura, equilibrado y recalibración del BMS. La interfaz lo identifica como estimación y no muestra cifras hasta superar los umbrales.
+
+## Home Assistant y Lovelace
+
+- Nuevo sensor «Batería en reposo · Consumo estimado», expresado en kWh/día.
+- Atributos con estado de recopilación, SOC/día, potencia equivalente, duración y número de observaciones.
+- La tarjeta Lovelace muestra el panel en modos equilibrado y completo, solo cuando están configurados los sensores de aparcado y cable.
+- El editor permite seleccionar el sensor de vehículo aparcado; el sensor de cable desconectado reutiliza el mapping existente.
+
+## Compatibilidad
+
+- No se cambia la máquina de estados ni la lógica de sesiones, energía, costes o finalización.
+- No se presupone una capacidad ni una marca de vehículo.
+- No se añaden GPS ni registros de trayectos.
+- La telemetría detallada de carga y el histórico existente permanecen independientes.
+
+## Validación
+
+Pruebas de captura, frescura, continuidad, umbral temporal, capacidad, estados de reposo y renderizado Lovelace; CI completa y revisión funcional antes de dar la fase por cerrada.
