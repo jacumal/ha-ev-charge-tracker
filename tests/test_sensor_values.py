@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeSocRateSensor, EVChargeRangeRateSensor, _frontend_curve_record, _telemetry_rate_per_hour
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeSocRateSensor, EVChargeRangeRateSensor, EVChargeVampireDrainSensor, _frontend_curve_record, _telemetry_rate_per_hour
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -359,6 +359,24 @@ class SensorValueTests(unittest.TestCase):
         }, include_curve=False)
 
         self.assertNotIn("curve_samples", payload)
+
+    def test_vampire_drain_sensor_only_exposes_validated_estimate(self):
+        sensor = object.__new__(EVChargeVampireDrainSensor)
+        sensor.coordinator = SimpleNamespace(data={"vampire_drain": {
+            "status": "available", "energy_kwh_per_day": 1.25,
+            "soc_percent_per_day": 1.5, "average_power_w": 52.1,
+        }})
+        self.assertEqual(sensor.native_value, 1.25)
+        self.coordinator = sensor.coordinator
+        self.assertEqual(sensor.extra_state_attributes["status"], "available")
+        self.assertIn("no es una lectura directa del BMS", sensor.extra_state_attributes["description"])
+
+    def test_vampire_drain_sensor_withholds_collecting_estimate(self):
+        sensor = object.__new__(EVChargeVampireDrainSensor)
+        sensor.coordinator = SimpleNamespace(data={"vampire_drain": {
+            "status": "collecting", "energy_kwh_per_day": None,
+        }})
+        self.assertIsNone(sensor.native_value)
 
 
 if __name__ == "__main__":
