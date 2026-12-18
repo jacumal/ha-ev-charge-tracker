@@ -308,6 +308,35 @@ class CoordinatorMemoryTests(unittest.TestCase):
             self.assertTrue(self.coordinator._capture_vampire_drain_observation())
         self.assertEqual(len(self.coordinator.data["vampire_drain_samples"]), 1)
 
+    def test_vampire_drain_sampling_is_throttled_to_preserve_a_long_window(self):
+        start = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {"session": None, "status": "idle", "vampire_drain_samples": []}
+        states = {}
+        self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        for minutes in (0, 1, 2, 4, 5, 6, 10):
+            now = start + timedelta(minutes=minutes)
+            states.update({
+                "binary_sensor.parked": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+                "binary_sensor.plugged": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+                "binary_sensor.charging": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+                "sensor.soc": SimpleNamespace(state="60", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "%"}),
+            })
+            with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+                self.coordinator._capture_vampire_drain_observation()
+        samples = self.coordinator.data["vampire_drain_samples"]
+        self.assertEqual(len(samples), 3)
+        self.assertEqual(
+            [datetime.fromisoformat(item["at"]) for item in samples],
+            [start, start + timedelta(minutes=5), start + timedelta(minutes=10)],
+        )
+
     def test_vampire_drain_estimate_requires_six_hours_and_uses_configured_capacity(self):
         self.coordinator.config = {
             CONF_PARKED_ENTITY: "binary_sensor.parked",
