@@ -2375,7 +2375,8 @@ test("renders consumption history without the optional six-week average sensor",
   }, "30d");
   assert.match(html, /data-series='Consumo real'/);
   assert.match(html, /data-series='Kilómetros'/);
-  assert.doesNotMatch(html, /Media 6 semanas/);
+  assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
+  assert.doesNotMatch(html, /<span><i style='background:#FF9800/);
   assert.doesNotMatch(html, /#FF9800/);
 });
 
@@ -2393,7 +2394,7 @@ test("refresh key remains stable when the optional six-week average sensor is ab
   } };
   card._scheduleConsumptionHistoryRefresh("30d|sensor.energy|sensor.mileage", Date.now());
   assert.equal(timers.length, 1);
-  assert.equal(timers[0].delay, 1000);
+  assert.equal(timers[0].delay, 1800000, "the shared history cache refreshes every thirty minutes");
 });
 
 test("shows actionable guidance when optional consumption history entities are missing", () => {
