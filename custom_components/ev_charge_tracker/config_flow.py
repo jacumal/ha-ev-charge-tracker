@@ -54,6 +54,15 @@ from .const import (
 )
 
 
+class _OptionalEntitySelector(selector.EntitySelector):
+    """Entity selector that also accepts an explicit cleared value."""
+
+    def __call__(self, data):
+        if data is None or data == "":
+            return None
+        return super().__call__(data)
+
+
 class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure one vehicle + charger profile."""
 
@@ -309,7 +318,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             # Keep the selector as the direct voluptuous validator. Wrapping
             # HA selectors in vol.Any prevents the options-flow schema from
             # being serialized by the config-flow API on current HA versions.
-            entity_selector = selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
+            entity_selector = _OptionalEntitySelector(selector.EntitySelectorConfig(domain=domain))
             return marker, entity_selector
 
         plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
