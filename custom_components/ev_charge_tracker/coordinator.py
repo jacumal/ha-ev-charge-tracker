@@ -1825,8 +1825,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _refresh_energy_efficiency(self) -> None:
         """Refresh AC/DC efficiency using measured AC energy and SOC/capacity."""
         record = self.data.get("session") or self.data.get("latest")
+        calculation_record = record
+        # While a session is active, only use live source readings that are
+        # currently fresh. A stale direct DC counter falls back to the SOC
+        # estimate; a stale SOC cannot be reused as a current observation.
+        if isinstance(record, dict) and self.data.get("session") is not None:
+            calculation_record = dict(record)
+            if calculation_record.get("dc_energy_valid") and self._read_dc_energy_kwh() is None:
+                calculation_record["dc_energy_valid"] = False
+            if not calculation_record.get("dc_energy_valid") and self._read_soc() is None:
+                calculation_record["soc_last"] = None
+                calculation_record["soc_max"] = None
         result = calculate_session_efficiency(
-            record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            calculation_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = result
         if isinstance(record, dict):
@@ -1952,6 +1963,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
+        if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
+            # Do not treat an old DC counter value as a complete session reading.
+            session["dc_energy_valid"] = False
         session["energy_efficiency"] = calculate_session_efficiency(
             session, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
