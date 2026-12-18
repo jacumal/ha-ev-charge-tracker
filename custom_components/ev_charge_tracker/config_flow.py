@@ -30,7 +30,7 @@ from .const import (
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
     CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
-    CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
+    CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_RANGE_CLTC_ENTITY,
     CONF_CONSUMPTION_TOTAL_ENERGY,
@@ -165,9 +165,6 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_CHARGING_CONFIRM_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="binary_sensor")
                 ),
-                vol.Optional(CONF_CHARGE_COMPLETE_ENTITY): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="binary_sensor")
-                ),
                 vol.Optional(CONF_RANGE_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
@@ -296,14 +293,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                         if key not in normalized_input and current.get(key):
                             persisted[key] = current[key]
 
-                # Home Assistant may omit an entity-selector key after the
-                # user clears it with the X button. Never fall back to the
-                # legacy ConfigEntry.data value for this optional completion
-                # signal: write an explicit None tombstone so reopening the
-                # form cannot resurrect the previously selected entity.
-                if CONF_CHARGE_COMPLETE_ENTITY not in normalized_input:
-                    persisted[CONF_CHARGE_COMPLETE_ENTITY] = None
-
                 # Optional selectors can be omitted from Home Assistant's
                 # submitted payload when the user clears them with the X button.
                 # Do not restore omitted values from ConfigEntry.data/options:
@@ -313,7 +302,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     CONF_POWER_ENTITY,
                     CONF_SOC_TARGET_ENTITY,
                     CONF_CHARGING_CONFIRM_ENTITY,
-                    CONF_CHARGE_COMPLETE_ENTITY,
                     CONF_RANGE_ENTITY,
                     CONF_RANGE_CLTC_ENTITY,
                     CONF_CONSUMPTION_TOTAL_ENERGY,
@@ -349,9 +337,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         soc_key, soc_selector = optional_entity(CONF_SOC_ENTITY, "sensor")
         target_key, target_selector = optional_entity(CONF_SOC_TARGET_ENTITY, "sensor")
         confirm_key, confirm_selector = optional_entity(CONF_CHARGING_CONFIRM_ENTITY, "binary_sensor")
-        complete_key, complete_selector = optional_entity(
-            CONF_CHARGE_COMPLETE_ENTITY, ["binary_sensor", "input_boolean"]
-        )
         range_key, range_selector = optional_entity(CONF_RANGE_ENTITY, "sensor")
         range_cltc_key, range_cltc_selector = optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")
         consumption_energy_key, consumption_energy_selector = optional_entity(CONF_CONSUMPTION_TOTAL_ENERGY, "sensor")
@@ -390,7 +375,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             target_key: target_selector,
             vol.Optional(CONF_SOC_TARGET, default=current.get(CONF_SOC_TARGET, 90)): All(Coerce(float), Range(min=0, max=100)),
             confirm_key: confirm_selector,
-            complete_key: complete_selector,
             range_key: range_selector,
             range_cltc_key: range_cltc_selector,
             consumption_energy_key: consumption_energy_selector,

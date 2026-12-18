@@ -33,7 +33,7 @@ from .const import (
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
     CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
-    CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
+    CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY,
     DOMAIN,
     ENERGY_MODE_CUMULATIVE,
@@ -234,7 +234,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.config[CONF_CHARGING_ENTITY],
             self.config[CONF_ENERGY_ENTITY],
             *([self.config[CONF_PLUGGED_ENTITY]] if self.config.get(CONF_PLUGGED_ENTITY) else []),
-            *[self.config[key] for key in (CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY, CONF_SOC_TARGET_ENTITY) if self.config.get(key)],
+            *[self.config[key] for key in (CONF_CHARGING_CONFIRM_ENTITY, CONF_SOC_TARGET_ENTITY) if self.config.get(key)],
         ]
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
@@ -1221,12 +1221,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return value if value is not None and 0 <= value <= 100 and unit in ("", "%") else None
         value = _number(str(self.config.get(CONF_SOC_TARGET, 90)))
         return value if value is not None and 0 <= value <= 100 else None
-
-    def _charge_completion_signal(self) -> bool:
-        """Read an optional explicit vehicle charge-complete binary sensor."""
-        entity_id = self.config.get(CONF_CHARGE_COMPLETE_ENTITY)
-        state = self.hass.states.get(entity_id) if entity_id else None
-        return bool(_state_is_fresh(state, dt_util.utcnow(), 300) and state.state == "on")
 
     def _soc_is_fresh(self) -> bool:
         entity_id = self.config.get(CONF_SOC_ENTITY)
