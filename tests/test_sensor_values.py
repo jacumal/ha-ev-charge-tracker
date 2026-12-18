@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeSocRateSensor, EVChargeRangeRateSensor, EVChargeVampireDrainSensor, _frontend_curve_record, _telemetry_rate_per_hour
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeSocRateSensor, EVChargeRangeRateSensor, EVChargeVampireDrainSensor, EVChargeDcEnergySensor, EVChargeEnergyLossSensor, EVChargeEfficiencySensor, _frontend_curve_record, _telemetry_rate_per_hour
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -370,6 +370,33 @@ class SensorValueTests(unittest.TestCase):
         self.coordinator = sensor.coordinator
         self.assertEqual(sensor.extra_state_attributes["status"], "available")
         self.assertIn("no es una lectura directa del BMS", sensor.extra_state_attributes["description"])
+
+    def test_ac_dc_efficiency_sensors_expose_only_validated_values(self):
+        data = {
+            "status": "available", "ac_energy_kwh": 20.0, "dc_energy_kwh": 16.0,
+            "losses_kwh": 4.0, "efficiency_pct": 80.0, "estimated": True,
+            "method": "soc_capacity_estimate",
+        }
+        coordinator = SimpleNamespace(data={"energy_efficiency": data})
+        for sensor_class, expected in (
+            (EVChargeDcEnergySensor, 16.0),
+            (EVChargeEnergyLossSensor, 4.0),
+            (EVChargeEfficiencySensor, 80.0),
+        ):
+            sensor = object.__new__(sensor_class)
+            sensor.coordinator = coordinator
+            self.assertEqual(sensor.native_value, expected)
+            self.assertTrue(sensor.extra_state_attributes["estimated"])
+
+    def test_ac_dc_efficiency_sensors_withhold_inconsistent_values(self):
+        coordinator = SimpleNamespace(data={"energy_efficiency": {
+            "status": "inconsistent_energy", "dc_energy_kwh": 21.0,
+            "losses_kwh": None, "efficiency_pct": None,
+        }})
+        for sensor_class in (EVChargeDcEnergySensor, EVChargeEnergyLossSensor, EVChargeEfficiencySensor):
+            sensor = object.__new__(sensor_class)
+            sensor.coordinator = coordinator
+            self.assertIsNone(sensor.native_value)
 
     def test_vampire_drain_sensor_withholds_collecting_estimate(self):
         sensor = object.__new__(EVChargeVampireDrainSensor)
