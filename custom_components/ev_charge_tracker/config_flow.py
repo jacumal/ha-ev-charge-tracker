@@ -272,8 +272,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             else:
                 # Pricing is configured only in the tariff section. Keep legacy
                 # global price values untouched for backwards compatibility.
-                # Start with current effective profile values so older entries
-                # whose selectors still live in ConfigEntry.data are retained.
                 # Explicit None/empty strings in submitted values always win.
                 normalized_input = {
                     key: (None if value == "" else value)
