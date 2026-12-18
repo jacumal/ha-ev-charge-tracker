@@ -1210,9 +1210,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if end.tzinfo is None:
                 end = end.replace(tzinfo=timezone.utc)
             hours = (end - start).total_seconds() / 3600
+            latest_age = (dt_util.utcnow() - end).total_seconds()
             drop = _number(first.get("soc_pct")) - _number(last.get("soc_pct"))
             capacity = _number(config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
-            if hours < 6:
+            if latest_age < -60 or latest_age > 7200:
+                result["status"] = "collecting"
+            elif hours < 6:
                 result["status"] = "collecting"
             elif drop < 0.5:
                 result["status"] = "below_resolution"
