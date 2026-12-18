@@ -278,7 +278,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
-                updated_options = {**current, **normalized_input}
                 # Keep identity and legacy metadata out of options: only values
                 # submitted by this profile form are persisted alongside the
                 # pre-existing options. The effective fallback above is for
