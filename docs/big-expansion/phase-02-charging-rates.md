@@ -12,8 +12,8 @@ Mostrar la velocidad observada de incremento del SOC y de la autonomía indicada
 
 ## Cálculo y fiabilidad
 
-- La integración incorpora la autonomía normalizada y la marca temporal de origen a las muestras de curva de la sesión.
-- SOC/h y km/h se calculan mediante regresión lineal sobre las muestras recientes (ventana máxima de 30 minutos).
+- La integración incorpora SOC y autonomía normalizada junto con sus marcas temporales de origen a las muestras de curva de la sesión.
+- SOC/h y km/h se calculan mediante regresión lineal sobre las observaciones recientes (ventana máxima de 30 minutos); las muestras repetidas del mismo instante de origen se deduplican para evitar sobreponderar telemetría lenta.
 - Se requieren al menos tres observaciones distribuidas durante cinco minutos como mínimo.
 - La última observación debe ser reciente; se descartan valores ausentes, no numéricos, caducados, tasas negativas y resultados fuera de límites físicos conservadores.
 - Los sensores solo publican valores durante una carga activa. En pausa, espera o sesión finalizada quedan sin valor.
