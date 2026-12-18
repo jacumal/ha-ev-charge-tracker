@@ -287,6 +287,8 @@ def test_profile_options_preserve_optional_sensors_omitted_from_partial_payload(
             "charging_entity": "binary_sensor.charging",
             "energy_entity": "sensor.energy",
             "plugged_entity": "binary_sensor.plugged",
+            "charging_confirm_entity": "binary_sensor.leapmotor_charging",
+            "charge_complete_entity": "binary_sensor.leapmotor_complete",
             "consumption_total_energy": "sensor.total_energy",
             "consumption_six_week_average": "sensor.average",
             "odometer_entity": "sensor.odometer",
@@ -312,7 +314,8 @@ def test_profile_options_preserve_optional_sensors_omitted_from_partial_payload(
 
     # Optional selectors omitted by HA after clearing must stay cleared;
     # required/conditionally-required odometer and SOC mappings are preserved.
-    for key in ("plugged_entity", "consumption_total_energy",
+    for key in ("plugged_entity", "charging_confirm_entity",
+                "charge_complete_entity", "consumption_total_energy",
                 "consumption_six_week_average"):
         assert result["data"][key] is None
     assert result["data"]["odometer_entity"] == config_entry.data["odometer_entity"]
