@@ -264,8 +264,8 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             elif (
                 user_input.get(CONF_FINALIZATION, current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)) == FINALIZE_ODOMETER
                 and (
-                    not user_input.get(CONF_ODOMETER_ENTITY)
-                    or not user_input.get(CONF_SOC_ENTITY)
+                    not user_input.get(CONF_ODOMETER_ENTITY, current.get(CONF_ODOMETER_ENTITY))
+                    or not user_input.get(CONF_SOC_ENTITY, current.get(CONF_SOC_ENTITY))
                 )
             ):
                 errors["base"] = "odometer_soc_required"
@@ -278,25 +278,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
-                # Empty optional entity selectors are omitted by the HA
-                # frontend. Persist explicit None values for every optional
-                # entity so a cleared value cannot reappear from ConfigEntry.data.
-                optional_entity_keys = (
-                    CONF_PLUGGED_ENTITY,
-                    CONF_POWER_ENTITY,
-                    CONF_SOC_ENTITY,
-                    CONF_SOC_TARGET_ENTITY,
-                    CONF_CHARGING_CONFIRM_ENTITY,
-                    CONF_CHARGE_COMPLETE_ENTITY,
-                    CONF_RANGE_ENTITY,
-                    CONF_RANGE_CLTC_ENTITY,
-                    CONF_ODOMETER_ENTITY,
-                    CONF_CONSUMPTION_TOTAL_ENERGY,
-                    CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
-                )
-                for key in optional_entity_keys:
-                    if key not in user_input:
-                        normalized_input[key] = None
+                # Only an explicit empty value is a clear operation. If HA
+                # omits a field from a partial options payload, preserve its
+                # current value instead of silently deleting another sensor.
+                # Explicit None/empty-string values remain tombstones so legacy
+                # ConfigEntry.data values cannot reappear after a clear.
                 return self.async_create_entry(
                     title="", data={**self.config_entry.options, **normalized_input}
                 )
