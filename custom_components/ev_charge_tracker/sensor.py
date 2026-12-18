@@ -60,7 +60,11 @@ def _telemetry_rate_per_hour(samples: list | None, key: str, max_rate: float) ->
         value = sample.get(key)
         try:
             value = float(value)
-            at_value = sample.get("range_at") if key == "range_km" else sample.get("at")
+            at_value = (
+                sample.get("range_at") if key == "range_km"
+                else sample.get("soc_at") or sample.get("at") if key == "soc_pct"
+                else sample.get("at")
+            )
             at = datetime.fromisoformat(at_value) if isinstance(at_value, str) else None
             if at is None or not math.isfinite(value):
                 continue
