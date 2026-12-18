@@ -654,7 +654,7 @@ class EVChargeDcEnergySensor(EVChargeBaseSensor):
     _attr_suggested_display_precision = 3
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "energy_dc_estimated", "Energía DC almacenada estimada", "mdi:battery-arrow-up")
+        super().__init__(coordinator, entry, "energy_dc_estimated", "Energía DC almacenada", "mdi:battery-arrow-up")
 
     @property
     def native_value(self):
