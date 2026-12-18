@@ -20,6 +20,7 @@ from .battery_health import estimate_battery_health
 from .const import (
     CONF_CHARGING_ENTITY,
     CONF_PLUGGED_ENTITY,
+    CONF_PARKED_ENTITY,
     CONF_ENERGY_ENTITY,
     CONF_ENERGY_MODE,
     CONF_FINALIZATION,
@@ -239,7 +240,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
-        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY):
+        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY, CONF_PARKED_ENTITY):
             if self.config.get(key):
                 entities.append(self.config[key])
         # A tariff price sensor can also be the primary price sensor. Subscribe
@@ -408,8 +409,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         diagnostics_changed = self._reconcile_source_diagnostics()
         soc_updated = self._capture_soc_observation()
         curve_updated = self._capture_curve_sample()
+        drain_updated = self._capture_vampire_drain_observation()
         self._try_finalize()
-        if diagnostics_changed or soc_updated or curve_updated or (previous_session is not None and self.data.get("session") is None):
+        if diagnostics_changed or soc_updated or curve_updated or drain_updated or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -1094,6 +1096,114 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["soc_max"] = value
             session["soc_max_at"] = observed_at.isoformat()
         return True
+
+    def _capture_vampire_drain_observation(self) -> bool:
+        """Track SOC only during explicitly confirmed parked, unplugged idle periods.
+
+        This deliberately requires both a parked-state entity and an unplugged
+        signal. It never infers parking from a zero-power charger or from a
+        stationary odometer, and it resets continuity after long telemetry gaps
+        or meaningful SOC increases (e.g. BMS recalibration).
+        """
+        config = self.config
+        parked_entity = config.get(CONF_PARKED_ENTITY)
+        plugged_entity = config.get(CONF_PLUGGED_ENTITY)
+        soc_entity = config.get(CONF_SOC_ENTITY)
+        if not (parked_entity and plugged_entity and soc_entity):
+            return False
+        if self.data.get("session") is not None or self.data.get("status") == "charging":
+            return False
+        now = dt_util.utcnow()
+        parked = self.hass.states.get(parked_entity)
+        plugged = self.hass.states.get(plugged_entity)
+        charging = self.hass.states.get(config.get(CONF_CHARGING_ENTITY))
+        soc_state = self.hass.states.get(soc_entity)
+        if not all(_state_is_fresh(item, now, 600) for item in (parked, plugged, charging, soc_state)):
+            return False
+        if parked.state != "on" or plugged.state != "off" or charging.state != "off":
+            return False
+        if (soc_state.attributes.get("unit_of_measurement") or "").strip() != "%":
+            return False
+        value = _number(soc_state.state)
+        if value is None or not 0 < value <= 100:
+            return False
+        observed_at = getattr(soc_state, "last_reported", None) or getattr(soc_state, "last_updated", None)
+        if observed_at is None:
+            return False
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=timezone.utc)
+        samples = self.data.setdefault("vampire_drain_samples", [])
+        if samples:
+            try:
+                previous_at = datetime.fromisoformat(samples[-1].get("at") or "")
+                if previous_at.tzinfo is None:
+                    previous_at = previous_at.replace(tzinfo=timezone.utc)
+                if observed_at <= previous_at:
+                    return False
+                if (observed_at - previous_at).total_seconds() > 7200:
+                    samples.clear()
+                elif value > _number(samples[-1].get("soc_pct")) + 0.5:
+                    # An upward jump invalidates the apparent drain window.
+                    samples.clear()
+            except (TypeError, ValueError):
+                samples.clear()
+        samples.append({"at": observed_at.isoformat(), "soc_pct": round(value, 2)})
+        if len(samples) > 300:
+            del samples[:-300]
+        self._refresh_vampire_drain()
+        return True
+
+    def _refresh_vampire_drain(self) -> None:
+        """Calculate a conservative rolling drain estimate from valid parked samples."""
+        samples = self.data.get("vampire_drain_samples", [])
+        config = self.config
+        result = {
+            "status": "not_configured",
+            "soc_percent_per_day": None,
+            "energy_kwh_per_day": None,
+            "average_power_w": None,
+            "window_hours": None,
+            "sample_count": len(samples) if isinstance(samples, list) else 0,
+            "estimated": True,
+        }
+        if not (config.get(CONF_PARKED_ENTITY) and config.get(CONF_PLUGGED_ENTITY) and config.get(CONF_SOC_ENTITY)):
+            self.data["vampire_drain"] = result
+            return
+        if not isinstance(samples, list) or len(samples) < 3:
+            result["status"] = "collecting"
+            self.data["vampire_drain"] = result
+            return
+        try:
+            first = samples[0]
+            last = samples[-1]
+            start = datetime.fromisoformat(first["at"])
+            end = datetime.fromisoformat(last["at"])
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=timezone.utc)
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=timezone.utc)
+            hours = (end - start).total_seconds() / 3600
+            drop = _number(first.get("soc_pct")) - _number(last.get("soc_pct"))
+            capacity = _number(config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
+            if hours < 6:
+                result["status"] = "collecting"
+            elif drop < 0.5:
+                result["status"] = "below_resolution"
+            elif drop / hours * 24 > 10 or capacity is None or capacity <= 0:
+                result["status"] = "invalid_or_unconfigured_capacity"
+            else:
+                percent_per_day = round(drop / hours * 24, 3)
+                energy_per_day = round(capacity * percent_per_day / 100, 3)
+                result.update({
+                    "status": "available",
+                    "soc_percent_per_day": percent_per_day,
+                    "energy_kwh_per_day": energy_per_day,
+                    "average_power_w": round(energy_per_day * 1000 / 24, 1),
+                    "window_hours": round(hours, 1),
+                })
+        except (KeyError, TypeError, ValueError, OverflowError):
+            result["status"] = "collecting"
+        self.data["vampire_drain"] = result
 
     def _capture_curve_sample(self, force: bool = False) -> bool:
         """Capture a bounded, timestamped multi-variable charging-curve sample.
