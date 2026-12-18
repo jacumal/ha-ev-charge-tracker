@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_RANGE_ENTITY, MAX_HISTORY, MAX_PRICE_SEGMENTS
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_RANGE_ENTITY, CONF_PARKED_ENTITY, CONF_PLUGGED_ENTITY, CONF_SOC_ENTITY, CONF_CHARGING_ENTITY, CONF_BATTERY_REFERENCE_CAPACITY_KWH, MAX_HISTORY, MAX_PRICE_SEGMENTS
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -282,6 +282,80 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertIn("curve_samples", self.coordinator.data["history"][19])
         self.assertNotIn("curve_samples", self.coordinator.data["history"][20])
         self.assertNotIn("curve_samples", self.coordinator.data["history"][24])
+
+    def test_vampire_drain_requires_explicit_parked_unplugged_and_idle_signals(self):
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {"session": None, "status": "idle", "vampire_drain_samples": []}
+        states = {
+            "binary_sensor.parked": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "binary_sensor.plugged": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "binary_sensor.charging": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "sensor.soc": SimpleNamespace(state="60", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "%"}),
+        }
+        self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+            self.assertFalse(self.coordinator._capture_vampire_drain_observation())
+        self.assertEqual(self.coordinator.data["vampire_drain_samples"], [])
+        states["binary_sensor.parked"].state = "on"
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+            self.assertTrue(self.coordinator._capture_vampire_drain_observation())
+        self.assertEqual(len(self.coordinator.data["vampire_drain_samples"]), 1)
+
+    def test_vampire_drain_estimate_requires_six_hours_and_uses_configured_capacity(self):
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {"session": None, "status": "idle", "vampire_drain_samples": []}
+        states = {}
+        self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        start = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
+        for hours, soc in ((0, 60), (3, 59.4), (6, 58.8)):
+            now = start + timedelta(hours=hours)
+            states.update({
+                "binary_sensor.parked": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+                "binary_sensor.plugged": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+                "binary_sensor.charging": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+                "sensor.soc": SimpleNamespace(state=str(soc), last_reported=now, last_updated=now, attributes={"unit_of_measurement": "%"}),
+            })
+            with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+                self.coordinator._capture_vampire_drain_observation()
+        result = self.coordinator.data["vampire_drain"]
+        self.assertEqual(result["status"], "available")
+        self.assertAlmostEqual(result["soc_percent_per_day"], 4.8, places=2)
+        self.assertAlmostEqual(result["energy_kwh_per_day"], 3.84, places=2)
+        self.assertAlmostEqual(result["average_power_w"], 160.0, places=1)
+
+    def test_vampire_drain_window_resets_when_vehicle_is_unparked(self):
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {"session": None, "status": "idle", "vampire_drain_samples": [{"at": now.isoformat(), "soc_pct": 50}]}
+        states = {
+            "binary_sensor.parked": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "binary_sensor.plugged": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "binary_sensor.charging": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "sensor.soc": SimpleNamespace(state="49", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "%"}),
+        }
+        self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+            self.assertTrue(self.coordinator._capture_vampire_drain_observation())
+        self.assertEqual(self.coordinator.data["vampire_drain_samples"], [])
 
 
 if __name__ == "__main__":
