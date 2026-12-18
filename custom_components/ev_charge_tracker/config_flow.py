@@ -270,20 +270,15 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             ):
                 errors["base"] = "odometer_soc_required"
             else:
-                # Pricing is configured only in the tariff section. Keep legacy
-                # global price values untouched for backwards compatibility.
-                # Explicit None/empty strings in submitted values always win.
+                # Pricing remains managed in the tariff section.
                 normalized_input = {
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
                 persisted = {**self.config_entry.options, **normalized_input}
-                # Home Assistant's normal form submission includes every field,
-                # but partial payloads (including tests and older frontends) may
-                # omit selectors. Store their effective current values in options
-                # so the saved options remain complete. Explicit None tombstones
-                # must win to prevent a cleared legacy ConfigEntry.data value
-                # from resurfacing on the next data/options merge.
+                # Options is the writable layer. Preserve effective values from
+                # legacy ConfigEntry.data only when the submitted form omitted
+                # the key. An explicit None/empty value is a deliberate clear.
                 for key in (
                     CONF_PLUGGED_ENTITY,
                     CONF_POWER_ENTITY,
