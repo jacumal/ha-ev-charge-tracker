@@ -270,37 +270,23 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             ):
                 errors["base"] = "odometer_soc_required"
             else:
-                # The profile form is rendered from data + options, but stored
-                # profile settings live in both locations on older installations.
-                # Preserve omitted values from the effective current config;
-                # explicit None/empty strings are deliberate clears.
+                # Pricing is configured only in the tariff section. Keep legacy
+                # global price values untouched for backwards compatibility.
+                # Start with current effective profile values so older entries
+                # whose selectors still live in ConfigEntry.data are retained.
+                # Explicit None/empty strings in submitted values always win.
                 normalized_input = {
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
-                # Keep identity and legacy metadata out of options: only values
-                # submitted by this profile form are persisted alongside the
-                # pre-existing options. The effective fallback above is for
-                # omitted fields, not a migration of ConfigEntry.data.
-                persisted = {**self.config_entry.options, **normalized_input}
-                for key in (
-                    CONF_PLUGGED_ENTITY,
-                    CONF_POWER_ENTITY,
-                    CONF_SOC_ENTITY,
-                    CONF_SOC_TARGET_ENTITY,
-                    CONF_CHARGING_CONFIRM_ENTITY,
-                    CONF_CHARGE_COMPLETE_ENTITY,
-                    CONF_RANGE_ENTITY,
-                    CONF_RANGE_CLTC_ENTITY,
-                    CONF_CONSUMPTION_TOTAL_ENERGY,
-                    CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
-                    CONF_ODOMETER_ENTITY,
-                ):
-                    if key not in normalized_input and key in current:
-                        # Preserve the effective value, including a prior
-                        # explicit None tombstone from options.
-                        persisted[key] = current[key]
-                return self.async_create_entry(title="", data=persisted)
+                persisted = {**current, **normalized_input}
+                # Options is the writable layer. Copy the effective profile
+                # mapping into it, while preserving all unrelated saved options.
+                # The explicit None tombstones ensure cleared legacy data cannot
+                # reappear through the data/options merge on the next render.
+                return self.async_create_entry(
+                    title="", data={**persisted, **self.config_entry.options, **normalized_input}
+                )
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
