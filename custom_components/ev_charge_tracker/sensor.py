@@ -648,8 +648,6 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
 class EVChargeDcEnergySensor(EVChargeBaseSensor):
     """Energy stored in the traction battery during the session."""
 
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL
     _attr_native_unit_of_measurement = "kWh"
     _attr_suggested_display_precision = 3
 
@@ -667,10 +665,8 @@ class EVChargeDcEnergySensor(EVChargeBaseSensor):
 
 
 class EVChargeEnergyLossSensor(EVChargeBaseSensor):
-    """Estimated energy lost between charger meter and battery storage."""
+    """Calculated energy difference between charger meter and battery storage."""
 
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL
     _attr_native_unit_of_measurement = "kWh"
     _attr_suggested_display_precision = 3
 
@@ -688,7 +684,7 @@ class EVChargeEnergyLossSensor(EVChargeBaseSensor):
 
 
 class EVChargeEfficiencySensor(EVChargeBaseSensor):
-    """Estimated AC-to-DC charging efficiency."""
+    """Calculated AC-to-DC charging efficiency."""
 
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
