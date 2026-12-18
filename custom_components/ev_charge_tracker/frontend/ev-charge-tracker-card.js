@@ -419,6 +419,8 @@ class EVChargeTrackerCard extends HTMLElement {
       '</div></div>';
     const diagnostic = this._attr(e.history, "diagnostic", "");
     const record = current || latest || {};
+    const energyEfficiency = this._attr(e.history, "energy_efficiency", record.energy_efficiency || {}) || {};
+    const energyEfficiencyStatus = energyEfficiency.status || "no_session";
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
     const costStatus = this._attr(e.cost, "cost_status", record.cost_status || "unknown");
     const tariffEstimated = this._attr(e.cost, "tariff_estimated", record.tariff_estimated || false);
@@ -443,6 +445,19 @@ class EVChargeTrackerCard extends HTMLElement {
     const tariffNameLabel = tariffEntries.length === 1
       ? tariffEntries[0][0]
       : tariffEntries.length > 1 ? "Varios periodos" : tariffEstimated ? "Precio estimado" : priceSource === "manual" ? "Precio fijo" : priceSource === "sensor" ? "Precio del sensor" : hasTariffData ? "Tarifa aplicada" : "Tarifa no disponible";
+    const efficiencyValuesAvailable = ["available", "in_progress"].includes(energyEfficiencyStatus);
+    const energyEfficiencyMarkup = displayMode !== "compact" && energyEfficiencyStatus !== "no_session"
+      ? `<section class="energy-efficiency" aria-label="Eficiencia energética AC a DC">
+          <div class="energy-efficiency-head"><strong>Eficiencia de carga AC/DC</strong><span>${energyEfficiencyStatus === "available" ? "ESTIMACIÓN COMPLETA" : energyEfficiencyStatus === "in_progress" ? "EN CURSO" : energyEfficiencyStatus === "capacity_not_configured" ? "CONFIGURA CAPACIDAD" : energyEfficiencyStatus === "inconsistent_energy" ? "DATOS INCONSISTENTES" : energyEfficiencyStatus === "below_resolution" ? "RESOLUCIÓN INSUFICIENTE" : energyEfficiencyStatus === "missing_ac_energy" ? "ESPERANDO ENERGÍA AC" : energyEfficiencyStatus === "missing_soc" ? "ESPERANDO SOC" : "SIN DATOS"}</span></div>
+          ${efficiencyValuesAvailable ? `<div class="energy-efficiency-grid">
+            <div class="energy-efficiency-item"><strong>${energyEfficiency.ac_energy_kwh == null ? "—" : this._fmt(energyEfficiency.ac_energy_kwh,2) + " kWh"}</strong><span>ENERGÍA AC · MEDIDOR</span></div>
+            <div class="energy-efficiency-item"><strong>${energyEfficiency.dc_energy_kwh == null ? "—" : this._fmt(energyEfficiency.dc_energy_kwh,2) + " kWh"}</strong><span>ENERGÍA DC · ESTIMADA</span></div>
+            <div class="energy-efficiency-item"><strong>${energyEfficiency.losses_kwh == null ? "—" : this._fmt(energyEfficiency.losses_kwh,2) + " kWh"}</strong><span>PÉRDIDAS ESTIMADAS</span></div>
+            <div class="energy-efficiency-item"><strong>${energyEfficiency.efficiency_pct == null ? "—" : this._fmt(energyEfficiency.efficiency_pct,1) + "%"}</strong><span>EFICIENCIA AC/DC</span></div>
+          </div>` : `<div class="energy-efficiency-note">${energyEfficiencyStatus === "capacity_not_configured" ? "Configura la capacidad de referencia de la batería para estimar la energía almacenada." : energyEfficiencyStatus === "below_resolution" ? "El cambio de SOC es demasiado pequeño para estimar la energía almacenada con fiabilidad." : energyEfficiencyStatus === "inconsistent_energy" ? "La energía DC estimada supera la energía AC medida. Se oculta el porcentaje para no mostrar una eficiencia físicamente incoherente." : energyEfficiencyStatus === "missing_ac_energy" ? "Esperando una lectura válida de energía del cargador." : energyEfficiencyStatus === "missing_soc" ? "Se necesita SOC inicial y final (o una lectura reciente durante la sesión)." : "No hay datos suficientes para calcular la eficiencia."}</div>`}
+          <div class="energy-efficiency-note">AC procede del contador del cargador. DC se estima con capacidad de referencia × variación real del SOC. No se aplica un porcentaje fijo de pérdidas ni se presenta esta estimación como lectura del BMS.</div>
+        </section>`
+      : "";
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
     const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
@@ -746,6 +761,10 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost{background:linear-gradient(180deg,var(--success-color),color-mix(in srgb,var(--success-color) 55%,var(--secondary-background-color)))}
         .chart-legend{padding-top:8px;border-top:1px solid var(--divider-color);line-height:1.4}
         .latest{margin-top:12px}
+        .energy-efficiency{margin-top:14px;padding:14px;border:1px solid color-mix(in srgb,var(--primary-color) 20%,var(--divider-color));border-radius:17px;background:linear-gradient(145deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 88%,var(--secondary-background-color)))}
+        .energy-efficiency-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.energy-efficiency-head strong{font-size:13px}.energy-efficiency-head span{font-size:9px;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em;text-align:right}
+        .energy-efficiency-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}.energy-efficiency-item{min-width:0;padding:10px;border-radius:12px;background:var(--card-background-color)}.energy-efficiency-item strong{display:block;font-size:clamp(13px,2vw,19px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.energy-efficiency-item span{display:block;margin-top:4px;font-size:8px;color:var(--secondary-text-color);line-height:1.3}.energy-efficiency-note{margin-top:9px;font-size:10px;line-height:1.45;color:var(--secondary-text-color)}
+        @media(max-width:520px){.energy-efficiency-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.energy-efficiency-item{padding:9px 7px}.energy-efficiency-item span{font-size:8px}}
         .battery-health{margin-top:14px;padding:14px;border:1px solid color-mix(in srgb,var(--primary-color) 20%,var(--divider-color));border-radius:17px;background:linear-gradient(145deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 88%,var(--secondary-background-color)))}
         .battery-health-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.battery-health-head strong{font-size:13px}.battery-health-state{font-size:10px;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}
         .battery-health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.battery-health-item{min-width:0;padding:10px;border-radius:12px;background:var(--card-background-color)}.battery-health-item strong{display:block;font-size:clamp(15px,2.2vw,21px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.battery-health-item span{display:block;margin-top:4px;font-size:9px;color:var(--secondary-text-color);line-height:1.3}.battery-health-note{margin-top:9px;font-size:10px;line-height:1.45;color:var(--secondary-text-color)}
@@ -842,6 +861,7 @@ class EVChargeTrackerCard extends HTMLElement {
           ${consumptionChartMarkup}
           ${chargingCurveMarkup}
           ${vampireDrainMarkup}
+          ${energyEfficiencyMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
