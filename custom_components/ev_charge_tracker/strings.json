@@ -116,7 +116,7 @@
       },
       "profile": {
         "title": "Sensores y comportamiento",
-        "description": "Configura los sensores del vehículo y cargador, el comportamiento de finalización y la estimación de salud de batería. Salud de batería reutiliza los sensores de energía y SOC ya seleccionados; no requiere sensores de origen adicionales. La capacidad nominal y la eficiencia estimada se configuran una sola vez por perfil de vehículo.",
+        "description": "Configura los sensores del vehículo y cargador, el comportamiento de finalización y la estimación de salud de batería. Salud de batería reutiliza los sensores de energía y SOC ya seleccionados; no requiere sensores de origen adicionales. La capacidad nominal y la eficiencia estimada se configuran una sola vez por perfil de vehículo. El análisis de consumo en reposo requiere un sensor binario explícito de vehículo aparcado, el sensor de cable desconectado y la capacidad útil configurada.",
         "data": {
           "charging_entity": "Charging state (binary_sensor)",
           "energy_entity": "Delivered energy (kWh/Wh)",
@@ -138,7 +138,8 @@
           "battery_reference_capacity_kwh": "Capacidad nominal de batería (kWh; necesaria para calcular SOH)",
           "battery_charging_efficiency": "Eficiencia de carga estimada (70–100 %)",
           "consumption_total_energy": "Energía total acumulada (histórico)",
-          "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)"
+          "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)",
+          "parked_entity": "Vehículo aparcado (sensor binario opcional)"
         },
         "data_description": {
           "charging_entity": "Required binary sensor that is ON while charging and OFF when charging stops. Unknown/unavailable values are ignored.",
@@ -161,7 +162,8 @@
           "battery_reference_capacity_kwh": "Capacidad útil nominal declarada por el fabricante para este vehículo, en kWh. Introduce 0 si no la conoces; se podrá mostrar la capacidad estimada, pero SOH y pérdida permanecerán sin valor hasta configurar una referencia. No es un sensor que tengas que seleccionar.",
           "battery_charging_efficiency": "Fracción estimada de la energía tomada de la red que queda almacenada en la batería (0,70–1,00). Es una hipótesis de cálculo, no una lectura del BMS. El mismo valor del perfil se reutiliza en la previsión de carga y en Salud de batería.",
           "consumption_total_energy": "NECESARIO para mostrar la gráfica de evolución del consumo. Selecciona un contador de energía TOTAL acumulada del vehículo o cargador, en kWh o Wh, que siga aumentando con el uso. Junto con el odómetro ya configurado, ChargeTrack calcula el consumo real a partir de las diferencias entre lecturas consecutivas. No selecciones el contador de energía de una sola sesión ni un sensor de potencia.",
-          "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando."
+          "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando.",
+          "parked_entity": "OPCIONAL · Sensor binario del vehículo que permanece ON únicamente cuando está aparcado. El análisis de consumo en reposo solo funciona si también hay un sensor de cable conectado configurado (que debe indicar OFF) y el estado de carga está OFF. No uses presencia en garaje ni ausencia de movimiento como sustituto."
         }
       },
       "tariffs": {
