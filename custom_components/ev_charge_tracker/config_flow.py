@@ -145,7 +145,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
-                vol.Optional(CONF_MANUAL_POWER_KW, default=7.4): All(Coerce(float), Range(min=0.1, max=100)),
+                vol.Optional(CONF_MANUAL_POWER_KW, default=7.4): All(Coerce(float), Range(min=0.1, max=500)),
                 vol.Required(CONF_ENERGY_MODE, default=ENERGY_MODE_SESSION): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
@@ -360,7 +360,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                         mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
-                vol.Optional(CONF_MANUAL_POWER_KW, default=current.get(CONF_MANUAL_POWER_KW, 7.4)): All(Coerce(float), Range(min=0.1, max=100)),
+                vol.Optional(CONF_MANUAL_POWER_KW, default=current.get(CONF_MANUAL_POWER_KW, 7.4)): All(Coerce(float), Range(min=0.1, max=500)),
             vol.Required(CONF_ENERGY_MODE, default=current.get(CONF_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
