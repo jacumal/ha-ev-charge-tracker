@@ -380,3 +380,54 @@ def test_profile_options_normalize_cleared_optional_sensors_to_none_tombstones()
     }))
     for key in optional_sensors:
         assert result["data"][key] is None
+
+
+def test_profile_options_schema_simulates_clearing_and_omitting_optional_entity():
+    """Exercise the voluptuous schema as HA does before calling the options step."""
+    from types import SimpleNamespace
+
+    current = {
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "plugged_entity": "binary_sensor.old_plugged",
+        "consumption_total_energy": "sensor.old_total",
+        "consumption_six_week_average": "sensor.old_average",
+        "odometer_entity": "sensor.odometer",
+        "soc_entity": "sensor.soc",
+        "finalization": "immediate",
+    }
+    schema = EVChargeTrackerOptionsFlow._profile_schema(current)
+    base_payload = {
+        "charging_entity": current["charging_entity"],
+        "energy_entity": current["energy_entity"],
+        "finalization": "immediate",
+    }
+
+    # An omitted key in a partial payload receives the configured default.
+    # This models preservation when HA submits the existing form value.
+    omitted_payload = schema(dict(base_payload))
+    assert omitted_payload["plugged_entity"] == "binary_sensor.old_plugged"
+
+    # Clearing the picker must submit an explicit null, which must survive
+    # the real voluptuous schema validation (not just a direct method call).
+    clear_payload = schema({**base_payload, "plugged_entity": None})
+    assert clear_payload["plugged_entity"] is None
+
+    config_entry = SimpleNamespace(data=current, options={})
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    result = asyncio.run(flow.async_step_profile(clear_payload))
+
+    assert result["data"]["plugged_entity"] is None
+    # Other optional sensors omitted from the submitted form retain their
+    # validated defaults and are not accidentally erased.
+    assert result["data"]["consumption_total_energy"] == "sensor.old_total"
+    assert result["data"]["consumption_six_week_average"] == "sensor.old_average"
+    assert result["data"]["odometer_entity"] == "sensor.odometer"
+    assert result["data"]["soc_entity"] == "sensor.soc"
