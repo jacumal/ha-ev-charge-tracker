@@ -2560,3 +2560,38 @@ test("consumption history sensor selection is removed from the card editor and s
   assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
   assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
 });
+
+
+test("renders a multivariable charging curve from the integration session telemetry", () => {
+  const samples = [
+    { at: "2026-12-18T10:00:00Z", soc_pct: 40, power_kw: 3.6, energy_kwh: 0.1 },
+    { at: "2026-12-18T10:00:15Z", soc_pct: 40.2, power_kw: 7.2, energy_kwh: 0.13 },
+    { at: "2026-12-18T10:00:30Z", soc_pct: 40.4, power_kw: 7.1, energy_kwh: 0.16 },
+  ];
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.history": { state: "0", attributes: {
+        current_session: { status: "charging", started_at: samples[0].at, curve_samples: samples },
+        latest_session: null, sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /Curva de carga multivariable/);
+  assert.match(html, /Batería · %/);
+  assert.match(html, /Potencia · kW/);
+  assert.match(html, /Energía · kWh/);
+  assert.match(html, /40,4 %/);
+});
+
+test("does not render a charging curve when no session telemetry exists", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "0", attributes: { current_session: null, latest_session: null, sessions: [] } },
+    },
+  );
+  assert.doesNotMatch(html, /Curva de carga multivariable/);
+});
