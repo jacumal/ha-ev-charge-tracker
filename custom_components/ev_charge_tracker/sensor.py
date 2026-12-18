@@ -314,7 +314,7 @@ class EVChargeVampireDrainSensor(EVChargeBaseSensor):
         result = self.coordinator.data.get("vampire_drain") or {}
         return {
             **result,
-            "description": "Estimación a partir de la caída observada del SOC durante un periodo explícitamente marcado como aparcado, desconectado y sin carga. Requiere capacidad de batería configurada. No es una lectura directa del BMS y puede incluir variaciones de temperatura o recalibración.",
+            "description": "Estimación a partir de la caída observada del SOC durante un periodo explícitamente marcado como aparcado, desconectado y sin carga. Requiere capacidad de batería configurada.; no es una lectura directa del BMS y puede incluir variaciones de temperatura o recalibración.",
         }
 
 
