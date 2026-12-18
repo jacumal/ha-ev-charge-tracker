@@ -646,7 +646,7 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
 
 
 class EVChargeDcEnergySensor(EVChargeBaseSensor):
-    """Estimated energy stored in the traction battery during the session."""
+    """Energy stored in the traction battery during the session."""
 
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_state_class = SensorStateClass.TOTAL
@@ -654,7 +654,7 @@ class EVChargeDcEnergySensor(EVChargeBaseSensor):
     _attr_suggested_display_precision = 3
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "energy_dc_estimated", "Energía DC almacenada", "mdi:battery-arrow-up")
+        super().__init__(coordinator, entry, "energy_dc", "Energía DC almacenada", "mdi:battery-arrow-up")
 
     @property
     def native_value(self):
@@ -675,7 +675,7 @@ class EVChargeEnergyLossSensor(EVChargeBaseSensor):
     _attr_suggested_display_precision = 3
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "energy_losses", "Pérdidas energéticas estimadas", "mdi:transmission-tower-export")
+        super().__init__(coordinator, entry, "energy_losses", "Pérdidas energéticas calculadas", "mdi:transmission-tower-export")
 
     @property
     def native_value(self):
@@ -695,7 +695,7 @@ class EVChargeEfficiencySensor(EVChargeBaseSensor):
     _attr_suggested_display_precision = 1
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "energy_efficiency", "Eficiencia de carga AC/DC estimada", "mdi:percent-outline")
+        super().__init__(coordinator, entry, "energy_efficiency", "Eficiencia de carga AC/DC", "mdi:percent-outline")
 
     @property
     def native_value(self):
