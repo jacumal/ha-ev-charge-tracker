@@ -19,7 +19,7 @@ SENSOR_KEYS = (
     "soc_rate",
     "range_rate",
     "vampire_drain",
-    "energy_dc_estimated",
+    "energy_dc",
     "energy_losses",
     "energy_efficiency",
     "duration",
