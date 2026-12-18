@@ -24,6 +24,16 @@ def test_efficiency_uses_soc_delta_and_reference_capacity_without_fixed_factor()
     assert result["method"] == "soc_capacity_estimate"
 
 
+def test_direct_dc_sensor_takes_priority_over_soc_capacity_estimate():
+    result = calculate_session_efficiency(_record(dc_energy_kwh=17.5, dc_energy_valid=True), 120.0)
+    assert result["status"] == "available"
+    assert result["dc_energy_kwh"] == 17.5
+    assert result["losses_kwh"] == 2.5
+    assert result["efficiency_pct"] == 87.5
+    assert result["estimated"] is False
+    assert result["method"] == "direct_dc_sensor"
+
+
 def test_efficiency_is_in_progress_without_publishing_final_soc():
     result = calculate_session_efficiency({
         "status": "charging", "energy_valid": True, "energy_kwh": 10,
