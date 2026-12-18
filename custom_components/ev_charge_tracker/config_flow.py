@@ -293,23 +293,25 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 if CONF_CHARGE_COMPLETE_ENTITY not in normalized_input:
                     persisted[CONF_CHARGE_COMPLETE_ENTITY] = None
 
-                # Preserve other optional mappings when a partial payload
-                # omits them; their existing defaults may still be active.
-                # Explicit None/empty values remain deliberate clears.
+                # Optional selectors can be omitted from Home Assistant's
+                # submitted payload when the user clears them with the X button.
+                # Do not restore omitted values from ConfigEntry.data/options:
+                # omission is an explicit clear for every optional entity field.
                 for key in (
                     CONF_PLUGGED_ENTITY,
                     CONF_POWER_ENTITY,
                     CONF_SOC_ENTITY,
                     CONF_SOC_TARGET_ENTITY,
                     CONF_CHARGING_CONFIRM_ENTITY,
+                    CONF_CHARGE_COMPLETE_ENTITY,
                     CONF_RANGE_ENTITY,
                     CONF_RANGE_CLTC_ENTITY,
                     CONF_CONSUMPTION_TOTAL_ENERGY,
                     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
                     CONF_ODOMETER_ENTITY,
                 ):
-                    if key not in normalized_input and key in current:
-                        persisted[key] = current[key]
+                    if key not in normalized_input:
+                        persisted[key] = None
                 return self.async_create_entry(title="", data=persisted)
 
         return self.async_show_form(
