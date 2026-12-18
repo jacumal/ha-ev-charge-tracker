@@ -276,6 +276,19 @@ class SensorValueTests(unittest.TestCase):
         with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
             self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "range_km", 500), 60.0, places=1)
 
+    def test_soc_rate_deduplicates_repeated_poll_samples_at_same_source_timestamp(self):
+        now = datetime.now(timezone.utc)
+        first_at = (now - timedelta(minutes=10)).isoformat()
+        samples = [
+            {"at": (now - timedelta(minutes=9 - index)).isoformat(), "soc_at": first_at, "soc_pct": 40}
+            for index in range(8)
+        ] + [
+            {"at": now.isoformat(), "soc_at": (now - timedelta(minutes=5)).isoformat(), "soc_pct": 45},
+            {"at": now.isoformat(), "soc_at": now.isoformat(), "soc_pct": 50},
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "soc_pct", 100), 60.0, places=1)
+
     def test_range_rate_deduplicates_repeated_source_timestamps(self):
         now = datetime.now(timezone.utc)
         first_at = (now - timedelta(minutes=10)).isoformat()
