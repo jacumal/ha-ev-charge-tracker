@@ -300,7 +300,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 for key in (
                     CONF_PLUGGED_ENTITY,
                     CONF_POWER_ENTITY,
-                    CONF_SOC_ENTITY,
                     CONF_SOC_TARGET_ENTITY,
                     CONF_CHARGING_CONFIRM_ENTITY,
                     CONF_CHARGE_COMPLETE_ENTITY,
@@ -308,7 +307,6 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     CONF_RANGE_CLTC_ENTITY,
                     CONF_CONSUMPTION_TOTAL_ENERGY,
                     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
-                    CONF_ODOMETER_ENTITY,
                 ):
                     if key not in normalized_input:
                         persisted[key] = None
