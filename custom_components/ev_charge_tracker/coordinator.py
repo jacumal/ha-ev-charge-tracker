@@ -1978,6 +1978,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
+        if session.get("dc_energy_source_entity") != self.config.get(CONF_DC_ENERGY_ENTITY):
+            session["dc_energy_valid"] = False
         if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
             # Do not treat an old DC counter value as a complete session reading.
             session["dc_energy_valid"] = False
