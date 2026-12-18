@@ -2661,6 +2661,47 @@ test("renders parked battery drain analysis when explicit parked and unplugged s
   assert.match(html, /52,1 W/);
 });
 
+test("renders AC/DC efficiency with explicit estimated-energy labels", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        energy_efficiency: {
+          status: "available", ac_energy_kwh: 20, dc_energy_kwh: 16,
+          losses_kwh: 4, efficiency_pct: 80, estimated: true,
+          method: "soc_capacity_estimate",
+        },
+        current_session: null,
+        latest_session: { status: "completed", energy_kwh: 20 },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /Eficiencia de carga AC\/DC/);
+  assert.match(html, /20,00 kWh/);
+  assert.match(html, /16,00 kWh/);
+  assert.match(html, /4,00 kWh/);
+  assert.match(html, /80,0%/);
+  assert.match(html, /No se aplica un porcentaje fijo de pérdidas/);
+});
+
+test("withholds AC/DC efficiency values when the energy estimate is inconsistent", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        energy_efficiency: { status: "inconsistent_energy", dc_energy_kwh: 22, efficiency_pct: null },
+        current_session: null, latest_session: { status: "completed" }, sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /DATOS INCONSISTENTES/);
+  assert.match(html, /supera la energía AC medida/);
+  assert.doesNotMatch(html, /EFICIENCIA AC\/DC<\/span>/);
+});
+
 test("does not show parked battery drain panel without explicit parked and unplugged sensors", () => {
   const html = createCard({
     display_mode: "balanced",
