@@ -1133,6 +1133,24 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if energy is not None and energy >= 0:
             sample["energy_kwh"] = round(energy, 4)
 
+        # Vehicle range is optional and may update less frequently than SOC.
+        # Keep it only when the configured source has a recent, valid reading.
+        range_entity = self.config.get(CONF_RANGE_ENTITY)
+        range_state = self.hass.states.get(range_entity) if range_entity else None
+        if _state_is_fresh(range_state, now, 600):
+            range_value = _number(range_state.state)
+            range_unit = (range_state.attributes.get("unit_of_measurement") or "").strip()
+            if range_value is not None and range_value > 0:
+                try:
+                    range_km = convert_unit(range_value, "distance", range_unit, "km")
+                    if range_km > 0:
+                        sample["range_km"] = round(range_km, 2)
+                        observed_at = getattr(range_state, "last_reported", None) or getattr(range_state, "last_updated", None)
+                        if observed_at is not None:
+                            sample["range_at"] = observed_at.isoformat()
+                except ValueError:
+                    pass
+
         if len(sample) == 1:
             return False
 
