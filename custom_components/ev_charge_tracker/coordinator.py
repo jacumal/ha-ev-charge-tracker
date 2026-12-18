@@ -309,6 +309,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         records = [self.data.get("session"), self.data.get("latest")]
         if isinstance(history, list):
             records.extend(history)
+            # Detailed charging curves are retained for the 20 most recent
+            # completed sessions; older summaries remain lightweight.
+            for index, record in enumerate(history):
+                if not isinstance(record, dict):
+                    continue
+                samples = record.get("curve_samples")
+                if index >= 20:
+                    if "curve_samples" in record:
+                        record.pop("curve_samples", None)
+                        changed = True
+                elif isinstance(samples, list) and len(samples) > 1500:
+                    record["curve_samples"] = samples[-1500:]
+                    changed = True
 
         seen = set()
         for record in records:
@@ -394,8 +407,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         previous_session = self.data.get("session")
         diagnostics_changed = self._reconcile_source_diagnostics()
         soc_updated = self._capture_soc_observation()
+        curve_updated = self._capture_curve_sample()
         self._try_finalize()
-        if diagnostics_changed or soc_updated or (previous_session is not None and self.data.get("session") is None):
+        if diagnostics_changed or soc_updated or curve_updated or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -553,6 +567,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     session["price_per_kwh"] = price
                     session["cost_complete"] = False
             self._capture_measurements(entity_id, new_state.state)
+            session = self.data.get("session")
+            self._capture_curve_sample(force=bool(session and session.get("ended_at")))
 
         self._try_finalize()
         self._refresh_source_diagnostic()
@@ -635,6 +651,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.config[CONF_ENERGY_ENTITY],
                 str(energy_reading * 1000 if self._energy_unit_is_wh() else energy_reading),
             )
+        self._capture_curve_sample(force=True)
 
     def _energy_unit_is_wh(self) -> bool:
         """Return whether the configured energy sensor reports Wh."""
@@ -1076,6 +1093,52 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if previous_max is None or value >= previous_max:
             session["soc_max"] = value
             session["soc_max_at"] = observed_at.isoformat()
+        return True
+
+    def _capture_curve_sample(self, force: bool = False) -> bool:
+        """Capture a bounded, timestamped multi-variable charging-curve sample.
+
+        Values are sourced only from the profile's existing Home Assistant
+        mappings. Missing or stale telemetry is omitted rather than estimated.
+        """
+        session = self.data.get("session")
+        if session is None or (session.get("ended_at") is not None and not force):
+            return False
+
+        now = dt_util.utcnow()
+        samples = session.setdefault("curve_samples", [])
+        if samples and not force:
+            try:
+                previous_at = datetime.fromisoformat(samples[-1].get("at") or "")
+                if previous_at.tzinfo is None:
+                    previous_at = previous_at.replace(tzinfo=timezone.utc)
+                if (now - previous_at).total_seconds() < POWER_SAMPLE_INTERVAL_SECONDS:
+                    return False
+            except (TypeError, ValueError):
+                pass
+
+        sample = {"at": now.isoformat()}
+        soc = self._read_soc()
+        if soc is not None:
+            sample["soc_pct"] = round(soc, 2)
+
+        power_entity = self.config.get(CONF_POWER_ENTITY)
+        power_state = self.hass.states.get(power_entity) if power_entity else None
+        if _state_is_fresh(power_state, now, 180):
+            power = self._read_power_kw()
+            if power is not None:
+                sample["power_kw"] = round(power, 3)
+
+        energy = _number(session.get("energy_kwh")) if session.get("energy_valid") else None
+        if energy is not None and energy >= 0:
+            sample["energy_kwh"] = round(energy, 4)
+
+        if len(sample) == 1:
+            return False
+
+        samples.append(sample)
+        if len(samples) > 1500:
+            del samples[:-1500]
         return True
 
     def _currency_code(self) -> str:
@@ -1706,6 +1769,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
         self.data["history"] = ([record] + self.data.get("history", []))[:MAX_HISTORY]
+        # Keep detailed curve telemetry for recent sessions only. Older
+        # historical summaries retain all existing totals and timestamps.
+        for old_record in self.data["history"][20:]:
+            if isinstance(old_record, dict):
+                old_record.pop("curve_samples", None)
         # Battery Health is derived after a session is committed; failures here
         # must never interfere with V2C completion events or session finalization.
         self._refresh_battery_health()
