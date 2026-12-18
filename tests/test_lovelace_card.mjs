@@ -2081,7 +2081,7 @@ test("smooths low-distance consumption intervals with a distance-weighted rollin
     "sensor.mileage": dates.map((start,index)=>({start,state:mileage[index]})),
   };
   const html=card._consumptionChartMarkup({consumption_total_energy:"sensor.energy",consumption_total_mileage:"sensor.mileage"},"30d");
-  assert.match(html,/data-series='Consumo real' data-value='20\.98'/);
+  assert.match(html,/data-series='Consumo real' data-value='20,98'/);
   assert.doesNotMatch(html,/data-series='Consumo real' data-value='100'/);
   assert.match(html,/data-series='Kilómetros' data-value='3'/);
   assert.match(html,/ventana móvil de 7 días/);
