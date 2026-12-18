@@ -2336,7 +2336,10 @@ test("validates and normalizes the six-week average sensor unit", () => {
   const invalid = card._consumptionChartMarkup({
     consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(invalid, /Unidades no compatibles/);
+  assert.match(invalid, /data-series='Consumo real'/);
+  assert.match(invalid, /data-series='Kilómetros'/);
+  assert.doesNotMatch(invalid, /data-series='Media 6 semanas'/);
+  assert.doesNotMatch(invalid, /Unidades no compatibles/);
 });
 
 test("clears stale in-flight state when consumption chart entities are removed", async () => {
@@ -2354,13 +2357,83 @@ test("clears stale in-flight state when consumption chart entities are removed",
   assert.equal(card._consumptionHistoryKey, null);
 });
 
+test("renders consumption history without the optional six-week average sensor", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+  } };
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: yesterday, state: 100 }, { start: today, state: 110 }],
+    "sensor.mileage": [{ start: yesterday, state: 1000 }, { start: today, state: 1050 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+  }, "30d");
+  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Kilómetros'/);
+  assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
+  assert.doesNotMatch(html, /<span><i style='background:#FF9800/);
+  assert.doesNotMatch(html, /#FF9800/);
+});
+
+test("unsupported optional average units do not disable real consumption and mileage", () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
+  const today = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+  card._hass = { locale: { language: "es-ES" }, states: {
+    "sensor.energy": { attributes: { unit_of_measurement: "kWh" } },
+    "sensor.mileage": { attributes: { unit_of_measurement: "km" } },
+    "sensor.average": { attributes: { unit_of_measurement: "%" } },
+  } };
+  card._consumptionHistory = {
+    "sensor.energy": [{ start: yesterday, state: 100 }, { start: today, state: 110 }],
+    "sensor.mileage": [{ start: yesterday, state: 1000 }, { start: today, state: 1050 }],
+    "sensor.average": [{ start: yesterday, mean: 20 }, { start: today, mean: 21 }],
+  };
+  const html = card._consumptionChartMarkup({
+    consumption_total_energy: "sensor.energy",
+    consumption_total_mileage: "sensor.mileage",
+    consumption_six_week_average: "sensor.average",
+  }, "30d");
+  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Kilómetros'/);
+  assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
+});
+
+test("refresh key remains stable when the optional six-week average sensor is absent", () => {
+  const registry = new Map(), timers = [];
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: { setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: () => {} },
+  });
+  const Card = registry.get("ev-charge-tracker-card"), card = new Card();
+  card.isConnected = true;
+  card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
+    consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage",
+  } };
+  card._scheduleConsumptionHistoryRefresh("30d|sensor.energy|sensor.mileage", Date.now());
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 1800000, "the shared history cache refreshes every thirty minutes");
+});
+
 test("shows actionable guidance when optional consumption history entities are missing", () => {
   const registry = new Map();
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
   runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
   const Card = registry.get("ev-charge-tracker-card"), card = new Card();
   const html = card._consumptionChartMarkup({}, "30d");
-  assert.match(html, /Configura los tres sensores/);
+  assert.match(html, /Configura el sensor de energía total acumulada y utiliza el odómetro ya configurado en ChargeTrack/);
 });
 
 test("retries missing all-history statistics with a ninety-five-day overlap, not a full-history query", async () => {
@@ -2435,40 +2508,10 @@ test("loads Home Assistant Recorder statistics with numeric millisecond timestam
 });
 
 
-test("exposes all three consumption history entity pickers outside the hidden manual entity section", () => {
-  const keys = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"];
-  for (const key of keys) {
-    const picker = source.indexOf("data-key='" + key + "'");
-    const hiddenSection = source.indexOf("<div id='entityFields' class='hidden'>");
-    const nextSection = source.indexOf("</div>", hiddenSection);
-    assert.ok(picker >= 0, "missing visible picker for " + key);
-    assert.ok(picker < hiddenSection || picker > nextSection, "consumption picker must not be hidden with manual entities: " + key);
+test("consumption history sensor selection is removed from the card editor and sourced from the profile", () => {
+  for (const key of ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"]) {
+    assert.doesNotMatch(source, new RegExp("data-key='" + key + "'"));
   }
-  assert.match(source, /Consumption statistics are Lovelace-card sources/);
-});
-
-
-test("preserves consumption history sources when a different vehicle profile is selected", () => {
-  const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
-  runInNewContext(source, {
-    HTMLElement,
-    customElements: { define: (name, constructor) => registry.set(name, constructor) },
-    window: {},
-  });
-  const Editor = registry.get("ev-charge-tracker-card-editor");
-  const editor = new Editor();
-  editor._config = { entities: {
-    consumption_total_energy: "sensor.total_energy",
-    consumption_total_mileage: "sensor.total_distance",
-    consumption_six_week_average: "sensor.average",
-  } };
-  editor._syncControls = () => {};
-  editor._fireConfigChanged = () => {};
-  editor._applyProfile({ entry_id: "profile-2", entities: { energy: "sensor.session_energy" } });
-
-  assert.equal(editor._config.entities.energy, "sensor.session_energy");
-  assert.equal(editor._config.entities.consumption_total_energy, "sensor.total_energy");
-  assert.equal(editor._config.entities.consumption_total_mileage, "sensor.total_distance");
-  assert.equal(editor._config.entities.consumption_six_week_average, "sensor.average");
+  assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
+  assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
 });

@@ -250,3 +250,93 @@ def test_profile_options_keep_explicit_none_to_clear_legacy_data_value():
 
     assert "plugged_entity" in result["data"]
     assert result["data"]["plugged_entity"] is None
+
+
+
+def test_profile_options_include_consumption_history_sources():
+    schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+    })
+    fields = _field_names(schema)
+    assert {
+        "consumption_total_energy",
+        "consumption_six_week_average",
+    }.issubset(fields)
+
+
+def test_optional_entity_selector_accepts_empty_string_clear_event():
+    schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "charge_complete_entity": "binary_sensor.old_complete",
+    })
+    marker = next(key for key in schema.schema if key.schema == "charge_complete_entity")
+    validator = schema.schema[marker]
+    assert validator("") == ""
+
+
+def test_profile_options_persist_clear_when_consumption_picker_key_is_omitted():
+    from types import SimpleNamespace
+
+    config_entry = SimpleNamespace(
+        data={
+            "charging_entity": "binary_sensor.charging",
+            "energy_entity": "sensor.energy",
+            "consumption_total_energy": "sensor.old_total_energy",
+            "consumption_six_week_average": "sensor.old_average",
+        },
+        options={},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "energy_mode": "session",
+        "odometer_unit": "km",
+        "finalization": "immediate",
+    }))
+    assert result["data"]["consumption_total_energy"] is None
+    assert result["data"]["consumption_six_week_average"] is None
+
+
+def test_profile_options_normalize_cleared_optional_sensors_to_none_tombstones():
+    from types import SimpleNamespace
+
+    optional_sensors = {
+        "plugged_entity": "binary_sensor.old_plugged",
+        "charge_complete_entity": "binary_sensor.old_complete",
+        "range_entity": "sensor.old_range",
+        "range_cltc_entity": "sensor.old_cltc_range",
+        "consumption_total_energy": "sensor.old_total_energy",
+        "consumption_six_week_average": "sensor.old_average",
+    }
+    config_entry = SimpleNamespace(
+        data={"charging_entity": "binary_sensor.charging", "energy_entity": "sensor.energy", **optional_sensors},
+        options={},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        **{key: "" for key in optional_sensors},
+        "energy_mode": "session",
+        "odometer_unit": "km",
+        "finalization": "immediate",
+    }))
+    for key in optional_sensors:
+        assert result["data"][key] is None
