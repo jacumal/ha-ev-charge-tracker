@@ -8,6 +8,7 @@ PLATFORMS = ["sensor", "button"]
 CONF_VEHICLE_NAME = "vehicle_name"
 CONF_CHARGER_NAME = "charger_name"
 CONF_PLUGGED_ENTITY = "plugged_entity"
+CONF_PARKED_ENTITY = "parked_entity"
 CONF_CHARGING_ENTITY = "charging_entity"
 CONF_ENERGY_ENTITY = "energy_entity"
 CONF_POWER_ENTITY = "power_entity"
