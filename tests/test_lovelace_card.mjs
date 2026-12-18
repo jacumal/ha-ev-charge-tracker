@@ -1957,7 +1957,7 @@ test("calculates historical consumption from consecutive cumulative energy and m
   assert.match(html, /data-series='Consumo real' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
   assert.match(html, /Kilómetros \(escala visual propia\)/);
-  assert.match(html, /variación de energía acumulada/);
+  assert.match(html, /energía acumulada \/ kilómetros acumulados × 100/);
 });
 
 test("does not draw historical consumption across cumulative counter resets", () => {
