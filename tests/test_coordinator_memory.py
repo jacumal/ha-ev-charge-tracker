@@ -358,5 +358,23 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertEqual(self.coordinator.data["vampire_drain_samples"], [])
 
 
+    def test_vampire_drain_window_resets_when_a_charge_session_is_active(self):
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {
+            "session": {"started_at": now.isoformat()},
+            "status": "charging",
+            "vampire_drain_samples": [{"at": now.isoformat(), "soc_pct": 50}],
+        }
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+            self.assertTrue(self.coordinator._capture_vampire_drain_observation())
+        self.assertEqual(self.coordinator.data["vampire_drain_samples"], [])
+
 if __name__ == "__main__":
     unittest.main()
