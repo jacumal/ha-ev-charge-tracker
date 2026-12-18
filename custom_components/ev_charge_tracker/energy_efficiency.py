@@ -1,4 +1,4 @@
-"""AC/DC charging-efficiency estimates based on measured charger energy and SOC."""
+"""AC/DC charging-efficiency calculations from measured or estimated battery energy."""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ def _finite(value):
 
 
 def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: float | None) -> dict:
-    """Calculate AC-to-DC efficiency without assuming a fixed charging loss.
+    """Compare measured charger-side energy with battery-side energy.
 
-    AC energy is the configured charger-side session meter. DC energy is
-    estimated from the configured battery reference capacity and observed SOC
-    delta. This is explicitly an estimate, not a BMS energy measurement.
+    A valid direct DC session counter takes priority. If it is unavailable,
+    DC energy is estimated from reference capacity × observed SOC delta.
+    No fixed charging-efficiency factor is applied.
     """
     result = {
         "status": "collecting",
@@ -27,8 +27,8 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
         "losses_kwh": None,
         "efficiency_pct": None,
         "soc_delta_pct": None,
-        "method": "soc_capacity_estimate",
-        "estimated": True,
+        "method": None,
+        "estimated": None,
         "capacity_reference_kwh": None,
     }
     if not isinstance(record, dict):
@@ -41,33 +41,47 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
         return result
     result["ac_energy_kwh"] = round(ac, 4)
 
-    capacity = _finite(reference_capacity_kwh)
-    if capacity is None or capacity <= 0 or capacity > 500:
-        result["status"] = "capacity_not_configured"
-        return result
-    result["capacity_reference_kwh"] = round(capacity, 3)
-
     start = _finite(record.get("soc_start"))
     completed = record.get("status") == "completed"
     end = _finite(record.get("soc_end")) if completed else (
         _finite(record.get("soc_last")) or _finite(record.get("soc_max"))
     )
-    if start is None or end is None or not (0 <= start <= 100 and 0 <= end <= 100):
-        result["status"] = "missing_soc"
-        return result
-    delta = end - start
-    result["soc_delta_pct"] = round(delta, 2)
-    if delta < 0.5:
-        result["status"] = "below_resolution"
-        return result
+    if start is not None and end is not None and 0 <= start <= 100 and 0 <= end <= 100:
+        result["soc_delta_pct"] = round(end - start, 2)
 
-    dc = capacity * delta / 100
-    if not math.isfinite(dc) or dc <= 0:
-        result["status"] = "invalid_dc_estimate"
-        return result
+    direct_dc = _finite(record.get("dc_energy_kwh")) if record.get("dc_energy_valid") else None
+    if direct_dc is not None and direct_dc > 0:
+        dc = direct_dc
+        result.update({
+            "method": "direct_dc_sensor",
+            "estimated": False,
+            "dc_energy_source_entity": record.get("dc_energy_source_entity"),
+        })
+    else:
+        capacity = _finite(reference_capacity_kwh)
+        if capacity is None or capacity <= 0 or capacity > 500:
+            result["status"] = "capacity_not_configured"
+            return result
+        result["capacity_reference_kwh"] = round(capacity, 3)
+        delta = result["soc_delta_pct"]
+        if delta is None:
+            result["status"] = "missing_soc"
+            return result
+        if delta < 0.5:
+            result["status"] = "below_resolution"
+            return result
+        dc = capacity * delta / 100
+        if not math.isfinite(dc) or dc <= 0:
+            result["status"] = "invalid_dc_estimate"
+            return result
+        result.update({
+            "method": "soc_capacity_estimate",
+            "estimated": True,
+        })
+
     efficiency = dc / ac * 100
-    # A battery-side estimate greater than the measured charger-side energy
-    # is physically inconsistent. Do not clamp it to 100% or hide the mismatch.
+    # A battery-side value above the charger-side meter is physically
+    # inconsistent. Do not clamp it to 100% or hide the mismatch.
     if not math.isfinite(efficiency) or efficiency > 100:
         result.update({
             "status": "inconsistent_energy",
