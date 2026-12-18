@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.16";
+const CARD_VERSION = "0.2.17";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -304,8 +304,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
     const showRangeHistory = this.config.show_range_history !== false;
     const showConsumptionHistory = this.config.show_consumption_history === true;
+    const consumptionPeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.consumption_history_period) ? this.config.consumption_history_period : rangePeriod;
     if (displayMode !== "compact" && showRangeHistory && e.range) this._loadRangeHistory(e, rangePeriod);
-    if (displayMode !== "compact" && showConsumptionHistory) this._loadConsumptionHistory(e, rangePeriod);
+    if (displayMode !== "compact" && showConsumptionHistory) this._loadConsumptionHistory(e, consumptionPeriod);
     else {
       this._clearConsumptionHistoryRefresh();
       this._consumptionHistoryKey = null;
@@ -322,7 +323,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const batteryHealthSamples = this._number(e.battery_health_samples) ?? 0;
     const batteryHealthConfidence = this._value(e.battery_health_confidence, "insufficient");
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
-    const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, rangePeriod) : "";
+    const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, consumptionPeriod) : "";
     const current = this._attr(e.history, "current_session", null);
     const currentPaused = current?.status === "paused";
     const manualFinalizeState = this._state(e.manual_finalize);
@@ -852,7 +853,7 @@ class EVChargeTrackerCard extends HTMLElement {
             const socDeltaValid = socDelta !== null && Number.isFinite(socDelta) && socDelta >= 0;
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"%" : "SOC no registrado"}</div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"%" : "SOC no registrado"}</div></div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
@@ -992,7 +993,7 @@ class EVChargeTrackerCard extends HTMLElement {
       if (!this.isConnected || !this.config || this.config.display_mode === "compact" || this.config.show_consumption_history !== true) return;
       const entities = this.config.entities || {};
       const ids = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => entities[name]).filter(Boolean);
-      const period = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
+      const period = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.consumption_history_period) ? this.config.consumption_history_period : (["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d");
       if ([period, ...ids].join("|") !== key) return;
       this._consumptionHistoryKey = null;
       this._render();
@@ -1080,7 +1081,7 @@ class EVChargeTrackerCard extends HTMLElement {
       if (this._consumptionHistoryLoading !== key || this._hass !== hass) return;
       const configured = this.config?.entities || {};
       const currentIds = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => configured[name]).filter(Boolean);
-      const currentPeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config?.range_history_period) ? this.config.range_history_period : "30d";
+      const currentPeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config?.consumption_history_period) ? this.config.consumption_history_period : (["30d","3m","9m","1y","2y","3y","all"].includes(this.config?.range_history_period) ? this.config.range_history_period : "30d");
       if ([currentPeriod, ...currentIds].join("|") !== key || this.config?.show_consumption_history !== true || this.config?.display_mode === "compact") return;
       this._consumptionHistory = completed.history;
       this._consumptionHistoryCacheKey = key;
@@ -1175,10 +1176,10 @@ class EVChargeTrackerCard extends HTMLElement {
       return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>"+msg+"</div></section>";
     }
     const minY=Math.max(0,Math.floor(Math.min(...vals)/2)*2), max0=Math.ceil(Math.max(...vals)/2)*2, maxY=max0>minY?max0:minY+2, maxKm=Math.max(1,...points.map(p=>p.km||0));
-    const left=54,right=692,top=18,bottom=184, px=t=>left+(t-start)/Math.max(1,end-start)*(right-left), py=v=>top+(maxY-v)/Math.max(1,maxY-minY)*(bottom-top);
-    const grid=Array.from({length:5},(_,i)=>{const v=minY+(maxY-minY)*i/4,y=py(v);return "<line x1='"+left+"' y1='"+y+"' x2='"+right+"' y2='"+y+"' stroke='var(--divider-color)' opacity='.55'/><text x='"+(left-9)+"' y='"+(y+3)+"' text-anchor='end' fill='var(--secondary-text-color)' font-size='10'>"+this._fmt(v,0)+"</text>";}).join("");
-    const bars=points.filter(p=>p.km>0).map(p=>{const x=px(p.time),h=p.km/maxKm*(bottom-top)*.34,y=bottom-h;return "<g><rect x='"+(x-3.5)+"' y='"+y+"' width='7' height='"+h+"' fill='#4CAF50' opacity='.8'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='Kilómetros' data-value='"+this._fmt(p.km,1)+"' data-unit='km' data-color='#4CAF50' cx='"+x+"' cy='"+y+"' r='8' fill='#4CAF50' fill-opacity='.001' tabindex='0' role='button'/></g>";}).join("");
-    const line=(key,name,color)=>{const rows=points.filter(p=>p[key]!==null);if(!rows.length)return "";const coords=rows.map(p=>px(p.time).toFixed(1)+","+py(p[key]).toFixed(1)).join(" ");const dots=rows.map(p=>"<circle class='consumption-data-point' data-time='"+p.time+"' data-series='"+name+"' data-value='"+this._fmt(p[key],2)+"' data-unit='kWh/100 km' data-color='"+color+"' cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='8' fill='"+color+"' fill-opacity='.001' tabindex='0' role='button'/>").join("");return "<polyline points='"+coords+"' fill='none' stroke='"+color+"' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"+dots;};
+    const left=54,right=660,top=18,bottom=184, px=t=>left+(t-start)/Math.max(1,end-start)*(right-left), py=v=>top+(maxY-v)/Math.max(1,maxY-minY)*(bottom-top), pyKm=v=>bottom-(Math.max(0,Math.min(maxKm,v))/maxKm)*(bottom-top)*.34;
+    const grid=Array.from({length:5},(_,i)=>{const v=minY+(maxY-minY)*i/4,y=py(v),km=maxKm*(4-i)/4;return "<line x1='"+left+"' y1='"+y+"' x2='"+right+"' y2='"+y+"' stroke='var(--divider-color)' opacity='.55'/><text x='"+(left-9)+"' y='"+(y+3)+"' text-anchor='end' fill='var(--secondary-text-color)' font-size='10'>"+this._fmt(v,0)+"</text><text x='"+(right+8)+"' y='"+(pyKm(km)+3)+"' text-anchor='start' fill='var(--secondary-text-color)' font-size='10'>"+this._fmt(km,0)+"</text>";}).join("");
+    const bars=points.filter(p=>p.km>0).map(p=>{const x=px(p.time),h=p.km/maxKm*(bottom-top)*.34,y=bottom-h;return "<g><rect x='"+(x-3.5)+"' y='"+y+"' width='7' height='"+h+"' fill='#4CAF50' opacity='.8'/><circle cx='"+x+"' cy='"+y+"' r='3.5' fill='#4CAF50' stroke='var(--card-background-color)' stroke-width='1.5'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='Kilómetros' data-value='"+this._fmt(p.km,1)+"' data-unit='km' data-color='#4CAF50' cx='"+x+"' cy='"+y+"' r='8' fill='#4CAF50' fill-opacity='.001' tabindex='0' role='button'/></g>";}).join("");
+    const line=(key,name,color)=>{const rows=points.filter(p=>p[key]!==null);if(!rows.length)return "";const coords=rows.map(p=>px(p.time).toFixed(1)+","+py(p[key]).toFixed(1)).join(" ");const dots=rows.map(p=>"<circle cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='3.5' fill='"+color+"' stroke='var(--card-background-color)' stroke-width='1.5'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='"+name+"' data-value='"+this._fmt(p[key],2)+"' data-unit='kWh/100 km' data-color='"+color+"' cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='8' fill='"+color+"' fill-opacity='.001' tabindex='0' role='button'/>").join("");return "<polyline points='"+coords+"' fill='none' stroke='"+color+"' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"+dots;};
     const xlabels=Array.from({length:4},(_,i)=>{const t=start+(end-start)*i/3,x=px(t),label=new Date(t).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});return "<text x='"+x+"' y='202' text-anchor='middle' fill='var(--secondary-text-color)' font-size='10'>"+label+"</text>";}).join("");
     return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div><div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+(averageId?line("average","Media 6 semanas","#FF9800"):"")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span>"+(averageId?"<span><i style='background:#FF9800'></i>Media 6 semanas</span>":"")+"<span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros (escala visual propia)</span></div><details class='chart-info'><summary aria-label='Información sobre la gráfica de consumo' title='Información'><span aria-hidden='true'>i</span></summary><div class='chart-info-popup'><b>Qué muestra cada serie</b><p><b>Consumo real:</b> energía acumulada / kilómetros acumulados × 100, suavizado mediante una ventana móvil de 7 días (3 meses en la vista de todo el histórico). Solo se muestra cuando la ventana acumula al menos 20 km; así se evitan picos engañosos en días con muy poco recorrido.</p><p><b>Media 6 semanas (opcional):</b> estadística media diaria del sensor Leapmotor, si está configurado.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo. Utilizan una escala visual independiente de las líneas de consumo.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p></div></details></section>";
   }
@@ -1452,6 +1453,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Mostrar gráfica de evolución de autonomía<select id='show_range_history'><option value='true'>Sí</option><option value='false'>No</option></select></label>",
       "<label class='field'>Periodo de la gráfica de autonomía<select id='range_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
       "<label class='field'>Mostrar gráfica de evolución del consumo<select id='show_consumption_history'><option value='false'>No</option><option value='true'>Sí</option></select></label>",
+       "<label class='field'>Periodo de la gráfica de consumo<select id='consumption_history_period'><option value='30d'>30 días</option><option value='3m'>3 meses</option><option value='9m'>9 meses</option><option value='1y'>1 año</option><option value='2y'>2 años</option><option value='3y'>3 años</option><option value='all'>Todo el histórico</option></select></label>",
       "<p class='hint'>Los sensores de la gráfica de consumo se configuran en ChargeTrack → Opciones → Sensores y comportamiento. Deben disponer de estadísticas de largo plazo; energía y kilometraje serán contadores acumulativos.</p>",
        "<p class='hint'>La capacidad nominal y la eficiencia de carga se configuran una sola vez en ChargeTrack → Opciones → Sensores y comportamiento. La tarjeta reutiliza esos mismos valores para la previsión y la salud de batería.</p>",
       "<button id='manualToggle' type='button' class='secondary'>Editar entidades manualmente</button>",
@@ -1471,7 +1473,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","show_consumption_history","max_history"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","consumption_history_period","show_range_history","show_consumption_history","max_history"].forEach(id => {
       this.shadowRoot.getElementById(id).addEventListener("change", () => this._updateSimpleConfig());
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
@@ -1542,6 +1544,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("display_mode").value = this._config.display_mode || "balanced";
     get("theme_mode").value = this._config.theme_mode || "auto";
     get("range_history_period").value = this._config.range_history_period || "30d";
+    get("consumption_history_period").value = this._config.consumption_history_period || this._config.range_history_period || "30d";
     get("show_range_history").value = this._config.show_range_history === false ? "false" : "true";
     get("show_consumption_history").value = this._config.show_consumption_history === true ? "true" : "false";
     get("max_history").value = this._config.max_history || 8;
@@ -1559,10 +1562,10 @@ class EVChargeTrackerCardEditor extends HTMLElement {
 
   _updateSimpleConfig() {
     const next = { ...this._config };
-    ["name","display_mode","theme_mode","range_history_period","show_range_history","show_consumption_history","max_history"].forEach(id => {
+    ["name","display_mode","theme_mode","range_history_period","consumption_history_period","show_range_history","show_consumption_history","max_history"].forEach(id => {
       const value = this.shadowRoot.getElementById(id).value;
       if (value === "") delete next[id];
-      else if (id === "range_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
+      else if (id === "range_history_period" || id === "consumption_history_period") next[id] = ["30d","3m","9m","1y","2y","3y","all"].includes(value) ? value : "30d";
       else if (id === "show_range_history") next[id] = value !== "false";
       else if (id === "show_consumption_history") next[id] = value === "true";
       else if (id === "max_history") next[id] = Math.min(50, Math.max(1, Number(value) || 8));

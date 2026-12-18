@@ -287,6 +287,8 @@ def test_profile_options_preserve_optional_sensors_omitted_from_partial_payload(
             "charging_entity": "binary_sensor.charging",
             "energy_entity": "sensor.energy",
             "plugged_entity": "binary_sensor.plugged",
+            "charging_confirm_entity": "binary_sensor.leapmotor_charging",
+            "charge_complete_entity": "binary_sensor.leapmotor_complete",
             "consumption_total_energy": "sensor.total_energy",
             "consumption_six_week_average": "sensor.average",
             "odometer_entity": "sensor.odometer",
@@ -310,9 +312,14 @@ def test_profile_options_preserve_optional_sensors_omitted_from_partial_payload(
         "finalization": "odometer",
     }))
 
-    for key in ("plugged_entity", "consumption_total_energy",
-                "consumption_six_week_average", "odometer_entity", "soc_entity"):
-        assert result["data"][key] == config_entry.data[key]
+    # Optional selectors omitted by HA after clearing must stay cleared;
+    # required/conditionally-required odometer and SOC mappings are preserved.
+    for key in ("plugged_entity", "charging_confirm_entity",
+                "charge_complete_entity", "consumption_total_energy",
+                "consumption_six_week_average"):
+        assert result["data"][key] is None
+    assert result["data"]["odometer_entity"] == config_entry.data["odometer_entity"]
+    assert result["data"]["soc_entity"] == config_entry.data["soc_entity"]
 
 
 def test_profile_options_preserve_current_odometer_and_soc_when_validating_partial_payload():
@@ -491,3 +498,38 @@ def test_cleared_charge_complete_sensor_stays_cleared_when_home_assistant_omits_
         if key.schema == "charge_complete_entity"
     )
     assert marker.default is vol.UNDEFINED
+
+def test_profile_options_allow_clearing_odometer_and_soc_outside_odometer_finalization():
+    from types import SimpleNamespace
+
+    for finalization in ("immediate", "manual"):
+        config_entry = SimpleNamespace(
+            data={
+                "charging_entity": "binary_sensor.charging",
+                "energy_entity": "sensor.energy",
+                "odometer_entity": "sensor.odometer",
+                "soc_entity": "sensor.soc",
+                "finalization": finalization,
+            },
+            options={},
+        )
+
+        class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+            @property
+            def config_entry(self):
+                return config_entry
+
+        flow = TestOptionsFlow()
+        flow.async_create_entry = lambda **kwargs: kwargs
+        result = asyncio.run(flow.async_step_profile({
+            "charging_entity": "binary_sensor.charging",
+            "energy_entity": "sensor.energy",
+            "energy_mode": "session",
+            "odometer_unit": "km",
+            "finalization": finalization,
+        }))
+
+        assert "errors" not in result
+        assert result["data"]["odometer_entity"] is None
+        assert result["data"]["soc_entity"] is None
+
