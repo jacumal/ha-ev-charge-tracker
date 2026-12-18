@@ -127,6 +127,9 @@ async def async_setup_entry(
         EVChargeBatteryHealthConfidenceSensor(coordinator, entry),
         EVChargeSocRateSensor(coordinator, entry),
         EVChargeVampireDrainSensor(coordinator, entry),
+        EVChargeDcEnergySensor(coordinator, entry),
+        EVChargeEnergyLossSensor(coordinator, entry),
+        EVChargeEfficiencySensor(coordinator, entry),
     ]
     if coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeRangeRateSensor(coordinator, entry))
@@ -591,6 +594,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "power_source_mode": self.coordinator.config.get("power_source_mode", "automatic"),
             "manual_power_kw": self.coordinator.config.get("manual_power_kw", 7.4),
             "vampire_drain": self.coordinator.data.get("vampire_drain", {}),
+            "energy_efficiency": self.coordinator.data.get("energy_efficiency", {}),
             **self._energy_source_diagnostic(),
         }
 
@@ -639,6 +643,68 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
 
         estimate = remaining_km / (soc / 100)
         return round(estimate, 0) if math.isfinite(estimate) else None
+
+
+class EVChargeDcEnergySensor(EVChargeBaseSensor):
+    """Estimated energy stored in the traction battery during the session."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_dc_estimated", "Energía DC almacenada estimada", "mdi:battery-arrow-up")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("dc_energy_kwh") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeEnergyLossSensor(EVChargeBaseSensor):
+    """Estimated energy lost between charger meter and battery storage."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_losses", "Pérdidas energéticas estimadas", "mdi:transmission-tower-export")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("losses_kwh") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeEfficiencySensor(EVChargeBaseSensor):
+    """Estimated AC-to-DC charging efficiency."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_efficiency", "Eficiencia de carga AC/DC estimada", "mdi:percent-outline")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("efficiency_pct") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
 
 
 class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
