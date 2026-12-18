@@ -54,6 +54,15 @@ from .const import (
 )
 
 
+class _OptionalEntitySelector(selector.EntitySelector):
+    """Entity selector that also accepts an explicit cleared value."""
+
+    def __call__(self, data):
+        if data is None or data == "":
+            return None
+        return super().__call__(data)
+
+
 class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure one vehicle + charger profile."""
 
@@ -264,29 +273,37 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             elif (
                 user_input.get(CONF_FINALIZATION, current.get(CONF_FINALIZATION, FINALIZE_ODOMETER)) == FINALIZE_ODOMETER
                 and (
-                    not user_input.get(CONF_ODOMETER_ENTITY)
-                    or not user_input.get(CONF_SOC_ENTITY)
+                    not user_input.get(CONF_ODOMETER_ENTITY, current.get(CONF_ODOMETER_ENTITY))
+                    or not user_input.get(CONF_SOC_ENTITY, current.get(CONF_SOC_ENTITY))
                 )
             ):
                 errors["base"] = "odometer_soc_required"
             else:
-                # Pricing is configured only in the tariff section. Legacy
-                # global price values remain stored for backwards compatibility.
-                # Normalize both None and empty-string clear events to an explicit
-                # tombstone, preventing legacy ConfigEntry.data values returning.
+                # Pricing remains managed in the tariff section.
                 normalized_input = {
                     key: (None if value == "" else value)
                     for key, value in user_input.items()
                 }
-                # A cleared entity picker may be omitted by some HA frontend
-                # versions instead of submitting None/""; persist an explicit
-                # tombstone so legacy ConfigEntry.data cannot restore it.
-                for key in (CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_SIX_WEEK_AVERAGE):
-                    if key not in user_input:
-                        normalized_input[key] = None
-                return self.async_create_entry(
-                    title="", data={**self.config_entry.options, **normalized_input}
-                )
+                persisted = {**self.config_entry.options, **normalized_input}
+                # Options is the writable layer. Preserve effective values from
+                # legacy ConfigEntry.data only when the submitted form omitted
+                # the key. An explicit None/empty value is a deliberate clear.
+                for key in (
+                    CONF_PLUGGED_ENTITY,
+                    CONF_POWER_ENTITY,
+                    CONF_SOC_ENTITY,
+                    CONF_SOC_TARGET_ENTITY,
+                    CONF_CHARGING_CONFIRM_ENTITY,
+                    CONF_CHARGE_COMPLETE_ENTITY,
+                    CONF_RANGE_ENTITY,
+                    CONF_RANGE_CLTC_ENTITY,
+                    CONF_CONSUMPTION_TOTAL_ENERGY,
+                    CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
+                    CONF_ODOMETER_ENTITY,
+                ):
+                    if key not in normalized_input and key in current:
+                        persisted[key] = current[key]
+                return self.async_create_entry(title="", data=persisted)
 
         return self.async_show_form(
             step_id="profile", data_schema=self._profile_schema(current), errors=errors
@@ -298,11 +315,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         def optional_entity(key, domain):
             """Allow explicit clearing while retaining configured defaults."""
             marker = vol.Optional(key, default=current[key]) if current.get(key) else vol.Optional(key)
-            entity_selector = selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
-            # HA's entity picker submits None when the user presses its clear
-            # control. Accept that explicit empty value instead of restoring
-            # the previous selector default on the next options render.
-            return marker, vol.Any(None, "", entity_selector)
+            # Keep the selector as the direct voluptuous validator. Wrapping
+            # HA selectors in vol.Any prevents the options-flow schema from
+            # being serialized by the config-flow API on current HA versions.
+            entity_selector = _OptionalEntitySelector(selector.EntitySelectorConfig(domain=domain))
+            return marker, entity_selector
 
         plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
