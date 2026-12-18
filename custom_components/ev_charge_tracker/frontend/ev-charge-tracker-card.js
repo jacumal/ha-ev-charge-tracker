@@ -320,6 +320,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const batteryHealthSoh = this._number(e.battery_health_soh);
     const socRate = this._number(e.soc_rate);
     const rangeRate = this._number(e.range_rate);
+    const vampireDrain = this._attr(e.history, "vampire_drain", {}) || {};
+    const vampireDrainValue = this._number(e.vampire_drain);
+    const vampireDrainStatus = this._value(vampireDrain.status, "not_configured");
     const batteryHealthCapacity = this._number(e.battery_health_capacity);
     const batteryHealthDegradation = this._number(e.battery_health_degradation);
     const batteryHealthSamples = this._number(e.battery_health_samples) ?? 0;
@@ -343,6 +346,13 @@ class EVChargeTrackerCard extends HTMLElement {
     const latest = this._attr(e.history, "latest_session", null);
     const chargingCurveMarkup = displayMode !== "compact"
       ? this._chargingCurveMarkup(current || latest)
+      : "";
+    const vampireDrainMarkup = displayMode !== "compact" && e.parked && e.plugged
+      ? `<section class="vampire-drain" aria-label="Consumo de batería en reposo">
+          <div class="vampire-drain-head"><strong>Consumo de batería en reposo</strong><span class="vampire-drain-state">${vampireDrainStatus === "available" ? "ESTIMACIÓN DISPONIBLE" : vampireDrainStatus === "collecting" ? "RECOPILANDO DATOS" : vampireDrainStatus === "below_resolution" ? "POR DEBAJO DE RESOLUCIÓN" : vampireDrainStatus === "invalid_or_unconfigured_capacity" ? "CONFIGURA CAPACIDAD" : "SIN DATOS"}</span></div>
+          ${vampireDrainStatus === "available" && vampireDrainValue !== null ? `<div class="vampire-drain-grid"><div class="vampire-drain-item"><strong>${this._fmt(vampireDrainValue,3)} kWh</strong><span>ENERGÍA ESTIMADA / DÍA</span></div><div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.soc_percent_per_day,2)} %</strong><span>BATERÍA / DÍA</span></div><div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.average_power_w,1)} W</strong><span>POTENCIA MEDIA EQUIVALENTE</span></div></div><div class="vampire-drain-note">Ventana observada: ${this._fmt(vampireDrain.window_hours,1)} h · ${vampireDrain.sample_count || 0} observaciones.</div>` : `<div class="vampire-drain-note">${vampireDrainStatus === "collecting" ? "Necesitamos al menos 6 horas de observaciones fiables con el vehículo aparcado y desconectado." : vampireDrainStatus === "below_resolution" ? "La variación del SOC es inferior al umbral de resolución; no se calcula un consumo." : vampireDrainStatus === "invalid_or_unconfigured_capacity" ? "Configura la capacidad útil de la batería para convertir la variación de SOC en kWh." : "Configura un sensor binario de vehículo aparcado y otro de cable desconectado para activar el análisis."}</div>`}
+          <div class="vampire-drain-note">Estimación basada en SOC y capacidad configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración.</div>
+        </section>`
       : "";
     const completedSession = Boolean(!current && status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
@@ -831,6 +841,7 @@ class EVChargeTrackerCard extends HTMLElement {
           ${rangeChartMarkup}
           ${consumptionChartMarkup}
           ${chargingCurveMarkup}
+          ${vampireDrainMarkup}
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
@@ -1485,8 +1496,8 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     const fields = [
       ["status","Estado de carga"],["energy","Energía"],["cost","Coste"],
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
-      ["soc_increase","Aumento de batería"],["soc_rate","Velocidad SOC por hora"],["range_rate","Autonomía ganada por hora"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
-      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],
+      ["soc_increase","Aumento de batería"],["soc_rate","Velocidad SOC por hora"],["range_rate","Autonomía ganada por hora"],["vampire_drain","Batería en reposo · Consumo estimado"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
+      ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],["parked","Vehículo aparcado (necesario para analizar consumo en reposo)"],
       ["duration","Duración"],["history","Histórico"],["battery_health_soh","Salud batería · SOH"],["battery_health_capacity","Salud batería · Capacidad"],["battery_health_degradation","Salud batería · Pérdida"],["battery_health_samples","Salud batería · Sesiones válidas"],["battery_health_confidence","Salud batería · Confianza"],["manual_finalize","Confirmar finalización manual"],
     ];
     this.shadowRoot.innerHTML = [
