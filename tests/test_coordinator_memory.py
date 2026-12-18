@@ -179,5 +179,77 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertAlmostEqual(bucket["cost"], 0.062)
 
 
+    def test_curve_samples_capture_soc_power_and_session_energy_with_bounded_cadence(self):
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {CONF_POWER_ENTITY: "sensor.power"}
+        self.coordinator.data = {"session": {
+            "ended_at": None, "energy_valid": True, "energy_kwh": 2.5,
+            "curve_samples": [],
+        }}
+        power_state = SimpleNamespace(
+            state="7200", last_updated=now, last_reported=now,
+            attributes={"unit_of_measurement": "W"},
+        )
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: power_state)
+        )
+        with (
+            patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", side_effect=[
+                now, now + timedelta(seconds=5), now + timedelta(seconds=10)
+            ]),
+            patch.object(self.coordinator, "_read_soc", return_value=42.5),
+            patch.object(self.coordinator, "_read_power_kw", return_value=7.2),
+        ):
+            self.assertTrue(self.coordinator._capture_curve_sample())
+            self.assertFalse(self.coordinator._capture_curve_sample())
+            self.assertTrue(self.coordinator._capture_curve_sample())
+
+        samples = self.coordinator.data["session"]["curve_samples"]
+        self.assertEqual(len(samples), 2)
+        self.assertEqual(samples[0]["soc_pct"], 42.5)
+        self.assertEqual(samples[0]["power_kw"], 7.2)
+        self.assertEqual(samples[0]["energy_kwh"], 2.5)
+
+    def test_curve_sample_omits_stale_power_instead_of_fabricating_a_value(self):
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        old = now - timedelta(minutes=10)
+        self.coordinator.config = {CONF_POWER_ENTITY: "sensor.power"}
+        self.coordinator.data = {"session": {
+            "ended_at": None, "energy_valid": True, "energy_kwh": 1.25,
+            "curve_samples": [],
+        }}
+        power_state = SimpleNamespace(
+            state="7200", last_updated=old, last_reported=old,
+            attributes={"unit_of_measurement": "W"},
+        )
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: power_state)
+        )
+        with (
+            patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now),
+            patch.object(self.coordinator, "_read_soc", return_value=35.0),
+            patch.object(self.coordinator, "_read_power_kw", return_value=7.2),
+        ):
+            self.assertTrue(self.coordinator._capture_curve_sample())
+
+        sample = self.coordinator.data["session"]["curve_samples"][0]
+        self.assertEqual(sample["soc_pct"], 35.0)
+        self.assertEqual(sample["energy_kwh"], 1.25)
+        self.assertNotIn("power_kw", sample)
+
+    def test_curve_history_is_retained_only_for_twenty_most_recent_sessions(self):
+        self.coordinator.data = {
+            "session": None,
+            "latest": None,
+            "history": [{"curve_samples": [{"at": "2026-12-18T12:00:00+00:00"}]} for _ in range(25)],
+        }
+
+        self.assertTrue(self.coordinator._bound_persisted_data())
+        self.assertIn("curve_samples", self.coordinator.data["history"][0])
+        self.assertIn("curve_samples", self.coordinator.data["history"][19])
+        self.assertNotIn("curve_samples", self.coordinator.data["history"][20])
+        self.assertNotIn("curve_samples", self.coordinator.data["history"][24])
+
+
 if __name__ == "__main__":
     unittest.main()
