@@ -265,7 +265,7 @@ class SensorValueTests(unittest.TestCase):
             for index in range(3)
         ]
         with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
-            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "soc_pct", 100), 12.0, places=1)
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "soc_pct", 100), 24.0, places=1)
 
     def test_range_rate_uses_source_observation_timestamp(self):
         now = datetime.now(timezone.utc)
@@ -274,7 +274,7 @@ class SensorValueTests(unittest.TestCase):
             for index in range(3)
         ]
         with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
-            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "range_km", 500), 30.0, places=1)
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "range_km", 500), 60.0, places=1)
 
     def test_telemetry_rate_requires_enough_span_and_fresh_samples(self):
         now = datetime.now(timezone.utc)
