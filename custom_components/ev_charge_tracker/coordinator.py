@@ -215,6 +215,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data.update(saved)
         persisted_state_changed = self._bound_persisted_data()
         self._refresh_battery_health()
+        self._refresh_vampire_drain()
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
@@ -1118,6 +1119,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         plugged = self.hass.states.get(plugged_entity)
         charging = self.hass.states.get(config.get(CONF_CHARGING_ENTITY))
         soc_state = self.hass.states.get(soc_entity)
+        # Explicit movement/connection/charging states break the parked window.
+        if (
+            (parked is not None and parked.state == "off")
+            or (plugged is not None and plugged.state == "on")
+            or (charging is not None and charging.state == "on")
+        ):
+            samples = self.data.setdefault("vampire_drain_samples", [])
+            if samples:
+                samples.clear()
+                self._refresh_vampire_drain()
+                return True
+            return False
         if not all(_state_is_fresh(item, now, 600) for item in (parked, plugged, charging, soc_state)):
             return False
         if parked.state != "on" or plugged.state != "off" or charging.state != "off":
