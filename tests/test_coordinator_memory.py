@@ -439,6 +439,28 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertAlmostEqual(windows["24h"]["energy_kwh_per_day"], 0.64, places=2)
         self.assertAlmostEqual(windows["7d"]["energy_kwh_per_day"], 0.64, places=2)
 
+    def test_vampire_drain_reports_soc_rate_without_configured_battery_capacity(self):
+        end = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+        }
+        self.coordinator.data = {
+            "vampire_drain_samples": [
+                {"at": (end - timedelta(hours=8)).isoformat(), "soc_pct": 60.0},
+                {"at": (end - timedelta(hours=4)).isoformat(), "soc_pct": 59.8},
+                {"at": end.isoformat(), "soc_pct": 59.6},
+            ]
+        }
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
+            self.coordinator._refresh_vampire_drain()
+        result = self.coordinator.data["vampire_drain"]
+        self.assertEqual(result["status"], "available")
+        self.assertAlmostEqual(result["soc_percent_per_day"], 1.2, places=2)
+        self.assertIsNone(result["energy_kwh_per_day"])
+        self.assertIsNone(result["average_power_w"])
+
     def test_vampire_drain_retains_more_than_seven_days_of_five_minute_samples(self):
         start = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
         self.coordinator.config = {
