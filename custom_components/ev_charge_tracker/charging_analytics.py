@@ -50,7 +50,7 @@ def build_charging_analytics(records: list | None) -> dict:
             known_cost = _number(record.get("cost"))
         if known_cost is not None and known_cost < 0:
             known_cost = None
-        currency = str(record.get("currency") or "EUR").strip().upper()
+        currency = str(record.get("currency") or "UNKNOWN").strip().upper()
         if not currency or len(currency) > 12:
             currency = "UNKNOWN"
 
