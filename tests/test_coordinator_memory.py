@@ -292,18 +292,25 @@ class CoordinatorMemoryTests(unittest.TestCase):
                 "dc_energy_entity": "sensor.dc_energy",
                 "dc_energy_mode": mode,
             }
-            self.coordinator.data = {"session": {
-                "dc_energy_source_entity": "sensor.dc_energy",
-                "dc_energy_kwh": 0.0,
-                "dc_energy_valid": False,
-                "last_dc_energy_sample_kwh": initial_reading,
-                "dc_energy_baseline_kwh": expected_baseline,
-            }}
-            self.coordinator._capture_dc_energy_measurement(next_reading)
+            self.coordinator.data = {"status": "idle", "session": None}
+            self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: None))
+            with (
+                patch.object(self.coordinator, "_read_soc", return_value=50.0),
+                patch.object(self.coordinator, "_read_odometer", return_value=1000.0),
+                patch.object(self.coordinator, "_read_energy_kwh", return_value=None),
+                patch.object(self.coordinator, "_read_dc_energy_kwh", return_value=initial_reading),
+                patch.object(self.coordinator, "_read_session_price", return_value=None),
+                patch.object(self.coordinator, "_currency_code", return_value="EUR"),
+                patch.object(self.coordinator, "_capture_initial_tariff_prices"),
+                patch.object(self.coordinator, "_capture_curve_sample"),
+            ):
+                self.coordinator._start_session()
             session = self.coordinator.data["session"]
+            self.assertAlmostEqual(session["dc_energy_baseline_kwh"], expected_baseline)
+            self.assertAlmostEqual(session["last_dc_energy_sample_kwh"], expected_baseline)
+            self.coordinator._capture_dc_energy_measurement(next_reading)
             self.assertAlmostEqual(session["dc_energy_kwh"], expected_delta)
             self.assertTrue(session["dc_energy_valid"])
-            self.assertAlmostEqual(session["dc_energy_baseline_kwh"], expected_baseline)
 
     def test_dc_energy_counter_reset_rebaselines_without_negative_energy(self):
         self.coordinator.config = {
