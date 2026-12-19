@@ -1064,7 +1064,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Accumulate a direct DC energy sensor delta for the active session."""
         session = self.data.get("session")
         entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
-        if session is None or session.get("ended_at") is not None or not entity_id:
+        if session is None or not entity_id:
             return
         if session.get("dc_energy_source_entity") != entity_id:
             # A mapping change mid-session must never mix two unrelated meters.
@@ -1980,6 +1980,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
+        # Capture the final fresh DC counter value even when the session has
+        # entered its pending-finalization window. Charger-off and vehicle-side
+        # energy reporting can arrive in either order.
+        if self.config.get(CONF_DC_ENERGY_ENTITY):
+            self._capture_dc_energy_measurement()
         if session.get("dc_energy_source_entity") != self.config.get(CONF_DC_ENERGY_ENTITY):
             session["dc_energy_valid"] = False
         if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
