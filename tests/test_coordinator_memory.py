@@ -365,6 +365,57 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertAlmostEqual(result["energy_kwh_per_day"], 3.84, places=2)
         self.assertAlmostEqual(result["average_power_w"], 160.0, places=1)
 
+    def test_vampire_drain_exposes_independent_24h_and_7d_windows(self):
+        end = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        samples = []
+        # Five-minute samples span eight days. SOC falls linearly by 0.1
+        # percentage points per day, giving both windows enough resolution.
+        for index in range(8 * 24 * 12 + 1):
+            at = end - timedelta(minutes=5 * (8 * 24 * 12 - index))
+            elapsed_days = (at - (end - timedelta(days=8))).total_seconds() / 86400
+            samples.append({"at": at.isoformat(), "soc_pct": round(70 - elapsed_days * 0.8, 3)})
+        self.coordinator.data = {"vampire_drain_samples": samples}
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
+            self.coordinator._refresh_vampire_drain()
+
+        windows = self.coordinator.data["vampire_drain"]["windows"]
+        self.assertEqual(windows["24h"]["status"], "available")
+        self.assertEqual(windows["7d"]["status"], "available")
+        self.assertAlmostEqual(windows["24h"]["soc_percent_per_day"], 0.8, places=2)
+        self.assertAlmostEqual(windows["7d"]["soc_percent_per_day"], 0.8, places=2)
+        self.assertAlmostEqual(windows["24h"]["energy_kwh_per_day"], 0.64, places=2)
+        self.assertAlmostEqual(windows["7d"]["energy_kwh_per_day"], 0.64, places=2)
+
+    def test_vampire_drain_retains_more_than_seven_days_of_five_minute_samples(self):
+        start = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {"session": None, "status": "idle", "vampire_drain_samples": []}
+        states = {}
+        self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        for index in range(2105):
+            now = start + timedelta(minutes=5 * index)
+            states.update({
+                "binary_sensor.parked": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+                "binary_sensor.plugged": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+                "binary_sensor.charging": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+                "sensor.soc": SimpleNamespace(state="60", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "%"}),
+            })
+            with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+                self.coordinator._capture_vampire_drain_observation()
+        self.assertEqual(len(self.coordinator.data["vampire_drain_samples"]), 2100)
+
     def test_vampire_drain_window_resets_when_vehicle_is_unparked(self):
         now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
         self.coordinator.config = {
