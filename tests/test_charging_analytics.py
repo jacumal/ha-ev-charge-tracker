@@ -59,8 +59,11 @@ def test_invalid_or_in_progress_sessions_are_excluded():
         _session("2026-03-10T08:00:00+00:00", status="charging"),
         {"status": "completed", "started_at": "2026-03-11T08:00:00+00:00"},
     ])
-    assert result["session_count"] == 0
-    assert result["monthly"] == {}
+    # Completed sessions remain countable when individual metrics are missing.
+    assert result["session_count"] == 1
+    assert result["monthly"]["2026-03"]["sessions"] == 1
+    assert result["monthly"]["2026-03"]["energy_kwh"] == 0.0
+    assert result["monthly"]["2026-03"]["average_cost_per_kwh"] is None
 
 
 def test_session_comparison_is_newest_first_and_bounded():
