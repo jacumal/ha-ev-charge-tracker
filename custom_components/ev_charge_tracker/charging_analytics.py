@@ -50,6 +50,12 @@ def build_charging_analytics(records: list | None) -> dict:
         if priced_energy is None and known_cost is not None and record.get("cost_status") == "complete":
             priced_energy = energy
         duration = _number(record.get("duration_seconds"))
+        if duration is None:
+            try:
+                ended = datetime.fromisoformat(record.get("ended_at") or "")
+                duration = max(0.0, (ended - started).total_seconds())
+            except (TypeError, ValueError):
+                duration = None
         efficiency = _number((record.get("energy_efficiency") or {}).get("efficiency_pct"))
         for bucket in (monthly[month_key], yearly[year_key]):
             bucket["sessions"] += 1
