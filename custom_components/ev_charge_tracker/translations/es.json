@@ -143,7 +143,9 @@
           "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)",
           "parked_entity": "Vehículo aparcado (sensor binario opcional)",
           "dc_energy_entity": "Sensor de energía DC de batería",
-          "dc_energy_mode": "Modo del contador de energía DC"
+          "dc_energy_mode": "Modo del contador de energía DC",
+          "vampire_drain_alert_threshold": "Umbral de alerta de consumo en reposo (% SOC/día)",
+          "vampire_drain_alert_cooldown_hours": "Intervalo mínimo entre alertas (horas)"
         },
         "data_description": {
           "charging_entity": "OBLIGATORIO · Selecciona un binary_sensor que esté ON mientras el cargador entrega energía y OFF cuando se detiene. No uses sensores de disponibilidad, conexión Wi-Fi ni estado general del vehículo. unknown/unavailable no equivalen a OFF ni cierran una sesión.",
@@ -168,7 +170,9 @@
           "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando.",
           "parked_entity": "OPCIONAL · Sensor binario del vehículo que permanece ON únicamente cuando está aparcado. El análisis de consumo en reposo solo funciona si también hay un sensor de cable conectado configurado (que debe indicar OFF) y el estado de carga está OFF. No uses presencia en garaje ni ausencia de movimiento como sustituto.",
           "dc_energy_entity": "OPCIONAL · Sensor que mide la energía almacenada en la batería durante esta carga, en Wh o kWh. Selecciona únicamente energía del lado de la batería/DC, no la energía AC del cargador ni potencia instantánea.",
-          "dc_energy_mode": "Elige energía de sesión si el sensor vuelve a cero en cada carga, o contador acumulativo si conserva un total histórico."
+          "dc_energy_mode": "Elige energía de sesión si el sensor vuelve a cero en cada carga, o contador acumulativo si conserva un total histórico.",
+          "vampire_drain_alert_threshold": "Umbral de pérdida diaria de SOC que genera una notificación persistente. Valor 0 desactiva las alertas. Se evalúan las ventanas disponibles de 24 horas y 7 días; no se notifica hasta disponer de datos suficientes.",
+          "vampire_drain_alert_cooldown_hours": "Tiempo mínimo entre notificaciones repetidas para este perfil. Se guarda entre reinicios de Home Assistant."
         }
       },
       "tariffs": {
