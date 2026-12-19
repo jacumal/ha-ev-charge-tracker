@@ -2809,5 +2809,5 @@ test("renders recent session comparisons only in complete mode", () => {
     },
   );
   assert.match(html, /Comparativa de sesiones recientes/);
-  assert.match(html, /\+15,0%/);
+  assert.match(html, /\+15%/);
 });
