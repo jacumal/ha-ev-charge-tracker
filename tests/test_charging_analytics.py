@@ -82,3 +82,14 @@ def test_cost_average_excludes_known_amount_without_priced_energy():
     assert item["known_cost"] == 7.0
     assert item["average_cost_per_kwh"] == 0.2
     assert item["currency_breakdown"]["EUR"]["known_cost"] == 7.0
+
+
+def test_cost_average_excludes_energy_without_a_known_monetary_amount():
+    result = build_charging_analytics([
+        _session("2026-08-01T08:00:00+00:00", known_cost=2.0, priced_energy_kwh=10.0, cost_status="partial"),
+        _session("2026-08-02T08:00:00+00:00", known_cost=None, priced_energy_kwh=20.0, cost_status="partial"),
+    ])
+    item = result["monthly"]["2026-08"]
+    assert item["known_cost"] == 2.0
+    assert item["average_cost_per_kwh"] == 0.2
+    assert item["currency_breakdown"]["EUR"]["priced_energy_kwh"] == 10.0
