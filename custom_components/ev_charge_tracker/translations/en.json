@@ -143,7 +143,9 @@
           "consumption_six_week_average": "Six-week average consumption (kWh/100 km, optional)",
           "parked_entity": "Vehicle parked state (optional binary sensor)",
           "dc_energy_entity": "Battery DC energy sensor",
-          "dc_energy_mode": "DC energy counter mode"
+          "dc_energy_mode": "DC energy counter mode",
+          "vampire_drain_alert_threshold": "Parked battery-drain alert threshold (% SOC/day)",
+          "vampire_drain_alert_cooldown_hours": "Minimum time between alerts (hours)"
         },
         "data_description": {
           "charging_entity": "Must be ON while charging and OFF when stopped. unknown/unavailable never close a session.",
@@ -168,7 +170,9 @@
           "consumption_six_week_average": "OPTIONAL · Statistical sensor for the average consumption over the last six weeks, usually in kWh/100 km. It is displayed as a second reference line («Six-week average») to compare with the real consumption calculated by ChargeTrack. Leave it empty and the real-consumption chart will continue to work.",
           "parked_entity": "OPTIONAL · Vehicle binary sensor that remains ON only while the vehicle is parked. Drain analysis also requires a configured cable-connected sensor (which must be OFF) and charging state OFF. Do not substitute garage presence or lack of movement.",
           "dc_energy_entity": "OPTIONAL · Sensor measuring energy stored in the traction battery during this charge, in Wh or kWh. Select a battery-side/DC energy value only, not charger AC energy or instantaneous power.",
-          "dc_energy_mode": "Choose session energy if the sensor resets for each charge, or cumulative if it is a lifetime counter."
+          "dc_energy_mode": "Choose session energy if the sensor resets for each charge, or cumulative if it is a lifetime counter.",
+          "vampire_drain_alert_threshold": "Daily SOC-loss threshold that triggers a persistent notification. Set to 0 to disable alerts. Available 24-hour and 7-day windows are evaluated; no alert is sent until enough data is collected.",
+          "vampire_drain_alert_cooldown_hours": "Minimum interval between repeated notifications for this profile. The timestamp is persisted across Home Assistant restarts."
         }
       },
       "tariffs": {
