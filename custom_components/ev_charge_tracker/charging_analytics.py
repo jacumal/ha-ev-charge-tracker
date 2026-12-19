@@ -104,10 +104,12 @@ def build_charging_analytics(records: list | None) -> dict:
                 if item["known_cost"] is not None:
                     bucket["known_cost"] += item["known_cost"]
                     bucket["known_cost_sessions"] += 1
-                if item["priced_energy_kwh"] is not None:
+                # Only energy with a known monetary amount belongs in the
+                # average-cost denominator. A tariff segment can have an
+                # energy allocation even when its price/cost is unavailable.
+                if item["priced_energy_kwh"] is not None and item["known_cost"] is not None:
                     bucket["priced_energy_kwh"] += item["priced_energy_kwh"]
-                    if item["known_cost"] is not None:
-                        bucket["priced_cost"] += item["known_cost"]
+                    bucket["priced_cost"] += item["known_cost"]
                 if item["cost_status"] == "complete":
                     bucket["complete_sessions"] += 1
             currency_breakdown = {}
