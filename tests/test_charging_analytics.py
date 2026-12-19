@@ -71,3 +71,14 @@ def test_session_comparison_is_newest_first_and_bounded():
     result = build_charging_analytics([_session((first + timedelta(days=day)).isoformat()) for day in range(60)])
     assert len(result["session_comparisons"]) == 50
     assert result["session_comparisons"][0]["started_at"] == (first + timedelta(days=59)).isoformat()
+
+
+def test_cost_average_excludes_known_amount_without_priced_energy():
+    result = build_charging_analytics([
+        _session("2026-07-01T08:00:00+00:00", known_cost=2.0, priced_energy_kwh=10.0, cost_status="partial"),
+        _session("2026-07-02T08:00:00+00:00", known_cost=5.0, priced_energy_kwh=None, cost_status="partial"),
+    ])
+    item = result["monthly"]["2026-07"]
+    assert item["known_cost"] == 7.0
+    assert item["average_cost_per_kwh"] == 0.2
+    assert item["currency_breakdown"]["EUR"]["known_cost"] == 7.0
