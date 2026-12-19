@@ -12,9 +12,9 @@ La función solo se activa cuando el perfil tiene configurados:
 - Sensor binario de cable conectado (debe indicar OFF).
 - Sensor de carga activo (debe indicar OFF; ya es obligatorio en el perfil).
 - Sensor de SOC en porcentaje.
-- Capacidad de referencia de batería en kWh, configurada en el perfil.
+- Capacidad de referencia de batería en kWh, opcional y necesaria únicamente para convertir la variación de SOC en kWh/día y potencia equivalente.
 
-No se deduce que el coche esté aparcado a partir de potencia cero, ausencia de movimiento, presencia en el garaje ni autonomía. Si falta cualquiera de las señales, el análisis no produce una estimación.
+No se deduce que el coche esté aparcado a partir de potencia cero, ausencia de movimiento, presencia en el garaje ni autonomía. Si falta cualquiera de las señales de estado o el SOC, el análisis no produce una estimación. Sin capacidad configurada se mantiene la métrica primaria en puntos de SOC/día y se omiten las métricas energéticas.
 
 ## Muestreo y protección contra falsos positivos
 
@@ -35,7 +35,7 @@ Con la caída observada del SOC y la capacidad de referencia configurada, se cal
 - Energía equivalente estimada (kWh/día).
 - Potencia media equivalente (W).
 
-La energía se estima como capacidad de referencia × porcentaje perdido. No es una medida eléctrica directa: puede incluir climatización, electrónica en espera, gestión térmica, variaciones de temperatura, equilibrado y recalibración del BMS. La interfaz lo identifica como estimación y no muestra cifras hasta superar los umbrales.
+Cuando existe capacidad de referencia, la energía se estima como capacidad × porcentaje perdido. Sin capacidad se publica únicamente la variación porcentual. La energía no es una medida eléctrica directa: puede incluir climatización, electrónica en espera, gestión térmica, variaciones de temperatura, equilibrado y recalibración del BMS. La interfaz lo identifica como estimación y no muestra cifras hasta superar los umbrales.
 
 ## Home Assistant y Lovelace
 
