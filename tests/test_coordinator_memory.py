@@ -283,6 +283,46 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertNotIn("curve_samples", self.coordinator.data["history"][20])
         self.assertNotIn("curve_samples", self.coordinator.data["history"][24])
 
+    def test_dc_energy_counter_modes_use_correct_session_baselines(self):
+        for mode, initial_reading, expected_baseline, next_reading, expected_delta in (
+            ("session", 0.0, 0.0, 2.5, 2.5),
+            ("cumulative", 125.0, 125.0, 127.5, 2.5),
+        ):
+            self.coordinator.config = {
+                "dc_energy_entity": "sensor.dc_energy",
+                "dc_energy_mode": mode,
+            }
+            self.coordinator.data = {"session": {
+                "dc_energy_source_entity": "sensor.dc_energy",
+                "dc_energy_kwh": 0.0,
+                "dc_energy_valid": False,
+                "last_dc_energy_sample_kwh": initial_reading,
+                "dc_energy_baseline_kwh": expected_baseline,
+            }}
+            self.coordinator._capture_dc_energy_measurement(next_reading)
+            session = self.coordinator.data["session"]
+            self.assertAlmostEqual(session["dc_energy_kwh"], expected_delta)
+            self.assertTrue(session["dc_energy_valid"])
+            self.assertAlmostEqual(session["dc_energy_baseline_kwh"], expected_baseline)
+
+    def test_dc_energy_counter_reset_rebaselines_without_negative_energy(self):
+        self.coordinator.config = {
+            "dc_energy_entity": "sensor.dc_energy",
+            "dc_energy_mode": "cumulative",
+        }
+        self.coordinator.data = {"session": {
+            "dc_energy_source_entity": "sensor.dc_energy",
+            "dc_energy_kwh": 4.0,
+            "dc_energy_valid": True,
+            "last_dc_energy_sample_kwh": 130.0,
+            "dc_energy_baseline_kwh": 126.0,
+        }}
+        self.coordinator._capture_dc_energy_measurement(1.0)
+        self.assertEqual(self.coordinator.data["session"]["dc_energy_kwh"], 4.0)
+        self.assertEqual(self.coordinator.data["session"]["last_dc_energy_sample_kwh"], 1.0)
+        self.coordinator._capture_dc_energy_measurement(1.4)
+        self.assertAlmostEqual(self.coordinator.data["session"]["dc_energy_kwh"], 4.4)
+
     def test_vampire_drain_requires_explicit_parked_unplugged_and_idle_signals(self):
         now = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
         self.coordinator.config = {
