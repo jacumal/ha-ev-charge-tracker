@@ -15,24 +15,25 @@ def _number(value):
     return result if math.isfinite(result) else None
 
 
-def build_charging_analytics(records: list | None) -> dict:
-    """Aggregate completed sessions by calendar month/year without mutating history.
+def _duration_seconds(record, started):
+    duration = _number(record.get("duration_seconds"))
+    if duration is not None:
+        return duration if duration >= 0 else None
+    try:
+        ended = datetime.fromisoformat(record.get("ended_at") or "")
+    except (TypeError, ValueError):
+        return None
+    if started.tzinfo is None and ended.tzinfo is not None:
+        started = started.replace(tzinfo=ended.tzinfo)
+    elif started.tzinfo is not None and ended.tzinfo is None:
+        ended = ended.replace(tzinfo=started.tzinfo)
+    seconds = (ended - started).total_seconds()
+    return seconds if seconds >= 0 and math.isfinite(seconds) else None
 
-    Partial known costs are retained separately from fully priced sessions. Invalid
-    timestamps and non-completed records are ignored; missing metrics never become 0.
-    """
-    monthly = defaultdict(lambda: {
-        "sessions": 0, "energy_kwh": 0.0, "known_cost": 0.0,
-        "priced_energy_kwh": 0.0, "cost_complete_sessions": 0,
-        "duration_seconds": 0.0, "duration_samples": 0,
-        "efficiency_sum": 0.0, "efficiency_samples": 0,
-    })
-    yearly = defaultdict(lambda: {
-        "sessions": 0, "energy_kwh": 0.0, "known_cost": 0.0,
-        "priced_energy_kwh": 0.0, "cost_complete_sessions": 0,
-        "duration_seconds": 0.0, "duration_samples": 0,
-        "efficiency_sum": 0.0, "efficiency_samples": 0,
-    })
+
+def build_charging_analytics(records: list | None) -> dict:
+    """Aggregate valid completed sessions; never combine monetary values across currencies."""
+    monthly, yearly = defaultdict(list), defaultdict(list)
     comparisons = []
     for record in records or []:
         if not isinstance(record, dict) or record.get("status") != "completed":
@@ -41,70 +42,96 @@ def build_charging_analytics(records: list | None) -> dict:
             started = datetime.fromisoformat(record.get("started_at") or "")
         except (TypeError, ValueError):
             continue
-        month_key, year_key = started.strftime("%Y-%m"), started.strftime("%Y")
-        energy = _number(record.get("energy_kwh")) if record.get("energy_valid") else None
+
+        energy_value = _number(record.get("energy_kwh"))
+        energy = energy_value if record.get("energy_valid") and energy_value is not None and energy_value >= 0 else None
         known_cost = _number(record.get("known_cost"))
         if known_cost is None:
             known_cost = _number(record.get("cost"))
+        if known_cost is not None and known_cost < 0:
+            known_cost = None
+        currency = str(record.get("currency") or "EUR").strip().upper()
+        if not currency or len(currency) > 12:
+            currency = "UNKNOWN"
+
         priced_energy = _number(record.get("priced_energy_kwh"))
-        if priced_energy is None and known_cost is not None and record.get("cost_status") == "complete":
+        if priced_energy is None and record.get("cost_status") == "complete" and known_cost is not None:
             priced_energy = energy
-        duration = _number(record.get("duration_seconds"))
-        if duration is None:
-            try:
-                ended = datetime.fromisoformat(record.get("ended_at") or "")
-                duration = max(0.0, (ended - started).total_seconds())
-            except (TypeError, ValueError):
-                duration = None
-        efficiency = _number((record.get("energy_efficiency") or {}).get("efficiency_pct"))
-        for bucket in (monthly[month_key], yearly[year_key]):
-            bucket["sessions"] += 1
-            if energy is not None and energy >= 0:
-                bucket["energy_kwh"] += energy
-            if known_cost is not None and known_cost >= 0:
-                bucket["known_cost"] += known_cost
-            if priced_energy is not None and priced_energy > 0:
-                bucket["priced_energy_kwh"] += priced_energy
-            if record.get("cost_status") == "complete":
-                bucket["cost_complete_sessions"] += 1
-            if duration is not None and duration >= 0:
-                bucket["duration_seconds"] += duration
-                bucket["duration_samples"] += 1
-            if efficiency is not None and 0 <= efficiency <= 100:
-                bucket["efficiency_sum"] += efficiency
-                bucket["efficiency_samples"] += 1
-        comparisons.append({
+        if priced_energy is None or priced_energy <= 0 or priced_energy > (energy if energy is not None else float("inf")) + 0.0001:
+            priced_energy = None
+
+        complete_cost = bool(
+            record.get("cost_status") == "complete"
+            and known_cost is not None
+            and energy is not None
+            and priced_energy is not None
+            and priced_energy >= energy - 0.0001
+        )
+        duration = _duration_seconds(record, started)
+        efficiency_record = record.get("energy_efficiency")
+        efficiency = _number(efficiency_record.get("efficiency_pct")) if isinstance(efficiency_record, dict) else None
+        if efficiency is not None and not 0 <= efficiency <= 100:
+            efficiency = None
+        soc_start, soc_end = _number(record.get("soc_start")), _number(record.get("soc_end"))
+        soc_delta = round(soc_end - soc_start, 2) if soc_start is not None and soc_end is not None and 0 <= soc_start <= 100 and 0 <= soc_end <= 100 else None
+
+        normalized = {
             "started_at": record.get("started_at"),
             "energy_kwh": energy,
             "known_cost": known_cost,
-            "cost_per_kwh": (known_cost / priced_energy) if known_cost is not None and priced_energy and priced_energy > 0 else None,
+            "currency": currency,
+            "priced_energy_kwh": priced_energy,
+            "cost_per_kwh": known_cost / priced_energy if known_cost is not None and priced_energy else None,
             "duration_seconds": duration,
-            "soc_delta": (
-                round(float(record["soc_end"]) - float(record["soc_start"]), 2)
-                if _number(record.get("soc_start")) is not None and _number(record.get("soc_end")) is not None
-                else None
-            ),
+            "soc_delta": soc_delta,
             "efficiency_pct": efficiency,
-            "cost_status": record.get("cost_status", "unknown"),
-        })
+            "cost_status": "complete" if complete_cost else ("partial" if known_cost is not None else "unknown"),
+        }
+        month_key, year_key = started.strftime("%Y-%m"), started.strftime("%Y")
+        monthly[month_key].append(normalized)
+        yearly[year_key].append(normalized)
+        comparisons.append(normalized)
 
     def finalize(source):
         output = {}
-        for key, item in sorted(source.items()):
-            energy = item["energy_kwh"]
-            priced = item["priced_energy_kwh"]
-            duration_count = item["duration_samples"]
-            efficiency_count = item["efficiency_samples"]
+        for key, items in sorted(source.items()):
+            energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
+            durations = [x["duration_seconds"] for x in items if x["duration_seconds"] is not None]
+            efficiencies = [x["efficiency_pct"] for x in items if x["efficiency_pct"] is not None]
+            currencies = defaultdict(lambda: {"known_cost": 0.0, "priced_energy_kwh": 0.0, "complete_sessions": 0, "known_cost_sessions": 0})
+            for item in items:
+                bucket = currencies[item["currency"]]
+                if item["known_cost"] is not None:
+                    bucket["known_cost"] += item["known_cost"]
+                    bucket["known_cost_sessions"] += 1
+                if item["priced_energy_kwh"] is not None:
+                    bucket["priced_energy_kwh"] += item["priced_energy_kwh"]
+                if item["cost_status"] == "complete":
+                    bucket["complete_sessions"] += 1
+            currency_breakdown = {}
+            for code, bucket in sorted(currencies.items()):
+                priced = bucket["priced_energy_kwh"]
+                currency_breakdown[code] = {
+                    "known_cost": round(bucket["known_cost"], 2),
+                    "priced_energy_kwh": round(priced, 3),
+                    "average_cost_per_kwh": round(bucket["known_cost"] / priced, 4) if priced > 0 else None,
+                    "complete_sessions": bucket["complete_sessions"],
+                    "known_cost_sessions": bucket["known_cost_sessions"],
+                }
+            single = next(iter(currency_breakdown.values())) if len(currency_breakdown) == 1 else None
             output[key] = {
-                "sessions": item["sessions"],
-                "energy_kwh": round(energy, 3),
-                "known_cost": round(item["known_cost"], 2),
-                "priced_energy_kwh": round(priced, 3),
-                "average_cost_per_kwh": round(item["known_cost"] / priced, 4) if priced > 0 else None,
-                "average_energy_per_session_kwh": round(energy / item["sessions"], 3) if item["sessions"] else None,
-                "average_duration_minutes": round(item["duration_seconds"] / duration_count / 60, 1) if duration_count else None,
-                "average_efficiency_pct": round(item["efficiency_sum"] / efficiency_count, 1) if efficiency_count else None,
-                "cost_complete_sessions": item["cost_complete_sessions"],
+                "sessions": len(items),
+                "energy_sessions": len(energies),
+                "energy_kwh": round(sum(energies), 3),
+                "average_energy_per_session_kwh": round(sum(energies) / len(energies), 3) if energies else None,
+                "known_cost": single["known_cost"] if single else None,
+                "currency": next(iter(currency_breakdown)) if len(currency_breakdown) == 1 else None,
+                "priced_energy_kwh": single["priced_energy_kwh"] if single else None,
+                "average_cost_per_kwh": single["average_cost_per_kwh"] if single else None,
+                "cost_complete_sessions": sum(x["complete_sessions"] for x in currency_breakdown.values()),
+                "average_duration_minutes": round(sum(durations) / len(durations) / 60, 1) if durations else None,
+                "average_efficiency_pct": round(sum(efficiencies) / len(efficiencies), 1) if efficiencies else None,
+                "currency_breakdown": currency_breakdown,
             }
         return output
 
