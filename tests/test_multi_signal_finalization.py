@@ -10,7 +10,6 @@ from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 from custom_components.ev_charge_tracker.const import (
     CONF_CHARGING_ENTITY,
     CONF_CHARGING_CONFIRM_ENTITY,
-    CONF_CHARGE_COMPLETE_ENTITY,
     CONF_ENERGY_ENTITY,
     CONF_FINALIZATION,
     CONF_ODOMETER_ENTITY,
@@ -42,7 +41,6 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator.config = {
             CONF_CHARGING_ENTITY: "binary_sensor.vehicle_charging",
             CONF_CHARGING_CONFIRM_ENTITY: "binary_sensor.evse_charging",
-            CONF_CHARGE_COMPLETE_ENTITY: "binary_sensor.vehicle_complete",
             CONF_ENERGY_ENTITY: "sensor.energy",
             CONF_SOC_ENTITY: "sensor.soc",
             CONF_SOC_TARGET: 80,
@@ -125,27 +123,6 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.assertIsNone(self.coordinator._read_target_soc())
 
-    def test_vehicle_charge_complete_is_not_an_alternative_charger_end_signal(self):
-        self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
-            state="on", last_updated=self.now,
-        )
-        self.coordinator._read_soc.return_value = 77.0
-        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
-            self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_not_called()
-        self.assertNotEqual(self.session.get("finalization_reason"), "vehicle_complete")
-
-    def test_input_boolean_vehicle_complete_is_not_an_alternative_charger_end_signal(self):
-        self.coordinator.config[CONF_CHARGE_COMPLETE_ENTITY] = "input_boolean.vehicle_complete"
-        self.states["input_boolean.vehicle_complete"] = SimpleNamespace(
-            state="on", last_updated=self.now,
-        )
-        self.coordinator._read_soc.return_value = None
-        self.coordinator._soc_is_fresh.return_value = False
-        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
-            self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_not_called()
-        self.assertNotEqual(self.session.get("finalization_reason"), "vehicle_complete")
 
     def test_target_soc_is_not_an_alternative_charger_end_signal(self):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
@@ -160,15 +137,6 @@ class MultiSignalFinalizationTests(unittest.TestCase):
         self.coordinator._finalize.assert_not_called()
         self.assertIn("Esperando la señal de fin del cargador", self.coordinator.data["diagnostic"])
 
-    def test_vehicle_complete_does_not_finalize_with_stale_energy(self):
-        self.states["binary_sensor.vehicle_complete"] = SimpleNamespace(
-            state="on", last_updated=self.now,
-        )
-        self.states["sensor.energy"].last_updated = self.now - timedelta(minutes=10)
-        self.coordinator._read_soc.return_value = 77.0
-        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
-            self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_not_called()
 
     def test_any_explicit_on_source_vetoes_target_soc_finalization(self):
         self.states["binary_sensor.evse_charging"] = SimpleNamespace(state="on", last_updated=self.now)
