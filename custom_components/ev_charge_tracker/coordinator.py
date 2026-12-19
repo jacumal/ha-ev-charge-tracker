@@ -22,6 +22,8 @@ from .const import (
     CONF_CHARGING_ENTITY,
     CONF_PLUGGED_ENTITY,
     CONF_PARKED_ENTITY,
+    CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD,
+    CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS,
     CONF_ENERGY_ENTITY,
     CONF_DC_ENERGY_ENTITY,
     CONF_DC_ENERGY_MODE,
@@ -421,10 +423,66 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         previous_efficiency = self.data.get("energy_efficiency")
         self._refresh_energy_efficiency()
         efficiency_changed = previous_efficiency != self.data.get("energy_efficiency")
-        if diagnostics_changed or soc_updated or curve_updated or drain_updated or efficiency_changed or (previous_session is not None and self.data.get("session") is None):
+        alert_changed = await self._async_check_vampire_drain_alert()
+        if diagnostics_changed or soc_updated or curve_updated or drain_updated or efficiency_changed or alert_changed or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
+
+    async def _async_check_vampire_drain_alert(self) -> bool:
+        """Create a rate-limited persistent notification when parked drain exceeds its threshold."""
+        threshold = _number(self.config.get(CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD, 1.0))
+        if threshold is None or threshold <= 0:
+            return False
+
+        drain = self.data.get("vampire_drain") or {}
+        windows = drain.get("windows") or {}
+        candidates = []
+        for label in ("24h", "7d"):
+            window = windows.get(label) or {}
+            rate = _number(window.get("soc_percent_per_day"))
+            if window.get("status") == "available" and rate is not None:
+                candidates.append((rate, label))
+        if not candidates:
+            return False
+
+        rate, label = max(candidates, key=lambda item: item[0])
+        if rate <= threshold:
+            return False
+
+        now = dt_util.utcnow()
+        previous = self.data.get("vampire_drain_alert_last_notified")
+        if previous:
+            try:
+                previous_at = datetime.fromisoformat(previous)
+                if previous_at.tzinfo is None:
+                    previous_at = previous_at.replace(tzinfo=timezone.utc)
+                cooldown_hours = int(_number(self.config.get(CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS, 24)) or 24)
+                if (now - previous_at).total_seconds() < cooldown_hours * 3600:
+                    return False
+            except (TypeError, ValueError):
+                pass
+
+        vehicle = self.config.get("vehicle_name", "Vehículo")
+        charger = self.config.get("charger_name", "cargador")
+        message = (
+            f"{vehicle} · {charger}: se estima una pérdida de {rate:.2f} puntos de SOC al día "
+            f"(ventana {label}). El umbral configurado es {threshold:.2f} %/día. "
+            "Comprueba que el vehículo está realmente aparcado y desconectado y revisa "
+            "la telemetría; esta cifra es una estimación basada en SOC, no una lectura del BMS."
+        )
+        await self.hass.services.async_call(
+            "persistent_notification",
+            "create",
+            {
+                "title": "ChargeTrack · Consumo elevado en reposo",
+                "message": message,
+                "notification_id": f"ev_charge_tracker_vampire_drain_{self.entry.entry_id}",
+            },
+            blocking=False,
+        )
+        self.data["vampire_drain_alert_last_notified"] = now.isoformat()
+        return True
 
     def _set_source_diagnostic(self, entity_id: str) -> None:
         """Keep an entity-specific warning active only while its source is unavailable."""
@@ -1219,26 +1277,36 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 return True
             return False
         binary_sources = (parked, plugged, charging)
+        samples = self.data.setdefault("vampire_drain_samples", [])
+
+        def reset_window() -> bool:
+            """Break continuity whenever a required source is invalid."""
+            if not samples:
+                return False
+            samples.clear()
+            self._refresh_vampire_drain()
+            return True
+
+        # Binary sensors are stateful: last_changed may legitimately be old
+        # while the vehicle remains parked/unplugged. Require explicit known
+        # states, but do not impose an age limit on unchanged binary states.
         if any(
             item is None or item.state in ("unknown", "unavailable", "none")
             for item in binary_sources
-        ) or not _state_is_fresh(soc_state, now, 7200):
-            samples = self.data.setdefault("vampire_drain_samples", [])
-            if samples:
-                samples.clear()
-                self._refresh_vampire_drain()
-                return True
-            return False
+        ):
+            return reset_window()
         if parked.state != "on" or plugged.state != "off" or charging.state != "off":
-            return False
+            return reset_window()
+        if not _state_is_fresh(soc_state, now, 7200):
+            return reset_window()
         if (soc_state.attributes.get("unit_of_measurement") or "").strip() != "%":
-            return False
+            return reset_window()
         value = _number(soc_state.state)
         if value is None or not 0 < value <= 100:
-            return False
+            return reset_window()
         observed_at = getattr(soc_state, "last_reported", None) or getattr(soc_state, "last_updated", None)
         if observed_at is None:
-            return False
+            return reset_window()
         if observed_at.tzinfo is None:
             observed_at = observed_at.replace(tzinfo=timezone.utc)
         samples = self.data.setdefault("vampire_drain_samples", [])
