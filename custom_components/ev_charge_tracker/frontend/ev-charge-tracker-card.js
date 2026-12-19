@@ -332,7 +332,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const amount = item?.known_cost;
       return amount === null || amount === undefined ? "—" : this._fmt(amount,2) + " " + (code === "EUR" ? "€" : code);
     };
-    const chargingAnalyticsMarkup = displayMode !== "compact" && (analyticsMonthly.length || analyticsYearly.length) ? `<section class="history-summary" aria-label="Estadísticas mensuales y anuales">
+    const chargingAnalyticsMarkup = displayMode !== "compact" && (analyticsMonthly.length || analyticsYearly.length || (displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length)) ? `<section class="history-summary" aria-label="Estadísticas mensuales y anuales">
       <div class="history-head"><h3>Análisis de cargas</h3><span class="count">${Number(analytics.session_count) || 0} sesiones</span></div>
       <div class="history-summary-stats">
         <div><span>Energía · últimos 6 meses</span><strong>${this._fmt(analyticsMonthly.reduce((sum, pair) => sum + (Number(pair[1].energy_kwh) || 0),0),1)} kWh</strong></div>
