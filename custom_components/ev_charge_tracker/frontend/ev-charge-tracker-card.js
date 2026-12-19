@@ -324,7 +324,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const breakdown = item?.currency_breakdown && typeof item.currency_breakdown === "object" ? Object.entries(item.currency_breakdown) : [];
       if (breakdown.length === 1) return breakdown[0][0];
       if (breakdown.length > 1) return "Varias divisas";
-      return item?.currency || currency || "EUR";
+      return item?.currency || "EUR";
     };
     const analyticsCost = item => {
       const code = analyticsCurrency(item);
@@ -335,7 +335,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const chargingAnalyticsMarkup = displayMode !== "compact" && (analyticsMonthly.length || analyticsYearly.length) ? `<section class="history-summary" aria-label="Estadísticas mensuales y anuales">
       <div class="history-head"><h3>Análisis de cargas</h3><span class="count">${Number(analytics.session_count) || 0} sesiones</span></div>
       <div class="history-summary-stats">
-        <div><span>Energía registrada</span><strong>${this._fmt(analyticsMonthly.reduce((sum, pair) => sum + (Number(pair[1].energy_kwh) || 0),0),1)} kWh</strong></div>
+        <div><span>Energía · últimos 6 meses</span><strong>${this._fmt(analyticsMonthly.reduce((sum, pair) => sum + (Number(pair[1].energy_kwh) || 0),0),1)} kWh</strong></div>
         <div><span>Duración media</span><strong>${analyticsMonthly.length && analyticsMonthly[0][1].average_duration_minutes != null ? this._duration(analyticsMonthly[0][1].average_duration_minutes) : "—"}</strong></div>
         <div><span>Eficiencia media</span><strong>${analyticsMonthly.length && analyticsMonthly[0][1].average_efficiency_pct != null ? this._fmt(analyticsMonthly[0][1].average_efficiency_pct,1) + "%" : "—"}</strong></div>
       </div>
