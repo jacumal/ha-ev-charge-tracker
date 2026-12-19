@@ -1170,7 +1170,7 @@ class EVChargeTrackerCard extends HTMLElement {
       this._scheduleConsumptionHistoryRefresh(key, completed.updatedAt);
       if (this.isConnected && this.config) this._render();
     } catch (_) {
-      if (this._consumptionHistoryLoading !== key || this._hass !== hass) return;
+      if (this._consumptionHistoryLoading !== key) return;
       this._consumptionHistoryError = true;
       this._consumptionHistoryLoading = null;
       this._scheduleConsumptionHistoryRefresh(key, Date.now());
