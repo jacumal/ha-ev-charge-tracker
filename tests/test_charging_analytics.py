@@ -7,7 +7,7 @@ def _session(started, **overrides):
     record = {
         "status": "completed",
         "started_at": started,
-        "ended_at": started.replace("T", "T")[:-6] + "T01:00:00+00:00" if started.endswith("+00:00") else started,
+        "ended_at": (datetime.fromisoformat(started) + timedelta(hours=1)).isoformat() if started != "not-a-date" else None,
         "energy_valid": True,
         "energy_kwh": 20.0,
         "known_cost": 4.0,
