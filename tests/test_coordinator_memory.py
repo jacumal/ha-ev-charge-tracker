@@ -449,15 +449,15 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.coordinator.data = {
             "vampire_drain_samples": [
                 {"at": (end - timedelta(hours=8)).isoformat(), "soc_pct": 60.0},
-                {"at": (end - timedelta(hours=4)).isoformat(), "soc_pct": 59.8},
-                {"at": end.isoformat(), "soc_pct": 59.6},
+                {"at": (end - timedelta(hours=4)).isoformat(), "soc_pct": 59.7},
+                {"at": end.isoformat(), "soc_pct": 59.4},
             ]
         }
         with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
             self.coordinator._refresh_vampire_drain()
         result = self.coordinator.data["vampire_drain"]
         self.assertEqual(result["status"], "available")
-        self.assertAlmostEqual(result["soc_percent_per_day"], 1.2, places=2)
+        self.assertAlmostEqual(result["soc_percent_per_day"], 1.8, places=2)
         self.assertIsNone(result["energy_kwh_per_day"])
         self.assertIsNone(result["average_power_w"])
 
