@@ -1332,14 +1332,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 percent_per_day = drop / hours * 24
                 if percent_per_day > 10:
                     return {"status": "implausible_rate", "window_hours": round(hours, 1)}
-                if capacity is None or capacity <= 0:
-                    return {"status": "invalid_or_unconfigured_capacity", "window_hours": round(hours, 1)}
-                energy_per_day = capacity * percent_per_day / 100
+                energy_per_day = (
+                    capacity * percent_per_day / 100
+                    if capacity is not None and capacity > 0 else None
+                )
                 return {
                     "status": "available",
                     "soc_percent_per_day": round(percent_per_day, 3),
-                    "energy_kwh_per_day": round(energy_per_day, 3),
-                    "average_power_w": round(energy_per_day * 1000 / 24, 1),
+                    "energy_kwh_per_day": round(energy_per_day, 3) if energy_per_day is not None else None,
+                    "average_power_w": round(energy_per_day * 1000 / 24, 1) if energy_per_day is not None else None,
                     "window_hours": round(hours, 1),
                     "start_at": start_at.isoformat(),
                     "end_at": end.isoformat(),
@@ -1362,16 +1363,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 result["status"] = "below_resolution"
             elif drop / hours * 24 > 10:
                 result["status"] = "implausible_rate"
-            elif capacity is None or capacity <= 0:
-                result["status"] = "invalid_or_unconfigured_capacity"
             else:
                 percent_per_day = drop / hours * 24
-                energy_per_day = capacity * percent_per_day / 100
+                energy_per_day = (
+                    capacity * percent_per_day / 100
+                    if capacity is not None and capacity > 0 else None
+                )
                 result.update({
                     "status": "available",
                     "soc_percent_per_day": round(percent_per_day, 3),
-                    "energy_kwh_per_day": round(energy_per_day, 3),
-                    "average_power_w": round(energy_per_day * 1000 / 24, 1),
+                    "energy_kwh_per_day": round(energy_per_day, 3) if energy_per_day is not None else None,
+                    "average_power_w": round(energy_per_day * 1000 / 24, 1) if energy_per_day is not None else None,
                     "window_hours": round(hours, 1),
                 })
         except (KeyError, TypeError, ValueError, OverflowError):
