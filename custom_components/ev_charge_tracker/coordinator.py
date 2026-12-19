@@ -1263,13 +1263,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             except (TypeError, ValueError):
                 samples.clear()
         samples.append({"at": observed_at.isoformat(), "soc_pct": round(value, 2)})
-        if len(samples) > 300:
-            del samples[:-300]
+        if len(samples) > 2100:
+            # Keep slightly more than seven days at the five-minute sampling cadence.
+            del samples[:-2100]
         self._refresh_vampire_drain()
         return True
 
     def _refresh_vampire_drain(self) -> None:
-        """Calculate a conservative rolling drain estimate from valid parked samples."""
+        """Calculate conservative rolling 24-hour and 7-day parked drain windows."""
         samples = self.data.get("vampire_drain_samples", [])
         config = self.config
         result = {
@@ -1279,6 +1280,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "average_power_w": None,
             "window_hours": None,
             "sample_count": len(samples) if isinstance(samples, list) else 0,
+            "windows": {
+                "24h": {"status": "collecting"},
+                "7d": {"status": "collecting"},
+            },
             "estimated": True,
         }
         if not (config.get(CONF_PARKED_ENTITY) and config.get(CONF_PLUGGED_ENTITY) and config.get(CONF_SOC_ENTITY)):
@@ -1288,22 +1293,70 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             result["status"] = "collecting"
             self.data["vampire_drain"] = result
             return
+
+        capacity = _number(config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
         try:
-            first = samples[0]
-            last = samples[-1]
-            start = datetime.fromisoformat(first["at"])
-            end = datetime.fromisoformat(last["at"])
-            if start.tzinfo is None:
-                start = start.replace(tzinfo=timezone.utc)
-            if end.tzinfo is None:
-                end = end.replace(tzinfo=timezone.utc)
-            hours = (end - start).total_seconds() / 3600
+            parsed = []
+            for item in samples:
+                at = datetime.fromisoformat(item["at"])
+                if at.tzinfo is None:
+                    at = at.replace(tzinfo=timezone.utc)
+                soc = _number(item.get("soc_pct"))
+                if soc is not None and 0 < soc <= 100:
+                    parsed.append((at, soc))
+            parsed.sort(key=lambda item: item[0])
+            if len(parsed) < 3:
+                result["status"] = "collecting"
+                self.data["vampire_drain"] = result
+                return
+
+            end, end_soc = parsed[-1]
             latest_age = (dt_util.utcnow() - end).total_seconds()
-            drop = _number(first.get("soc_pct")) - _number(last.get("soc_pct"))
-            capacity = _number(config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
             if latest_age < -60 or latest_age > 7200:
                 result["status"] = "collecting"
-            elif hours < 6:
+                self.data["vampire_drain"] = result
+                return
+
+            def calculate_window(target_hours: float, minimum_hours: float) -> dict:
+                target_start = end - timedelta(hours=target_hours)
+                candidates = [item for item in parsed[:-1] if item[0] <= target_start]
+                if not candidates:
+                    return {"status": "collecting"}
+                start_at, start_soc = candidates[-1]
+                hours = (end - start_at).total_seconds() / 3600
+                if hours < minimum_hours:
+                    return {"status": "collecting", "window_hours": round(hours, 1)}
+                drop = start_soc - end_soc
+                if drop < 0.5:
+                    return {"status": "below_resolution", "window_hours": round(hours, 1)}
+                percent_per_day = drop / hours * 24
+                if percent_per_day > 10:
+                    return {"status": "implausible_rate", "window_hours": round(hours, 1)}
+                if capacity is None or capacity <= 0:
+                    return {"status": "invalid_or_unconfigured_capacity", "window_hours": round(hours, 1)}
+                energy_per_day = capacity * percent_per_day / 100
+                return {
+                    "status": "available",
+                    "soc_percent_per_day": round(percent_per_day, 3),
+                    "energy_kwh_per_day": round(energy_per_day, 3),
+                    "average_power_w": round(energy_per_day * 1000 / 24, 1),
+                    "window_hours": round(hours, 1),
+                    "start_at": start_at.isoformat(),
+                    "end_at": end.isoformat(),
+                    "sample_count": sum(1 for at, _ in parsed if start_at <= at <= end),
+                    "estimated": True,
+                }
+
+            result["windows"] = {
+                "24h": calculate_window(24, 22),
+                "7d": calculate_window(168, 166),
+            }
+
+            # Keep legacy aggregate fields for existing sensors and dashboards.
+            first_at, first_soc = parsed[0]
+            hours = (end - first_at).total_seconds() / 3600
+            drop = first_soc - end_soc
+            if hours < 6:
                 result["status"] = "collecting"
             elif drop < 0.5:
                 result["status"] = "below_resolution"
@@ -1312,12 +1365,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             elif capacity is None or capacity <= 0:
                 result["status"] = "invalid_or_unconfigured_capacity"
             else:
-                percent_per_day = round(drop / hours * 24, 3)
-                energy_per_day = round(capacity * percent_per_day / 100, 3)
+                percent_per_day = drop / hours * 24
+                energy_per_day = capacity * percent_per_day / 100
                 result.update({
                     "status": "available",
-                    "soc_percent_per_day": percent_per_day,
-                    "energy_kwh_per_day": energy_per_day,
+                    "soc_percent_per_day": round(percent_per_day, 3),
+                    "energy_kwh_per_day": round(energy_per_day, 3),
                     "average_power_w": round(energy_per_day * 1000 / 24, 1),
                     "window_hours": round(hours, 1),
                 })
