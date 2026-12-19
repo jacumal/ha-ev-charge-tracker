@@ -1046,7 +1046,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         state = self.hass.states.get(entity_id) if entity_id else None
         if not _state_is_fresh(state, dt_util.utcnow()):
             return None
-        unit = state.attributes.get("unit_of_measurement") or ""
+        attributes = getattr(state, "attributes", {}) or {}
+        unit = attributes.get("unit_of_measurement") or ""
         return _normalize_energy(state.state, unit)
 
     def _read_dc_energy_kwh(self) -> float | None:
@@ -1055,7 +1056,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         state = self.hass.states.get(entity_id) if entity_id else None
         if not _state_is_fresh(state, dt_util.utcnow()):
             return None
-        unit = state.attributes.get("unit_of_measurement") or ""
+        attributes = getattr(state, "attributes", {}) or {}
+        unit = attributes.get("unit_of_measurement") or ""
         return _normalize_energy(state.state, unit)
 
     def _capture_dc_energy_measurement(self, value: float | None = None) -> None:
