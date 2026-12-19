@@ -143,7 +143,9 @@
           "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)",
           "parked_entity": "Vehículo aparcado (sensor binario opcional)",
           "dc_energy_entity": "Battery-side DC energy sensor",
-          "dc_energy_mode": "DC energy counter mode"
+          "dc_energy_mode": "DC energy counter mode",
+          "vampire_drain_alert_threshold": "Umbral de alerta de consumo en reposo (% SOC/día)",
+          "vampire_drain_alert_cooldown_hours": "Intervalo mínimo entre alertas (horas)"
         },
         "data_description": {
           "charging_entity": "Required binary sensor that is ON while charging and OFF when charging stops. Unknown/unavailable values are ignored.",
@@ -168,7 +170,9 @@
           "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando.",
           "parked_entity": "OPCIONAL · Sensor binario del vehículo que permanece ON únicamente cuando está aparcado. El análisis de consumo en reposo solo funciona si también hay un sensor de cable conectado configurado (que debe indicar OFF) y el estado de carga está OFF. No uses presencia en garaje ni ausencia de movimiento como sustituto.",
           "dc_energy_entity": "Optional sensor that measures energy stored in the traction battery for this charge, in Wh or kWh. Use only a battery-side/DC energy value, not charger AC energy or instantaneous power.",
-          "dc_energy_mode": "Choose session energy if the sensor resets for each charge, or cumulative if it is a lifetime counter."
+          "dc_energy_mode": "Choose session energy if the sensor resets for each charge, or cumulative if it is a lifetime counter.",
+          "vampire_drain_alert_threshold": "Daily SOC-loss threshold that triggers a persistent notification. Set to 0 to disable alerts. Available 24-hour and 7-day windows are evaluated; no alert is sent until enough data is collected.",
+          "vampire_drain_alert_cooldown_hours": "Minimum interval between repeated notifications for this profile. The timestamp is persisted across Home Assistant restarts."
         }
       },
       "tariffs": {
