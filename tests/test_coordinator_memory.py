@@ -1,12 +1,13 @@
 """Regression tests for bounded in-session coordinator memory."""
 
+import asyncio
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_RANGE_ENTITY, CONF_PARKED_ENTITY, CONF_PLUGGED_ENTITY, CONF_SOC_ENTITY, CONF_CHARGING_ENTITY, CONF_BATTERY_REFERENCE_CAPACITY_KWH, MAX_HISTORY, MAX_PRICE_SEGMENTS
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_RANGE_ENTITY, CONF_PARKED_ENTITY, CONF_PLUGGED_ENTITY, CONF_SOC_ENTITY, CONF_CHARGING_ENTITY, CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD, CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS, MAX_HISTORY, MAX_PRICE_SEGMENTS
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -546,6 +547,68 @@ class CoordinatorMemoryTests(unittest.TestCase):
             self.coordinator._refresh_vampire_drain()
         self.assertEqual(self.coordinator.data["vampire_drain"]["status"], "implausible_rate")
         self.assertIsNone(self.coordinator.data["vampire_drain"]["energy_kwh_per_day"])
+
+    def test_vampire_drain_invalid_soc_unit_breaks_continuity(self):
+        now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_CHARGING_ENTITY: "binary_sensor.charging",
+        }
+        self.coordinator.data = {
+            "session": None,
+            "status": "idle",
+            "vampire_drain_samples": [{"at": (now - timedelta(minutes=5)).isoformat(), "soc_pct": 60}],
+        }
+        states = {
+            "binary_sensor.parked": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+            "binary_sensor.plugged": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "binary_sensor.charging": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+            "sensor.soc": SimpleNamespace(state="59.9", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "kWh"}),
+        }
+        self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+            self.assertTrue(self.coordinator._capture_vampire_drain_observation())
+        self.assertEqual(len(self.coordinator.data["vampire_drain_samples"]), 0)
+
+    def test_vampire_drain_alert_notifies_once_per_configured_cooldown(self):
+        now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        service_call = AsyncMock()
+        self.coordinator.hass = SimpleNamespace(services=SimpleNamespace(async_call=service_call))
+        self.coordinator.entry = SimpleNamespace(entry_id="test_profile")
+        self.coordinator.config = {
+            CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD: 1.0,
+            CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS: 24,
+            "vehicle_name": "EV",
+            "charger_name": "Garaje",
+        }
+        self.coordinator.data = {
+            "vampire_drain": {
+                "windows": {
+                    "24h": {"status": "available", "soc_percent_per_day": 1.8},
+                    "7d": {"status": "available", "soc_percent_per_day": 1.2},
+                }
+            }
+        }
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=now):
+            self.assertTrue(asyncio.run(self.coordinator._async_check_vampire_drain_alert()))
+            self.assertFalse(asyncio.run(self.coordinator._async_check_vampire_drain_alert()))
+        self.assertEqual(service_call.await_count, 1)
+        self.assertEqual(self.coordinator.data["vampire_drain_alert_last_notified"], now.isoformat())
+
+    def test_vampire_drain_alert_can_be_disabled_with_zero_threshold(self):
+        service_call = AsyncMock()
+        self.coordinator.hass = SimpleNamespace(services=SimpleNamespace(async_call=service_call))
+        self.coordinator.entry = SimpleNamespace(entry_id="test_profile")
+        self.coordinator.config = {CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD: 0}
+        self.coordinator.data = {
+            "vampire_drain": {
+                "windows": {"24h": {"status": "available", "soc_percent_per_day": 3.0}}
+            }
+        }
+        self.assertFalse(asyncio.run(self.coordinator._async_check_vampire_drain_alert()))
+        service_call.assert_not_awaited()
 
 if __name__ == "__main__":
     unittest.main()
