@@ -2732,3 +2732,82 @@ test("does not show parked battery drain panel without explicit parked and unplu
   });
   assert.doesNotMatch(html, /Consumo de batería en reposo/);
 });
+
+
+test("renders monthly and yearly charging analytics in balanced mode", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "4", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 4,
+          monthly: {
+            "2026-11": { sessions: 2, energy_kwh: 35.5, known_cost: 7.1, currency: "EUR", currency_breakdown: { EUR: { known_cost: 7.1 } }, average_duration_minutes: 90, average_efficiency_pct: 88 },
+          },
+          yearly: {
+            "2026": { sessions: 4, energy_kwh: 70.5, known_cost: 14.1, currency: "EUR", currency_breakdown: { EUR: { known_cost: 14.1 } } },
+          },
+          session_comparisons: [],
+        },
+      } },
+    },
+  );
+  assert.match(html, /Análisis de cargas/);
+  assert.match(html, /Evolución mensual/);
+  assert.match(html, /Resumen anual/);
+  assert.match(html, /2026-11/);
+  assert.match(html, /70,5 kWh/);
+});
+
+test("hides charging analytics in compact mode and keeps mixed currencies separate", () => {
+  const compact = createCard(
+    { display_mode: "compact", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "4", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 2,
+          monthly: { "2026-11": { sessions: 2, energy_kwh: 35, known_cost: null, currency: null, currency_breakdown: { EUR: { known_cost: 7 }, USD: { known_cost: 8 } } } },
+          yearly: {}, session_comparisons: [],
+        },
+      } },
+    },
+  );
+  assert.doesNotMatch(compact, /Análisis de cargas/);
+  const balanced = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "4", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 2,
+          monthly: { "2026-11": { sessions: 2, energy_kwh: 35, known_cost: null, currency: null, currency_breakdown: { EUR: { known_cost: 7 }, USD: { known_cost: 8 } } } },
+          yearly: {}, session_comparisons: [],
+        },
+      } },
+    },
+  );
+  assert.match(balanced, /Separado por divisa/);
+});
+
+test("renders recent session comparisons only in complete mode", () => {
+  const html = createCard(
+    { display_mode: "complete", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 1, monthly: {}, yearly: {},
+          session_comparisons: [{ started_at: "2026-12-01T10:00:00+00:00", energy_kwh: 12, known_cost: 2.4, currency: "EUR", soc_delta: 15 }],
+        },
+      } },
+    },
+  );
+  assert.match(html, /Comparativa de sesiones recientes/);
+  assert.match(html, /\+15,0%/);
+});
