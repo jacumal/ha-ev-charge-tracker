@@ -98,7 +98,7 @@ def build_charging_analytics(records: list | None) -> dict:
             energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
             durations = [x["duration_seconds"] for x in items if x["duration_seconds"] is not None]
             efficiencies = [x["efficiency_pct"] for x in items if x["efficiency_pct"] is not None]
-            currencies = defaultdict(lambda: {"known_cost": 0.0, "priced_energy_kwh": 0.0, "complete_sessions": 0, "known_cost_sessions": 0})
+            currencies = defaultdict(lambda: {"known_cost": 0.0, "priced_cost": 0.0, "priced_energy_kwh": 0.0, "complete_sessions": 0, "known_cost_sessions": 0})
             for item in items:
                 bucket = currencies[item["currency"]]
                 if item["known_cost"] is not None:
@@ -106,6 +106,8 @@ def build_charging_analytics(records: list | None) -> dict:
                     bucket["known_cost_sessions"] += 1
                 if item["priced_energy_kwh"] is not None:
                     bucket["priced_energy_kwh"] += item["priced_energy_kwh"]
+                    if item["known_cost"] is not None:
+                        bucket["priced_cost"] += item["known_cost"]
                 if item["cost_status"] == "complete":
                     bucket["complete_sessions"] += 1
             currency_breakdown = {}
@@ -114,7 +116,7 @@ def build_charging_analytics(records: list | None) -> dict:
                 currency_breakdown[code] = {
                     "known_cost": round(bucket["known_cost"], 2),
                     "priced_energy_kwh": round(priced, 3),
-                    "average_cost_per_kwh": round(bucket["known_cost"] / priced, 4) if priced > 0 else None,
+                    "average_cost_per_kwh": round(bucket["priced_cost"] / priced, 4) if priced > 0 else None,
                     "complete_sessions": bucket["complete_sessions"],
                     "known_cost_sessions": bucket["known_cost_sessions"],
                 }
