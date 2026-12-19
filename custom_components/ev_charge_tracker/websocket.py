@@ -16,6 +16,12 @@ SENSOR_KEYS = (
     "soc_start",
     "soc_end",
     "soc_increase",
+    "soc_rate",
+    "range_rate",
+    "vampire_drain",
+    "energy_dc",
+    "energy_losses",
+    "energy_efficiency",
     "duration",
     "history",
     "range_estimated",
@@ -55,6 +61,8 @@ async def websocket_get_profiles(hass, connection, msg):
         entities["consumption_six_week_average"] = profile.get("consumption_six_week_average")
         entities["odometer"] = profile.get("odometer_entity")
         entities["plugged"] = profile.get("plugged_entity")
+        entities["parked"] = profile.get("parked_entity")
+        entities["dc_energy"] = profile.get("dc_energy_entity")
         entities["power"] = profile.get("power_entity")
         profiles.append(
             {

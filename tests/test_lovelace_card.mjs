@@ -2007,7 +2007,7 @@ test("consumption chart displays a right-side kilometre axis and visible data ma
   assert.match(source, /r='3\.5' fill='#4CAF50'/);
 });
 
-test("keeps the integration manifest and Lovelace card version synchronized", () => {
+test("keeps the integration manifest and Lovelace card version synchronized at 0.2.18", () => {
   assert.equal(manifest.version, "0.2.18");
   assert.match(source, /const CARD_VERSION = "0\.2\.18";/);
 });
@@ -2583,4 +2583,255 @@ test("consumption history sensor selection is removed from the card editor and s
   }
   assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
   assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
+});
+
+
+test("renders live SOC and range charging rates when integration sensors are mapped", () => {
+  const html = createCard(
+    {
+      display_mode: "balanced",
+      entities: {
+        status: "sensor.status",
+        history: "sensor.history",
+        soc_rate: "sensor.soc_rate",
+        range_rate: "sensor.range_rate",
+      },
+    },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.history": { state: "0", attributes: { current_session: { status: "charging" }, sessions: [] } },
+      "sensor.soc_rate": { state: "2.4", attributes: { unit_of_measurement: "%/h" } },
+      "sensor.range_rate": { state: "18.6", attributes: { unit_of_measurement: "km/h" } },
+    },
+  );
+  assert.match(html, /2,4/);
+  assert.match(html, /SOC\/h/);
+  assert.match(html, /18,6/);
+  assert.match(html, /km\/h de autonomía/);
+});
+
+test("does not display charging rates while a session is paused", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history", soc_rate: "sensor.soc_rate" } },
+    {
+      "sensor.status": { state: "paused", attributes: {} },
+      "sensor.history": { state: "0", attributes: { current_session: { status: "paused" }, sessions: [] } },
+      "sensor.soc_rate": { state: "unknown", attributes: { unit_of_measurement: "%/h" } },
+    },
+  );
+  assert.doesNotMatch(html, /SOC\/h/);
+});
+
+test("renders a multivariable charging curve from the integration session telemetry", () => {
+  const samples = [
+    { at: "2026-12-18T10:00:00Z", soc_pct: 40, power_kw: 3.6, energy_kwh: 0.1 },
+    { at: "2026-12-18T10:00:15Z", soc_pct: 40.2, power_kw: 7.2, energy_kwh: 0.13 },
+    { at: "2026-12-18T10:00:30Z", soc_pct: 40.4, power_kw: 7.1, energy_kwh: 0.16 },
+  ];
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "charging", attributes: {} },
+      "sensor.history": { state: "0", attributes: {
+        current_session: { status: "charging", started_at: samples[0].at, curve_samples: samples },
+        latest_session: null, sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /Curva de carga multivariable/);
+  assert.match(html, /Batería · %/);
+  assert.match(html, /Potencia · kW/);
+  assert.match(html, /Energía · kWh/);
+  assert.match(html, /40,4 %/);
+});
+
+test("does not render a charging curve when no session telemetry exists", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "0", attributes: { current_session: null, latest_session: null, sessions: [] } },
+    },
+  );
+  assert.doesNotMatch(html, /Curva de carga multivariable/);
+});
+
+
+test("renders parked battery drain analysis when explicit parked and unplugged sensors are configured", () => {
+  const html = createCard(
+    {
+      display_mode: "balanced",
+      entities: {
+        status: "sensor.status",
+        history: "sensor.history",
+        vampire_drain: "sensor.vampire_drain",
+        parked: "binary_sensor.parked",
+        plugged: "binary_sensor.plugged",
+      },
+    },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "0", attributes: { vampire_drain: {
+        status: "available", soc_percent_per_day: 1.5, average_power_w: 52.1, window_hours: 24, sample_count: 8,
+      } } },
+      "sensor.vampire_drain": { state: "1.25", attributes: { unit_of_measurement: "kWh/d" } },
+      "binary_sensor.parked": { state: "on", attributes: {} },
+      "binary_sensor.plugged": { state: "off", attributes: {} },
+    },
+  );
+  assert.match(html, /Consumo de batería en reposo/);
+  assert.match(html, /1,25 kWh/);
+  assert.match(html, /1,5 %/);
+  assert.match(html, /52,1 W/);
+});
+
+test("renders AC/DC efficiency with explicit estimated-energy labels", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        energy_efficiency: {
+          status: "available", ac_energy_kwh: 20, dc_energy_kwh: 16,
+          losses_kwh: 4, efficiency_pct: 80, estimated: true,
+          method: "soc_capacity_estimate",
+        },
+        current_session: null,
+        latest_session: { status: "completed", energy_kwh: 20 },
+        sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /Eficiencia de carga AC\/DC/);
+  assert.match(html, /20 kWh/);
+  assert.match(html, /16 kWh/);
+  assert.match(html, /4 kWh/);
+  assert.match(html, /80%/);
+  assert.match(html, /No se aplica un porcentaje fijo de pérdidas/);
+});
+
+test("labels a configured direct DC energy reading as measured", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        energy_efficiency: {
+          status: "available", ac_energy_kwh: 20, dc_energy_kwh: 18,
+          losses_kwh: 2, efficiency_pct: 90, estimated: false,
+          method: "direct_dc_sensor",
+        },
+        current_session: null, latest_session: { status: "completed" }, sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /MEDICIÓN DIRECTA/);
+  assert.match(html, /ENERGÍA DC · MEDIDA/);
+  assert.match(html, /DC de la entidad de energía de batería configurada/);
+});
+
+test("withholds AC/DC efficiency values when the energy estimate is inconsistent", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "completed", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        energy_efficiency: { status: "inconsistent_energy", dc_energy_kwh: 22, efficiency_pct: null },
+        current_session: null, latest_session: { status: "completed" }, sessions: [],
+      } },
+    },
+  );
+  assert.match(html, /DATOS INCONSISTENTES/);
+  assert.match(html, /supera la energía AC medida/);
+  assert.doesNotMatch(html, /EFICIENCIA AC\/DC<\/span>/);
+});
+
+test("does not show parked battery drain panel without explicit parked and unplugged sensors", () => {
+  const html = createCard({
+    display_mode: "balanced",
+    entities: { history: "sensor.history", vampire_drain: "sensor.vampire_drain" },
+  }, {
+    "sensor.history": { state: "0", attributes: { vampire_drain: { status: "available" } } },
+    "sensor.vampire_drain": { state: "1.25", attributes: {} },
+  });
+  assert.doesNotMatch(html, /Consumo de batería en reposo/);
+});
+
+
+test("renders monthly and yearly charging analytics in balanced mode", () => {
+  const html = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "4", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 4,
+          monthly: {
+            "2026-11": { sessions: 2, energy_kwh: 35.5, known_cost: 7.1, currency: "EUR", currency_breakdown: { EUR: { known_cost: 7.1 } }, average_duration_minutes: 90, average_efficiency_pct: 88 },
+          },
+          yearly: {
+            "2026": { sessions: 4, energy_kwh: 70.5, known_cost: 14.1, currency: "EUR", currency_breakdown: { EUR: { known_cost: 14.1 } } },
+          },
+          session_comparisons: [],
+        },
+      } },
+    },
+  );
+  assert.match(html, /Análisis de cargas/);
+  assert.match(html, /Evolución mensual/);
+  assert.match(html, /Resumen anual/);
+  assert.match(html, /2026-11/);
+  assert.match(html, /70,5 kWh/);
+});
+
+test("hides charging analytics in compact mode and keeps mixed currencies separate", () => {
+  const compact = createCard(
+    { display_mode: "compact", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "4", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 2,
+          monthly: { "2026-11": { sessions: 2, energy_kwh: 35, known_cost: null, currency: null, currency_breakdown: { EUR: { known_cost: 7 }, USD: { known_cost: 8 } } } },
+          yearly: {}, session_comparisons: [],
+        },
+      } },
+    },
+  );
+  assert.doesNotMatch(compact, /Análisis de cargas/);
+  const balanced = createCard(
+    { display_mode: "balanced", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "4", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 2,
+          monthly: { "2026-11": { sessions: 2, energy_kwh: 35, known_cost: null, currency: null, currency_breakdown: { EUR: { known_cost: 7 }, USD: { known_cost: 8 } } } },
+          yearly: {}, session_comparisons: [],
+        },
+      } },
+    },
+  );
+  assert.match(balanced, /Separado por divisa/);
+});
+
+test("renders recent session comparisons only in complete mode", () => {
+  const html = createCard(
+    { display_mode: "complete", entities: { status: "sensor.status", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.history": { state: "1", attributes: {
+        sessions: [],
+        charging_analytics: {
+          session_count: 1, monthly: {}, yearly: {},
+          session_comparisons: [{ started_at: "2026-12-01T10:00:00+00:00", energy_kwh: 12, known_cost: 2.4, currency: "EUR", soc_delta: 15 }],
+        },
+      } },
+    },
+  );
+  assert.match(html, /Comparativa de sesiones recientes/);
+  assert.match(html, /\+15%/);
 });

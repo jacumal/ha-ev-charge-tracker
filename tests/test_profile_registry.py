@@ -147,5 +147,50 @@ class ProfileRegistryTests(unittest.TestCase):
         self.assertIsNone(profile.get("charge_complete_entity"))
 
 
+    def test_optional_parked_entity_is_preserved_in_profile_registry(self):
+        from types import SimpleNamespace
+        entry = SimpleNamespace(
+            entry_id="entry_parked",
+            data={"vehicle_id": "c10", "charger_id": "garage", "vehicle_name": "C10", "charger_name": "Garaje"},
+            options={"parked_entity": "binary_sensor.c10_parked", "plugged_entity": "binary_sensor.c10_plugged"},
+        )
+        profile = build_profile_registry([entry])["profiles"]["entry_parked"]
+        self.assertEqual(profile["parked_entity"], "binary_sensor.c10_parked")
+        self.assertEqual(profile["plugged_entity"], "binary_sensor.c10_plugged")
+
+
+    def test_new_phase_sources_remain_isolated_between_vehicle_profiles(self):
+        from types import SimpleNamespace
+
+        entries = [
+            SimpleNamespace(
+                entry_id="vehicle_one",
+                data={"vehicle_id": "car_one", "charger_id": "home", "vehicle_name": "Car One", "charger_name": "Home"},
+                options={
+                    "parked_entity": "binary_sensor.car_one_parked",
+                    "dc_energy_entity": "sensor.car_one_dc_energy",
+                    "dc_energy_mode": "cumulative",
+                },
+            ),
+            SimpleNamespace(
+                entry_id="vehicle_two",
+                data={"vehicle_id": "car_two", "charger_id": "work", "vehicle_name": "Car Two", "charger_name": "Work"},
+                options={
+                    "parked_entity": "binary_sensor.car_two_parked",
+                    "dc_energy_entity": "sensor.car_two_dc_energy",
+                    "dc_energy_mode": "session",
+                },
+            ),
+        ]
+        profiles = build_profile_registry(entries)["profiles"]
+        first, second = profiles["vehicle_one"], profiles["vehicle_two"]
+        self.assertEqual(first["parked_entity"], "binary_sensor.car_one_parked")
+        self.assertEqual(second["parked_entity"], "binary_sensor.car_two_parked")
+        self.assertEqual(first["dc_energy_entity"], "sensor.car_one_dc_energy")
+        self.assertEqual(second["dc_energy_entity"], "sensor.car_two_dc_energy")
+        self.assertEqual(first["dc_energy_mode"], "cumulative")
+        self.assertEqual(second["dc_energy_mode"], "session")
+
+
 if __name__ == "__main__":
     unittest.main()

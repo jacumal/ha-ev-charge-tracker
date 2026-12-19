@@ -2,8 +2,10 @@
 
 import unittest
 from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeSocRateSensor, EVChargeRangeRateSensor, EVChargeVampireDrainSensor, EVChargeDcEnergySensor, EVChargeEnergyLossSensor, EVChargeEfficiencySensor, _frontend_curve_record, _telemetry_rate_per_hour
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -253,6 +255,154 @@ class SensorValueTests(unittest.TestCase):
             hass=SimpleNamespace(states=SimpleNamespace(get=states.get)),
         )
         sensor._range_config_key = "range_entity"
+        self.assertIsNone(sensor.native_value)
+
+
+    def test_soc_rate_uses_a_fresh_five_minute_regression_window(self):
+        now = datetime.now(timezone.utc)
+        samples = [
+            {"at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "soc_pct": 40 + index * 2}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "soc_pct", 100), 24.0, places=1)
+
+    def test_range_rate_uses_source_observation_timestamp(self):
+        now = datetime.now(timezone.utc)
+        samples = [
+            {"at": now.isoformat(), "range_at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "range_km": 180 + index * 5}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "range_km", 500), 60.0, places=1)
+
+    def test_soc_rate_deduplicates_repeated_poll_samples_at_same_source_timestamp(self):
+        now = datetime.now(timezone.utc)
+        first_at = (now - timedelta(minutes=10)).isoformat()
+        samples = [
+            {"at": (now - timedelta(minutes=9 - index)).isoformat(), "soc_at": first_at, "soc_pct": 40}
+            for index in range(8)
+        ] + [
+            {"at": now.isoformat(), "soc_at": (now - timedelta(minutes=5)).isoformat(), "soc_pct": 45},
+            {"at": now.isoformat(), "soc_at": now.isoformat(), "soc_pct": 50},
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "soc_pct", 100), 60.0, places=1)
+
+    def test_range_rate_deduplicates_repeated_source_timestamps(self):
+        now = datetime.now(timezone.utc)
+        first_at = (now - timedelta(minutes=10)).isoformat()
+        samples = [
+            {"at": now.isoformat(), "range_at": first_at, "range_km": 180}
+            for _ in range(8)
+        ] + [
+            {"at": now.isoformat(), "range_at": (now - timedelta(minutes=5)).isoformat(), "range_km": 185},
+            {"at": now.isoformat(), "range_at": now.isoformat(), "range_km": 190},
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertAlmostEqual(_telemetry_rate_per_hour(samples, "range_km", 500), 60.0, places=1)
+
+    def test_telemetry_rate_requires_enough_span_and_fresh_samples(self):
+        now = datetime.now(timezone.utc)
+        short = [
+            {"at": (now - timedelta(minutes=2 - index)).isoformat(), "soc_pct": 40 + index}
+            for index in range(3)
+        ]
+        stale = [
+            {"at": (now - timedelta(minutes=40 - index * 5)).isoformat(), "soc_pct": 40 + index * 2}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertIsNone(_telemetry_rate_per_hour(short, "soc_pct", 100))
+            self.assertIsNone(_telemetry_rate_per_hour(stale, "soc_pct", 100))
+
+    def test_telemetry_rate_rejects_negative_and_implausible_slopes(self):
+        now = datetime.now(timezone.utc)
+        falling = [
+            {"at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "soc_pct": 50 - index * 2}
+            for index in range(3)
+        ]
+        excessive = [
+            {"at": (now - timedelta(minutes=10 - index * 5)).isoformat(), "soc_pct": 10 + index * 20}
+            for index in range(3)
+        ]
+        with patch("custom_components.ev_charge_tracker.sensor.dt_util.utcnow", return_value=now):
+            self.assertIsNone(_telemetry_rate_per_hour(falling, "soc_pct", 100))
+            self.assertIsNone(_telemetry_rate_per_hour(excessive, "soc_pct", 100))
+
+    def test_live_rate_sensors_are_hidden_when_not_charging(self):
+        for sensor_class in (EVChargeSocRateSensor, EVChargeRangeRateSensor):
+            sensor = object.__new__(sensor_class)
+            sensor.coordinator = SimpleNamespace(data={
+                "status": "paused",
+                "session": {"curve_samples": [
+                    {"at": "2026-12-18T10:00:00+00:00", "soc_pct": 40},
+                    {"at": "2026-12-18T10:05:00+00:00", "soc_pct": 41},
+                    {"at": "2026-12-18T10:10:00+00:00", "soc_pct": 42},
+                ]},
+            })
+            self.assertIsNone(sensor.native_value)
+
+    def test_frontend_curve_payload_is_downsampled_without_losing_endpoints(self):
+        samples = [{"at": f"2026-12-18T12:{index // 60:02d}:{index % 60:02d}+00:00", "soc_pct": index / 10} for index in range(1000)]
+        payload = _frontend_curve_record({"status": "completed", "curve_samples": samples})
+
+        self.assertEqual(len(payload["curve_samples"]), 300)
+        self.assertEqual(payload["curve_samples"][0], samples[0])
+        self.assertEqual(payload["curve_samples"][-1], samples[-1])
+        self.assertEqual(len(samples), 1000, "downsampling must not mutate persisted coordinator data")
+
+    def test_frontend_curve_payload_can_omit_previous_latest_curve_during_live_session(self):
+        payload = _frontend_curve_record({
+            "status": "completed",
+            "curve_samples": [{"at": "2026-12-18T12:00:00+00:00"}],
+        }, include_curve=False)
+
+        self.assertNotIn("curve_samples", payload)
+
+    def test_vampire_drain_sensor_only_exposes_validated_estimate(self):
+        sensor = object.__new__(EVChargeVampireDrainSensor)
+        sensor.coordinator = SimpleNamespace(data={"vampire_drain": {
+            "status": "available", "energy_kwh_per_day": 1.25,
+            "soc_percent_per_day": 1.5, "average_power_w": 52.1,
+        }})
+        self.assertEqual(sensor.native_value, 1.25)
+        self.coordinator = sensor.coordinator
+        self.assertEqual(sensor.extra_state_attributes["status"], "available")
+        self.assertIn("no es una lectura directa del BMS", sensor.extra_state_attributes["description"])
+
+    def test_ac_dc_efficiency_sensors_expose_only_validated_values(self):
+        data = {
+            "status": "available", "ac_energy_kwh": 20.0, "dc_energy_kwh": 16.0,
+            "losses_kwh": 4.0, "efficiency_pct": 80.0, "estimated": True,
+            "method": "soc_capacity_estimate",
+        }
+        coordinator = SimpleNamespace(data={"energy_efficiency": data})
+        for sensor_class, expected in (
+            (EVChargeDcEnergySensor, 16.0),
+            (EVChargeEnergyLossSensor, 4.0),
+            (EVChargeEfficiencySensor, 80.0),
+        ):
+            sensor = object.__new__(sensor_class)
+            sensor.coordinator = coordinator
+            self.assertEqual(sensor.native_value, expected)
+            self.assertTrue(sensor.extra_state_attributes["estimated"])
+
+    def test_ac_dc_efficiency_sensors_withhold_inconsistent_values(self):
+        coordinator = SimpleNamespace(data={"energy_efficiency": {
+            "status": "inconsistent_energy", "dc_energy_kwh": 21.0,
+            "losses_kwh": None, "efficiency_pct": None,
+        }})
+        for sensor_class in (EVChargeDcEnergySensor, EVChargeEnergyLossSensor, EVChargeEfficiencySensor):
+            sensor = object.__new__(sensor_class)
+            sensor.coordinator = coordinator
+            self.assertIsNone(sensor.native_value)
+
+    def test_vampire_drain_sensor_withholds_collecting_estimate(self):
+        sensor = object.__new__(EVChargeVampireDrainSensor)
+        sensor.coordinator = SimpleNamespace(data={"vampire_drain": {
+            "status": "collecting", "energy_kwh_per_day": None,
+        }})
         self.assertIsNone(sensor.native_value)
 
 

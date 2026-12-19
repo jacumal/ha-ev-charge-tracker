@@ -104,6 +104,9 @@ def build_profile_registry(config_entries: Iterable[object]) -> dict[str, dict]:
             "odometer_entity": config.get("odometer_entity"),
             "power_entity": config.get("power_entity"),
             "plugged_entity": config.get("plugged_entity"),
+            "parked_entity": config.get("parked_entity"),
+            "dc_energy_entity": config.get("dc_energy_entity"),
+            "dc_energy_mode": config.get("dc_energy_mode", "session"),
             "battery_reference_capacity_kwh": config.get("battery_reference_capacity_kwh", 0),
             "battery_charging_efficiency": config.get("battery_charging_efficiency", 0.90),
             "vehicle_visual": {

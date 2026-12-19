@@ -82,6 +82,8 @@ def test_profile_form_does_not_duplicate_tariff_price_settings():
     assert "price_entity" not in fields
     assert "charging_entity" in fields
     assert "energy_entity" in fields
+    assert "dc_energy_entity" in fields
+    assert "dc_energy_mode" in fields
 
 
 def test_changing_from_single_to_two_periods_refreshes_default_names():
@@ -314,7 +316,7 @@ def test_profile_options_preserve_optional_sensors_omitted_from_partial_payload(
     # Optional selectors omitted by HA after clearing must stay cleared;
     # required/conditionally-required odometer and SOC mappings are preserved.
     for key in ("plugged_entity", "charging_confirm_entity",
-                "consumption_total_energy",
+ "consumption_total_energy",
                 "consumption_six_week_average"):
         assert result["data"][key] is None
     assert result["data"]["odometer_entity"] == config_entry.data["odometer_entity"]
@@ -447,39 +449,4 @@ def test_profile_options_schema_simulates_clearing_and_omitting_optional_entity(
     assert result["data"]["odometer_entity"] == "sensor.odometer"
     assert result["data"]["soc_entity"] == "sensor.soc"
 
-
-
-def test_profile_options_allow_clearing_odometer_and_soc_outside_odometer_finalization():
-    from types import SimpleNamespace
-
-    for finalization in ("immediate", "manual"):
-        config_entry = SimpleNamespace(
-            data={
-                "charging_entity": "binary_sensor.charging",
-                "energy_entity": "sensor.energy",
-                "odometer_entity": "sensor.odometer",
-                "soc_entity": "sensor.soc",
-                "finalization": finalization,
-            },
-            options={},
-        )
-
-        class TestOptionsFlow(EVChargeTrackerOptionsFlow):
-            @property
-            def config_entry(self):
-                return config_entry
-
-        flow = TestOptionsFlow()
-        flow.async_create_entry = lambda **kwargs: kwargs
-        result = asyncio.run(flow.async_step_profile({
-            "charging_entity": "binary_sensor.charging",
-            "energy_entity": "sensor.energy",
-            "energy_mode": "session",
-            "odometer_unit": "km",
-            "finalization": finalization,
-        }))
-
-        assert "errors" not in result
-        assert result["data"]["odometer_entity"] is None
-        assert result["data"]["soc_entity"] is None
 

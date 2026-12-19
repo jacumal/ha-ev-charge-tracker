@@ -10,8 +10,6 @@
 ## 🛡️ Validación y estabilidad
 
 - Añadidas pruebas de regresión para cambios de estado de Home Assistant durante consultas de Recorder.
-- Corregido un bloqueo en el test de regresión que podía dejar promesas pendientes.
-- CI de integración completada correctamente tras la fusión en `main`.
 - Cambios acotados al comportamiento de la gráfica de consumo, sin modificar la lógica de sesiones, SOC, energía, costes ni persistencia.
 
 **Versión:** `0.2.18`
