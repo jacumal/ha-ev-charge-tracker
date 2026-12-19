@@ -25,6 +25,8 @@ No se deduce que el coche esté aparcado a partir de potencia cero, ausencia de 
 - Se requieren al menos 6 horas para el indicador agregado, al menos 22 horas para publicar la ventana de 24 h y al menos 166 horas para publicar la ventana de 7 días; cada periodo requiere una caída neta mínima de 0,5 puntos de SOC.
 - Se descartan tasas superiores a 10 puntos de SOC por día y se comprueba la frescura de la última observación al restaurar Home Assistant.
 - Se conservan como máximo 2.100 observaciones, con un intervalo mínimo de cinco minutos, suficiente para cubrir más de siete días.
+- Los sensores binarios deben publicar estados explícitos ON/OFF. No se aplica una caducidad por antigüedad a un estado binario estable, ya que muchos sensores solo actualizan su marca temporal cuando cambia el estado; unknown/unavailable rompe la continuidad.
+- Un SOC con unidad incorrecta, valor fuera de rango o timestamp ausente también rompe la continuidad: nunca se unen observaciones válidas separadas por telemetría inválida.
 
 ## Métricas
 
@@ -36,6 +38,14 @@ Con la caída observada del SOC y la capacidad de referencia configurada, se cal
 - Potencia media equivalente (W).
 
 Cuando existe capacidad de referencia, la energía se estima como capacidad × porcentaje perdido. Sin capacidad se publica únicamente la variación porcentual. La energía no es una medida eléctrica directa: puede incluir climatización, electrónica en espera, gestión térmica, variaciones de temperatura, equilibrado y recalibración del BMS. La interfaz lo identifica como estimación y no muestra cifras hasta superar los umbrales.
+
+## Alertas configurables
+
+- Umbral configurable de pérdida diaria de SOC, por defecto 1,0 puntos porcentuales/día. Un valor 0 desactiva las alertas.
+- Se evalúan las ventanas disponibles de 24 horas y 7 días; basta con que una supere el umbral.
+- Se genera una notificación persistente de Home Assistant por perfil, identificada de forma estable para evitar duplicados.
+- El intervalo mínimo entre notificaciones es configurable de 1 a 168 horas (por defecto 24) y la última notificación se persiste para sobrevivir a reinicios.
+- El aviso incluye ventana, tasa estimada y umbral, y recuerda que debe verificarse la telemetría y que no es una lectura directa del BMS.
 
 ## Home Assistant y Lovelace
 
