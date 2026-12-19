@@ -22,15 +22,16 @@ No se deduce que el coche esté aparcado a partir de potencia cero, ausencia de 
 - Cada observación se toma una sola vez por marca temporal de origen del sensor SOC; los polls repetidos no duplican muestras.
 - La ventana se invalida al detectar vehículo en movimiento/no aparcado, cable conectado, carga activa, telemetría desconocida/caducada o una interrupción superior a dos horas o telemetría de SOC con más de dos horas.
 - Un incremento del SOC superior a 0,5 puntos porcentuales reinicia la ventana para evitar interpretar recalibraciones del BMS como consumo negativo o mezclar periodos incompatibles.
-- Se requieren al menos 6 horas de observación y una caída neta mínima de 0,5 puntos de SOC.
+- Se requieren al menos 6 horas para el indicador agregado, al menos 22 horas para publicar la ventana de 24 h y al menos 166 horas para publicar la ventana de 7 días; cada periodo requiere una caída neta mínima de 0,5 puntos de SOC.
 - Se descartan tasas superiores a 10 puntos de SOC por día y se comprueba la frescura de la última observación al restaurar Home Assistant.
-- Se conservan como máximo 300 observaciones.
+- Se conservan como máximo 2.100 observaciones, con un intervalo mínimo de cinco minutos, suficiente para cubrir más de siete días.
 
 ## Métricas
 
 Con la caída observada del SOC y la capacidad de referencia configurada, se calculan:
 
-- SOC perdido por día (%/día).
+- SOC perdido por día (%/día), calculado de forma independiente para las ventanas de 24 h y 7 días.
+- Estado de calidad por ventana: recopilando, por debajo de resolución, tasa no plausible, capacidad sin configurar o estimación disponible.
 - Energía equivalente estimada (kWh/día).
 - Potencia media equivalente (W).
 
