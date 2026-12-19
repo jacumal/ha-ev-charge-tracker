@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from custom_components.ev_charge_tracker.charging_analytics import build_charging_analytics
 
 
@@ -62,10 +64,11 @@ def test_invalid_or_in_progress_sessions_are_excluded():
 
 
 def test_session_comparison_is_newest_first_and_bounded():
+    first = datetime(2026, 1, 1, 8, tzinfo=timezone.utc)
     records = [
-        _session(f"2026-01-{day:02d}T08:00:00+00:00")
-        for day in range(1, 61)
+        _session((first + timedelta(days=day)).isoformat())
+        for day in range(60)
     ]
     result = build_charging_analytics(records)
     assert len(result["session_comparisons"]) == 50
-    assert result["session_comparisons"][0]["started_at"].startswith("2026-01-60")
+    assert result["session_comparisons"][0]["started_at"] == (first + timedelta(days=59)).isoformat()
