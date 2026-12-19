@@ -317,6 +317,33 @@ class EVChargeTrackerCard extends HTMLElement {
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
+    const analytics = this._attr(e.history, "charging_analytics", {}) || {};
+    const analyticsMonthly = analytics.monthly && typeof analytics.monthly === "object" ? Object.entries(analytics.monthly).sort((a,b) => b[0].localeCompare(a[0])).slice(0,6).reverse() : [];
+    const analyticsYearly = analytics.yearly && typeof analytics.yearly === "object" ? Object.entries(analytics.yearly).sort((a,b) => b[0].localeCompare(a[0])).slice(0,5).reverse() : [];
+    const analyticsCurrency = item => {
+      const breakdown = item?.currency_breakdown && typeof item.currency_breakdown === "object" ? Object.entries(item.currency_breakdown) : [];
+      if (breakdown.length === 1) return breakdown[0][0];
+      if (breakdown.length > 1) return "Varias divisas";
+      return item?.currency || currency || "EUR";
+    };
+    const analyticsCost = item => {
+      const code = analyticsCurrency(item);
+      if (code === "Varias divisas") return "Separado por divisa";
+      const amount = item?.known_cost;
+      return amount === null || amount === undefined ? "—" : this._fmt(amount,2) + " " + (code === "EUR" ? "€" : code);
+    };
+    const chargingAnalyticsMarkup = displayMode !== "compact" && (analyticsMonthly.length || analyticsYearly.length) ? `<section class="history-summary" aria-label="Estadísticas mensuales y anuales">
+      <div class="history-head"><h3>Análisis de cargas</h3><span class="count">${Number(analytics.session_count) || 0} sesiones</span></div>
+      <div class="history-summary-stats">
+        <div><span>Energía registrada</span><strong>${this._fmt(analyticsMonthly.reduce((sum, pair) => sum + (Number(pair[1].energy_kwh) || 0),0),1)} kWh</strong></div>
+        <div><span>Duración media</span><strong>${analyticsMonthly.length && analyticsMonthly[0][1].average_duration_minutes != null ? this._duration(analyticsMonthly[0][1].average_duration_minutes) : "—"}</strong></div>
+        <div><span>Eficiencia media</span><strong>${analyticsMonthly.length && analyticsMonthly[0][1].average_efficiency_pct != null ? this._fmt(analyticsMonthly[0][1].average_efficiency_pct,1) + "%" : "—"}</strong></div>
+      </div>
+      ${analyticsMonthly.length ? `<div class="chart-title">Evolución mensual <span class="chart-subtitle">Últimos meses disponibles</span></div>
+      <div class="analytics-table"><div class="analytics-row analytics-header"><span>Mes</span><span>Cargas</span><span>Energía</span><span>Coste conocido</span></div>${analyticsMonthly.map(([key,item]) => `<div class="analytics-row"><span>${this._escape(key)}</span><span>${Number(item.sessions)||0}</span><span>${this._fmt(item.energy_kwh,1)} kWh</span><span>${this._escape(analyticsCost(item))}</span></div>`).join("")}</div>` : ""}
+      ${analyticsYearly.length ? `<div class="chart-title" style="margin-top:14px">Resumen anual</div><div class="analytics-table"><div class="analytics-row analytics-header"><span>Año</span><span>Cargas</span><span>Energía</span><span>Coste conocido</span></div>${analyticsYearly.map(([key,item]) => `<div class="analytics-row"><span>${this._escape(key)}</span><span>${Number(item.sessions)||0}</span><span>${this._fmt(item.energy_kwh,1)} kWh</span><span>${this._escape(analyticsCost(item))}</span></div>`).join("")}</div>` : ""}
+      ${displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length ? `<div class="chart-title" style="margin-top:14px">Comparativa de sesiones recientes</div><div class="analytics-table"><div class="analytics-row analytics-header"><span>Fecha</span><span>Energía</span><span>Coste</span><span>SOC</span></div>${analytics.session_comparisons.slice(0,10).map(item => `<div class="analytics-row"><span>${this._escape(this._date(item.started_at))}</span><span>${item.energy_kwh == null ? "—" : this._fmt(item.energy_kwh,1) + " kWh"}</span><span>${item.known_cost == null ? "—" : this._fmt(item.known_cost,2) + " " + (item.currency === "EUR" ? "€" : this._escape(item.currency || ""))}</span><span>${item.soc_delta == null ? "—" : "+" + this._fmt(item.soc_delta,1) + "%"}</span></div>`).join("")}</div>` : ""}
+    </section>` : "";
     const batteryHealthSoh = this._number(e.battery_health_soh);
     const socRate = this._number(e.soc_rate);
     const rangeRate = this._number(e.range_rate);
@@ -745,7 +772,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .soc-progress-wrap{margin:12px 0 16px}.soc-progress-line{display:flex;align-items:center;gap:10px}.soc-progress{position:relative;flex:1;min-width:0;height:9px;border-radius:20px;overflow:hidden;background:var(--divider-color);margin:0}.soc-progress-fill{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primary-color),var(--success-color));transition:width .5s ease}.soc-progress-target{flex:none;color:var(--primary-text-color);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}.soc-progress-label{margin-top:6px;color:var(--secondary-text-color);font-size:10px;font-variant-numeric:tabular-nums}.soc-progress-label.live-countdown{display:flex;justify-content:flex-end;color:var(--success-color);font-weight:700;font-size:11px}
         .session-footnote{margin-top:10px;font-size:10px;color:var(--secondary-text-color);line-height:1.4}
         .forecast-panel .latest-heading{margin-bottom:20px}.forecast-target{display:grid;gap:14px}.forecast-soc-row{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}.forecast-soc-row>div{display:grid;gap:5px}.forecast-soc-row strong{font-size:clamp(28px,6vw,38px);font-weight:760;letter-spacing:-.05em;font-variant-numeric:tabular-nums}.forecast-target-value{text-align:right}.forecast-target-value strong{color:var(--success-color)}.forecast-caption{font-size:10px;font-weight:750;letter-spacing:.1em;color:var(--secondary-text-color)}.forecast-time{display:grid;gap:7px;padding-top:16px;border-top:1px solid var(--divider-color)}.forecast-time>strong{font-size:clamp(30px,7vw,42px);line-height:1.1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}.forecast-time .soc-progress-label{font-size:12px;line-height:1.45}.forecast-power{font-size:11px;color:var(--secondary-text-color);font-variant-numeric:tabular-nums}.forecast-power strong{color:var(--primary-text-color);font-weight:700}
-        .history-head{display:flex;justify-content:space-between;align-items:center;margin:24px 0 12px;padding-top:17px;border-top:1px solid var(--divider-color)}.history-head h3{margin:0;font-size:15px;font-weight:700}.count{font-size:11px;color:var(--secondary-text-color);padding:4px 8px;border-radius:20px;background:var(--secondary-background-color)}
+        .analytics-table{display:grid;gap:0;margin-top:8px}.analytics-row{display:grid;grid-template-columns:1.05fr .65fr .9fr 1.15fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--divider-color);font-size:11px;align-items:center}.analytics-row span:last-child{text-align:right}.analytics-header{font-size:9px;color:var(--secondary-text-color);font-weight:700;text-transform:uppercase}.analytics-row:not(.analytics-header) span{overflow-wrap:anywhere}@media(max-width:520px){.analytics-row{grid-template-columns:.9fr .55fr .85fr 1.1fr;font-size:10px;gap:5px}}\n        .history-head{display:flex;justify-content:space-between;align-items:center;margin:24px 0 12px;padding-top:17px;border-top:1px solid var(--divider-color)}.history-head h3{margin:0;font-size:15px;font-weight:700}.count{font-size:11px;color:var(--secondary-text-color);padding:4px 8px;border-radius:20px;background:var(--secondary-background-color)}
         .history-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:end;padding:14px 12px;margin:0 0 12px;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:17px;background:var(--secondary-background-color)}
         .history-summary-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
         .history-summary-stats span{display:block;color:var(--secondary-text-color);font-size:10px;line-height:1.3}
@@ -885,7 +912,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <details class="chart-info"><summary aria-label="Información sobre coste por carga" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup">Los costes parciales se muestran atenuados${costRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}</div></details>
             </section>
           </div>` : ""}
-          ${displayMode !== "compact" ? `<div class="history-head"><h3>Histórico de cargas</h3><span class="count">${rows.length} registros</span></div>
+          ${chargingAnalyticsMarkup}\n          ${displayMode !== "compact" ? `<div class="history-head"><h3>Histórico de cargas</h3><span class="count">${rows.length} registros</span></div>
           ${completedSessions.length ? `<section class="history-summary" aria-label="Resumen del histórico">
             <div class="history-summary-stats">
               <div><span>Energía total</span><strong>${this._fmt(totalHistoryEnergy,1)} kWh</strong></div>
