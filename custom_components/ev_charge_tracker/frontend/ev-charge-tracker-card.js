@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.17";
+const CARD_VERSION = "0.2.18";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -1156,7 +1156,7 @@ class EVChargeTrackerCard extends HTMLElement {
     try {
       const completed = await entry.promise;
       // The request populates shared cache even if its initiating card disconnects.
-      if (this._consumptionHistoryLoading !== key || this._hass !== hass) return;
+      if (this._consumptionHistoryLoading !== key) return;
       const configured = this.config?.entities || {};
       const currentIds = ["consumption_total_energy", "consumption_total_mileage", "consumption_six_week_average"].map(name => configured[name]).filter(Boolean);
       const currentPeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config?.consumption_history_period) ? this.config.consumption_history_period : (["30d","3m","9m","1y","2y","3y","all"].includes(this.config?.range_history_period) ? this.config.range_history_period : "30d");
