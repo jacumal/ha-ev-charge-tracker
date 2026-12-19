@@ -318,7 +318,10 @@ class EVChargeVampireDrainSensor(EVChargeBaseSensor):
         result = self.coordinator.data.get("vampire_drain") or {}
         return {
             **result,
-            "description": "Estimación a partir de la caída observada del SOC durante un periodo explícitamente marcado como aparcado, desconectado y sin carga. Requiere capacidad de batería configurada.; no es una lectura directa del BMS y puede incluir variaciones de temperatura o recalibración.",
+            "alert_threshold_soc_percent_per_day": self.coordinator.config.get("vampire_drain_alert_threshold", 1.0),
+            "alert_cooldown_hours": self.coordinator.config.get("vampire_drain_alert_cooldown_hours", 24),
+            "alert_last_notified": self.coordinator.data.get("vampire_drain_alert_last_notified"),
+            "description": "Estimación basada en la caída observada del SOC durante un periodo explícitamente aparcado, desconectado y sin carga. La conversión a kWh/día requiere capacidad de batería configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración.",
         }
 
 
