@@ -16,7 +16,7 @@ from . import EVChargeConfigEntry
 from .const import (
     CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY, CONF_PARKED_ENTITY,
     CONF_FINALIZATION,
-    CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY, CONF_CHARGE_COMPLETE_ENTITY,
+    CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
     CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_PLUGGED_ENTITY,
 )
@@ -451,7 +451,6 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
         sources = (
             (CONF_CHARGING_ENTITY, "charging_state", "binary"),
             (CONF_CHARGING_CONFIRM_ENTITY, "vehicle_charging_state", "binary"),
-            (CONF_CHARGE_COMPLETE_ENTITY, "charge_complete", "binary"),
             (CONF_SOC_ENTITY, "battery_soc", "soc"),
             (CONF_SOC_TARGET_ENTITY, "target_soc", "target_soc"),
             (CONF_ENERGY_ENTITY, "energy_counter", "energy"),
