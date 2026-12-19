@@ -17,6 +17,8 @@ from .const import (
     CONF_CHARGER_NAME,
     CONF_PLUGGED_ENTITY,
     CONF_PARKED_ENTITY,
+    CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD,
+    CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS,
     CONF_CHARGING_ENTITY,
     CONF_ENERGY_ENTITY,
     CONF_DC_ENERGY_ENTITY,
@@ -416,6 +418,8 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             odometer_key: odometer_selector,
             vol.Optional(CONF_BATTERY_REFERENCE_CAPACITY_KWH, default=current.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH, 0)): All(Coerce(float), Range(min=0, max=250)),
             vol.Optional(CONF_BATTERY_CHARGING_EFFICIENCY, default=current.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)): All(Coerce(float), Range(min=0.70, max=1.0)),
+            vol.Optional(CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD, default=current.get(CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD, 1.0)): All(Coerce(float), Range(min=0, max=10)),
+            vol.Optional(CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS, default=current.get(CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS, 24)): All(Coerce(int), Range(min=1, max=168)),
             vol.Required(CONF_ODOMETER_UNIT, default=current.get(CONF_ODOMETER_UNIT, "km")): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
