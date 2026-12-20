@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, MAX_HISTORY, MAX_PRICE_SEGMENTS
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_MODE, MAX_HISTORY, MAX_PRICE_SEGMENTS, PRICE_MODE_SENSOR
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -102,6 +102,23 @@ class CoordinatorMemoryTests(unittest.TestCase):
             self.coordinator._start_session()
 
         self.assertEqual(self.coordinator.data["session"]["power_samples"], [])
+
+    def test_fixed_price_sensor_accepts_unchanged_valid_value_older_than_ten_minutes(self):
+        self.coordinator.config = {
+            CONF_PRICE_MODE: PRICE_MODE_SENSOR,
+            CONF_PRICE_ENTITY: "sensor.fixed_price",
+        }
+        old = datetime.now(timezone.utc) - timedelta(hours=2)
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+                state="0.2008",
+                last_updated=old,
+                last_reported=old,
+                attributes={"unit_of_measurement": "EUR/kWh"},
+            ))
+        )
+
+        self.assertAlmostEqual(self.coordinator._read_session_price(), 0.2008)
 
     def test_restart_price_snapshots_remain_bounded(self):
         self.coordinator.config["tariff_periods"] = [
