@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/big-expansion]
     tags: ["*"]
   pull_request:
     types: [opened, synchronize, reopened, edited]
