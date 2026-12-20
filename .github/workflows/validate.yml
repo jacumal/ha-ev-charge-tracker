@@ -30,7 +30,7 @@ jobs:
           manifest = json.loads(Path("custom_components/ev_charge_tracker/manifest.json").read_text())
           version = manifest.get("version")
           import re
-          assert isinstance(version, str) and re.fullmatch(r"\\d+\\.\\d+\\.\\d+(?:-beta\\.\\d+)?", version), (
+          assert isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+(?:-beta\.\d+)?", version), (
               f"manifest.json contains an invalid release version: {version!r}"
           )
 
