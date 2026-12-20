@@ -161,13 +161,13 @@ class PriceSensorFreshnessTests(unittest.TestCase):
             coordinator._capture_initial_tariff_prices(session, self.now.isoformat())
         self.assertIsNone(session["price_samples"][0]["price"])
 
-    def test_fixed_sensor_price_rejects_stale_retained_value_at_session_start(self):
+    def test_fixed_sensor_price_accepts_stable_retained_value_at_session_start(self):
         coordinator = self._coordinator(
-            self._state(601),
+            self._state(7200),
             {self.CONF_PRICE_MODE: self.PRICE_MODE_SENSOR, self.CONF_PRICE_ENTITY: "sensor.price"},
         )
         with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
-            self.assertIsNone(coordinator._read_session_price())
+            self.assertEqual(coordinator._read_session_price(), 0.22)
 
 if __name__ == "__main__":
     unittest.main()
