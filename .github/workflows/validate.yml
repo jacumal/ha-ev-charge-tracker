@@ -29,8 +29,8 @@ jobs:
 
           manifest = json.loads(Path("custom_components/ev_charge_tracker/manifest.json").read_text())
           version = manifest.get("version")
-          parts = version.split(".") if isinstance(version, str) else []
-          assert len(parts) == 3 and all(part.isdigit() for part in parts), (
+          import re
+          assert isinstance(version, str) and re.fullmatch(r"\\d+\\.\\d+\\.\\d+(?:-beta\\.\\d+)?", version), (
               f"manifest.json contains an invalid release version: {version!r}"
           )
 
@@ -43,8 +43,7 @@ jobs:
 
           if os.environ.get("GITHUB_REF_TYPE") == "tag":
               ref_name = os.environ["GITHUB_REF_NAME"]
-              assert ref_name.startswith("v"), f"Release tag must start with 'v': {ref_name}"
-              assert ref_name[1:] == version, (
+              assert ref_name == f"v{version}", (
                   f"Release tag {ref_name} does not match manifest version {version}"
               )
           print(f"Validated ChargeTrack release metadata: {version}")
@@ -208,7 +207,7 @@ jobs:
               if (error.status !== 404) throw error;
               const response = await github.rest.repos.createRelease({
                 owner: context.repo.owner, repo: context.repo.repo, tag,
-                name: `ChargeTrack v${version}`, generate_release_notes: true, draft: false, prerelease: false,
+                name: `ChargeTrack v${version}`, generate_release_notes: true, draft: false, prerelease: /-beta\\./.test(tag),
               });
               release = response.data;
               core.info(`Created release for ${tag} (id ${release.id}).`);
