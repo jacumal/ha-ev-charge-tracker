@@ -1090,9 +1090,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if self.config.get(CONF_PRICE_MODE) == PRICE_MODE_SENSOR:
             entity_id = self.config.get(CONF_PRICE_ENTITY)
             state = self.hass.states.get(entity_id) if entity_id else None
-            # Do not freeze an old retained price into a new session. Require
-            # a recent Home Assistant report, just as for dynamic tariff prices.
-            if not _state_is_fresh(state, dt_util.utcnow(), 600):
+            # Fixed-price sensors may intentionally remain unchanged for hours
+            # (for example, a template backed by an input_number). A valid retained
+            # numeric value is still the current fixed price; freshness is required
+            # for dynamic tariff observations, not for this fixed-price snapshot.
+            if state is None or state.state in ("unknown", "unavailable", "none"):
                 return None
             unit = "".join(
                 (state.attributes.get("unit_of_measurement") or "").lower().split()

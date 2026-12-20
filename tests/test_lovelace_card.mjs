@@ -1887,6 +1887,13 @@ test("renders autonomy summary values without labels, titles or hidden text", ()
   assert.doesNotMatch(source, /Autonomía restante CLTC|Proyección CLTC/);
 });
 
+test("renders current consumption summary values above the chart", () => {
+  assert.match(source, /consumption-summary-item/);
+  assert.match(source, /latestConsumption/);
+  assert.match(source, /latestAverage/);
+  assert.match(source, /latestKm/);
+});
+
 test("supports optional consumption history chart with configured Leapmotor statistics", () => {
   assert.match(source, /show_consumption_history === true/);
   assert.match(source, /consumption_total_energy/);
