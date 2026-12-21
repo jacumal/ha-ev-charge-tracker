@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_MODE, MAX_HISTORY, MAX_PRICE_SEGMENTS, PRICE_MODE_SENSOR
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_MODE, MAX_HISTORY, MAX_PRICE_SEGMENTS, PRICE_MODE_SENSOR
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -102,6 +102,24 @@ class CoordinatorMemoryTests(unittest.TestCase):
             self.coordinator._start_session()
 
         self.assertEqual(self.coordinator.data["session"]["power_samples"], [])
+
+    def test_odometer_retained_value_can_be_used_as_session_baseline_when_stale(self):
+        self.coordinator.config = {
+            CONF_ODOMETER_ENTITY: "sensor.odometer",
+            CONF_ODOMETER_UNIT: "km",
+        }
+        old = datetime.now(timezone.utc) - timedelta(hours=2)
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+                state="10294",
+                last_updated=old,
+                last_reported=old,
+                attributes={"unit_of_measurement": "km"},
+            ))
+        )
+
+        self.assertIsNone(self.coordinator._read_odometer())
+        self.assertEqual(self.coordinator._read_odometer(require_fresh=False), 10294.0)
 
     def test_fixed_price_sensor_accepts_unchanged_valid_value_older_than_ten_minutes(self):
         self.coordinator.config = {
