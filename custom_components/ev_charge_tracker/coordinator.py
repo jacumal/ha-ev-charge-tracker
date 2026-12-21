@@ -566,7 +566,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # even if the vehicle has not refreshed it recently. Freshness remains
         # relevant for live/final observations, but must not erase a known start.
         soc = self._read_soc(require_fresh=False)
-        odo = self._read_odometer()
+        # Capture the last-known odometer even if the vehicle has not recently
+        # reported it. Mileage entities commonly remain unchanged while parked;
+        # rejecting a retained numeric value leaves odometer_start_km unset and
+        # makes later increases impossible to validate.
+        odo = self._read_odometer(require_fresh=False)
         energy_reading = self._read_energy_kwh()
         energy_baseline = (
             energy_reading
@@ -1110,10 +1114,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         value = _number(str(self.config.get(CONF_PRICE, 0.0)))
         return value if value is not None and value >= 0 else None
 
-    def _read_odometer(self) -> float | None:
+    def _read_odometer(self, require_fresh: bool = True) -> float | None:
+        """Read the odometer, optionally accepting its retained baseline at session start.
+
+        Vehicle integrations often publish mileage only when the car wakes or
+        moves. A retained numeric value is still the correct last-known session
+        baseline; freshness is required for live/final observations, not for
+        capturing that baseline.
+        """
         entity_id = self.config.get(CONF_ODOMETER_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id else None
-        if not _state_is_fresh(state, dt_util.utcnow()):
+        if state is None or (require_fresh and not _state_is_fresh(state, dt_util.utcnow())):
             return None
         value = _number(state.state)
         if value is None:

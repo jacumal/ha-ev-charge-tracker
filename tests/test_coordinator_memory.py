@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_MODE, MAX_HISTORY, MAX_PRICE_SEGMENTS, PRICE_MODE_SENSOR
+from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_MODE, MAX_HISTORY, MAX_PRICE_SEGMENTS, PRICE_MODE_SENSOR
 
 
 class CoordinatorMemoryTests(unittest.TestCase):
@@ -102,6 +102,87 @@ class CoordinatorMemoryTests(unittest.TestCase):
             self.coordinator._start_session()
 
         self.assertEqual(self.coordinator.data["session"]["power_samples"], [])
+
+    def test_odometer_retained_value_can_be_used_as_session_baseline_when_stale(self):
+        self.coordinator.config = {
+            CONF_ODOMETER_ENTITY: "sensor.odometer",
+            CONF_ODOMETER_UNIT: "km",
+        }
+        old = datetime.now(timezone.utc) - timedelta(hours=2)
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: SimpleNamespace(
+                state="10294",
+                last_updated=old,
+                last_reported=old,
+                attributes={"unit_of_measurement": "km"},
+            ))
+        )
+
+        self.assertIsNone(self.coordinator._read_odometer())
+        self.assertEqual(self.coordinator._read_odometer(require_fresh=False), 10294.0)
+
+    def test_stale_odometer_baseline_increase_after_v2c_stop_consolidates_session(self):
+        """A retained start mileage must allow a later real increase to finalize."""
+        started_at = datetime.now(timezone.utc) - timedelta(minutes=20)
+        stale_at = started_at - timedelta(hours=2)
+        states = {
+            "sensor.odometer": SimpleNamespace(
+                state="10294",
+                last_updated=stale_at,
+                last_reported=stale_at,
+                last_changed=stale_at,
+                attributes={"unit_of_measurement": "km"},
+            ),
+            "binary_sensor.v2c_charging": SimpleNamespace(
+                state="off",
+                last_updated=datetime.now(timezone.utc),
+                last_reported=datetime.now(timezone.utc),
+                last_changed=datetime.now(timezone.utc),
+                attributes={},
+            ),
+        }
+        self.coordinator.config = {
+            CONF_ODOMETER_ENTITY: "sensor.odometer",
+            CONF_ODOMETER_UNIT: "km",
+            "charging_entity": "binary_sensor.v2c_charging",
+            "finalization": "odometer",
+        }
+        self.coordinator.hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+        )
+        self.coordinator.data = {"status": "idle", "session": None}
+        with (
+            patch.object(self.coordinator, "_read_soc", return_value=33.6),
+            patch.object(self.coordinator, "_read_energy_kwh", return_value=None),
+            patch.object(self.coordinator, "_read_session_price", return_value=None),
+            patch.object(self.coordinator, "_currency_code", return_value="EUR"),
+            patch.object(self.coordinator, "_capture_initial_tariff_prices"),
+            patch.object(self.coordinator, "_read_power_kw", return_value=None),
+            patch.object(self.coordinator, "_finalize") as finalize,
+        ):
+            self.coordinator._start_session()
+            session = self.coordinator.data["session"]
+            self.assertEqual(session["odometer_start_km"], 10294.0)
+
+            session["started_at"] = started_at.isoformat()
+            session["ended_at"] = datetime.now(timezone.utc).isoformat()
+            session["status"] = "pending_finalization"
+            session["soc_max"] = 92.2
+            states["sensor.odometer"] = SimpleNamespace(
+                state="10298",
+                last_updated=datetime.now(timezone.utc),
+                last_reported=datetime.now(timezone.utc),
+                last_changed=datetime.now(timezone.utc),
+                attributes={"unit_of_measurement": "km"},
+            )
+
+            self.coordinator._try_finalize_v2c_automation(
+                session, datetime.now(timezone.utc)
+            )
+
+        self.assertEqual(session["odometer_end_km"], 10298.0)
+        self.assertEqual(session["soc_end"], 92.2)
+        finalize.assert_called_once_with()
 
     def test_fixed_price_sensor_accepts_unchanged_valid_value_older_than_ten_minutes(self):
         self.coordinator.config = {
