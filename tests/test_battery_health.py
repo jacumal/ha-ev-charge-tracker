@@ -65,3 +65,38 @@ def test_rejects_invalid_efficiency_values():
     record = _record()
     assert session_capacity_sample(record, efficiency="not-a-number") is None
     assert session_capacity_sample(record, efficiency=1.5) is None
+
+
+
+def test_accepts_legacy_completed_session_without_energy_valid_flag():
+    record = _record(energy=54.06, start=33.6, end=92.2, hours=12.25)
+    record.pop("energy_valid")
+    result = estimate_battery_health([record], 81.9)
+    assert result["samples"] == 1
+    assert result["confidence"] == "insufficient"
+    assert result["total_sessions"] == 1
+    assert result["rejected_sessions"] == {}
+
+
+def test_explicit_invalid_energy_flag_is_still_rejected():
+    record = _record(energy=54.06, start=33.6, end=92.2, hours=12.25)
+    record["energy_valid"] = False
+    result = estimate_battery_health([record], 81.9)
+    assert result["samples"] == 0
+    assert result["rejected_sessions"] == {"energia_no_validada": 1}
+
+
+def test_battery_health_reports_missing_final_soc_reason():
+    record = _record()
+    record["soc_end"] = None
+    result = estimate_battery_health([record], 81.9)
+    assert result["samples"] == 0
+    assert result["rejected_sessions"] == {"soc_final_ausente": 1}
+
+
+def test_battery_health_accepts_naive_iso_timestamps_as_utc():
+    record = _record(energy=54.06, start=33.6, end=92.2, hours=12.25)
+    record["started_at"] = record["started_at"].replace("+00:00", "")
+    record["ended_at"] = record["ended_at"].replace("+00:00", "")
+    result = estimate_battery_health([record], 81.9)
+    assert result["samples"] == 1
