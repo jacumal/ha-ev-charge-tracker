@@ -2606,3 +2606,30 @@ test("idle forecast keeps compact current and target battery rings visible", () 
   assert.match(card, /Batería actual/);
   assert.match(card, /Objetivo/);
 });
+
+test("idle state preserves the last consolidated battery rings and the next-charge forecast", () => {
+  const card = createCard(
+    { entities: { status: "sensor.status", soc: "sensor.soc", soc_target: "sensor.target", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.soc": { state: "78.9", attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "idle", attributes: { latest_session: {
+        status: "completed", soc_start: 33.6, soc_end: 92.2,
+        energy_kwh: 54.06, cost: 17.85,
+        started_at: "2026-12-20T08:00:00+00:00",
+        ended_at: "2026-12-20T20:15:00+00:00",
+      } } },
+    },
+  );
+  assert.match(card, /Última sesión consolidada/);
+  assert.match(card, /Batería inicial/);
+  assert.match(card, /Batería final/);
+  assert.match(card, /Previsión de próxima carga/);
+  assert.match(card, /Batería actual/);
+  assert.match(card, /Objetivo/);
+  assert.match(card, /33,6/);
+  assert.match(card, /92,2/);
+  assert.match(card, /78,9/);
+  assert.match(card, /90/);
+});
