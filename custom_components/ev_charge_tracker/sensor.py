@@ -45,6 +45,7 @@ async def async_setup_entry(
         EVChargeBatteryHealthDegradationSensor(coordinator, entry),
         EVChargeBatteryHealthSamplesSensor(coordinator, entry),
         EVChargeBatteryHealthConfidenceSensor(coordinator, entry),
+        EVChargeVampireDrainSensor(coordinator, entry),
     ]
     if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"))
@@ -171,6 +172,35 @@ class EVChargeCostSensor(EVChargeBaseSensor):
             "tariff_breakdown": record.get("tariff_breakdown", {}),
             "tariff_estimated": record.get("tariff_estimated", False),
             "tariff_allocation_method": record.get("tariff_allocation_method"),
+        }
+
+
+class EVChargeVampireDrainSensor(EVChargeBaseSensor):
+    """Conservative battery drain estimate while explicitly parked and unplugged."""
+
+    _attr_native_unit_of_measurement = "kWh/d"
+    _attr_suggested_display_precision = 3
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "vampire_drain", "Batería en reposo · Consumo estimado", "mdi:battery-clock-outline")
+
+    @property
+    def native_value(self):
+        result = self.coordinator.data.get("vampire_drain") or {}
+        return result.get("energy_kwh_per_day") if result.get("status") == "available" else None
+
+    @property
+    def extra_state_attributes(self):
+        result = self.coordinator.data.get("vampire_drain") or {}
+        config = getattr(self.coordinator, "config", {}) or {}
+        data = self.coordinator.data or {}
+        return {
+            **result,
+            "alert_threshold_soc_percent_per_day": config.get("vampire_drain_alert_threshold", 1.0),
+            "alert_cooldown_hours": config.get("vampire_drain_alert_cooldown_hours", 24),
+            "alert_last_notified": data.get("vampire_drain_alert_last_notified"),
+            "description": "Estimación basada en la caída observada del SOC durante un periodo explícitamente aparcado, desconectado y sin carga. La conversión a kWh/día requiere capacidad de batería configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración.",
         }
 
 
