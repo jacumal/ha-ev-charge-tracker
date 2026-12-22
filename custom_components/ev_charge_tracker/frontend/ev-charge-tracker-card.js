@@ -343,6 +343,11 @@ class EVChargeTrackerCard extends HTMLElement {
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
     const latest = this._attr(e.history, "latest_session", null);
+    // Session SOC values are persisted numbers, not Home Assistant entity IDs.
+    const latestSocStartValue = latest?.soc_start == null ? null : Number(latest.soc_start);
+    const latestSocEndValue = latest?.soc_end == null ? null : Number(latest.soc_end);
+    const latestSocStart = Number.isFinite(latestSocStartValue) && latestSocStartValue >= 0 && latestSocStartValue <= 100 ? latestSocStartValue : null;
+    const latestSocEnd = Number.isFinite(latestSocEndValue) && latestSocEndValue >= 0 && latestSocEndValue <= 100 ? latestSocEndValue : null;
     const completedSession = Boolean(!current && status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
@@ -787,7 +792,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div><div class="section-title">Última carga</div><div class="chart-subtitle">${this._date(latest.started_at)} · Sesión consolidada</div></div>
               <span class="session-state">GUARDADA</span>
             </div>
-            <div class="rings rings-compact" aria-label="Batería de la última sesión">${this._socRing(this._number(latest.soc_start), "Batería inicial")}${this._socRing(this._number(latest.soc_end), "Batería final")}</div>
+            <div class="rings rings-compact" aria-label="Batería de la última sesión">${this._socRing(latestSocStart, "Batería inicial")}${this._socRing(latestSocEnd, "Batería final")}</div>
             <div class="session-energy last-session-metrics">
               <div class="session-energy-reading"><strong>${latest.energy_kwh == null ? "—" : this._fmt(latest.energy_kwh,2) + " <small>kWh</small>"}</strong><span>ENERGÍA ENTREGADA</span></div>
               <div class="session-energy-reading"><strong>${latest.cost == null ? "—" : this._fmt(latest.cost,2) + " €"}</strong><span>COSTE CONSOLIDADO</span></div>
