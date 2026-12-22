@@ -782,6 +782,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
               <span class="session-state">EN ESPERA</span>
             </div>
+            <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, "Objetivo")}</div>
             ${targetSocConfigured ? `<div class="forecast-target">
               <div class="forecast-soc-row"><div><span class="forecast-caption">BATERÍA ACTUAL</span><strong>${validSocValue ? this._fmt(currentSoc,1) + "%" : "—"}</strong></div><div class="forecast-target-value"><span class="forecast-caption">OBJETIVO</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div></div>
               <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSoc && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
