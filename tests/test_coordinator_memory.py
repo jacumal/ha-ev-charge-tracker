@@ -42,6 +42,17 @@ class CoordinatorMemoryTests(unittest.TestCase):
             }],
         }
 
+    def test_tariff_schedule_validation_is_cached_until_schedule_changes(self):
+        periods = self.coordinator.config["tariff_periods"]
+        with patch("custom_components.ev_charge_tracker.coordinator.validate_periods", return_value=[]) as validate:
+            self.assertEqual(self.coordinator._tariff_validation_errors(periods), [])
+            self.assertEqual(self.coordinator._tariff_validation_errors(periods), [])
+            validate.assert_called_once_with(periods)
+
+            periods[0]["price"] = 0.12
+            self.assertEqual(self.coordinator._tariff_validation_errors(periods), [])
+            self.assertEqual(validate.call_count, 2)
+
     def test_legacy_persisted_history_and_telemetry_are_compacted_on_startup(self):
         segments = [
             {"price_per_kwh": 0.01 * (index + 1), "energy_kwh": 0.1, "cost": 0.001 * (index + 1)}
