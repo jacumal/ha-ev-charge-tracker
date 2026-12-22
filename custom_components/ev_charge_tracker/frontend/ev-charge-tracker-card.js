@@ -1544,13 +1544,24 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       const result = await this._hass.callWS({ type: "ev_charge_tracker/profiles" });
       this._profiles = Array.isArray(result?.profiles) ? result.profiles : [];
       const select = this.shadowRoot?.getElementById("profileSelect");
+      const selectedId = this._config.profile_entry_id || "";
       if (select) {
-        const selected = this._config.profile_entry_id || "";
         select.innerHTML = "<option value=''>Selecciona un perfil…</option>" +
           this._profiles.map(p => "<option value='" + this._esc(p.entry_id) + "'>" +
             this._esc((p.vehicle_name || "Vehículo") + " · " + (p.charger_name || "Cargador")) + "</option>").join("");
-        select.value = selected;
+        select.value = selectedId;
       }
+
+      // Keep profile-backed entity IDs (including battery-health sensors and
+      // manual finalization) in sync automatically. Existing cards with a
+      // selected profile are refreshed unless the user explicitly overrode
+      // entity assignments. A single-profile installation can be initialized
+      // without requiring users to select the same profile manually.
+      const selectedProfile = this._profiles.find(profile => profile.entry_id === selectedId);
+      const shouldApplyProfile = !this._config.profile_manual_override &&
+        (Boolean(selectedProfile) || (!selectedId && this._profiles.length === 1));
+      if (shouldApplyProfile) this._applyProfile(selectedProfile || this._profiles[0]);
+
       this._profilesLoaded = true;
       this._syncControls();
     } catch (_) {
