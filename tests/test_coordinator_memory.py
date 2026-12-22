@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 from custom_components.ev_charge_tracker.const import CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_POWER_ENTITY, CONF_PRICE_ENTITY, CONF_PRICE_MODE, CONF_PARKED_ENTITY, CONF_PLUGGED_ENTITY, CONF_SOC_ENTITY, CONF_CHARGING_ENTITY, CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD, CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS, MAX_HISTORY, MAX_PRICE_SEGMENTS, PRICE_MODE_SENSOR
