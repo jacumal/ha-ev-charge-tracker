@@ -348,6 +348,11 @@ class EVChargeTrackerCard extends HTMLElement {
     const latestSocEndValue = latest?.soc_end == null ? null : Number(latest.soc_end);
     const latestSocStart = Number.isFinite(latestSocStartValue) && latestSocStartValue >= 0 && latestSocStartValue <= 100 ? latestSocStartValue : null;
     const latestSocEnd = Number.isFinite(latestSocEndValue) && latestSocEndValue >= 0 && latestSocEndValue <= 100 ? latestSocEndValue : null;
+    const latestFinalCost = latest?.cost == null ? null : Number(latest.cost);
+    const latestKnownCost = latest?.known_cost == null ? null : Number(latest.known_cost);
+    const latestDisplayCost = Number.isFinite(latestFinalCost) ? latestFinalCost : Number.isFinite(latestKnownCost) ? latestKnownCost : null;
+    const latestCostLabel = Number.isFinite(latestFinalCost) ? "COSTE CONSOLIDADO" : Number.isFinite(latestKnownCost) ? "COSTE PARCIAL" : "COSTE NO DISPONIBLE";
+    const latestCurrencyLabel = currency === "EUR" ? "€" : String(currency || "EUR");
     const completedSession = Boolean(!current && status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
@@ -795,7 +800,7 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="rings rings-compact" aria-label="Batería de la última sesión">${this._socRing(latestSocStart, "Batería inicial")}${this._socRing(latestSocEnd, "Batería final")}</div>
             <div class="session-energy last-session-metrics">
               <div class="session-energy-reading"><strong>${latest.energy_kwh == null ? "—" : this._fmt(latest.energy_kwh,2) + " <small>kWh</small>"}</strong><span>ENERGÍA ENTREGADA</span></div>
-              <div class="session-energy-reading"><strong>${latest.cost == null ? "—" : this._fmt(latest.cost,2) + " €"}</strong><span>COSTE CONSOLIDADO</span></div>
+              <div class="session-energy-reading"><strong>${latestDisplayCost === null ? "—" : this._fmt(latestDisplayCost,2) + " " + this._escape(latestCurrencyLabel)}</strong><span>${latestCostLabel}</span></div>
             </div>
           </section>` : ""}
           ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
