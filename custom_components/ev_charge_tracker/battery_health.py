@@ -108,9 +108,11 @@ def estimate_battery_health(records, reference_capacity_kwh: float, efficiency: 
             "confidence": confidence, "efficiency_assumption": efficiency_value,
             **diagnostics,
         }
+    capacity_above_reference = capacity > reference
     soh = max(0.0, min(100.0, capacity / reference * 100))
     return {
         "soh": round(soh, 1),
+        "capacity_above_reference": capacity_above_reference,
         "capacity_kwh": round(capacity, 2),
         "degradation_kwh": round(max(0.0, reference - capacity), 2),
         "reference_capacity_kwh": reference,
