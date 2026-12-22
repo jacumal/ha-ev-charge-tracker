@@ -1557,18 +1557,18 @@ test("editor automatically applies the selected or sole profile unless entities 
       manual_finalize: "button.vehicle_manual_finalize",
     },
   }] }) };
-  let applied = null;
-  editor._applyProfile = profile => { applied = profile; };
   editor._syncControls = () => {};
+  editor._fireConfigChanged = () => {};
   await editor._loadProfiles();
-  assert.equal(applied.entry_id, "profile-1", "a single profile should be applied without manual selection");
-  assert.equal(select.value, "", "the selector remains neutral until the profile application updates config");
+  assert.equal(editor._config.profile_entry_id, "profile-1", "a single profile should be applied without manual selection");
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.vehicle_samples");
+  assert.equal(editor._config.entities.history, "sensor.vehicle_history");
+  assert.equal(editor._config.entities.manual_finalize, "button.vehicle_manual_finalize");
 
   editor._profilesLoaded = false;
-  editor._config = { profile_manual_override: true };
-  applied = null;
+  editor._config = { profile_manual_override: true, entities: { battery_health_samples: "sensor.custom_samples" } };
   await editor._loadProfiles(true);
-  assert.equal(applied, null, "manual entity overrides must never be overwritten");
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.custom_samples", "manual entity overrides must never be overwritten");
 });
 
 test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
