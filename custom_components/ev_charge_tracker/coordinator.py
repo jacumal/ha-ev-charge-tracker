@@ -16,10 +16,13 @@ from .tariff import allocate_energy_by_time, validate_periods
 from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
 from .units import convert_unit, normalize_currency_code
 from .battery_health import estimate_battery_health
+from .energy_efficiency import calculate_session_efficiency
 
 from .const import (
     CONF_CHARGING_ENTITY,
     CONF_PLUGGED_ENTITY,
+    CONF_DC_ENERGY_ENTITY,
+    CONF_DC_ENERGY_MODE,
     CONF_ENERGY_ENTITY,
     CONF_ENERGY_MODE,
     CONF_FINALIZATION,
@@ -234,6 +237,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.config[CONF_CHARGING_ENTITY],
             self.config[CONF_ENERGY_ENTITY],
             *([self.config[CONF_PLUGGED_ENTITY]] if self.config.get(CONF_PLUGGED_ENTITY) else []),
+            *([self.config[CONF_DC_ENERGY_ENTITY]] if self.config.get(CONF_DC_ENERGY_ENTITY) else []),
             *[self.config[key] for key in (CONF_CHARGING_CONFIRM_ENTITY, CONF_SOC_TARGET_ENTITY) if self.config.get(key)],
         ]
         for period in self.config.get("tariff_periods", []):
@@ -395,7 +399,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         diagnostics_changed = self._reconcile_source_diagnostics()
         soc_updated = self._capture_soc_observation()
         self._try_finalize()
-        if diagnostics_changed or soc_updated or (previous_session is not None and self.data.get("session") is None):
+        previous_efficiency = self.data.get("energy_efficiency")
+        self._refresh_energy_efficiency()
+        efficiency_changed = previous_efficiency != self.data.get("energy_efficiency")
+        if diagnostics_changed or soc_updated or efficiency_changed or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -553,8 +560,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     session["price_per_kwh"] = price
                     session["cost_complete"] = False
             self._capture_measurements(entity_id, new_state.state)
+            if self.config.get(CONF_DC_ENERGY_ENTITY) == entity_id:
+                self._capture_dc_energy_measurement()
 
         self._try_finalize()
+        self._refresh_energy_efficiency()
         self._refresh_source_diagnostic()
         self.async_set_updated_data(self.data)
         self._schedule_save()
@@ -572,6 +582,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # makes later increases impossible to validate.
         odo = self._read_odometer(require_fresh=False)
         energy_reading = self._read_energy_kwh()
+        dc_energy_reading = self._read_dc_energy_kwh()
         energy_baseline = (
             energy_reading
             if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
@@ -611,6 +622,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 else (0.0 if energy_reading is not None else None)
             ),
             "last_energy_sample_at": now if energy_reading is not None else None,
+            "dc_energy_kwh": 0.0,
+            "dc_energy_valid": False,
+            "dc_energy_source_entity": self.config.get(CONF_DC_ENERGY_ENTITY),
+            "dc_energy_baseline_kwh": (
+                dc_energy_reading
+                if self.config.get(CONF_DC_ENERGY_MODE, "session") == ENERGY_MODE_CUMULATIVE
+                else 0.0
+            ),
+            "last_dc_energy_sample_kwh": (
+                dc_energy_reading
+                if self.config.get(CONF_DC_ENERGY_MODE, "session") == ENERGY_MODE_CUMULATIVE
+                else (0.0 if dc_energy_reading is not None else None)
+            ),
+            "last_dc_energy_sample_at": now if dc_energy_reading is not None else None,
             "power_samples": [],
             # Independent telemetry stream: tariff allocation consumes and trims
             # power_samples, while learning needs the full session timeline.
@@ -639,6 +664,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.config[CONF_ENERGY_ENTITY],
                 str(energy_reading * 1000 if self._energy_unit_is_wh() else energy_reading),
             )
+        if (
+            self.config.get(CONF_DC_ENERGY_ENTITY)
+            and dc_energy_reading is not None
+            and self.config.get(CONF_DC_ENERGY_MODE, "session") != ENERGY_MODE_CUMULATIVE
+        ):
+            self._capture_dc_energy_measurement(dc_energy_reading)
+        self._refresh_energy_efficiency()
 
     def _energy_unit_is_wh(self) -> bool:
         """Return whether the configured energy sensor reports Wh."""
@@ -998,6 +1030,79 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return None
         unit = state.attributes.get("unit_of_measurement") or ""
         return _normalize_energy(state.state, unit)
+
+    def _read_dc_energy_kwh(self) -> float | None:
+        """Read an optional direct battery-side energy sensor in kWh."""
+        entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if not _state_is_fresh(state, dt_util.utcnow()):
+            return None
+        attributes = getattr(state, "attributes", {}) or {}
+        unit = attributes.get("unit_of_measurement") or ""
+        return _normalize_energy(state.state, unit)
+
+    def _capture_dc_energy_measurement(self, value: float | None = None) -> None:
+        """Accumulate a direct DC energy sensor delta for the active session."""
+        session = self.data.get("session")
+        entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
+        if session is None or not entity_id:
+            return
+        if session.get("dc_energy_source_entity") != entity_id:
+            # A mapping change mid-session must never mix two unrelated meters.
+            # Discard the partial direct reading and use SOC-based fallback until
+            # the newly selected source establishes its own baseline and delta.
+            session["dc_energy_source_entity"] = entity_id
+            session["dc_energy_kwh"] = 0.0
+            session["dc_energy_valid"] = False
+            session["dc_energy_baseline_kwh"] = None
+            session["last_dc_energy_sample_kwh"] = None
+        value = self._read_dc_energy_kwh() if value is None else value
+        if value is None:
+            return
+        previous = session.get("last_dc_energy_sample_kwh")
+        now = dt_util.utcnow().isoformat()
+        if previous is None:
+            session["last_dc_energy_sample_kwh"] = value
+            session["last_dc_energy_sample_at"] = now
+            session["dc_energy_baseline_kwh"] = value
+            return
+        delta = _energy_delta(previous, value)
+        if delta is None:
+            # Counter reset: establish a new baseline, never a negative delta.
+            session["last_dc_energy_sample_kwh"] = value
+            session["last_dc_energy_sample_at"] = now
+            return
+        if delta > 0:
+            session["dc_energy_kwh"] = round((session.get("dc_energy_kwh") or 0.0) + delta, 4)
+            session["dc_energy_valid"] = True
+        session["last_dc_energy_sample_kwh"] = value
+        session["last_dc_energy_sample_at"] = now
+
+    def _refresh_energy_efficiency(self) -> None:
+        """Refresh AC/DC efficiency using measured AC energy and SOC/capacity."""
+        record = self.data.get("session") or self.data.get("latest")
+        calculation_record = record
+        # While a session is active, only use live source readings that are
+        # currently fresh. A stale direct DC counter falls back to the SOC
+        # estimate; a stale SOC cannot be reused as a current observation.
+        if isinstance(record, dict) and self.data.get("session") is not None:
+            calculation_record = dict(record)
+            configured_dc_entity = self.config.get(CONF_DC_ENERGY_ENTITY)
+            if calculation_record.get("dc_energy_source_entity") != configured_dc_entity:
+                calculation_record["dc_energy_valid"] = False
+            if calculation_record.get("dc_energy_valid") and self._read_dc_energy_kwh() is None:
+                calculation_record["dc_energy_valid"] = False
+            if self._read_energy_kwh() is None:
+                calculation_record["energy_valid"] = False
+            if not calculation_record.get("dc_energy_valid") and self._read_soc() is None:
+                calculation_record["soc_last"] = None
+                calculation_record["soc_max"] = None
+        result = calculate_session_efficiency(
+            calculation_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
+        self.data["energy_efficiency"] = result
+        if isinstance(record, dict):
+            record["energy_efficiency"] = result
 
     def _read_number(self, config_key: str) -> float | None:
         entity_id = self.config.get(config_key)
@@ -1640,6 +1745,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["cost_status"] = "complete" if complete else (
             "partial" if known_cost is not None else "unknown"
         )
+        if self.config.get(CONF_DC_ENERGY_ENTITY):
+            self._capture_dc_energy_measurement()
+        if session.get("dc_energy_source_entity") != self.config.get(CONF_DC_ENERGY_ENTITY):
+            session["dc_energy_valid"] = False
+        if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
+            session["dc_energy_valid"] = False
+        session["energy_efficiency_ac_valid"] = self._read_energy_kwh() is not None
+        efficiency_record = session if session["energy_efficiency_ac_valid"] else {**session, "energy_valid": False}
+        session["energy_efficiency"] = calculate_session_efficiency(
+            efficiency_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
+        self.data["energy_efficiency"] = session["energy_efficiency"]
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
         # Learn effective charging power using a time-weighted trapezoidal
