@@ -1558,8 +1558,14 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       // entity assignments. A single-profile installation can be initialized
       // without requiring users to select the same profile manually.
       const selectedProfile = this._profiles.find(profile => profile.entry_id === selectedId);
+      // Older card configs may contain manually assigned entities without the
+      // profile_manual_override flag (introduced later). Preserve those legacy
+      // mappings when no profile was explicitly selected. A fresh card has no
+      // entity mappings, so the single-profile convenience remains available.
+      const hasLegacyEntityAssignments = Object.values(this._config.entities || {}).some(Boolean);
+      const canInitializeSoleProfile = !selectedId && this._profiles.length === 1 && !hasLegacyEntityAssignments;
       const shouldApplyProfile = !this._config.profile_manual_override &&
-        (Boolean(selectedProfile) || (!selectedId && this._profiles.length === 1));
+        (Boolean(selectedProfile) || canInitializeSoleProfile);
       if (shouldApplyProfile) this._applyProfile(selectedProfile || this._profiles[0]);
 
       this._profilesLoaded = true;
