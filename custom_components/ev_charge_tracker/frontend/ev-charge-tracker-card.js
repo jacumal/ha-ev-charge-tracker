@@ -594,7 +594,8 @@ class EVChargeTrackerCard extends HTMLElement {
         .top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
         .eyebrow { color:var(--secondary-text-color); font-size:11px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; }
         h2 { margin:5px 0 0; font-size:clamp(22px,4vw,30px); font-weight:700; letter-spacing:-.04em; }
-        .vehicle-subtitle{margin-top:3px;color:var(--secondary-text-color);font-size:13px}\n        .range-chart-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}.range-current{display:flex;flex-direction:column;gap:2px}.range-current strong{font-size:clamp(20px,4vw,27px);line-height:1.05;letter-spacing:-.04em;color:#2196F3;font-variant-numeric:tabular-nums}.range-current small{font-size:10px;color:var(--secondary-text-color)}
+        .vehicle-subtitle{margin-top:3px;color:var(--secondary-text-color);font-size:13px}
+        .range-chart-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}.range-current{display:flex;flex-direction:column;gap:2px}.range-current strong{font-size:clamp(20px,4vw,27px);line-height:1.05;letter-spacing:-.04em;color:#2196F3;font-variant-numeric:tabular-nums}.range-current small{font-size:10px;color:var(--secondary-text-color)}
         .status { display:inline-flex; align-items:center; gap:7px; border-radius:30px; padding:7px 11px; background:var(--secondary-background-color); color:var(--secondary-text-color); font-size:12px; white-space:nowrap; }
         .dot { width:7px; height:7px; border-radius:50%; background:var(--success-color,#43a66b); }
         .status.active .dot { background:#30d158; box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent),0 0 10px color-mix(in srgb,#30d158 70%,transparent); animation:ct-status-charge-pulse 1.15s ease-in-out infinite; }
@@ -669,9 +670,12 @@ class EVChargeTrackerCard extends HTMLElement {
         .bar.cost { background:var(--success-color,var(--primary-color)); }
         .bar-label { max-width:100%; overflow:hidden; color:var(--secondary-text-color); font-size:9px; white-space:nowrap; text-overflow:ellipsis; }
         .chart-empty { display:flex; align-items:center; justify-content:center; height:94px; color:var(--secondary-text-color); font-size:12px; text-align:center; }
-        .chart-legend { margin-top:8px; color:var(--secondary-text-color); font-size:10px; }\n        
+        .chart-legend { margin-top:8px; color:var(--secondary-text-color); font-size:10px; }
+        
         .section-title { font-size:12px; color:var(--secondary-text-color); font-weight:650; letter-spacing:.04em; text-transform:uppercase; }
-        .rings { display:flex; justify-content:space-around; align-items:center; gap:10px; padding:18px 0 14px; transition:all .25s ease; }\n        .rings.rings-live .ring{width:104px;height:104px}.rings.rings-live .ring span{font-size:25px}.rings.rings-compact .ring{width:58px;height:58px}.rings.rings-compact .ring:before{inset:5px}.rings.rings-compact .ring span{font-size:16px}.rings.rings-compact{padding:7px 0 4px;gap:8px}.rings.rings-compact .soc{gap:4px}.rings.rings-compact .soc-label{font-size:10px}\n        @media(max-width:380px){.rings.rings-live .ring{width:88px;height:88px}.rings.rings-live .ring span{font-size:22px}}
+        .rings { display:flex; justify-content:space-around; align-items:center; gap:10px; padding:18px 0 14px; transition:all .25s ease; }
+        .rings.rings-live .ring{width:104px;height:104px}.rings.rings-live .ring span{font-size:25px}.rings.rings-compact .ring{width:58px;height:58px}.rings.rings-compact .ring:before{inset:5px}.rings.rings-compact .ring span{font-size:16px}.rings.rings-compact{padding:7px 0 4px;gap:8px}.rings.rings-compact .soc{gap:4px}.rings.rings-compact .soc-label{font-size:10px}
+        @media(max-width:380px){.rings.rings-live .ring{width:88px;height:88px}.rings.rings-live .ring span{font-size:22px}}
         .soc { display:flex; flex-direction:column; align-items:center; gap:8px; min-width:85px; }
         .ring { width:82px; height:82px; border-radius:50%; display:grid; place-items:center; background:conic-gradient(var(--primary-color) calc(var(--pct)*1%),var(--divider-color) 0); position:relative; }
         .ring:before { content:""; position:absolute; inset:6px; border-radius:50%; background:var(--secondary-background-color); }
