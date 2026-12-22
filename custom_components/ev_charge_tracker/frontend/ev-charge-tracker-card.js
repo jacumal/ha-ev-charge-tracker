@@ -1562,9 +1562,15 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       // profile_manual_override flag (introduced later). Preserve those legacy
       // mappings when no profile was explicitly selected. A fresh card has no
       // entity mappings, so the single-profile convenience remains available.
-      const hasLegacyEntityAssignments = Object.values(this._config.entities || {}).some(Boolean);
+      const configuredEntities = this._config.entities || {};
+      const hasLegacyEntityAssignments = Object.values(configuredEntities).some(Boolean);
+      const hasLegacyEntityOverrides = this._config.profile_manual_override === undefined &&
+        Boolean(selectedProfile) &&
+        Object.entries(configuredEntities).some(([key, value]) =>
+          Boolean(value) && selectedProfile.entities?.[key] !== value
+        );
       const canInitializeSoleProfile = !selectedId && this._profiles.length === 1 && !hasLegacyEntityAssignments;
-      const shouldApplyProfile = !this._config.profile_manual_override &&
+      const shouldApplyProfile = !this._config.profile_manual_override && !hasLegacyEntityOverrides &&
         (Boolean(selectedProfile) || canInitializeSoleProfile);
       if (shouldApplyProfile) this._applyProfile(selectedProfile || this._profiles[0]);
 
