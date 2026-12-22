@@ -2633,3 +2633,38 @@ test("idle state preserves the last consolidated battery rings and the next-char
   assert.match(card, /78,9/);
   assert.match(card, /90/);
 });
+
+test("historical session panel respects configured currency and preserves partial known cost", () => {
+  const partial = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.cost": { state: "unknown", attributes: { currency: "USD" } },
+      "sensor.history": { state: "idle", attributes: { latest_session: {
+        status: "completed", soc_start: 30, soc_end: 80,
+        energy_kwh: 40, cost: null, known_cost: 12.34, cost_status: "partial",
+        started_at: "2026-12-20T08:00:00+00:00",
+        ended_at: "2026-12-20T12:00:00+00:00",
+      } } },
+    },
+  );
+  assert.match(partial, /12,34 USD/);
+  assert.match(partial, /COSTE PARCIAL/);
+  assert.doesNotMatch(partial, /COSTE CONSOLIDADO/);
+
+  const consolidated = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.cost": { state: "unknown", attributes: { currency: "EUR" } },
+      "sensor.history": { state: "idle", attributes: { latest_session: {
+        status: "completed", soc_start: 30, soc_end: 80,
+        energy_kwh: 40, cost: 18.5, known_cost: 18.5, cost_status: "complete",
+        started_at: "2026-12-20T08:00:00+00:00",
+        ended_at: "2026-12-20T12:00:00+00:00",
+      } } },
+    },
+  );
+  assert.match(consolidated, /18,5 €|18,50 €/);
+  assert.match(consolidated, /COSTE CONSOLIDADO/);
+});
