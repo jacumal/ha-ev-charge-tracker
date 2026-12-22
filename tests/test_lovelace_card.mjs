@@ -940,7 +940,7 @@ test("Beta 19.27 keeps final SOC blank during charging and pause", () => {
       },
     );
     assert.match(html, /Batería inicial/);
-    assert.match(html, /<div class="ring" style="--pct:0"><span>—<\/span><\/div>\s*<div class="soc-label">Batería final/);
+    assert.match(html, /<div class="ring" style="--pct:0"><span>—<\/span><\/div>\s*<div class="soc-label">Batería actual/);
   }
   assert.match(source, /const displaySocEnd = current \? null : socEnd/);
 });
