@@ -782,6 +782,17 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
           </section>
           <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo")) ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
+          ${!current && latest?.status === "completed" && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest last-session-panel" aria-label="Última sesión consolidada">
+            <div class="latest-heading">
+              <div><div class="section-title">Última carga</div><div class="chart-subtitle">${this._date(latest.started_at)} · Sesión consolidada</div></div>
+              <span class="session-state">GUARDADA</span>
+            </div>
+            <div class="rings rings-compact" aria-label="Batería de la última sesión">${this._socRing(this._number(latest.soc_start), "Batería inicial")}${this._socRing(this._number(latest.soc_end), "Batería final")}</div>
+            <div class="session-energy last-session-metrics">
+              <div class="session-energy-reading"><strong>${latest.energy_kwh == null ? "—" : this._fmt(latest.energy_kwh,2) + " <small>kWh</small>"}</strong><span>ENERGÍA ENTREGADA</span></div>
+              <div class="session-energy-reading"><strong>${latest.cost == null ? "—" : this._fmt(latest.cost,2) + " €"}</strong><span>COSTE CONSOLIDADO</span></div>
+            </div>
+          </section>` : ""}
           ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
