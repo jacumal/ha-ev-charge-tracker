@@ -1569,6 +1569,20 @@ test("editor automatically applies the selected or sole profile unless entities 
   editor._config = { profile_manual_override: true, entities: { battery_health_samples: "sensor.custom_samples" } };
   await editor._loadProfiles(true);
   assert.equal(editor._config.entities.battery_health_samples, "sensor.custom_samples", "manual entity overrides must never be overwritten");
+
+  // Backward compatibility: older Lovelace cards can have manual entity IDs
+  // but no profile_manual_override flag. A sole profile must not replace them.
+  editor._profilesLoaded = false;
+  editor._config = {
+    entities: {
+      soc: "sensor.legacy_soc",
+      battery_health_samples: "sensor.legacy_samples",
+    },
+  };
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.entities.soc, "sensor.legacy_soc", "legacy manual entity mappings must be preserved");
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_samples", "legacy battery-health mappings must be preserved");
+  assert.equal(editor._config.profile_entry_id, undefined, "a legacy card without a selected profile must remain unlinked");
 });
 
 test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
