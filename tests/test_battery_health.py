@@ -100,3 +100,12 @@ def test_battery_health_accepts_naive_iso_timestamps_as_utc():
     record["ended_at"] = record["ended_at"].replace("+00:00", "")
     result = estimate_battery_health([record], 81.9)
     assert result["samples"] == 1
+
+
+def test_capacity_above_reference_is_explicitly_flagged():
+    records = [_record(energy=54.06, start=33.6, end=92.2, hours=12.25) for _ in range(3)]
+    result = estimate_battery_health(records, 81.9, 0.9)
+    assert result["samples"] == 3
+    assert result["capacity_kwh"] == 83.03
+    assert result["soh"] == 100.0
+    assert result["capacity_above_reference"] is True
