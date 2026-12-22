@@ -25,9 +25,7 @@
           "charging_confirm_entity": "Segundo estado de carga (vehículo o cargador)",
           "range_cltc_entity": "Autonomía en condiciones favorables (sensor opcional)",
           "power_source_mode": "Origen de potencia para la previsión",
-          "manual_power_kw": "Potencia manual de respaldo (kW)",
-          "dc_energy_entity": "Sensor de energía DC de batería",
-          "dc_energy_mode": "Modo del contador de energía DC"
+          "manual_power_kw": "Potencia manual de respaldo (kW)"
         },
         "data_description": {
           "vehicle_name": "Nombre identificativo del vehículo. Ejemplo: Leapmotor C10. Se usará en el dispositivo y en los nombres de las entidades creadas por esta integración.",
@@ -50,9 +48,7 @@
           "charging_confirm_entity": "OPCIONAL · Segundo binary_sensor independiente del estado principal, por ejemplo el cargador. unknown/unavailable nunca equivale a OFF; cualquier sensor que siga ON impide inferir que la carga se ha detenido.",
           "range_cltc_entity": "OPCIONAL · Sensor de autonomía indicada por el vehículo a partir de una estimación o ciclo de prueba más favorable, orientado a un uso urbano. La diferencia respecto a la autonomía estimada habitual depende del modelo, del fabricante y de las condiciones de conducción. Déjalo vacío si tu vehículo no ofrece este dato; ChargeTrack seguirá funcionando y ocultará esta métrica.",
           "power_source_mode": "Elige cómo obtiene ChargeTrack la potencia para la previsión del tiempo de carga. Manual utiliza siempre el valor inferior. Sensor requiere un sensor de potencia instantánea en W o kW y utiliza las medias medidas de las sesiones. Automático aprende una media efectiva dividiendo la energía válida de cada sesión completada por su duración total y utiliza el valor manual hasta disponer de aprendizaje. El método energía/tiempo es una estimación e incluye las pausas.",
-          "manual_power_kw": "Potencia de carga de respaldo en kW. Introduce la potencia habitual que quieres utilizar en la previsión (por ejemplo, 7,4 para una carga AC monofásica típica). En modo Automático se utiliza hasta disponer de una media aprendida válida. En modo Manual se utiliza siempre.",
-          "dc_energy_entity": "OPCIONAL · Sensor que mide la energía almacenada en la batería durante esta carga, en Wh o kWh. Selecciona únicamente energía del lado de la batería/DC, no la energía AC del cargador ni potencia instantánea.",
-          "dc_energy_mode": "Elige energía de sesión si el sensor vuelve a cero en cada carga, o contador acumulativo si conserva un total histórico."
+          "manual_power_kw": "Potencia de carga de respaldo en kW. Introduce la potencia habitual que quieres utilizar en la previsión (por ejemplo, 7,4 para una carga AC monofásica típica). En modo Automático se utiliza hasta disponer de una media aprendida válida. En modo Manual se utiliza siempre."
         }
       }
     },
@@ -62,8 +58,7 @@
       "odometer_soc_required": "El modo Por odómetro requiere seleccionar tanto el sensor de odómetro como el sensor de SOC del vehículo.",
       "price_sensor_required": "Selecciona un sensor de precio para utilizar el modo automático.",
       "resource_conflict": "The charging-state or energy-counter entity is already assigned to another profile. Each profile must use its own charging and energy entities to avoid ambiguous attribution.",
-      "power_sensor_required": "Selecciona un sensor de potencia instantánea si eliges el modo Solo sensor.",
-      "dc_energy_source_conflict": "El sensor de energía AC del cargador y el sensor de energía DC de la batería deben ser entidades distintas."
+      "power_sensor_required": "Selecciona un sensor de potencia instantánea si eliges el modo Solo sensor."
     },
     "abort": {
       "already_configured": "Este perfil de vehículo y cargador ya está configurado.",
@@ -140,12 +135,7 @@
           "battery_reference_capacity_kwh": "Capacidad nominal de batería (kWh; necesaria para calcular SOH)",
           "battery_charging_efficiency": "Eficiencia de carga estimada (70–100 %)",
           "consumption_total_energy": "Energía total acumulada (histórico)",
-          "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)",
-          "parked_entity": "Vehículo aparcado (sensor binario opcional)",
-          "dc_energy_entity": "Sensor de energía DC de batería",
-          "dc_energy_mode": "Modo del contador de energía DC",
-          "vampire_drain_alert_threshold": "Umbral de alerta de consumo en reposo (% SOC/día)",
-          "vampire_drain_alert_cooldown_hours": "Intervalo mínimo entre alertas (horas)"
+          "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)"
         },
         "data_description": {
           "charging_entity": "OBLIGATORIO · Selecciona un binary_sensor que esté ON mientras el cargador entrega energía y OFF cuando se detiene. No uses sensores de disponibilidad, conexión Wi-Fi ni estado general del vehículo. unknown/unavailable no equivalen a OFF ni cierran una sesión.",
@@ -167,12 +157,7 @@
           "battery_reference_capacity_kwh": "Capacidad útil nominal declarada por el fabricante para este vehículo, en kWh. Introduce 0 si no la conoces; se podrá mostrar la capacidad estimada, pero SOH y pérdida permanecerán sin valor hasta configurar una referencia. No es un sensor que tengas que seleccionar.",
           "battery_charging_efficiency": "Fracción estimada de la energía tomada de la red que queda almacenada en la batería (0,70–1,00). Es una hipótesis de cálculo, no una lectura del BMS. El mismo valor del perfil se reutiliza en la previsión de carga y en Salud de batería.",
           "consumption_total_energy": "NECESARIO para mostrar la gráfica de evolución del consumo. Selecciona un contador de energía TOTAL acumulada del vehículo o cargador, en kWh o Wh, que siga aumentando con el uso. Junto con el odómetro ya configurado, ChargeTrack calcula el consumo real a partir de las diferencias entre lecturas consecutivas. No selecciones el contador de energía de una sola sesión ni un sensor de potencia.",
-          "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando.",
-          "parked_entity": "OPCIONAL · Sensor binario del vehículo que permanece ON únicamente cuando está aparcado. El análisis de consumo en reposo solo funciona si también hay un sensor de cable conectado configurado (que debe indicar OFF) y el estado de carga está OFF. No uses presencia en garaje ni ausencia de movimiento como sustituto.",
-          "dc_energy_entity": "OPCIONAL · Sensor que mide la energía almacenada en la batería durante esta carga, en Wh o kWh. Selecciona únicamente energía del lado de la batería/DC, no la energía AC del cargador ni potencia instantánea.",
-          "dc_energy_mode": "Elige energía de sesión si el sensor vuelve a cero en cada carga, o contador acumulativo si conserva un total histórico.",
-          "vampire_drain_alert_threshold": "Umbral de pérdida diaria de SOC que genera una notificación persistente. Valor 0 desactiva las alertas. Se evalúan las ventanas disponibles de 24 horas y 7 días; no se notifica hasta disponer de datos suficientes.",
-          "vampire_drain_alert_cooldown_hours": "Tiempo mínimo entre notificaciones repetidas para este perfil. Se guarda entre reinicios de Home Assistant."
+          "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando."
         }
       },
       "tariffs": {
@@ -222,8 +207,7 @@
     "error": {
       "invalid_schedule": "El horario está incompleto o contiene periodos solapados. Revisa las horas, los días y los precios.",
       "invalid_currency": "Introduce un código de moneda de tres letras, por ejemplo EUR o USD.",
-      "invalid_vehicle_color": "Introduce un color hexadecimal válido, por ejemplo #71869A.",
-      "dc_energy_source_conflict": "El sensor de energía AC del cargador y el sensor de energía DC de la batería deben ser entidades distintas."
+      "invalid_vehicle_color": "Introduce un color hexadecimal válido, por ejemplo #71869A."
     }
   },
   "entity": {
