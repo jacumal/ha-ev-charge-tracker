@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeVampireDrainSensor
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -258,3 +258,14 @@ class SensorValueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_vampire_drain_sensor_only_exposes_validated_estimate(self):
+        sensor = object.__new__(EVChargeVampireDrainSensor)
+        sensor.coordinator = SimpleNamespace(data={"vampire_drain": {
+            "status": "available", "energy_kwh_per_day": 1.25,
+            "soc_percent_per_day": 1.5, "average_power_w": 52.1,
+        }})
+        self.assertEqual(sensor.native_value, 1.25)
+        self.coordinator = sensor.coordinator
+        self.assertEqual(sensor.extra_state_attributes["status"], "available")
+        self.assertIn("no es una lectura directa del BMS", sensor.extra_state_attributes["description"])
