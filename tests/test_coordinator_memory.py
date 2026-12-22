@@ -279,3 +279,49 @@ class CoordinatorMemoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_dc_energy_counter_modes_use_correct_session_baselines(self):
+        for mode, initial_reading, expected_baseline, next_reading, expected_delta in (
+            ("session", 0.0, 0.0, 2.5, 2.5),
+            ("cumulative", 125.0, 125.0, 127.5, 2.5),
+        ):
+            self.coordinator.config = {
+                "dc_energy_entity": "sensor.dc_energy",
+                "dc_energy_mode": mode,
+            }
+            self.coordinator.data = {"status": "idle", "session": None}
+            self.coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: None))
+            with (
+                patch.object(self.coordinator, "_read_soc", return_value=50.0),
+                patch.object(self.coordinator, "_read_odometer", return_value=1000.0),
+                patch.object(self.coordinator, "_read_energy_kwh", return_value=None),
+                patch.object(self.coordinator, "_read_dc_energy_kwh", return_value=initial_reading),
+                patch.object(self.coordinator, "_read_session_price", return_value=None),
+                patch.object(self.coordinator, "_currency_code", return_value="EUR"),
+                patch.object(self.coordinator, "_capture_initial_tariff_prices"),
+            ):
+                self.coordinator._start_session()
+            session = self.coordinator.data["session"]
+            self.assertAlmostEqual(session["dc_energy_baseline_kwh"], expected_baseline)
+            self.assertAlmostEqual(session["last_dc_energy_sample_kwh"], expected_baseline)
+            self.coordinator._capture_dc_energy_measurement(next_reading)
+            self.assertAlmostEqual(session["dc_energy_kwh"], expected_delta)
+            self.assertTrue(session["dc_energy_valid"])
+
+    def test_dc_energy_counter_reset_rebaselines_without_negative_energy(self):
+        self.coordinator.config = {
+            "dc_energy_entity": "sensor.dc_energy",
+            "dc_energy_mode": "cumulative",
+        }
+        self.coordinator.data = {"session": {
+            "dc_energy_source_entity": "sensor.dc_energy",
+            "dc_energy_kwh": 4.0,
+            "dc_energy_valid": True,
+            "last_dc_energy_sample_kwh": 130.0,
+            "dc_energy_baseline_kwh": 126.0,
+        }}
+        self.coordinator._capture_dc_energy_measurement(1.0)
+        self.assertEqual(self.coordinator.data["session"]["dc_energy_kwh"], 4.0)
+        self.assertEqual(self.coordinator.data["session"]["last_dc_energy_sample_kwh"], 1.0)
+        self.coordinator._capture_dc_energy_measurement(1.4)
+        self.assertAlmostEqual(self.coordinator.data["session"]["dc_energy_kwh"], 4.4)
