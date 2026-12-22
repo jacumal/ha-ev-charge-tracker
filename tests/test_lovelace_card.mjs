@@ -1533,6 +1533,44 @@ test("refreshes time-dependent telemetry freshness once per minute and cleans up
 });
 
 
+test("editor automatically applies the selected or sole profile unless entities were manually overridden", async () => {
+  const registry = new Map();
+  class HTMLElement {}
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Editor = registry.get("ev-charge-tracker-card-editor");
+  const editor = new Editor();
+  const select = { value: "", innerHTML: "" };
+  editor.shadowRoot = { getElementById: id => id === "profileSelect" ? select : null };
+  editor._hass = { callWS: async () => ({ profiles: [{
+    entry_id: "profile-1",
+    entities: {
+      battery_health_soh: "sensor.vehicle_soh",
+      battery_health_capacity: "sensor.vehicle_capacity",
+      battery_health_degradation: "sensor.vehicle_loss",
+      battery_health_samples: "sensor.vehicle_samples",
+      battery_health_confidence: "sensor.vehicle_confidence",
+      history: "sensor.vehicle_history",
+      manual_finalize: "button.vehicle_manual_finalize",
+    },
+  }] }) };
+  let applied = null;
+  editor._applyProfile = profile => { applied = profile; };
+  editor._syncControls = () => {};
+  await editor._loadProfiles();
+  assert.equal(applied.entry_id, "profile-1", "a single profile should be applied without manual selection");
+  assert.equal(select.value, "", "the selector remains neutral until the profile application updates config");
+
+  editor._profilesLoaded = false;
+  editor._config = { profile_manual_override: true };
+  applied = null;
+  await editor._loadProfiles(true);
+  assert.equal(applied, null, "manual entity overrides must never be overwritten");
+});
+
 test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
   const registry = new Map();
   class HTMLElement {
