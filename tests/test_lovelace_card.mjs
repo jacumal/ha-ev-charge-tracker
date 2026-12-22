@@ -1533,6 +1533,70 @@ test("refreshes time-dependent telemetry freshness once per minute and cleans up
 });
 
 
+test("editor automatically applies the selected or sole profile unless entities were manually overridden", async () => {
+  const registry = new Map();
+  class HTMLElement {}
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Editor = registry.get("ev-charge-tracker-card-editor");
+  const editor = new Editor();
+  const select = { value: "", innerHTML: "" };
+  editor.shadowRoot = { getElementById: id => id === "profileSelect" ? select : null };
+  editor._hass = { callWS: async () => ({ profiles: [{
+    entry_id: "profile-1",
+    entities: {
+      battery_health_soh: "sensor.vehicle_soh",
+      battery_health_capacity: "sensor.vehicle_capacity",
+      battery_health_degradation: "sensor.vehicle_loss",
+      battery_health_samples: "sensor.vehicle_samples",
+      battery_health_confidence: "sensor.vehicle_confidence",
+      history: "sensor.vehicle_history",
+      manual_finalize: "button.vehicle_manual_finalize",
+    },
+  }] }) };
+  editor._syncControls = () => {};
+  editor._fireConfigChanged = () => {};
+  await editor._loadProfiles();
+  assert.equal(editor._config.profile_entry_id, "profile-1", "a single profile should be applied without manual selection");
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.vehicle_samples");
+  assert.equal(editor._config.entities.history, "sensor.vehicle_history");
+  assert.equal(editor._config.entities.manual_finalize, "button.vehicle_manual_finalize");
+
+  editor._profilesLoaded = false;
+  editor._config = { profile_manual_override: true, entities: { battery_health_samples: "sensor.custom_samples" } };
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.custom_samples", "manual entity overrides must never be overwritten");
+
+  // Backward compatibility: older Lovelace cards can have manual entity IDs
+  // but no profile_manual_override flag. A sole profile must not replace them.
+  editor._profilesLoaded = false;
+  editor._config = {
+    entities: {
+      soc: "sensor.legacy_soc",
+      battery_health_samples: "sensor.legacy_samples",
+    },
+  };
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.entities.soc, "sensor.legacy_soc", "legacy manual entity mappings must be preserved");
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_samples", "legacy battery-health mappings must be preserved");
+  assert.equal(editor._config.profile_entry_id, undefined, "a legacy card without a selected profile must remain unlinked");
+
+  // A legacy card may already be linked to a profile and still contain
+  // manually customized entity IDs, without the newer override flag.
+  editor._profilesLoaded = false;
+  editor._config = {
+    profile_entry_id: "profile-1",
+    entities: {
+      battery_health_samples: "sensor.legacy_custom_samples",
+    },
+  };
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_custom_samples", "legacy custom mappings on linked profiles must be preserved");
+});
+
 test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
   const registry = new Map();
   class HTMLElement {
