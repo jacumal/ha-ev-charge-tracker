@@ -940,7 +940,7 @@ test("Beta 19.27 keeps final SOC blank during charging and pause", () => {
       },
     );
     assert.match(html, /Batería inicial/);
-    assert.match(html, /<div class="ring" style="--pct:0"><span>—<\/span><\/div>\s*<div class="soc-label">Batería final/);
+    assert.match(html, /<div class="ring" style="--pct:0"><span>—<\/span><\/div>\s*<div class="soc-label">Batería actual/);
   }
   assert.match(source, /const displaySocEnd = current \? null : socEnd/);
 });
@@ -2590,4 +2590,81 @@ test("consumption history sensor selection is removed from the card editor and s
   }
   assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
   assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
+});
+
+
+test("idle forecast keeps compact current and target battery rings visible", () => {
+  const card = createCard(
+    { entities: { status: "sensor.status", soc: "sensor.soc", soc_target: "sensor.target" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.soc": { state: "78.9", attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(card, /rings rings-compact/);
+  assert.match(card, /Batería actual/);
+  assert.match(card, /Objetivo/);
+});
+
+test("idle state preserves the last consolidated battery rings and the next-charge forecast", () => {
+  const card = createCard(
+    { entities: { status: "sensor.status", current_soc: "sensor.soc", soc_target: "sensor.target", history: "sensor.history" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.soc": { state: "78.9", attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+      "sensor.history": { state: "idle", attributes: { latest_session: {
+        status: "completed", soc_start: 33.6, soc_end: 92.2,
+        energy_kwh: 54.06, cost: 17.85,
+        started_at: "2026-12-20T08:00:00+00:00",
+        ended_at: "2026-12-20T20:15:00+00:00",
+      } } },
+    },
+  );
+  assert.match(card, /Última sesión consolidada/);
+  assert.match(card, /Batería inicial/);
+  assert.match(card, /Batería final/);
+  assert.match(card, /Previsión de próxima carga/);
+  assert.match(card, /Batería actual/);
+  assert.match(card, /Objetivo/);
+  assert.match(card, /33,6/);
+  assert.match(card, /92,2/);
+  assert.match(card, /78,9/);
+  assert.match(card, /90/);
+});
+
+test("historical session panel respects configured currency and preserves partial known cost", () => {
+  const partial = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.cost": { state: "unknown", attributes: { currency: "USD" } },
+      "sensor.history": { state: "idle", attributes: { latest_session: {
+        status: "completed", soc_start: 30, soc_end: 80,
+        energy_kwh: 40, cost: null, known_cost: 12.34, cost_status: "partial",
+        started_at: "2026-12-20T08:00:00+00:00",
+        ended_at: "2026-12-20T12:00:00+00:00",
+      } } },
+    },
+  );
+  assert.match(partial, /12,34 USD/);
+  assert.match(partial, /COSTE PARCIAL/);
+  assert.doesNotMatch(partial, /COSTE CONSOLIDADO/);
+
+  const consolidated = createCard(
+    { entities: { status: "sensor.status", history: "sensor.history", cost: "sensor.cost" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.cost": { state: "unknown", attributes: { currency: "EUR" } },
+      "sensor.history": { state: "idle", attributes: { latest_session: {
+        status: "completed", soc_start: 30, soc_end: 80,
+        energy_kwh: 40, cost: 18.5, known_cost: 18.5, cost_status: "complete",
+        started_at: "2026-12-20T08:00:00+00:00",
+        ended_at: "2026-12-20T12:00:00+00:00",
+      } } },
+    },
+  );
+  assert.match(consolidated, /18,5 €|18,50 €/);
+  assert.match(consolidated, /COSTE CONSOLIDADO/);
 });

@@ -524,7 +524,13 @@ class EVChargeBatteryHealthCapacitySensor(EVChargeBaseSensor):
 
     @property
     def extra_state_attributes(self):
-        return {"description": "Capacidad útil estimada a partir de energía de red, aumento de SOC y eficiencia configurada."}
+        health = self.coordinator.data.get("battery_health") or {}
+        return {
+            "description": "Capacidad útil estimada a partir de energía de red, aumento de SOC y eficiencia configurada.",
+            "reference_capacity_kwh": health.get("reference_capacity_kwh"),
+            "capacity_above_reference": health.get("capacity_above_reference", False),
+            "total_sessions": health.get("total_sessions", 0),
+        }
 
 
 class EVChargeBatteryHealthDegradationSensor(EVChargeBaseSensor):
@@ -564,7 +570,12 @@ class EVChargeBatteryHealthSamplesSensor(EVChargeBaseSensor):
 
     @property
     def extra_state_attributes(self):
-        return {"description": "Número de sesiones completas que han superado los filtros de validez y se usan en la estimación."}
+        health = self.coordinator.data.get("battery_health") or {}
+        return {
+            "description": "Número de sesiones completas que han superado los filtros de validez y se usan en la estimación.",
+            "total_sessions": health.get("total_sessions", 0),
+            "rejected_sessions": health.get("rejected_sessions", {}),
+        }
 
 
 class EVChargeBatteryHealthConfidenceSensor(EVChargeBaseSensor):
