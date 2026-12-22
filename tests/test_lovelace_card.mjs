@@ -2079,7 +2079,7 @@ test("consumption chart displays a right-side kilometre axis and visible data ma
 });
 
 test("keeps the integration manifest and Lovelace card version synchronized", () => {
-  assert.match(manifest.version, /^\\d+\\.\\d+\\.\\d+$/);
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.ok(source.includes(`const CARD_VERSION = "${manifest.version}";`));
 });
 
