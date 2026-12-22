@@ -2609,7 +2609,7 @@ test("idle forecast keeps compact current and target battery rings visible", () 
 
 test("idle state preserves the last consolidated battery rings and the next-charge forecast", () => {
   const card = createCard(
-    { entities: { status: "sensor.status", soc: "sensor.soc", soc_target: "sensor.target", history: "sensor.history" } },
+    { entities: { status: "sensor.status", current_soc: "sensor.soc", soc_target: "sensor.target", history: "sensor.history" } },
     {
       "sensor.status": { state: "idle", attributes: {} },
       "sensor.soc": { state: "78.9", attributes: { unit_of_measurement: "%" } },
