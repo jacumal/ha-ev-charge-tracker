@@ -2591,3 +2591,18 @@ test("consumption history sensor selection is removed from the card editor and s
   assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
   assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
 });
+
+
+test("idle forecast keeps compact current and target battery rings visible", () => {
+  const card = createCard(
+    { entities: { status: "sensor.status", soc: "sensor.soc", soc_target: "sensor.target" } },
+    {
+      "sensor.status": { state: "idle", attributes: {} },
+      "sensor.soc": { state: "78.9", attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+    },
+  );
+  assert.match(card, /rings rings-compact/);
+  assert.match(card, /Batería actual/);
+  assert.match(card, /Objetivo/);
+});
