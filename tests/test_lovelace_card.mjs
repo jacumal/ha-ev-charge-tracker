@@ -1583,6 +1583,18 @@ test("editor automatically applies the selected or sole profile unless entities 
   assert.equal(editor._config.entities.soc, "sensor.legacy_soc", "legacy manual entity mappings must be preserved");
   assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_samples", "legacy battery-health mappings must be preserved");
   assert.equal(editor._config.profile_entry_id, undefined, "a legacy card without a selected profile must remain unlinked");
+
+  // A legacy card may already be linked to a profile and still contain
+  // manually customized entity IDs, without the newer override flag.
+  editor._profilesLoaded = false;
+  editor._config = {
+    profile_entry_id: "profile-1",
+    entities: {
+      battery_health_samples: "sensor.legacy_custom_samples",
+    },
+  };
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_custom_samples", "legacy custom mappings on linked profiles must be preserved");
 });
 
 test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
