@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeHistorySensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeVampireDrainSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeDcEnergySensor, EVChargeEfficiencySensor, EVChargeEnergyLossSensor, EVChargeHistorySensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeVampireDrainSensor
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -14,6 +14,28 @@ from custom_components.ev_charge_tracker.coordinator import (
 
 
 class SensorValueTests(unittest.TestCase):
+
+
+    def test_ac_dc_sensors_expose_only_validated_efficiency_results(self):
+        coordinator = SimpleNamespace(data={"energy_efficiency": {
+            "status": "available", "dc_energy_kwh": 18.0,
+            "losses_kwh": 2.0, "efficiency_pct": 90.0,
+        }})
+        dc = object.__new__(EVChargeDcEnergySensor)
+        losses = object.__new__(EVChargeEnergyLossSensor)
+        efficiency = object.__new__(EVChargeEfficiencySensor)
+        for sensor in (dc, losses, efficiency):
+            sensor.coordinator = coordinator
+        self.assertEqual(dc.native_value, 18.0)
+        self.assertEqual(losses.native_value, 2.0)
+        self.assertEqual(efficiency.native_value, 90.0)
+        coordinator.data["energy_efficiency"] = {
+            "status": "inconsistent_energy", "dc_energy_kwh": 22.0,
+            "losses_kwh": None, "efficiency_pct": None,
+        }
+        self.assertIsNone(dc.native_value)
+        self.assertIsNone(losses.native_value)
+        self.assertIsNone(efficiency.native_value)
 
     def test_history_sensor_exposes_currency_safe_monthly_and_yearly_analytics(self):
         sensor = object.__new__(EVChargeHistorySensor)

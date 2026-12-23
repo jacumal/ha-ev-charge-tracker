@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import EVChargeConfigEntry
 from .const import (
-    CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
+    CONF_PARKED_ENTITY, CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
     CONF_FINALIZATION,
     CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
@@ -47,6 +47,9 @@ async def async_setup_entry(
         EVChargeBatteryHealthSamplesSensor(coordinator, entry),
         EVChargeBatteryHealthConfidenceSensor(coordinator, entry),
         EVChargeVampireDrainSensor(coordinator, entry),
+        EVChargeDcEnergySensor(coordinator, entry),
+        EVChargeEnergyLossSensor(coordinator, entry),
+        EVChargeEfficiencySensor(coordinator, entry),
     ]
     if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"))
@@ -343,6 +346,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             (CONF_RANGE_ENTITY, "vehicle_range", "number"),
             (CONF_RANGE_CLTC_ENTITY, "vehicle_range_cltc", "number"),
             (CONF_PLUGGED_ENTITY, "plugged_state", "binary"),
+            (CONF_PARKED_ENTITY, "parked_state", "binary"),
         )
         now = dt_util.utcnow()
         result = {}
@@ -458,7 +462,14 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
         current = self.coordinator.data.get("session")
         latest = self.coordinator.data.get("latest")
         return {
-            "sessions": self.coordinator.data.get("history", []),
+            "sessions": [
+                {key: value for key, value in record.items() if key != "curve_samples"}
+                for record in self.coordinator.data.get("history", [])
+                if isinstance(record, dict)
+            ],
+            "charging_analytics": build_charging_analytics(self.coordinator.data.get("history", [])),
+            "vampire_drain": self.coordinator.data.get("vampire_drain", {}),
+            "energy_efficiency": self.coordinator.data.get("energy_efficiency", {}),
             "charging_analytics": build_charging_analytics(self.coordinator.data.get("history", [])),
             "current_session": current,
             "latest_session": latest,
@@ -517,6 +528,64 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
 
         estimate = remaining_km / (soc / 100)
         return round(estimate, 0) if math.isfinite(estimate) else None
+
+
+class EVChargeDcEnergySensor(EVChargeBaseSensor):
+    """Energy stored in the traction battery during the session."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_dc", "Energía DC almacenada", "mdi:battery-arrow-up")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("dc_energy_kwh") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeEnergyLossSensor(EVChargeBaseSensor):
+    """Calculated energy difference between charger meter and battery storage."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_losses", "Pérdidas energéticas calculadas", "mdi:transmission-tower-export")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("losses_kwh") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeEfficiencySensor(EVChargeBaseSensor):
+    """Calculated AC-to-DC charging efficiency."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_efficiency", "Eficiencia de carga AC/DC", "mdi:percent-outline")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("efficiency_pct") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
 
 
 class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
