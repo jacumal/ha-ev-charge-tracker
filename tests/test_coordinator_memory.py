@@ -43,6 +43,29 @@ class CoordinatorMemoryTests(unittest.TestCase):
             }],
         }
 
+    def test_vampire_drain_window_is_cleared_while_a_charge_session_is_active(self):
+        samples = [
+            {"at": "2026-12-19T08:00:00+00:00", "soc_pct": 70.0},
+            {"at": "2026-12-19T08:05:00+00:00", "soc_pct": 69.9},
+        ]
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+        }
+        self.coordinator.data = {
+            "session": {"status": "charging"},
+            "status": "charging",
+            "vampire_drain_samples": samples,
+        }
+
+        changed = self.coordinator._capture_vampire_drain_observation()
+
+        self.assertTrue(changed)
+        self.assertEqual(self.coordinator.data["vampire_drain_samples"], [])
+        self.assertEqual(self.coordinator.data["vampire_drain"]["status"], "collecting")
+        self.assertEqual(self.coordinator.data["vampire_drain"]["sample_count"], 0)
+
     def test_live_efficiency_refresh_preserves_curve_samples_in_active_session(self):
         curve_samples = [
             {"at": "2026-12-19T08:00:00+00:00", "soc_pct": 40.0, "power_kw": 7.2, "energy_kwh": 0.0},
