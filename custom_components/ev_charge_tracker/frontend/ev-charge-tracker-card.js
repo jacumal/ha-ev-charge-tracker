@@ -364,6 +364,17 @@ class EVChargeTrackerCard extends HTMLElement {
     const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, consumptionPeriod) : "";
     const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
+    // Session SOC values are persisted numbers, not Home Assistant entity IDs.
+    const latestSocStartValue = latest?.soc_start == null ? null : Number(latest.soc_start);
+    const latestSocEndValue = latest?.soc_end == null ? null : Number(latest.soc_end);
+    const latestSocStart = Number.isFinite(latestSocStartValue) && latestSocStartValue >= 0 && latestSocStartValue <= 100 ? latestSocStartValue : null;
+    const latestSocEnd = Number.isFinite(latestSocEndValue) && latestSocEndValue >= 0 && latestSocEndValue <= 100 ? latestSocEndValue : null;
+    const latestFinalCost = latest?.cost == null ? null : Number(latest.cost);
+    const latestKnownCost = latest?.known_cost == null ? null : Number(latest.known_cost);
+    const latestDisplayCost = Number.isFinite(latestFinalCost) ? latestFinalCost : Number.isFinite(latestKnownCost) ? latestKnownCost : null;
+    const latestCostLabel = Number.isFinite(latestFinalCost) ? "COSTE CONSOLIDADO" : Number.isFinite(latestKnownCost) ? "COSTE PARCIAL" : "COSTE NO DISPONIBLE";
+    const latestCurrencyLabel = currency === "EUR" ? "€" : String(currency || "EUR");
+
     const record = current || latest || {};
     const currentPaused = current?.status === "paused";
     const manualFinalizeState = this._state(e.manual_finalize);
@@ -420,6 +431,16 @@ class EVChargeTrackerCard extends HTMLElement {
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
     const vehicle = this.config.vehicle_visual || {};
     const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") || this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
+    const chargingCurveMarkup = displayMode !== "compact"
+      ? this._chargingCurveMarkup(current || latest)
+      : "";
+    const vampireDrainMarkup = displayMode !== "compact" && e.parked && e.plugged
+      ? `<section class="vampire-drain" aria-label="Consumo de batería en reposo">
+          <div class="vampire-drain-head"><strong>Consumo de batería en reposo</strong><span class="vampire-drain-state">${vampireDrainStatus === "available" ? "ESTIMACIÓN DISPONIBLE" : vampireDrainStatus === "collecting" ? "RECOPILANDO DATOS" : vampireDrainStatus === "below_resolution" ? "POR DEBAJO DE RESOLUCIÓN" : vampireDrainStatus === "invalid_or_unconfigured_capacity" ? "CONFIGURA CAPACIDAD" : vampireDrainStatus === "implausible_rate" ? "DATOS INCONSISTENTES" : "SIN DATOS"}</span></div>
+          ${vampireDrainStatus === "available" ? `<div class="vampire-drain-grid">${vampireDrainValue !== null ? `<div class="vampire-drain-item"><strong>${this._fmt(vampireDrainValue,3)} kWh</strong><span>ENERGÍA ESTIMADA / DÍA</span></div>` : ""}<div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.soc_percent_per_day,2)} %</strong><span>BATERÍA / DÍA</span></div>${vampireDrain.average_power_w !== null ? `<div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.average_power_w,1)} W</strong><span>POTENCIA MEDIA EQUIVALENTE</span></div>` : ""}</div><div class="vampire-drain-note">Ventana observada: ${this._fmt(vampireDrain.window_hours,1)} h · ${vampireDrain.sample_count || 0} observaciones.</div><div class="vampire-drain-note">Últimas 24 h: ${vampireDrain.windows?.["24h"]?.status === "available" ? this._fmt(vampireDrain.windows["24h"].energy_kwh_per_day,3) + " kWh/día · " + this._fmt(vampireDrain.windows["24h"].soc_percent_per_day,2) + " %/día" : "recopilando datos"} · 7 días: ${vampireDrain.windows?.["7d"]?.status === "available" ? this._fmt(vampireDrain.windows["7d"].energy_kwh_per_day,3) + " kWh/día · " + this._fmt(vampireDrain.windows["7d"].soc_percent_per_day,2) + " %/día" : "recopilando datos"}.</div>` : `<div class="vampire-drain-note">${vampireDrainStatus === "collecting" ? "Necesitamos al menos 6 horas de observaciones fiables con el vehículo aparcado y desconectado." : vampireDrainStatus === "below_resolution" ? "La variación del SOC es inferior al umbral de resolución; no se calcula un consumo." : vampireDrainStatus === "invalid_or_unconfigured_capacity" ? "Configura la capacidad de referencia de la batería para convertir la variación de SOC en kWh." : vampireDrainStatus === "implausible_rate" ? "La variación observada supera el límite de plausibilidad; se descarta para evitar mostrar un falso consumo." : "Configura un sensor binario de vehículo aparcado y otro de cable desconectado para activar el análisis."}</div>`}
+          <div class="vampire-drain-note">Estimación basada en SOC y capacidad configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración.</div>
+        </section>`
+      : "";
     const completedSession = Boolean(!current && status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
