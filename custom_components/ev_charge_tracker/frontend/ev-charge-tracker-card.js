@@ -364,6 +364,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, consumptionPeriod) : "";
     const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
+    const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
     // Session SOC values are persisted numbers, not Home Assistant entity IDs.
     const latestSocStartValue = latest?.soc_start == null ? null : Number(latest.soc_start);
     const latestSocEndValue = latest?.soc_end == null ? null : Number(latest.soc_end);
@@ -389,7 +390,6 @@ class EVChargeTrackerCard extends HTMLElement {
       showManualFinalize &&
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
-    const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
     const costStatus = this._attr(e.cost, "cost_status", record.cost_status || "unknown");
     const tariffEstimated = this._attr(e.cost, "tariff_estimated", record.tariff_estimated || false);
     const tariffBreakdown = this._attr(e.cost, "tariff_breakdown", record.tariff_breakdown || {});
