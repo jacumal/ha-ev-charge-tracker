@@ -81,7 +81,7 @@ def build_charging_analytics(records: list | None) -> dict:
             "known_cost": known_cost,
             "currency": currency,
             "priced_energy_kwh": priced_energy,
-            "cost_per_kwh": known_cost / priced_energy if known_cost is not None and priced_energy else None,
+            "cost_per_kwh": known_cost / priced_energy if currency != "UNKNOWN" and known_cost is not None and priced_energy else None,
             "duration_seconds": duration,
             "soc_delta": soc_delta,
             "efficiency_pct": efficiency,
