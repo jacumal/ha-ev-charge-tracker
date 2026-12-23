@@ -138,7 +138,7 @@ def build_charging_analytics(records: list | None) -> dict:
                 "energy_kwh": round(sum(energies), 3),
                 "average_energy_per_session_kwh": round(sum(energies) / len(energies), 3) if energies else None,
                 "known_cost": single["known_cost"] if single else None,
-                "currency": next(iter(currency_breakdown)) if len(currency_breakdown) == 1 else None,
+                "currency": single_code if single_code != "UNKNOWN" else None,
                 "priced_energy_kwh": single["priced_energy_kwh"] if single else None,
                 "average_cost_per_kwh": single["average_cost_per_kwh"] if single else None,
                 "cost_complete_sessions": sum(x["complete_sessions"] for x in currency_breakdown.values()),
