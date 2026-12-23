@@ -558,7 +558,6 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "charging_analytics": build_charging_analytics(self.coordinator.data.get("history", [])),
             "vampire_drain": self.coordinator.data.get("vampire_drain", {}),
             "energy_efficiency": self.coordinator.data.get("energy_efficiency", {}),
-            "charging_analytics": build_charging_analytics(self.coordinator.data.get("history", [])),
             "current_session": current,
             "latest_session": latest,
             "diagnostic": self.coordinator.data.get("diagnostic"),
