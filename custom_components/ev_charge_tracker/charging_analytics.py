@@ -102,8 +102,16 @@ def build_charging_analytics(records: list | None) -> dict:
             for item in items:
                 bucket = currencies[item["currency"]]
                 if item["known_cost"] is not None:
-                    bucket["known_cost"] += item["known_cost"]
                     bucket["known_cost_sessions"] += 1
+                if item["currency"] == "UNKNOWN":
+                    # Legacy sessions without a currency code cannot safely be
+                    # added together: their original amounts may use different
+                    # currencies. Preserve the count, but withhold monetary sums.
+                    if item["cost_status"] == "complete":
+                        bucket["complete_sessions"] += 1
+                    continue
+                if item["known_cost"] is not None:
+                    bucket["known_cost"] += item["known_cost"]
                 # Only energy with a known monetary amount belongs in the
                 # average-cost denominator. A tariff segment can have an
                 # energy allocation even when its price/cost is unavailable.
@@ -116,13 +124,14 @@ def build_charging_analytics(records: list | None) -> dict:
             for code, bucket in sorted(currencies.items()):
                 priced = bucket["priced_energy_kwh"]
                 currency_breakdown[code] = {
-                    "known_cost": round(bucket["known_cost"], 2),
-                    "priced_energy_kwh": round(priced, 3),
-                    "average_cost_per_kwh": round(bucket["priced_cost"] / priced, 4) if priced > 0 else None,
+                    "known_cost": None if code == "UNKNOWN" else round(bucket["known_cost"], 2),
+                    "priced_energy_kwh": None if code == "UNKNOWN" else round(priced, 3),
+                    "average_cost_per_kwh": round(bucket["priced_cost"] / priced, 4) if code != "UNKNOWN" and priced > 0 else None,
                     "complete_sessions": bucket["complete_sessions"],
                     "known_cost_sessions": bucket["known_cost_sessions"],
                 }
-            single = next(iter(currency_breakdown.values())) if len(currency_breakdown) == 1 else None
+            single_code = next(iter(currency_breakdown)) if len(currency_breakdown) == 1 else None
+            single = currency_breakdown.get(single_code) if single_code and single_code != "UNKNOWN" else None
             output[key] = {
                 "sessions": len(items),
                 "energy_sessions": len(energies),
