@@ -43,6 +43,38 @@ class CoordinatorMemoryTests(unittest.TestCase):
             }],
         }
 
+    def test_live_efficiency_refresh_preserves_curve_samples_in_active_session(self):
+        curve_samples = [
+            {"at": "2026-12-19T08:00:00+00:00", "soc_pct": 40.0, "power_kw": 7.2, "energy_kwh": 0.0},
+            {"at": "2026-12-19T08:10:00+00:00", "soc_pct": 45.0, "power_kw": 7.1, "energy_kwh": 1.2},
+        ]
+        session = {
+            "energy_kwh": 10.0,
+            "energy_valid": True,
+            "dc_energy_kwh": 8.5,
+            "dc_energy_valid": True,
+            "dc_energy_source_entity": "sensor.dc_energy",
+            "curve_samples": curve_samples,
+            "soc_start": 40.0,
+            "soc_last": 52.0,
+            "soc_max": 52.0,
+        }
+        self.coordinator.config = {
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0,
+            "dc_energy_entity": "sensor.dc_energy",
+        }
+        self.coordinator.data = {"session": session, "latest": None}
+        self.coordinator._read_dc_energy_kwh = lambda: 8.5
+        self.coordinator._read_energy_kwh = lambda: 10.0
+        self.coordinator._read_soc = lambda: 52.0
+
+        self.coordinator._refresh_energy_efficiency()
+
+        self.assertEqual(session["curve_samples"], curve_samples)
+        self.assertIsInstance(session.get("energy_efficiency"), dict)
+        self.assertIs(self.coordinator.data["energy_efficiency"], session["energy_efficiency"])
+        self.assertIn(session["energy_efficiency"].get("status"), {"available", "in_progress"})
+
     def test_active_curve_survives_restart_compaction_and_completed_history_is_bounded(self):
         active_samples = [
             {"at": f"2026-12-19T08:{index // 60:02d}:{index % 60:02d}+00:00", "soc_pct": 40 + index / 100}
