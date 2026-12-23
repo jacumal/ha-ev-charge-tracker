@@ -152,3 +152,17 @@ def test_cost_average_excludes_energy_without_a_known_monetary_amount():
     assert item["known_cost"] == 2.0
     assert item["average_cost_per_kwh"] == 0.2
     assert item["currency_breakdown"]["EUR"]["priced_energy_kwh"] == 10.0
+
+
+def test_monthly_and_yearly_buckets_use_home_assistant_local_timezone():
+    from zoneinfo import ZoneInfo
+
+    # 23:30 UTC on 31 December is 00:30 on 1 January in Madrid.
+    record = _session("2026-12-31T23:30:00+00:00")
+    result = build_charging_analytics([record], local_timezone=ZoneInfo("Europe/Madrid"))
+
+    assert "2027-01" in result["monthly"]
+    assert "2026-12" not in result["monthly"]
+    assert "2027" in result["yearly"]
+    assert "2026" not in result["yearly"]
+    assert result["session_comparisons"][0]["started_at"] == record["started_at"]
