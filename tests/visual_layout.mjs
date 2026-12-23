@@ -133,7 +133,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
       vehicle_visual:{visual_brand:"Leapmotor",visual_model:"C10"},
       battery_reference_capacity_kwh:81.9,
       entities:{
-        status:"sensor.ct_status", history:"sensor.ct_history", soc:"sensor.ct_soc",
+        status:"sensor.ct_status", history:"sensor.ct_history", soc_start:"sensor.ct_soc_start", current_soc:"sensor.ct_soc",
         power:"sensor.ct_power", energy:"sensor.ct_energy", cost:"sensor.ct_cost",
         duration:"sensor.ct_duration", plugged:"binary_sensor.ct_plugged",
         parked:"binary_sensor.ct_parked", soc_rate:"sensor.ct_soc_rate",
@@ -157,6 +157,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
           charging_analytics:{session_count:3,monthly:{"2026-12":{sessions:3,energy_kwh:60,known_cost:6.6,average_energy_per_session_kwh:20,average_duration_minutes:60,average_efficiency_pct:90,currency:"EUR"}},yearly:{"2026":{sessions:3,energy_kwh:60,known_cost:6.6,currency:"EUR"}},session_comparisons:[]}
         }},
         "sensor.ct_soc":{state:"42",attributes:{unit_of_measurement:"%"}},
+        "sensor.ct_soc_start":{state:"40",attributes:{unit_of_measurement:"%"}},
         "sensor.ct_power":{state:"7.2",attributes:{unit_of_measurement:"kW"}},
         "sensor.ct_energy":{state:"2.2",attributes:{unit_of_measurement:"kWh"}},
         "sensor.ct_cost":{state:"0.24",attributes:{unit_of_measurement:"€"}},
@@ -188,6 +189,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
       });
       return {
         wrapWidth:wrap.clientWidth,wrapScrollWidth:wrap.scrollWidth,panels,
+        batteryValues:[...root.querySelectorAll(".rings .soc .ring span")].map(el=>el.textContent.trim()),
         curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
         hasAnalytics:root.querySelector('[aria-label="Estadísticas mensuales y anuales"]') !== null,
         hasVampire:root.querySelector('[aria-label="Consumo de batería en reposo"]') !== null,
@@ -201,6 +203,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         rateText:root.querySelector(".charge-rate-strip")?.textContent || ""
       };
     });
+    assert.deepEqual(result.batteryValues,["40%","42%"],`card ${width}px: live battery rings must show initial and current SOC`);
     assert.equal(result.curveSeries,3,`card ${width}px: all three charging-curve series must render`);
     assert.equal(result.hasAnalytics,true,`card ${width}px: monthly/yearly analytics must render`);
     assert.equal(result.hasVampire,true,`card ${width}px: Vampire Drain panel must render`);
