@@ -376,6 +376,32 @@ class EVChargeTrackerCard extends HTMLElement {
       showManualFinalize &&
       !["unavailable", "none"].includes(String(manualFinalizeState.state).toLowerCase())
     );
+    const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
+    const costStatus = this._attr(e.cost, "cost_status", record.cost_status || "unknown");
+    const tariffEstimated = this._attr(e.cost, "tariff_estimated", record.tariff_estimated || false);
+    const tariffBreakdown = this._attr(e.cost, "tariff_breakdown", record.tariff_breakdown || {});
+    const tariffEntries = tariffBreakdown && typeof tariffBreakdown === "object" ? Object.entries(tariffBreakdown) : [];
+    const sessionPrice = this._attr(e.cost, "price_per_kwh", record.price_per_kwh);
+    const hasTariffData = Boolean(
+      tariffEntries.length ||
+      (sessionPrice !== null && sessionPrice !== undefined && Number.isFinite(Number(sessionPrice)) && Number(sessionPrice) >= 0) ||
+      tariffEstimated
+    );
+    const priceSource = this._attr(e.cost, "price_source", record.price_source);
+    const tariffPriceValues = tariffEntries.map(([, value]) => Number(value?.price_per_kwh)).filter(value => Number.isFinite(value) && value >= 0);
+    const currencyLabel = currency === "EUR" ? "€" : currency;
+    const tariffPriceLabel = tariffPriceValues.length === 1
+      ? this._fmt(tariffPriceValues[0],3) + " " + currencyLabel + "/kWh"
+      : tariffPriceValues.length > 1
+        ? this._fmt(Math.min(...tariffPriceValues),3) + "–" + this._fmt(Math.max(...tariffPriceValues),3) + " " + currencyLabel + "/kWh"
+        : sessionPrice !== null && sessionPrice !== undefined && Number.isFinite(Number(sessionPrice))
+          ? this._fmt(Number(sessionPrice),3) + " " + currencyLabel + "/kWh"
+          : tariffEstimated ? "Estimado" : "—";
+    const tariffNameLabel = tariffEntries.length === 1
+      ? tariffEntries[0][0]
+      : tariffEntries.length > 1 ? "Varios periodos" : tariffEstimated ? "Precio estimado" : priceSource === "manual" ? "Precio fijo" : priceSource === "sensor" ? "Precio del sensor" : hasTariffData ? "Tarifa aplicada" : "Tarifa no disponible";
+    const energyEfficiency = this._attr(e.history, "energy_efficiency", record.energy_efficiency || {}) || {};
+    const energyEfficiencyStatus = energyEfficiency.status || "no_session";
     const efficiencyValuesAvailable = ["available", "in_progress"].includes(energyEfficiencyStatus);
     const energyEfficiencyMarkup = displayMode !== "compact" && energyEfficiencyStatus !== "no_session"
       ? `<section class="energy-efficiency" aria-label="Eficiencia energética AC a DC">
