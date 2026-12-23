@@ -347,8 +347,7 @@ test("accepts an input_number helper configured as target SOC", () => {
 test("estimates remaining time to target SOC from battery capacity and live charging power", () => {
   const now = new Date().toISOString();
   const html = createCard(
-    {
-      battery_capacity_kwh: 81.9,
+    {      battery_capacity_kwh: 81.9,
       entities: {
         status: "sensor.status", history: "sensor.history", soc_start: "sensor.soc_start",
         current_soc: "sensor.soc", soc_target: "sensor.soc_target", power: "sensor.power",
@@ -697,8 +696,7 @@ test("promotes live SOC and odometer into the dashboard hero", () => {
   assert.match(html, /12\.345/);
 });
 
-test("hides stale SOC and odometer readings instead of presenting obsolete values", () => {
-  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
+test("hides stale SOC and odometer readings instead of presenting obsolete values", () => {  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
   const html = createCard(
     { entities: { current_soc: "sensor.soc", odometer: "sensor.odo" } },
     {
@@ -1047,8 +1045,7 @@ test("ready state is physically accurate after a completed session and uses neut
   });
   assert.match(html, /status connected/);
   assert.match(html, /Listo para cargar · Cable conectado/);
-  assert.match(html, /class="vehicle-stage state-connected"/);
-  assert.match(html, /cargador_esperando_ochentero_waiting_doc_v2\.gif/);
+  assert.match(html, /class="vehicle-stage state-connected"/);  assert.match(html, /cargador_esperando_ochentero_waiting_doc_v2\.gif/);
   assert.doesNotMatch(html, /status active/);
 });
 
@@ -1397,7 +1394,6 @@ test("Beta 19.34 historical sessions use concise wording when SOC is unavailable
   assert.match(source, /SOC no registrado/);
   assert.match(source, /Incremento no calculable/);
 });
-
 test("Beta 19.35 keeps chart explanations optional in accessible info popovers", () => {
   assert.match(source, /<details class="chart-info range-chart-info">/);
   assert.match(source, /aria-label="Información sobre la gráfica de autonomía"/);
@@ -1747,8 +1743,7 @@ test("calculates an idle forecast from the last known SOC even when telemetry is
 });
 
 test("forecasts time to target while idle using learned completed-session power", () => {
-  const html = createCard(
-    {
+  const html = createCard(    {
       battery_capacity_kwh: 81.9,
       entities: {
         status: "sensor.status",
@@ -2079,7 +2074,7 @@ test("consumption chart displays a right-side kilometre axis and visible data ma
 });
 
 test("keeps the integration manifest and Lovelace card version synchronized", () => {
-  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+  assert.match(manifest.version, /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/);
   assert.ok(source.includes(`const CARD_VERSION = "${manifest.version}";`));
 });
 
@@ -2097,8 +2092,7 @@ test("persists the consumption chart toggle from the Lovelace editor", () => {
   });
   const Editor = registry.get("ev-charge-tracker-card-editor");
   const editor = new Editor();
-  const values = {
-    name: "Mi vehículo",
+  const values = {    name: "Mi vehículo",
     display_mode: "balanced",
     theme_mode: "auto",
     range_history_period: "30d",
@@ -2447,8 +2441,7 @@ test("refresh timer uses the remaining shared-cache lifetime", () => {
   card.config = { display_mode: "balanced", show_consumption_history: true, range_history_period: "30d", entities: {
     consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
   } };
-  card._scheduleConsumptionHistoryRefresh("30d|sensor.energy|sensor.mileage|sensor.average", Date.now() - 20 * 60 * 1000);
-  assert.ok(timers[0].delay >= 9 * 60 * 1000 && timers[0].delay <= 10 * 60 * 1000);
+  card._scheduleConsumptionHistoryRefresh("30d|sensor.energy|sensor.mileage|sensor.average", Date.now() - 20 * 60 * 1000);  assert.ok(timers[0].delay >= 9 * 60 * 1000 && timers[0].delay <= 10 * 60 * 1000);
 });
 
 test("validates and normalizes the six-week average sensor unit", () => {
