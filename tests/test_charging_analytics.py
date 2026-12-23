@@ -74,8 +74,21 @@ def test_unknown_currency_costs_are_not_aggregated_with_each_other_or_known_curr
     assert unknown["known_cost"] is None
     assert unknown["priced_energy_kwh"] is None
     assert unknown["known_cost_sessions"] == 2
+    unknown_comparison = next(
+        item for item in result["session_comparisons"]
+        if item["started_at"] == "2026-10-02T08:00:00+00:00"
+    )
+    assert unknown_comparison["cost_per_kwh"] is None
     assert eur["known_cost"] == 3.0
     assert eur["average_cost_per_kwh"] == 0.2
+
+    unknown_only = build_charging_analytics([
+        _session("2026-11-01T08:00:00+00:00", known_cost=4.0, priced_energy_kwh=20.0, currency=None),
+        _session("2026-11-02T08:00:00+00:00", known_cost=5.0, priced_energy_kwh=25.0, currency=None),
+    ])["monthly"]["2026-11"]
+    assert unknown_only["known_cost"] is None
+    assert unknown_only["currency"] is None
+    assert unknown_only["average_cost_per_kwh"] is None
 
 
 def test_duration_rejects_negative_or_mixed_timezone_intervals_safely():
