@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'integration/**']
     tags: ["*"]
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -25,12 +25,12 @@ jobs:
           python - <<'PY'
           import json
           import os
+          import re
           from pathlib import Path
 
           manifest = json.loads(Path("custom_components/ev_charge_tracker/manifest.json").read_text())
           version = manifest.get("version")
-          parts = version.split(".") if isinstance(version, str) else []
-          assert len(parts) == 3 and all(part.isdigit() for part in parts), (
+          assert isinstance(version, str) and re.fullmatch(r"\\d+\\.\\d+\\.\\d+(?:-(?:alpha|beta|rc)\\.\\d+)?", version), (
               f"manifest.json contains an invalid release version: {version!r}"
           )
 

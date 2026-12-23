@@ -21,6 +21,7 @@ from .const import (
     CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_PLUGGED_ENTITY,
 )
 from .coordinator import EVChargeCoordinator
+from .charging_analytics import build_charging_analytics
 from .units import convert_unit
 
 
@@ -458,6 +459,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
         latest = self.coordinator.data.get("latest")
         return {
             "sessions": self.coordinator.data.get("history", []),
+            "charging_analytics": build_charging_analytics(self.coordinator.data.get("history", [])),
             "current_session": current,
             "latest_session": latest,
             "diagnostic": self.coordinator.data.get("diagnostic"),
