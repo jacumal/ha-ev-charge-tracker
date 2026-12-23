@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeVampireDrainSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeHistorySensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeVampireDrainSensor
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -14,6 +14,36 @@ from custom_components.ev_charge_tracker.coordinator import (
 
 
 class SensorValueTests(unittest.TestCase):
+
+    def test_history_sensor_exposes_currency_safe_monthly_and_yearly_analytics(self):
+        sensor = object.__new__(EVChargeHistorySensor)
+        sensor.coordinator = SimpleNamespace(
+            data={
+                "history": [
+                    {
+                        "status": "completed",
+                        "started_at": "2026-12-01T08:00:00+00:00",
+                        "ended_at": "2026-12-01T09:00:00+00:00",
+                        "energy_valid": True,
+                        "energy_kwh": 20.0,
+                        "known_cost": 2.2,
+                        "priced_energy_kwh": 20.0,
+                        "cost_status": "complete",
+                        "currency": "EUR",
+                    }
+                ],
+                "session": None,
+                "latest": None,
+            },
+            config={},
+            hass=SimpleNamespace(states=SimpleNamespace(get=lambda entity: None)),
+        )
+        attributes = sensor.extra_state_attributes
+        analytics = attributes["charging_analytics"]
+        self.assertEqual(analytics["monthly"]["2026-12"]["energy_kwh"], 20.0)
+        self.assertEqual(analytics["yearly"]["2026"]["known_cost"], 2.2)
+        self.assertEqual(analytics["session_count"], 1)
+
     def test_soc_increase_sensor_uses_percent_unit(self):
         sensor = object.__new__(EVChargeSocIncreaseSensor)
         self.assertEqual(sensor.native_unit_of_measurement, "%")
