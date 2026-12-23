@@ -2106,14 +2106,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["dc_energy_valid"] = False
         if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
             session["dc_energy_valid"] = False
+        # Mark the record completed before calculating efficiency so the
+        # calculator uses the finalized SOC endpoint (soc_end), not the
+        # in-progress fallback (soc_last/soc_max), and returns status=available.
+        session["status"] = "completed"
+        session["completed_at"] = datetime.now(timezone.utc).isoformat()
         session["energy_efficiency_ac_valid"] = self._read_energy_kwh() is not None
         efficiency_record = session if session["energy_efficiency_ac_valid"] else {**session, "energy_valid": False}
         session["energy_efficiency"] = calculate_session_efficiency(
             efficiency_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = session["energy_efficiency"]
-        session["status"] = "completed"
-        session["completed_at"] = datetime.now(timezone.utc).isoformat()
         # Learn effective charging power using a time-weighted trapezoidal
         # average. Ignore zero/near-zero samples (pauses) and long gaps so a
         # stale reading cannot distort the profile.
