@@ -278,9 +278,6 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertAlmostEqual(bucket["cost"], 0.062)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_dc_energy_counter_modes_use_correct_session_baselines(self):
         for mode, initial_reading, expected_baseline, next_reading, expected_delta in (
             ("session", 0.0, 0.0, 2.5, 2.5),
@@ -604,6 +601,10 @@ if __name__ == "__main__":
         }
         self.assertFalse(asyncio.run(self.coordinator._async_check_vampire_drain_alert()))
         service_call.assert_not_awaited()
+
+if __name__ == "__main__":
+    unittest.main()
+
 
 if __name__ == "__main__":
     unittest.main()
