@@ -31,8 +31,13 @@ def _duration_seconds(record, started):
     return seconds if seconds >= 0 and math.isfinite(seconds) else None
 
 
-def build_charging_analytics(records: list | None) -> dict:
-    """Aggregate valid completed sessions; never combine monetary values across currencies."""
+def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
+    """Aggregate valid completed sessions using Home Assistant's local calendar.
+
+    Monetary values are never combined across currencies. When supplied, the
+    local timezone determines month/year buckets; stored timestamps remain
+    unchanged in the session comparison output.
+    """
     monthly, yearly = defaultdict(list), defaultdict(list)
     comparisons = []
     for record in records or []:
@@ -42,6 +47,8 @@ def build_charging_analytics(records: list | None) -> dict:
             started = datetime.fromisoformat(record.get("started_at") or "")
         except (TypeError, ValueError):
             continue
+        if local_timezone is not None and started.tzinfo is not None:
+            started = started.astimezone(local_timezone)
 
         energy_value = _number(record.get("energy_kwh"))
         energy = energy_value if record.get("energy_valid") and energy_value is not None and energy_value >= 0 else None
