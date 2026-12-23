@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+from custom_components.ev_charge_tracker.charging_analytics import build_charging_analytics
 
 
 class SessionFinalizationTests(unittest.TestCase):
@@ -259,6 +260,33 @@ class SessionFinalizationTests(unittest.TestCase):
 
         self.assertEqual(len(coordinator.data["history"]), 1)
         self.assertIs(coordinator.data["latest"], first_record)
+
+    def test_repeated_finalization_contributes_exactly_one_analytics_session(self):
+        coordinator = self.make_coordinator({
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "duration_seconds": 3600,
+            "energy_kwh": 12.0,
+            "energy_valid": True,
+            "price_per_kwh": 0.2,
+            "known_cost": 2.4,
+            "priced_energy_kwh": 12.0,
+            "cost_complete": True,
+            "currency": "EUR",
+            "tariff_breakdown": {},
+            "soc_start": 40.0,
+            "soc_end": 55.0,
+        })
+
+        coordinator._finalize()
+        coordinator._finalize()
+        analytics = build_charging_analytics(coordinator.data["history"])
+
+        self.assertEqual(len(coordinator.data["history"]), 1)
+        self.assertEqual(analytics["session_count"], 1)
+        self.assertEqual(analytics["monthly"]["2026-11"]["sessions"], 1)
+        self.assertEqual(analytics["monthly"]["2026-11"]["energy_kwh"], 12.0)
+        self.assertEqual(analytics["monthly"]["2026-11"]["known_cost"], 2.4)
 
     def test_partial_cost_keeps_known_amount_without_claiming_full_total(self):
         coordinator = self.make_coordinator({
