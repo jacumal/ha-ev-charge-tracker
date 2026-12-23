@@ -16,8 +16,13 @@ from .profile_registry import build_profile_identity, find_resource_conflicts
 from .const import (
     CONF_CHARGER_NAME,
     CONF_PLUGGED_ENTITY,
+    CONF_PARKED_ENTITY,
+    CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD,
+    CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS,
     CONF_CHARGING_ENTITY,
     CONF_ENERGY_ENTITY,
+    CONF_DC_ENERGY_ENTITY,
+    CONF_DC_ENERGY_MODE,
     CONF_POWER_ENTITY,
     CONF_POWER_SOURCE_MODE,
     CONF_MANUAL_POWER_KW,
@@ -84,6 +89,8 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "name_required"
             elif user_input[CONF_PRICE_MODE] == PRICE_MODE_SENSOR and not user_input.get(CONF_PRICE_ENTITY):
                 errors["base"] = "price_sensor_required"
+            elif user_input.get(CONF_DC_ENERGY_ENTITY) and user_input.get(CONF_DC_ENERGY_ENTITY) == user_input.get(CONF_ENERGY_ENTITY):
+                errors["base"] = "dc_energy_source_conflict"
             elif user_input.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC) == POWER_SOURCE_SENSOR and not user_input.get(CONF_POWER_ENTITY):
                 errors["base"] = "power_sensor_required"
             elif (
@@ -128,6 +135,18 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Required(CONF_ENERGY_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_DC_ENERGY_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_DC_ENERGY_MODE, default=ENERGY_MODE_SESSION): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            {"value": ENERGY_MODE_SESSION, "label": "Energía DC de la sesión"},
+                            {"value": ENERGY_MODE_CUMULATIVE, "label": "Contador DC acumulativo"},
+                        ],
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
                 ),
                 vol.Optional(CONF_PLUGGED_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="binary_sensor")
@@ -262,7 +281,9 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             # Por odómetro reproduces the original two-phase workflow and
             # therefore cannot be selected without both required vehicle signals.
-            if (
+            if user_input.get(CONF_DC_ENERGY_ENTITY) and user_input.get(CONF_DC_ENERGY_ENTITY) == user_input.get(CONF_ENERGY_ENTITY, current.get(CONF_ENERGY_ENTITY)):
+                errors["base"] = "dc_energy_source_conflict"
+            elif (
                 user_input.get(CONF_POWER_SOURCE_MODE, current.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC)) == POWER_SOURCE_SENSOR
                 and not user_input.get(CONF_POWER_ENTITY, current.get(CONF_POWER_ENTITY))
             ):
@@ -299,6 +320,8 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 # omission is an explicit clear for every optional entity field.
                 for key in (
                     CONF_PLUGGED_ENTITY,
+                    CONF_PARKED_ENTITY,
+                    CONF_DC_ENERGY_ENTITY,
                     CONF_POWER_ENTITY,
                     CONF_SOC_TARGET_ENTITY,
                     CONF_CHARGING_CONFIRM_ENTITY,
@@ -332,7 +355,9 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             entity_selector = _OptionalEntitySelector(selector.EntitySelectorConfig(domain=domain))
             return marker, entity_selector
 
+        dc_energy_key, dc_energy_selector = optional_entity(CONF_DC_ENERGY_ENTITY, "sensor")
         plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
+        parked_key, parked_selector = optional_entity(CONF_PARKED_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
         soc_key, soc_selector = optional_entity(CONF_SOC_ENTITY, "sensor")
         target_key, target_selector = optional_entity(CONF_SOC_TARGET_ENTITY, "sensor")
@@ -349,7 +374,18 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_ENERGY_ENTITY, default=current[CONF_ENERGY_ENTITY]): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
+            dc_energy_key: dc_energy_selector,
+            vol.Optional(CONF_DC_ENERGY_MODE, default=current.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        {"value": ENERGY_MODE_SESSION, "label": "Energía DC de la sesión"},
+                        {"value": ENERGY_MODE_CUMULATIVE, "label": "Contador DC acumulativo"},
+                    ],
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            ),
             plugged_key: plugged_selector,
+            parked_key: parked_selector,
             power_key: power_selector,
                 vol.Required(CONF_POWER_SOURCE_MODE, default=current.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC)): selector.SelectSelector(
                     selector.SelectSelectorConfig(
@@ -382,6 +418,8 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             odometer_key: odometer_selector,
             vol.Optional(CONF_BATTERY_REFERENCE_CAPACITY_KWH, default=current.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH, 0)): All(Coerce(float), Range(min=0, max=250)),
             vol.Optional(CONF_BATTERY_CHARGING_EFFICIENCY, default=current.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)): All(Coerce(float), Range(min=0.70, max=1.0)),
+            vol.Optional(CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD, default=current.get(CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD, 1.0)): All(Coerce(float), Range(min=0, max=10)),
+            vol.Optional(CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS, default=current.get(CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS, 24)): All(Coerce(int), Range(min=1, max=168)),
             vol.Required(CONF_ODOMETER_UNIT, default=current.get(CONF_ODOMETER_UNIT, "km")): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[

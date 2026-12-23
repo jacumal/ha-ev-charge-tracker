@@ -483,3 +483,66 @@ def test_profile_options_allow_clearing_odometer_and_soc_outside_odometer_finali
         assert result["data"]["odometer_entity"] is None
         assert result["data"]["soc_entity"] is None
 
+def test_profile_form_exposes_dc_energy_mode_parked_and_vampire_drain_settings():
+    schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.ac_energy",
+    })
+
+    fields = _field_names(schema)
+    assert {
+        "dc_energy_entity",
+        "dc_energy_mode",
+        "parked_entity",
+        "vampire_drain_alert_threshold",
+        "vampire_drain_alert_cooldown_hours",
+    }.issubset(fields)
+
+
+def test_profile_form_uses_session_dc_energy_as_default_and_preserves_saved_mode():
+    from custom_components.ev_charge_tracker.const import ENERGY_MODE_CUMULATIVE
+
+    schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.ac_energy",
+    })
+    defaults = {key.schema: key.default() for key in schema.schema if callable(key.default)}
+    assert defaults["dc_energy_mode"] == "session"
+
+    saved_schema = EVChargeTrackerOptionsFlow._profile_schema({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.ac_energy",
+        "dc_energy_mode": ENERGY_MODE_CUMULATIVE,
+    })
+    saved_defaults = {key.schema: key.default() for key in saved_schema.schema if callable(key.default)}
+    assert saved_defaults["dc_energy_mode"] == ENERGY_MODE_CUMULATIVE
+
+
+def test_profile_options_reject_using_same_entity_for_ac_and_dc_energy():
+    from types import SimpleNamespace
+
+    config_entry = SimpleNamespace(
+        data={
+            "charging_entity": "binary_sensor.charging",
+            "energy_entity": "sensor.shared_energy",
+            "finalization": "immediate",
+        },
+        options={},
+    )
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return config_entry
+
+    flow = TestOptionsFlow()
+    result = asyncio.run(flow.async_step_profile({
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.shared_energy",
+        "dc_energy_entity": "sensor.shared_energy",
+        "dc_energy_mode": "session",
+        "finalization": "immediate",
+    }))
+
+    assert result["errors"]["base"] == "dc_energy_source_conflict"
+

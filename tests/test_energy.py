@@ -52,7 +52,9 @@ class EnergyCounterTests(unittest.TestCase):
         coordinator.data = {"status": "idle", "session": None, "diagnostic": ""}
         coordinator._read_soc = Mock(return_value=None)
         coordinator._read_odometer = Mock(return_value=None)
-        coordinator._read_energy_kwh = Mock(side_effect=[0.25, 0.25])
+        # A session-mode meter is stable across the several reads performed
+        # during session initialization and the AC/DC efficiency refresh.
+        coordinator._read_energy_kwh = Mock(return_value=0.25)
         coordinator._read_session_price = Mock(return_value=0.20)
         coordinator._currency_code = Mock(return_value="EUR")
         coordinator._capture_initial_tariff_prices = Mock()

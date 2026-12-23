@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import math
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
@@ -14,14 +15,64 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import EVChargeConfigEntry
 from .const import (
-    CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
+    CONF_PARKED_ENTITY, CONF_VEHICLE_NAME, DOMAIN, CONF_UNIT_ENERGY, CONF_CURRENCY, CONF_ENERGY_ENTITY,
     CONF_FINALIZATION,
     CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
     CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_PLUGGED_ENTITY,
 )
 from .coordinator import EVChargeCoordinator
+from .charging_analytics import build_charging_analytics
 from .units import convert_unit
+
+
+MAX_FRONTEND_CURVE_SAMPLES = 300
+
+
+def _telemetry_rate_per_hour(samples: list | None, key: str, max_rate: float) -> float | None:
+    """Estimate a positive telemetry slope from a fresh, sufficiently long window."""
+    if not isinstance(samples, list):
+        return None
+    now = dt_util.utcnow()
+    points = []
+    for sample in samples:
+        if not isinstance(sample, dict):
+            continue
+        try:
+            value = float(sample.get(key))
+            at_value = (
+                sample.get("range_at") if key == "range_km"
+                else sample.get("soc_at") or sample.get("at") if key == "soc_pct"
+                else sample.get("at")
+            )
+            at = datetime.fromisoformat(at_value) if isinstance(at_value, str) else None
+            if at is None or not math.isfinite(value):
+                continue
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            age = (now - at).total_seconds()
+            if age < -60 or age > 1800:
+                continue
+            points.append((at.timestamp(), value))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    unique_points = {timestamp: value for timestamp, value in points}
+    points = sorted(unique_points.items())
+    if len(points) < 3 or now.timestamp() - points[-1][0] > 600:
+        return None
+    points = [point for point in points if points[-1][0] - point[0] <= 1800]
+    span = points[-1][0] - points[0][0]
+    if len(points) < 3 or span < 300:
+        return None
+    mean_x = sum(point[0] for point in points) / len(points)
+    mean_y = sum(point[1] for point in points) / len(points)
+    denominator = sum((point[0] - mean_x) ** 2 for point in points)
+    if denominator <= 0:
+        return None
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in points) / denominator * 3600
+    if not math.isfinite(slope) or slope <= 0 or slope > max_rate:
+        return None
+    return round(slope, 2)
 
 
 async def async_setup_entry(
@@ -45,7 +96,14 @@ async def async_setup_entry(
         EVChargeBatteryHealthDegradationSensor(coordinator, entry),
         EVChargeBatteryHealthSamplesSensor(coordinator, entry),
         EVChargeBatteryHealthConfidenceSensor(coordinator, entry),
+        EVChargeSocRateSensor(coordinator, entry),
+        EVChargeVampireDrainSensor(coordinator, entry),
+        EVChargeDcEnergySensor(coordinator, entry),
+        EVChargeEnergyLossSensor(coordinator, entry),
+        EVChargeEfficiencySensor(coordinator, entry),
     ]
+    if coordinator.config.get(CONF_RANGE_ENTITY):
+        entities.append(EVChargeRangeRateSensor(coordinator, entry))
     if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"))
     if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_CLTC_ENTITY):
@@ -171,6 +229,71 @@ class EVChargeCostSensor(EVChargeBaseSensor):
             "tariff_breakdown": record.get("tariff_breakdown", {}),
             "tariff_estimated": record.get("tariff_estimated", False),
             "tariff_allocation_method": record.get("tariff_allocation_method"),
+        }
+
+
+class EVChargeSocRateSensor(EVChargeBaseSensor):
+    """Live battery percentage increase per hour during active charging."""
+
+    _attr_native_unit_of_measurement = "%/h"
+    _attr_suggested_display_precision = 1
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "soc_rate", "Velocidad de carga · SOC por hora", "mdi:battery-clock")
+
+    @property
+    def native_value(self):
+        if self.coordinator.data.get("status") != "charging":
+            return None
+        session = self.coordinator.data.get("session")
+        return _telemetry_rate_per_hour((session or {}).get("curve_samples"), "soc_pct", 100.0)
+
+
+class EVChargeRangeRateSensor(EVChargeBaseSensor):
+    """Live vehicle indicated-range increase per hour during active charging."""
+
+    _attr_native_unit_of_measurement = "km/h"
+    _attr_suggested_display_precision = 1
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "range_rate", "Velocidad de carga · Autonomía por hora", "mdi:map-marker-distance")
+
+    @property
+    def native_value(self):
+        if self.coordinator.data.get("status") != "charging":
+            return None
+        session = self.coordinator.data.get("session")
+        return _telemetry_rate_per_hour((session or {}).get("curve_samples"), "range_km", 500.0)
+
+
+class EVChargeVampireDrainSensor(EVChargeBaseSensor):
+    """Conservative battery drain estimate while explicitly parked and unplugged."""
+
+    _attr_native_unit_of_measurement = "kWh/d"
+    _attr_suggested_display_precision = 3
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "vampire_drain", "Batería en reposo · Consumo estimado", "mdi:battery-clock-outline")
+
+    @property
+    def native_value(self):
+        result = self.coordinator.data.get("vampire_drain") or {}
+        return result.get("energy_kwh_per_day") if result.get("status") == "available" else None
+
+    @property
+    def extra_state_attributes(self):
+        result = self.coordinator.data.get("vampire_drain") or {}
+        config = getattr(self.coordinator, "config", {}) or {}
+        data = self.coordinator.data or {}
+        return {
+            **result,
+            "alert_threshold_soc_percent_per_day": config.get("vampire_drain_alert_threshold", 1.0),
+            "alert_cooldown_hours": config.get("vampire_drain_alert_cooldown_hours", 24),
+            "alert_last_notified": data.get("vampire_drain_alert_last_notified"),
+            "description": "Estimación basada en la caída observada del SOC durante un periodo explícitamente aparcado, desconectado y sin carga. La conversión a kWh/día requiere capacidad de batería configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración.",
         }
 
 
@@ -312,6 +435,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             (CONF_RANGE_ENTITY, "vehicle_range", "number"),
             (CONF_RANGE_CLTC_ENTITY, "vehicle_range_cltc", "number"),
             (CONF_PLUGGED_ENTITY, "plugged_state", "binary"),
+            (CONF_PARKED_ENTITY, "parked_state", "binary"),
         )
         now = dt_util.utcnow()
         result = {}
@@ -422,12 +546,32 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "energy_source_status": reason,
         }
 
+    def _analytics_timezone(self):
+        """Return the configured Home Assistant timezone for calendar buckets."""
+        timezone_name = getattr(getattr(self.coordinator.hass, "config", None), "time_zone", None)
+        if not timezone_name:
+            return None
+        try:
+            return ZoneInfo(timezone_name)
+        except (TypeError, ValueError, ZoneInfoNotFoundError):
+            return None
+
     @property
     def extra_state_attributes(self):
         current = self.coordinator.data.get("session")
         latest = self.coordinator.data.get("latest")
         return {
-            "sessions": self.coordinator.data.get("history", []),
+            "sessions": [
+                {key: value for key, value in record.items() if key != "curve_samples"}
+                for record in self.coordinator.data.get("history", [])
+                if isinstance(record, dict)
+            ],
+            "charging_analytics": build_charging_analytics(
+                self.coordinator.data.get("history", []),
+                local_timezone=self._analytics_timezone(),
+            ),
+            "vampire_drain": self.coordinator.data.get("vampire_drain", {}),
+            "energy_efficiency": self.coordinator.data.get("energy_efficiency", {}),
             "current_session": current,
             "latest_session": latest,
             "diagnostic": self.coordinator.data.get("diagnostic"),
@@ -485,6 +629,64 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
 
         estimate = remaining_km / (soc / 100)
         return round(estimate, 0) if math.isfinite(estimate) else None
+
+
+class EVChargeDcEnergySensor(EVChargeBaseSensor):
+    """Energy stored in the traction battery during the session."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_dc", "Energía DC almacenada", "mdi:battery-arrow-up")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("dc_energy_kwh") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeEnergyLossSensor(EVChargeBaseSensor):
+    """Calculated energy difference between charger meter and battery storage."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_losses", "Pérdidas energéticas calculadas", "mdi:transmission-tower-export")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("losses_kwh") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeEfficiencySensor(EVChargeBaseSensor):
+    """Calculated AC-to-DC charging efficiency."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "energy_efficiency", "Eficiencia de carga AC/DC", "mdi:percent-outline")
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get("energy_efficiency") or {}
+        return data.get("efficiency_pct") if data.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.coordinator.data.get("energy_efficiency") or {})
 
 
 class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):

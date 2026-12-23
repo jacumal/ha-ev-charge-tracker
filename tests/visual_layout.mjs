@@ -119,3 +119,111 @@ test("actual scene layout follows its own container across responsive boundary w
     assert.ok(Math.abs(measured.stageHeight - expected) <= 1, `actual scene container at ${width}px must use its own width (${measured.containerWidth}px), expected ${expected}px, got ${measured.stageHeight}px`);
   }
 });
+
+
+test("Big Expansion panels remain readable and overflow-free at responsive card widths", async t => {
+  await mkdir(artifacts, { recursive:true });
+  const page = await startBrowser(t, 1664);
+  await page.evaluate(() => {
+    const card = document.querySelector("ev-charge-tracker-card");
+    const now = Date.now();
+    const iso = minutes => new Date(now - minutes * 60000).toISOString();
+    card.setConfig({
+      name:"Leap C10", vehicle_name:"Leap C10", display_mode:"complete", theme_mode:"light",
+      vehicle_visual:{visual_brand:"Leapmotor",visual_model:"C10"},
+      battery_reference_capacity_kwh:81.9,
+      entities:{
+        status:"sensor.ct_status", history:"sensor.ct_history", soc_start:"sensor.ct_soc_start", current_soc:"sensor.ct_soc",
+        power:"sensor.ct_power", energy:"sensor.ct_energy", cost:"sensor.ct_cost",
+        duration:"sensor.ct_duration", plugged:"binary_sensor.ct_plugged",
+        parked:"binary_sensor.ct_parked", soc_rate:"sensor.ct_soc_rate",
+        range_rate:"sensor.ct_range_rate", vampire_drain:"sensor.ct_vampire_drain"
+      }
+    });
+    const samples = [
+      {at:iso(10),soc_pct:40,power_kw:6.5,energy_kwh:1.0},
+      {at:iso(5),soc_pct:41,power_kw:7.0,energy_kwh:1.6},
+      {at:iso(0),soc_pct:42,power_kw:7.2,energy_kwh:2.2}
+    ];
+    card.hass = {
+      locale:{language:"es-ES"},
+      states:{
+        "sensor.ct_status":{state:"charging",attributes:{}},
+        "sensor.ct_history":{state:"2.2",attributes:{
+          current_session:{status:"charging",started_at:iso(10),soc_start:40,soc_last:42,energy_kwh:2.2,energy_valid:true,curve_samples:samples},
+          sessions:[],latest_session:null,
+          vampire_drain:{status:"available",energy_kwh_per_day:1.2,soc_percent_per_day:1.5,average_power_w:50,window_hours:24,sample_count:24,windows:{"24h":{status:"available",energy_kwh_per_day:1.2,soc_percent_per_day:1.5},"7d":{status:"collecting"}}},
+          energy_efficiency:{status:"in_progress",estimated:false,ac_energy_kwh:2.4,dc_energy_kwh:2.1,losses_kwh:0.3,efficiency_pct:87.5},
+          charging_analytics:{session_count:3,monthly:{"2026-12":{sessions:3,energy_kwh:60,known_cost:6.6,average_energy_per_session_kwh:20,average_duration_minutes:60,average_efficiency_pct:90,currency:"EUR"}},yearly:{"2026":{sessions:3,energy_kwh:60,known_cost:6.6,currency:"EUR"}},session_comparisons:[]}
+        }},
+        "sensor.ct_soc":{state:"42",attributes:{unit_of_measurement:"%"}},
+        "sensor.ct_soc_start":{state:"40",attributes:{unit_of_measurement:"%"}},
+        "sensor.ct_power":{state:"7.2",attributes:{unit_of_measurement:"kW"}},
+        "sensor.ct_energy":{state:"2.2",attributes:{unit_of_measurement:"kWh"}},
+        "sensor.ct_cost":{state:"0.24",attributes:{unit_of_measurement:"€"}},
+        "sensor.ct_duration":{state:"600",attributes:{unit_of_measurement:"s"}},
+        "sensor.ct_soc_rate":{state:"12.0",attributes:{unit_of_measurement:"%/h"}},
+        "sensor.ct_range_rate":{state:"100",attributes:{unit_of_measurement:"km/h"}},
+        "sensor.ct_vampire_drain":{state:"1.2",attributes:{unit_of_measurement:"kWh/d"}},
+        "binary_sensor.ct_plugged":{state:"on",attributes:{}},
+        "binary_sensor.ct_parked":{state:"off",attributes:{}}
+      }
+    };
+  });
+  await page.waitForFunction(() => {
+    const root = document.querySelector("ev-charge-tracker-card")?.shadowRoot;
+    return Boolean(root?.querySelector(".charging-curve-chart") && root.querySelector(".energy-efficiency") && root.querySelector(".vampire-drain"));
+  });
+  for (const width of [320,390,590,768,1024,1280]) {
+    // Exercise actual viewport breakpoints, not a narrow card in a desktop viewport.
+    await page.setViewportSize({width,height:1000});
+    await page.evaluate(() => document.getElementById("host").style.setProperty("--fixture-card-width", "100%"));
+    await page.waitForTimeout(80);
+    const result = await page.evaluate(() => {
+      const root = document.querySelector("ev-charge-tracker-card").shadowRoot;
+      const wrap = root.querySelector(".wrap");
+      const selectors = [".charging-curve-chart",".vampire-drain",".energy-efficiency",".history-summary",".charge-rate-strip"];
+      const panels = selectors.map(selector => {
+        const element = root.querySelector(selector);
+        return element ? {selector,width:element.clientWidth,scrollWidth:element.scrollWidth,height:element.getBoundingClientRect().height} : {selector,missing:true};
+      });
+      return {
+        wrapWidth:wrap.clientWidth,wrapScrollWidth:wrap.scrollWidth,panels,
+        batteryValues:[...root.querySelectorAll(".rings .soc .ring span")].map(el=>Number(el.textContent.replace("%","").replace(",", "."))),
+        curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
+        hasAnalytics:root.querySelector('[aria-label="Estadísticas mensuales y anuales"]') !== null,
+        hasVampire:root.querySelector('[aria-label="Consumo de batería en reposo"]') !== null,
+        hasEfficiency:root.querySelector('[aria-label="Eficiencia energética AC a DC"]') !== null,
+        vampirePadding:getComputedStyle(root.querySelector(".vampire-drain")).padding,
+        vampireBorderRadius:getComputedStyle(root.querySelector(".vampire-drain")).borderRadius,
+        vampireFontSize:getComputedStyle(root.querySelector(".vampire-drain-head strong")).fontSize,
+        vampireValues:[...root.querySelectorAll(".vampire-drain-item strong")].map(el=>({text:el.textContent,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth})),
+        efficiencyGridColumns:getComputedStyle(root.querySelector(".energy-efficiency-grid")).gridTemplateColumns.split(" ").length,
+        efficiencyValues:[...root.querySelectorAll(".energy-efficiency-item strong")].map(el=>({text:el.textContent,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth})),
+        rateText:root.querySelector(".charge-rate-strip")?.textContent || ""
+      };
+    });
+    assert.equal(result.batteryValues.length,2,`card ${width}px: both live battery rings must render`);
+    assert.ok(Math.abs(result.batteryValues[0]-40)<0.05,`card ${width}px: initial SOC ring must show 40%, got ${result.batteryValues[0]}`);
+    assert.ok(Number.isFinite(result.batteryValues[1]) && result.batteryValues[1]>40 && result.batteryValues[1]<=100,`card ${width}px: current SOC ring must show a valid progressed value, got ${result.batteryValues[1]}`);
+    assert.equal(result.curveSeries,3,`card ${width}px: all three charging-curve series must render`);
+    assert.equal(result.hasAnalytics,true,`card ${width}px: monthly/yearly analytics must render`);
+    assert.equal(result.hasVampire,true,`card ${width}px: Vampire Drain panel must render`);
+    assert.equal(result.hasEfficiency,true,`card ${width}px: AC/DC efficiency panel must render`);
+    assert.notEqual(result.vampirePadding,"0px",`card ${width}px: Vampire Drain panel must have visual padding`);
+    assert.notEqual(result.vampireBorderRadius,"0px",`card ${width}px: Vampire Drain panel must have rounded corners`);
+    assert.notEqual(result.vampireFontSize,"16px",`card ${width}px: Vampire Drain title must use component typography`);
+    assert.equal(result.efficiencyGridColumns,width <= 520 ? 2 : 4,`viewport ${width}px: AC/DC metrics must use responsive columns`);
+    for (const value of [...result.vampireValues,...result.efficiencyValues]) {
+      assert.ok(value.scrollWidth <= value.clientWidth + 1,`viewport ${width}px: metric must be fully readable: ${value.text} (${value.scrollWidth}/${value.clientWidth})`);
+    }
+    assert.match(result.rateText,/SOC\/h/);
+    assert.match(result.rateText,/km\/h/);
+    assert.ok(result.wrapScrollWidth <= result.wrapWidth + 1,`card ${width}px: card content must not overflow horizontally (${result.wrapScrollWidth}/${result.wrapWidth})`);
+    for (const panel of result.panels) {
+      assert.equal(panel.missing,undefined,`card ${width}px: ${panel.selector} must be present`);
+      assert.ok(panel.scrollWidth <= panel.width + 1,`card ${width}px: ${panel.selector} must not overflow (${panel.scrollWidth}/${panel.width})`);
+    }
+    await page.screenshot({path:join(artifacts,`beta-0.2.23-big-expansion-${width}.png`),fullPage:true});
+  }
+});
