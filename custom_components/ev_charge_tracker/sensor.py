@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 import math
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
@@ -23,6 +23,55 @@ from .const import (
 from .coordinator import EVChargeCoordinator
 from .charging_analytics import build_charging_analytics
 from .units import convert_unit
+
+
+MAX_FRONTEND_CURVE_SAMPLES = 300
+
+
+def _telemetry_rate_per_hour(samples: list | None, key: str, max_rate: float) -> float | None:
+    """Estimate a positive telemetry slope from a fresh, sufficiently long window."""
+    if not isinstance(samples, list):
+        return None
+    now = dt_util.utcnow()
+    points = []
+    for sample in samples:
+        if not isinstance(sample, dict):
+            continue
+        try:
+            value = float(sample.get(key))
+            at_value = (
+                sample.get("range_at") if key == "range_km"
+                else sample.get("soc_at") or sample.get("at") if key == "soc_pct"
+                else sample.get("at")
+            )
+            at = datetime.fromisoformat(at_value) if isinstance(at_value, str) else None
+            if at is None or not math.isfinite(value):
+                continue
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            age = (now - at).total_seconds()
+            if age < -60 or age > 1800:
+                continue
+            points.append((at.timestamp(), value))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    unique_points = {timestamp: value for timestamp, value in points}
+    points = sorted(unique_points.items())
+    if len(points) < 3 or now.timestamp() - points[-1][0] > 600:
+        return None
+    points = [point for point in points if points[-1][0] - point[0] <= 1800]
+    span = points[-1][0] - points[0][0]
+    if len(points) < 3 or span < 300:
+        return None
+    mean_x = sum(point[0] for point in points) / len(points)
+    mean_y = sum(point[1] for point in points) / len(points)
+    denominator = sum((point[0] - mean_x) ** 2 for point in points)
+    if denominator <= 0:
+        return None
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in points) / denominator * 3600
+    if not math.isfinite(slope) or slope <= 0 or slope > max_rate:
+        return None
+    return round(slope, 2)
 
 
 async def async_setup_entry(
@@ -46,11 +95,14 @@ async def async_setup_entry(
         EVChargeBatteryHealthDegradationSensor(coordinator, entry),
         EVChargeBatteryHealthSamplesSensor(coordinator, entry),
         EVChargeBatteryHealthConfidenceSensor(coordinator, entry),
+        EVChargeSocRateSensor(coordinator, entry),
         EVChargeVampireDrainSensor(coordinator, entry),
         EVChargeDcEnergySensor(coordinator, entry),
         EVChargeEnergyLossSensor(coordinator, entry),
         EVChargeEfficiencySensor(coordinator, entry),
     ]
+    if coordinator.config.get(CONF_RANGE_ENTITY):
+        entities.append(EVChargeRangeRateSensor(coordinator, entry))
     if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeEstimatedRangeSensor(coordinator, entry, CONF_RANGE_ENTITY, "range_estimated", "Autonomía real estimada"))
     if coordinator.config.get(CONF_SOC_ENTITY) and coordinator.config.get(CONF_RANGE_CLTC_ENTITY):
@@ -177,6 +229,42 @@ class EVChargeCostSensor(EVChargeBaseSensor):
             "tariff_estimated": record.get("tariff_estimated", False),
             "tariff_allocation_method": record.get("tariff_allocation_method"),
         }
+
+
+class EVChargeSocRateSensor(EVChargeBaseSensor):
+    """Live battery percentage increase per hour during active charging."""
+
+    _attr_native_unit_of_measurement = "%/h"
+    _attr_suggested_display_precision = 1
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "soc_rate", "Velocidad de carga · SOC por hora", "mdi:battery-clock")
+
+    @property
+    def native_value(self):
+        if self.coordinator.data.get("status") != "charging":
+            return None
+        session = self.coordinator.data.get("session")
+        return _telemetry_rate_per_hour((session or {}).get("curve_samples"), "soc_pct", 100.0)
+
+
+class EVChargeRangeRateSensor(EVChargeBaseSensor):
+    """Live vehicle indicated-range increase per hour during active charging."""
+
+    _attr_native_unit_of_measurement = "km/h"
+    _attr_suggested_display_precision = 1
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "range_rate", "Velocidad de carga · Autonomía por hora", "mdi:map-marker-distance")
+
+    @property
+    def native_value(self):
+        if self.coordinator.data.get("status") != "charging":
+            return None
+        session = self.coordinator.data.get("session")
+        return _telemetry_rate_per_hour((session or {}).get("curve_samples"), "range_km", 500.0)
 
 
 class EVChargeVampireDrainSensor(EVChargeBaseSensor):

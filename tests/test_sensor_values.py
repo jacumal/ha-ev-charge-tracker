@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeDcEnergySensor, EVChargeEfficiencySensor, EVChargeEnergyLossSensor, EVChargeHistorySensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeVampireDrainSensor
+from custom_components.ev_charge_tracker.sensor import EVChargeCostSensor, EVChargeRangeRateSensor, EVChargeSocRateSensor, EVChargeDcEnergySensor, EVChargeEfficiencySensor, EVChargeEnergyLossSensor, EVChargeHistorySensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeVampireDrainSensor
 
 from custom_components.ev_charge_tracker.coordinator import (
     _energy_delta,
@@ -15,6 +15,25 @@ from custom_components.ev_charge_tracker.coordinator import (
 
 class SensorValueTests(unittest.TestCase):
 
+
+
+    def test_charging_rate_sensors_require_active_session_and_use_curve_samples(self):
+        now = __import__("homeassistant.util.dt", fromlist=["utcnow"]).utcnow()
+        samples = [
+            {"at": (now - __import__("datetime").timedelta(minutes=10)).isoformat(), "soc_at": (now - __import__("datetime").timedelta(minutes=10)).isoformat(), "soc_pct": 40.0, "range_at": (now - __import__("datetime").timedelta(minutes=10)).isoformat(), "range_km": 200.0},
+            {"at": (now - __import__("datetime").timedelta(minutes=5)).isoformat(), "soc_at": (now - __import__("datetime").timedelta(minutes=5)).isoformat(), "soc_pct": 41.0, "range_at": (now - __import__("datetime").timedelta(minutes=5)).isoformat(), "range_km": 210.0},
+            {"at": now.isoformat(), "soc_at": now.isoformat(), "soc_pct": 42.0, "range_at": now.isoformat(), "range_km": 220.0},
+        ]
+        coordinator = SimpleNamespace(data={"status": "charging", "session": {"curve_samples": samples}})
+        soc = object.__new__(EVChargeSocRateSensor)
+        distance = object.__new__(EVChargeRangeRateSensor)
+        for sensor in (soc, distance):
+            sensor.coordinator = coordinator
+        self.assertEqual(soc.native_value, 12.0)
+        self.assertEqual(distance.native_value, 120.0)
+        coordinator.data["status"] = "idle"
+        self.assertIsNone(soc.native_value)
+        self.assertIsNone(distance.native_value)
 
     def test_ac_dc_sensors_expose_only_validated_efficiency_results(self):
         coordinator = SimpleNamespace(data={"energy_efficiency": {
