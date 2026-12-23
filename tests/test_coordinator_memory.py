@@ -43,6 +43,37 @@ class CoordinatorMemoryTests(unittest.TestCase):
             }],
         }
 
+    def test_active_curve_survives_restart_compaction_and_completed_history_is_bounded(self):
+        active_samples = [
+            {"at": f"2026-12-19T08:{index // 60:02d}:{index % 60:02d}+00:00", "soc_pct": 40 + index / 100}
+            for index in range(1600)
+        ]
+        old_history = [
+            {"session_id": f"old-{index}", "curve_samples": [{"at": "2026-12-01T08:00:00+00:00", "soc_pct": 50}]}
+            for index in range(22)
+        ]
+        self.coordinator.data = {
+            "session": {"status": "charging", "curve_samples": active_samples},
+            "latest": {"session_id": "latest", "curve_samples": [{"at": "2026-12-19T09:00:00+00:00", "soc_pct": 70}]},
+            "history": old_history,
+            "diagnostic": "",
+        }
+
+        changed = self.coordinator._bound_persisted_data()
+
+        self.assertTrue(changed)
+        # Active telemetry remains available after a restart, but is bounded.
+        self.assertEqual(len(self.coordinator.data["session"]["curve_samples"]), 1500)
+        self.assertEqual(
+            self.coordinator.data["session"]["curve_samples"][-1]["soc_pct"],
+            active_samples[-1]["soc_pct"],
+        )
+        # The newest completed record may retain its curve; older records are
+        # compacted so long-running installations do not grow without bound.
+        self.assertIn("curve_samples", self.coordinator.data["latest"])
+        self.assertTrue(all("curve_samples" not in record for record in self.coordinator.data["history"][20:]))
+        self.assertTrue(all("curve_samples" in record for record in self.coordinator.data["history"][:20]))
+
     def test_legacy_persisted_history_and_telemetry_are_compacted_on_startup(self):
         segments = [
             {"price_per_kwh": 0.01 * (index + 1), "energy_kwh": 0.1, "cost": 0.001 * (index + 1)}
