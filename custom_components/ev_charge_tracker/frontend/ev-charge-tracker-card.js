@@ -363,6 +363,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
     const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, consumptionPeriod) : "";
     const current = this._attr(e.history, "current_session", null);
+    const latest = this._attr(e.history, "latest_session", null);
     const record = current || latest || {};
     const currentPaused = current?.status === "paused";
     const manualFinalizeState = this._state(e.manual_finalize);
@@ -417,6 +418,8 @@ class EVChargeTrackerCard extends HTMLElement {
         </section>`
       : "";
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
+    const vehicle = this.config.vehicle_visual || {};
+    const vehicleLabel = [vehicle.visual_brand, vehicle.visual_model].filter(Boolean).join(" ") || this.config.vehicle_name || this.config.vehicle || this.config.name || "ChargeTrack";
     const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
     const start = this._date(record.started_at);
     const end = this._date(record.ended_at || record.completed_at);
