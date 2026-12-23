@@ -333,6 +333,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if not isinstance(record, dict) or id(record) in seen:
                 continue
             seen.add(id(record))
+            curve_samples = record.get("curve_samples")
+            if isinstance(curve_samples, list) and len(curve_samples) > 1500:
+                record["curve_samples"] = curve_samples[-1500:]
+                changed = True
+
             if record is not self.data.get("session"):
                 # Raw samples are allocation inputs only while a session is
                 # active. Completed records keep their compact tariff totals.
