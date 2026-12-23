@@ -73,6 +73,32 @@ def test_session_comparison_is_newest_first_and_bounded():
     assert result["session_comparisons"][0]["started_at"] == (first + timedelta(days=59)).isoformat()
 
 
+def test_mixed_tariff_sessions_keep_partial_and_complete_costs_separate_by_currency():
+    result = build_charging_analytics([
+        _session("2026-09-01T08:00:00+00:00", energy_kwh=20.0, known_cost=2.0, priced_energy_kwh=10.0, cost_status="partial", currency="EUR"),
+        _session("2026-09-02T08:00:00+00:00", energy_kwh=15.0, known_cost=1.8, priced_energy_kwh=15.0, cost_status="complete", currency="EUR"),
+        _session("2026-09-03T08:00:00+00:00", energy_kwh=10.0, known_cost=2.5, priced_energy_kwh=10.0, cost_status="complete", currency="USD"),
+        _session("2026-09-04T08:00:00+00:00", energy_kwh=8.0, known_cost=None, priced_energy_kwh=None, cost_status="unknown", currency="EUR"),
+    ])
+    month = result["monthly"]["2026-09"]
+    eur = month["currency_breakdown"]["EUR"]
+    usd = month["currency_breakdown"]["USD"]
+
+    assert month["sessions"] == 4
+    assert month["energy_kwh"] == 53.0
+    assert month["known_cost"] is None  # EUR and USD are never added together.
+    assert month["currency"] is None
+    assert eur["known_cost"] == 3.8
+    assert eur["priced_energy_kwh"] == 25.0
+    assert eur["average_cost_per_kwh"] == 0.152
+    assert eur["complete_sessions"] == 1
+    assert eur["known_cost_sessions"] == 2
+    assert usd["known_cost"] == 2.5
+    assert usd["priced_energy_kwh"] == 10.0
+    assert usd["complete_sessions"] == 1
+    assert month["cost_complete_sessions"] == 2
+
+
 def test_cost_average_excludes_known_amount_without_priced_energy():
     result = build_charging_analytics([
         _session("2026-07-01T08:00:00+00:00", known_cost=2.0, priced_energy_kwh=10.0, cost_status="partial"),
