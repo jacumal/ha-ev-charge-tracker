@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import math
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
@@ -545,6 +546,16 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "energy_source_status": reason,
         }
 
+    def _analytics_timezone(self):
+        """Return the configured Home Assistant timezone for calendar buckets."""
+        timezone_name = getattr(getattr(self.coordinator.hass, "config", None), "time_zone", None)
+        if not timezone_name:
+            return None
+        try:
+            return ZoneInfo(timezone_name)
+        except (TypeError, ValueError, ZoneInfoNotFoundError):
+            return None
+
     @property
     def extra_state_attributes(self):
         current = self.coordinator.data.get("session")
@@ -555,7 +566,10 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
                 for record in self.coordinator.data.get("history", [])
                 if isinstance(record, dict)
             ],
-            "charging_analytics": build_charging_analytics(self.coordinator.data.get("history", [])),
+            "charging_analytics": build_charging_analytics(
+                self.coordinator.data.get("history", []),
+                local_timezone=self._analytics_timezone(),
+            ),
             "vampire_drain": self.coordinator.data.get("vampire_drain", {}),
             "energy_efficiency": self.coordinator.data.get("energy_efficiency", {}),
             "current_session": current,
