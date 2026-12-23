@@ -57,6 +57,26 @@ def test_complete_cost_requires_a_valid_complete_amount_and_priced_energy():
     result = build_charging_analytics([_session("2026-05-01T08:00:00+00:00", cost_status="complete", known_cost=None, priced_energy_kwh=20)])
     assert result["monthly"]["2026-05"]["cost_complete_sessions"] == 0
 
+ 
+def test_unknown_currency_costs_are_not_aggregated_with_each_other_or_known_currencies():
+    result = build_charging_analytics([
+        _session("2026-10-01T08:00:00+00:00", known_cost=4.0, priced_energy_kwh=20.0, currency=None),
+        _session("2026-10-02T08:00:00+00:00", known_cost=5.0, priced_energy_kwh=25.0, currency=None),
+        _session("2026-10-03T08:00:00+00:00", known_cost=3.0, priced_energy_kwh=15.0, currency="EUR"),
+    ])
+    month = result["monthly"]["2026-10"]
+    unknown = month["currency_breakdown"]["UNKNOWN"]
+    eur = month["currency_breakdown"]["EUR"]
+
+    assert month["known_cost"] is None
+    assert month["currency"] is None
+    assert month["average_cost_per_kwh"] is None
+    assert unknown["known_cost"] is None
+    assert unknown["priced_energy_kwh"] is None
+    assert unknown["known_cost_sessions"] == 2
+    assert eur["known_cost"] == 3.0
+    assert eur["average_cost_per_kwh"] == 0.2
+
 
 def test_duration_rejects_negative_or_mixed_timezone_intervals_safely():
     result = build_charging_analytics([
