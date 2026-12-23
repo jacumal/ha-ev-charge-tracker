@@ -441,6 +441,7 @@ class EVChargeTrackerCard extends HTMLElement {
           <div class="vampire-drain-note">Estimación basada en SOC y capacidad configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración.</div>
         </section>`
       : "";
+    const diagnostic = this._attr(e.history, "diagnostic", "");
     const completedSession = Boolean(!current && status === "completed");
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
