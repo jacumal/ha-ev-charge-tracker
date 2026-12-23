@@ -363,6 +363,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
     const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, consumptionPeriod) : "";
     const current = this._attr(e.history, "current_session", null);
+    const record = current || latest || {};
     const currentPaused = current?.status === "paused";
     const manualFinalizeState = this._state(e.manual_finalize);
     const manualFinalizeMode = this._attr(e.history, "finalization_mode", null) === "manual";
