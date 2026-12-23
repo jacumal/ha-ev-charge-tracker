@@ -190,6 +190,9 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         hasAnalytics:root.querySelector('[aria-label="Estadísticas mensuales y anuales"]') !== null,
         hasVampire:root.querySelector('[aria-label="Consumo de batería en reposo"]') !== null,
         hasEfficiency:root.querySelector('[aria-label="Eficiencia energética AC a DC"]') !== null,
+        vampirePadding:getComputedStyle(root.querySelector(".vampire-drain")).padding,
+        vampireBorderRadius:getComputedStyle(root.querySelector(".vampire-drain")).borderRadius,
+        vampireFontSize:getComputedStyle(root.querySelector(".vampire-drain-head strong")).fontSize,
         rateText:root.querySelector(".charge-rate-strip")?.textContent || ""
       };
     });
@@ -197,6 +200,9 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     assert.equal(result.hasAnalytics,true,`card ${width}px: monthly/yearly analytics must render`);
     assert.equal(result.hasVampire,true,`card ${width}px: Vampire Drain panel must render`);
     assert.equal(result.hasEfficiency,true,`card ${width}px: AC/DC efficiency panel must render`);
+    assert.notEqual(result.vampirePadding,"0px",`card ${width}px: Vampire Drain panel must have visual padding`);
+    assert.notEqual(result.vampireBorderRadius,"0px",`card ${width}px: Vampire Drain panel must have rounded corners`);
+    assert.notEqual(result.vampireFontSize,"16px",`card ${width}px: Vampire Drain title must use component typography`);
     assert.match(result.rateText,/SOC\/h/);
     assert.match(result.rateText,/km\/h/);
     assert.ok(result.wrapScrollWidth <= result.wrapWidth + 1,`card ${width}px: card content must not overflow horizontally (${result.wrapScrollWidth}/${result.wrapWidth})`);
