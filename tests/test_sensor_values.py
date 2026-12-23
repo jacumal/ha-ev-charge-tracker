@@ -327,9 +327,6 @@ class SensorValueTests(unittest.TestCase):
         self.assertIsNone(sensor.native_value)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_vampire_drain_sensor_only_exposes_validated_estimate(self):
         sensor = object.__new__(EVChargeVampireDrainSensor)
         sensor.coordinator = SimpleNamespace(data={"vampire_drain": {
@@ -337,6 +334,9 @@ if __name__ == "__main__":
             "soc_percent_per_day": 1.5, "average_power_w": 52.1,
         }})
         self.assertEqual(sensor.native_value, 1.25)
-        self.coordinator = sensor.coordinator
         self.assertEqual(sensor.extra_state_attributes["status"], "available")
         self.assertIn("no es una lectura directa del BMS", sensor.extra_state_attributes["description"])
+
+
+if __name__ == "__main__":
+    unittest.main()
