@@ -192,13 +192,18 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "status": "pending_finalization",
             "energy_kwh": 12.4,
             "energy_valid": True,
+            "curve_samples": [
+                {"at": "2026-11-19T08:10:00+00:00", "soc_pct": 45.0, "power_kw": 7.2, "energy_kwh": 1.0}
+            ],
+            "energy_efficiency": {"status": "in_progress", "efficiency_pct": 90.0},
         }
         coordinator = object.__new__(coordinator_module.EVChargeCoordinator)
         coordinator.store = SimpleNamespace(async_load=AsyncMock(return_value={
             "status": "pending_finalization",
             "session": restored_session,
             "latest": None,
-            "history": [{"session_id": "previous"}],
+            "history": [{"session_id": "previous", "energy_kwh": 8.0, "energy_valid": True}],
+            "vampire_drain": {"status": "collecting", "sample_count": 4},
             "diagnostic": "restored",
         }))
         coordinator.data = {
@@ -229,6 +234,10 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored_session["status"], "pending_finalization")
         self.assertEqual(coordinator.data["status"], "pending_finalization")
         self.assertEqual(coordinator.data["history"][0]["session_id"], "previous")
+        self.assertEqual(restored_session["curve_samples"][0]["soc_pct"], 45.0)
+        self.assertEqual(restored_session["energy_efficiency"]["efficiency_pct"], 90.0)
+        self.assertEqual(coordinator.data["vampire_drain"]["sample_count"], 4)
+        self.assertEqual(coordinator.data["history"][0]["energy_kwh"], 8.0)
         coordinator._async_save.assert_awaited_once()
         coordinator._capture_initial_tariff_prices.assert_called_once()
         self.assertEqual(coordinator._unsub, [unsubscribe])
