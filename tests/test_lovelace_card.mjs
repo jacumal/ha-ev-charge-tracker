@@ -2725,3 +2725,62 @@ test("historical session panel respects configured currency and preserves partia
   assert.match(consolidated, /18,5 €|18,50 €/);
   assert.match(consolidated, /COSTE CONSOLIDADO/);
 });
+
+test("Big Expansion panels render from validated history attributes and configured sensors", () => {
+  const now = Date.now();
+  const iso = minutes => new Date(now - minutes * 60000).toISOString();
+  const historyAttributes = {
+    current_session: {
+      status: "charging",
+      started_at: iso(10),
+      curve_samples: [
+        { at: iso(10), soc_pct: 40, power_kw: 6.5, energy_kwh: 1.0 },
+        { at: iso(5), soc_pct: 41, power_kw: 7.0, energy_kwh: 1.6 },
+        { at: iso(0), soc_pct: 42, power_kw: 7.2, energy_kwh: 2.2 },
+      ],
+    },
+    vampire_drain: {
+      status: "available", energy_kwh_per_day: 1.2, soc_percent_per_day: 1.5,
+      average_power_w: 50, window_hours: 24, sample_count: 24,
+      windows: { "24h": { status: "available", energy_kwh_per_day: 1.2, soc_percent_per_day: 1.5 } },
+    },
+    energy_efficiency: {
+      status: "in_progress", estimated: false, ac_energy_kwh: 2.4,
+      dc_energy_kwh: 2.1, losses_kwh: 0.3, efficiency_pct: 87.5,
+    },
+    charging_analytics: {
+      session_count: 1,
+      monthly: { "2026-12": { sessions: 1, energy_kwh: 20, known_cost: 2.2, average_energy_per_session_kwh: 20, average_duration_minutes: 60, average_efficiency_pct: 90, currency: "EUR" } },
+      yearly: { "2026": { sessions: 1, energy_kwh: 20, known_cost: 2.2, currency: "EUR" } },
+      session_comparisons: [],
+    },
+    sessions: [],
+    latest_session: null,
+  };
+  const html = createCard({
+    display_mode: "complete",
+    entities: {
+      status: "sensor.status",
+      history: "sensor.history",
+      soc_rate: "sensor.soc_rate",
+      range_rate: "sensor.range_rate",
+      vampire_drain: "sensor.vampire_drain",
+      parked: "binary_sensor.parked",
+      plugged: "binary_sensor.plugged",
+    },
+  }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.history": { state: "2.2", attributes: historyAttributes },
+    "sensor.soc_rate": { state: "12.0", attributes: {} },
+    "sensor.range_rate": { state: "100", attributes: {} },
+    "sensor.vampire_drain": { state: "1.2", attributes: {} },
+    "binary_sensor.parked": { state: "on", attributes: {} },
+    "binary_sensor.plugged": { state: "off", attributes: {} },
+  });
+  assert.match(html, /Curva de carga/);
+  assert.match(html, /Consumo de batería en reposo/);
+  assert.match(html, /Eficiencia de carga AC\/DC/);
+  assert.match(html, /Análisis de cargas/);
+  assert.match(html, /SOC\/h/);
+  assert.match(html, /km\/h de autonomía/);
+});
