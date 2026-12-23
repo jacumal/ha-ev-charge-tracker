@@ -203,6 +203,12 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "session": restored_session,
             "latest": None,
             "history": [{"session_id": "previous", "energy_kwh": 8.0, "energy_valid": True}],
+            "vampire_drain_samples": [
+                {"at": "2026-12-23T10:00:00+00:00", "soc_pct": 70.0},
+                {"at": "2026-12-23T10:05:00+00:00", "soc_pct": 69.9},
+                {"at": "2026-12-23T10:10:00+00:00", "soc_pct": 69.8},
+                {"at": "2026-12-23T10:15:00+00:00", "soc_pct": 69.7},
+            ],
             "vampire_drain": {"status": "collecting", "sample_count": 4},
             "diagnostic": "restored",
         }))
