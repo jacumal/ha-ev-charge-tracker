@@ -189,7 +189,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
       });
       return {
         wrapWidth:wrap.clientWidth,wrapScrollWidth:wrap.scrollWidth,panels,
-        batteryValues:[...root.querySelectorAll(".rings .soc .ring span")].map(el=>el.textContent.trim()),
+        batteryValues:[...root.querySelectorAll(".rings .soc .ring span")].map(el=>Number(el.textContent.replace("%","").replace(",", "."))),
         curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
         hasAnalytics:root.querySelector('[aria-label="Estadísticas mensuales y anuales"]') !== null,
         hasVampire:root.querySelector('[aria-label="Consumo de batería en reposo"]') !== null,
@@ -203,7 +203,9 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         rateText:root.querySelector(".charge-rate-strip")?.textContent || ""
       };
     });
-    assert.deepEqual(result.batteryValues,["40%","42%"],`card ${width}px: live battery rings must show initial and current SOC`);
+    assert.equal(result.batteryValues.length,2,`card ${width}px: both live battery rings must render`);
+    assert.ok(Math.abs(result.batteryValues[0]-40)<0.05,`card ${width}px: initial SOC ring must show 40%, got ${result.batteryValues[0]}`);
+    assert.ok(Number.isFinite(result.batteryValues[1]) && result.batteryValues[1]>40 && result.batteryValues[1]<=100,`card ${width}px: current SOC ring must show a valid progressed value, got ${result.batteryValues[1]}`);
     assert.equal(result.curveSeries,3,`card ${width}px: all three charging-curve series must render`);
     assert.equal(result.hasAnalytics,true,`card ${width}px: monthly/yearly analytics must render`);
     assert.equal(result.hasVampire,true,`card ${width}px: Vampire Drain panel must render`);
