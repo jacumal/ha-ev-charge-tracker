@@ -174,7 +174,9 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     return Boolean(root?.querySelector(".charging-curve-chart") && root.querySelector(".energy-efficiency") && root.querySelector(".vampire-drain"));
   });
   for (const width of [320,390,590,768,1024,1280]) {
-    await page.evaluate(value => document.getElementById("host").style.setProperty("--fixture-card-width", value + "px"), width);
+    // Exercise actual viewport breakpoints, not a narrow card in a desktop viewport.
+    await page.setViewportSize({width,height:1000});
+    await page.evaluate(() => document.getElementById("host").style.setProperty("--fixture-card-width", "100%"));
     await page.waitForTimeout(80);
     const result = await page.evaluate(() => {
       const root = document.querySelector("ev-charge-tracker-card").shadowRoot;
@@ -193,6 +195,9 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         vampirePadding:getComputedStyle(root.querySelector(".vampire-drain")).padding,
         vampireBorderRadius:getComputedStyle(root.querySelector(".vampire-drain")).borderRadius,
         vampireFontSize:getComputedStyle(root.querySelector(".vampire-drain-head strong")).fontSize,
+        vampireValues:[...root.querySelectorAll(".vampire-drain-item strong")].map(el=>({text:el.textContent,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth})),
+        efficiencyGridColumns:getComputedStyle(root.querySelector(".energy-efficiency-grid")).gridTemplateColumns.split(" ").length,
+        efficiencyValues:[...root.querySelectorAll(".energy-efficiency-item strong")].map(el=>({text:el.textContent,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth})),
         rateText:root.querySelector(".charge-rate-strip")?.textContent || ""
       };
     });
@@ -203,6 +208,10 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     assert.notEqual(result.vampirePadding,"0px",`card ${width}px: Vampire Drain panel must have visual padding`);
     assert.notEqual(result.vampireBorderRadius,"0px",`card ${width}px: Vampire Drain panel must have rounded corners`);
     assert.notEqual(result.vampireFontSize,"16px",`card ${width}px: Vampire Drain title must use component typography`);
+    assert.equal(result.efficiencyGridColumns,width <= 520 ? 2 : 4,`viewport ${width}px: AC/DC metrics must use responsive columns`);
+    for (const value of [...result.vampireValues,...result.efficiencyValues]) {
+      assert.ok(value.scrollWidth <= value.clientWidth + 1,`viewport ${width}px: metric must be fully readable: ${value.text} (${value.scrollWidth}/${value.clientWidth})`);
+    }
     assert.match(result.rateText,/SOC\/h/);
     assert.match(result.rateText,/km\/h/);
     assert.ok(result.wrapScrollWidth <= result.wrapWidth + 1,`card ${width}px: card content must not overflow horizontally (${result.wrapScrollWidth}/${result.wrapWidth})`);
