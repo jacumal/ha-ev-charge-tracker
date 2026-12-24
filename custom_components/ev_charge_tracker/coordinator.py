@@ -953,7 +953,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "location_corrected_at": corrected_at,
             })
 
-        self._refresh_charging_analytics()
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
