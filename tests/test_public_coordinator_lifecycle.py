@@ -298,3 +298,107 @@ def test_restored_public_session_does_not_duplicate_and_waits_for_fresh_stop(mon
     assert coordinator.data["latest"]["location_type"] == "public"
     assert coordinator.data["latest"]["charging_type"] == "dc"
     assert coordinator.data["latest"]["energy_kwh"] == pytest.approx(2.4)
+
+
+
+def test_invalid_ota_power_reports_never_replace_last_valid_sample(monkeypatch):
+    now = [datetime(2026, 12, 24, 14, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+
+    valid = _state("7200", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = valid
+    assert coordinator._handle_public_state_change("sensor.car_power", valid)
+    baseline_at = session["public_last_power_at"]
+    baseline_power = session["public_last_power_kw"]
+
+    invalid_reports = (
+        _state("unavailable", now[0] + timedelta(minutes=1), "W"),
+        _state("unknown", now[0] + timedelta(minutes=2), "W"),
+        _state("-100", now[0] + timedelta(minutes=3), "W"),
+        _state("NaN", now[0] + timedelta(minutes=4), "W"),
+        _state("7200", now[0] + timedelta(minutes=5)),
+        _state("7200", now[0] + timedelta(minutes=6), "kWh"),
+    )
+    for report in invalid_reports:
+        coordinator._test_states["sensor.car_power"] = report
+        assert coordinator._handle_public_state_change("sensor.car_power", report)
+        assert session["public_last_power_at"] == baseline_at
+        assert session["public_last_power_kw"] == baseline_power
+        assert session["public_energy_kwh"] == 0.0
+
+
+def test_public_stop_candidate_is_cancelled_when_vehicle_reports_charging_again(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = [datetime(2026, 12, 24, 14, 30, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+    session["public_stop_candidate_at"] = (now[0] - timedelta(seconds=31)).isoformat()
+
+    # The fresh charging-ON report invalidates the previously observed stop.
+    charging = _state("on", now[0])
+    coordinator._test_states["binary_sensor.car_charging"] = charging
+    assert not coordinator._check_public_stop_timeout()
+    assert "public_stop_candidate_at" not in session
+    assert coordinator.data["session"] is session
+    assert coordinator.data["history"] == []
+
+
+def test_public_stop_candidate_is_cancelled_when_off_snapshot_becomes_stale(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = [datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+    session["public_stop_candidate_at"] = (now[0] - timedelta(seconds=31)).isoformat()
+
+    stale = now[0] - timedelta(seconds=601)
+    for entity_id in (
+        "binary_sensor.car_charging",
+        "sensor.car_ac_cable",
+        "sensor.car_dc_cable",
+    ):
+        old = coordinator._test_states[entity_id]
+        coordinator._test_states[entity_id] = _state(old.state, stale)
+
+    assert not coordinator._check_public_stop_timeout()
+    assert "public_stop_candidate_at" not in session
+    assert coordinator.data["session"] is session
+    assert coordinator.data["history"] == []
+
+
+def test_public_handler_never_takes_ownership_of_an_active_domestic_session(monkeypatch):
+    now = [datetime(2026, 12, 24, 15, 30, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    domestic_session = {
+        "location_type": "domestic",
+        "started_at": now[0].isoformat(),
+        "status": "charging",
+        "energy_kwh": 2.4,
+    }
+    coordinator.data["session"] = domestic_session
+    coordinator.data["status"] = "charging"
+
+    result = coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+
+    assert result is False
+    assert coordinator.data["session"] is domestic_session
+    assert coordinator.data["session"]["location_type"] == "domestic"
+    assert coordinator.data["session"]["energy_kwh"] == 2.4
+    assert coordinator.data["history"] == []
