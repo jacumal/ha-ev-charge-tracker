@@ -31,6 +31,18 @@ def classify_environment(
     if public_signature:
         return "public"
 
+    # If the vehicle alone reports both charging and cable connection while
+    # either V2C signal is unavailable, the environment cannot be resolved:
+    # treating the broad OR rule as domestic would misclassify a public charge.
+    if (
+        vehicle_charging is True
+        and vehicle_cable_connected is True
+        and (v2c_charging is None or v2c_cable_connected is None)
+        and v2c_charging is not True
+        and v2c_cable_connected is not True
+    ):
+        return "unknown"
+
     any_charging = v2c_charging is True or vehicle_charging is True
     any_cable = v2c_cable_connected is True or vehicle_cable_connected is True
     if any_charging and any_cable:
