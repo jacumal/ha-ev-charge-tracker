@@ -55,7 +55,7 @@ jobs:
       - name: Install test dependencies and exact Home Assistant Core
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest "git+https://github.com/home-assistant/core.git@2026.12.2"
+          python -m pip install pytest pytest-asyncio "git+https://github.com/home-assistant/core.git@2026.12.2"
       - name: Confirm Home Assistant Core and Python versions
         run: |
           python - <<'PY'
