@@ -96,3 +96,130 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
         "efficiency_pct": round(efficiency, 2),
     })
     return result
+
+
+# Category-aware model. The legacy calculator above remains available to old
+# sessions and integrations until the coordinator migration is complete.
+_EFFICIENCY_CATEGORY = {
+    ("domestic", "ac"): ("domestic_ac", "domestic_ac_meter"),
+    ("public", "ac"): ("public_ac", "public_ac_output"),
+    ("public", "dc"): ("public_dc", "public_dc_output"),
+}
+
+
+def calculate_categorized_session_efficiency(
+    record: dict | None,
+    reference_capacity_kwh: float | None,
+) -> dict:
+    """Calculate efficiency only when category and meter boundary are explicit.
+
+    Input energy is always measured at the declared charger-side boundary.
+    Battery energy may be measured directly or estimated from SOC delta and
+    reference capacity. Unknown boundaries and incomplete public telemetry
+    are deliberately withheld instead of being assigned a plausible value.
+    """
+    result = {
+        "status": "no_session" if not isinstance(record, dict) else "collecting",
+        "category": None,
+        "input_energy_kwh": None,
+        "battery_energy_kwh": None,
+        "losses_kwh": None,
+        "efficiency_pct": None,
+        "input_energy_method": None,
+        "battery_energy_method": None,
+        "measurement_point": None,
+        "measurement_quality": None,
+        "estimated": None,
+        "capacity_reference_kwh": None,
+        "soc_delta_pct": None,
+    }
+    if not isinstance(record, dict):
+        return result
+
+    location = record.get("location_type")
+    charging_type = record.get("charging_type")
+    classification = _EFFICIENCY_CATEGORY.get((location, charging_type))
+    if classification is None:
+        result["status"] = "unknown_category"
+        return result
+
+    category, expected_point = classification
+    result["category"] = category
+    point = record.get("energy_measurement_point")
+    result["measurement_point"] = point
+    if point != expected_point:
+        result["status"] = "unknown_measurement_point"
+        return result
+
+    if category == "domestic_ac":
+        input_energy = _finite(record.get("energy_input_kwh", record.get("energy_kwh")))
+        input_valid = record.get("energy_input_valid", record.get("energy_valid", False))
+        input_method = record.get("energy_input_method", "v2c_energy_counter")
+    else:
+        input_energy = _finite(record.get("energy_input_kwh", record.get("public_energy_kwh")))
+        input_valid = record.get("energy_input_valid", record.get("public_energy_valid", False))
+        input_method = record.get("energy_input_method", "public_power_integration")
+
+    if not input_valid or input_energy is None or input_energy <= 0:
+        result["status"] = "missing_input_energy"
+        return result
+    result["input_energy_kwh"] = round(input_energy, 4)
+    result["input_energy_method"] = input_method
+
+    quality = record.get("measurement_quality")
+    result["measurement_quality"] = quality
+    if category != "domestic_ac" and quality not in ("complete", "validated"):
+        result["status"] = "incomplete_measurement"
+        return result
+
+    battery_energy = _finite(record.get("battery_energy_kwh")) if record.get("battery_energy_valid") else None
+    if battery_energy is not None and battery_energy > 0:
+        battery_method = record.get("battery_energy_method", "direct_battery_measurement")
+        estimated = False
+    else:
+        start = _finite(record.get("soc_start"))
+        completed = record.get("status") == "completed"
+        end = _finite(record.get("soc_end")) if completed else (
+            _finite(record.get("soc_last")) or _finite(record.get("soc_max"))
+        )
+        if start is None or end is None or not (0 <= start <= 100 and 0 <= end <= 100):
+            result["status"] = "missing_soc"
+            return result
+        delta = end - start
+        result["soc_delta_pct"] = round(delta, 2)
+        if delta < 0.5:
+            result["status"] = "below_resolution" if delta >= 0 else "invalid_soc_delta"
+            return result
+        capacity = _finite(reference_capacity_kwh)
+        if capacity is None or capacity <= 0 or capacity > 500:
+            result["status"] = "capacity_not_configured"
+            return result
+        battery_energy = capacity * delta / 100
+        result["capacity_reference_kwh"] = round(capacity, 3)
+        battery_method = "soc_capacity_estimate"
+        estimated = True
+
+    if not math.isfinite(battery_energy) or battery_energy <= 0:
+        result["status"] = "invalid_battery_energy"
+        return result
+
+    efficiency = battery_energy / input_energy * 100
+    if not math.isfinite(efficiency) or efficiency > 100:
+        result.update({
+            "status": "inconsistent_energy",
+            "battery_energy_kwh": round(battery_energy, 4),
+            "battery_energy_method": battery_method,
+            "estimated": estimated,
+        })
+        return result
+
+    completed = record.get("status") == "completed"
+    result.update({
+        "status": "available" if completed else "in_progress",
+        "battery_energy_kwh": round(battery_energy, 4),
+        "battery_energy_method": battery_method,
+        "losses_kwh": round(input_energy - battery_energy, 4),
+        "efficiency_pct": round(efficiency, 2),
+        "estimated": estimated,
+    })
+    return result
