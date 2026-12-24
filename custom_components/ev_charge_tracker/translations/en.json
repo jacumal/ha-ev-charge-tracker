@@ -226,8 +226,8 @@
           "public_power_entity": "Leapmotor charging power (kW)",
           "public_voltage_entity": "Leapmotor charging voltage (V)",
           "public_current_entity": "Leapmotor battery current (A)",
-          "public_ac_cable_entity": "Leapmotor AC cable connected",
-          "public_dc_cable_entity": "Leapmotor DC cable connected",
+          "public_ac_cable_entity": "Leapmotor AC cable state (sensor)",
+          "public_dc_cable_entity": "Leapmotor DC cable state (sensor)",
           "public_soc_entity": "Leapmotor SOC",
           "public_range_entity": "Leapmotor range",
           "public_range_cltc_entity": "Leapmotor CLTC range"
@@ -237,8 +237,8 @@
           "public_power_entity": "Instantaneous Leapmotor charging power in kW. Integrate using actual OTA observation timestamps; do not accumulate energy across intervals without valid samples.",
           "public_voltage_entity": "Charging voltage in volts. Used to cross-check telemetry, not as a substitute for the primary power signal.",
           "public_current_entity": "Battery current in amperes. Used to cross-check telemetry; do not assume it represents the same electrical point as charging power.",
-          "public_ac_cable_entity": "Vehicle AC-specific cable sensor. AC/DC classification relies exclusively on these Leapmotor sensors.",
-          "public_dc_cable_entity": "Vehicle DC-specific cable sensor. AC/DC classification relies exclusively on these Leapmotor sensors.",
+          "public_ac_cable_entity": "Vehicle AC cable state sensor. Unrecognized values are treated as unknown.",
+          "public_dc_cable_entity": "Vehicle DC cable state sensor. Unrecognized values are treated as unknown.",
           "public_soc_entity": "SOC used for public sessions and to cross-check integrated energy.",
           "public_range_entity": "Leapmotor-reported range for public sessions.",
           "public_range_cltc_entity": "Leapmotor-reported CLTC range for public sessions."
