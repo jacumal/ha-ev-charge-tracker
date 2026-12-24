@@ -169,3 +169,132 @@ def test_missing_v2c_off_telemetry_never_starts_public_session(monkeypatch):
     )
     assert coordinator.data["session"] is None
     assert coordinator.data["status"] == "idle"
+
+
+
+def test_public_ota_gap_pause_and_resume_never_extrapolates(monkeypatch):
+    now = [datetime(2026, 12, 24, 11, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+
+    # First valid OTA sample establishes the baseline.
+    power = _state("7200", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    assert coordinator._handle_public_state_change("sensor.car_power", power)
+
+    # A second report integrates five minutes at 7.2 kW (0.6 kWh).
+    now[0] += timedelta(minutes=5)
+    power = _state("7200", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    assert coordinator._handle_public_state_change("sensor.car_power", power)
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+
+    # Time passing without an OTA report must not extrapolate energy.
+    now[0] += timedelta(minutes=8)
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+    assert session["public_last_power_kw"] == pytest.approx(7.2)
+
+    # The next sample is more than ten minutes after the previous one:
+    # it marks a gap and becomes a new baseline, adding no energy.
+    power = _state("7200", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    assert coordinator._handle_public_state_change("sensor.car_power", power)
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+    assert len(session["public_measurement_gaps"]) == 1
+
+    # A zero-power sample records a pause. Resumption starts a fresh interval.
+    now[0] += timedelta(minutes=2)
+    power = _state("0", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    assert coordinator._handle_public_state_change("sensor.car_power", power)
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+
+    now[0] += timedelta(minutes=2)
+    power = _state("7200", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    assert coordinator._handle_public_state_change("sensor.car_power", power)
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+
+    now[0] += timedelta(minutes=5)
+    power = _state("7200", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    assert coordinator._handle_public_state_change("sensor.car_power", power)
+    assert session["public_energy_kwh"] == pytest.approx(1.2)
+
+
+def test_public_soc_observation_does_not_change_integrated_energy(monkeypatch):
+    now = [datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+
+    power = _state("6000", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    coordinator._handle_public_state_change("sensor.car_power", power)
+    now[0] += timedelta(minutes=5)
+    power = _state("6000", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = power
+    coordinator._handle_public_state_change("sensor.car_power", power)
+    energy_before_soc = session["public_energy_kwh"]
+
+    now[0] += timedelta(minutes=1)
+    soc = _state("45", now[0], "%")
+    coordinator._test_states["sensor.car_soc"] = soc
+    assert coordinator._handle_public_state_change("sensor.car_soc", soc)
+    assert session["public_soc_last"] == 45
+    assert session["public_soc_last_at"] == now[0].isoformat()
+    assert session["public_energy_kwh"] == energy_before_soc
+
+
+def test_restored_public_session_does_not_duplicate_and_waits_for_fresh_stop(monkeypatch):
+    now = [datetime(2026, 12, 24, 13, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    restored = {
+        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "dc",
+        "public_energy_kwh": 2.4,
+        "public_covered_seconds": 1200,
+        "public_last_power_kw": 50.0,
+        "public_last_power_at": (now[0] - timedelta(minutes=1)).isoformat(),
+        "public_measurement_gaps": [],
+    }
+    coordinator.data["session"] = restored
+    coordinator.data["status"] = "charging"
+
+    # A fresh OFF snapshot after restart only rearms the stop candidate.
+    for entity_id, value in (
+        ("binary_sensor.car_charging", "off"),
+        ("sensor.car_ac_cable", "Desconectado"),
+        ("sensor.car_dc_cable", "Desconectado"),
+    ):
+        coordinator._test_states[entity_id] = _state(value, now[0])
+    assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is restored
+    assert restored["public_energy_kwh"] == pytest.approx(2.4)
+    assert restored["charging_type"] == "dc"
+    assert restored["public_stop_candidate_at"] == now[0].isoformat()
+
+    # A later fresh OFF snapshot completes the 30-second confirmation.
+    now[0] += timedelta(seconds=31)
+    for entity_id in (
+        "binary_sensor.car_charging",
+        "sensor.car_ac_cable",
+        "sensor.car_dc_cable",
+    ):
+        old = coordinator._test_states[entity_id]
+        coordinator._test_states[entity_id] = _state(old.state, now[0])
+    assert coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is None
+    assert coordinator.data["latest"]["location_type"] == "public"
+    assert coordinator.data["latest"]["charging_type"] == "dc"
+    assert coordinator.data["latest"]["energy_kwh"] == pytest.approx(2.4)
