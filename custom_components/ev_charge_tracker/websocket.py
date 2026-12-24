@@ -10,6 +10,7 @@ from .const import DOMAIN
 
 PROFILE_COMMAND = "ev_charge_tracker/profiles"
 CORRECT_SESSION_LOCATION_COMMAND = "ev_charge_tracker/correct_session_location"
+SET_PUBLIC_SESSION_COST_COMMAND = "ev_charge_tracker/set_public_session_cost"
 SENSOR_KEYS = (
     "status",
     "energy",
@@ -98,7 +99,35 @@ async def websocket_correct_session_location(hass, connection, msg):
     connection.send_result(msg["id"], {"success": True})
 
 
+
+@websocket_api.websocket_command({
+    vol.Required("type"): SET_PUBLIC_SESSION_COST_COMMAND,
+    vol.Required("entry_id"): str,
+    vol.Required("session_id"): str,
+    vol.Optional("cost_eur", default=None): vol.Any(None, vol.Coerce(float)),
+})
+@websocket_api.async_response
+async def websocket_set_public_session_cost(hass, connection, msg):
+    """Set or clear the manually entered cost of a completed public session."""
+    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
+        return
+    try:
+        updated = await coordinator.async_set_public_session_cost(
+            msg["session_id"], msg.get("cost_eur")
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_cost", str(err))
+        return
+    if not updated:
+        connection.send_error(msg["id"], "session_not_found", "Completed public session not found")
+        return
+    connection.send_result(msg["id"], {"success": True})
+
+
 def async_register(hass) -> None:
     """Register the card's profile discovery command."""
     websocket_api.async_register_command(hass, websocket_get_profiles)
     websocket_api.async_register_command(hass, websocket_correct_session_location)
+    websocket_api.async_register_command(hass, websocket_set_public_session_cost)
