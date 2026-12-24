@@ -524,7 +524,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
 
         def optional_entity(key, domain):
             marker = vol.Optional(key, default=current[key]) if current.get(key) else vol.Optional(key)
-            return marker, _OptionalEntitySelector(selector.EntitySelectorConfig(domain=domain))
+            return marker, _OptionalEntitySelector(selector.EntitySelectorConfig(filter=[{"domain": domain}]))
 
         charging_key, charging_selector = optional_entity(CONF_PUBLIC_CHARGING_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_PUBLIC_POWER_ENTITY, "sensor")
