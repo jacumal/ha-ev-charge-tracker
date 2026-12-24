@@ -2784,3 +2784,29 @@ test("Big Expansion panels render from validated history attributes and configur
   assert.match(html, /SOC\/h/);
   assert.match(html, /km\/h de autonomía/);
 });
+
+
+test("completed history rows expose an explicit domestic/public correction control", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history", profile_entry_id: "entry-1" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      sessions: [{
+        session_id: "session-1",
+        started_at: "2026-12-20T08:00:00+00:00",
+        ended_at: "2026-12-20T09:00:00+00:00",
+        location_type: "public",
+        charging_type: "dc",
+        classification_source: "automatic",
+        energy_kwh: 20,
+      }],
+      latest_session: null,
+    } },
+  });
+  assert.match(html, /session-location-select/);
+  assert.match(html, /Doméstica/);
+  assert.match(html, /Pública/);
+  assert.match(source, /ev_charge_tracker\/correct_session_location/);
+});
