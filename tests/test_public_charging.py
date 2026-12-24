@@ -58,3 +58,12 @@ def test_naive_timestamp_is_normalized_to_utc():
     session = {}
     assert add_public_power_sample(session, 7.4, datetime(2026, 1, 1))
     assert session["public_last_power_at"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_repeated_unchanged_power_reports_still_integrate_between_report_times():
+    session = {"started_at": "2026-01-01T00:00:00+00:00"}
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:00:00+00:00")
+    # Same numeric value, but a fresh OTA report timestamp.
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:05:00+00:00")
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+    assert session["public_covered_seconds"] == 300
