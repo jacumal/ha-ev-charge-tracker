@@ -166,3 +166,106 @@ def test_monthly_and_yearly_buckets_use_home_assistant_local_timezone():
     assert "2027" in result["yearly"]
     assert "2026" not in result["yearly"]
     assert result["session_comparisons"][0]["started_at"] == record["started_at"]
+
+
+def test_charging_breakdown_separates_domestic_public_ac_and_dc():
+    records = [
+        _session(
+            "2026-12-01T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            energy_kwh=24.0,
+            energy_efficiency={"efficiency_pct": 91.0},
+            odometer_start_km=1000.0,
+            odometer_end_km=1100.0,
+        ),
+        _session(
+            "2026-12-02T08:00:00+00:00",
+            location_type="public",
+            charging_type="ac",
+            energy_kwh=20.0,
+            public_cost_eur=8.0,
+            odometer_start_km=1100.0,
+            odometer_end_km=1200.0,
+            energy_efficiency={"efficiency_pct": 99.0},
+        ),
+        _session(
+            "2026-12-03T08:00:00+00:00",
+            location_type="public",
+            charging_type="dc",
+            energy_kwh=40.0,
+            public_cost_eur=20.0,
+            odometer_start_km=1200.0,
+            odometer_end_km=1300.0,
+        ),
+        _session(
+            "2026-12-04T08:00:00+00:00",
+            location_type="public",
+            charging_type="unknown",
+            energy_kwh=10.0,
+            public_cost_eur=None,
+        ),
+    ]
+
+    result = build_charging_analytics(records)
+    breakdown = result["charging_breakdown"]
+
+    assert breakdown["domestic"]["sessions"] == 1
+    assert breakdown["domestic"]["average_efficiency_pct"] == 91.0
+    assert breakdown["public"]["sessions"] == 3
+    assert breakdown["public"]["known_cost_sessions"] == 2
+    assert breakdown["public"]["known_cost_eur"] == 28.0
+    assert breakdown["public"]["average_cost_per_session_eur"] == 14.0
+    assert breakdown["public"]["sessions_with_cost_pct"] == round(2 / 3 * 100, 1)
+    assert breakdown["public"]["priced_energy_kwh"] == 60.0
+    assert breakdown["public"]["average_cost_per_kwh_eur"] == round(28 / 60, 4)
+    assert breakdown["public"]["cost_per_100km_eur"] == 14.0
+    assert breakdown["public"]["efficiency_pct"] is None
+    assert breakdown["public"]["efficiency_status"] == "not_measurable_without_grid_energy"
+    assert breakdown["public_ac"]["sessions"] == 1
+    assert breakdown["public_ac"]["known_cost_eur"] == 8.0
+    assert breakdown["public_dc"]["sessions"] == 1
+    assert breakdown["public_dc"]["known_cost_eur"] == 20.0
+    assert breakdown["public_unknown"]["sessions"] == 1
+    # Public efficiency must not leak into the domestic calculation.
+    assert result["session_comparisons"][1]["efficiency_pct"] is None
+
+
+def test_public_cost_per_100km_uses_only_sessions_with_both_cost_and_distance():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-10T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_kwh=20.0, public_cost_eur=10.0,
+            odometer_start_km=100.0, odometer_end_km=200.0,
+        ),
+        _session(
+            "2026-12-11T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_kwh=20.0, public_cost_eur=30.0,
+            odometer_start_km=200.0, odometer_end_km=None,
+        ),
+    ])
+    stats = result["charging_breakdown"]["public"]
+    assert stats["known_cost_eur"] == 40.0
+    assert stats["cost_per_100km_eur"] == 10.0
+
+
+def test_public_cost_statistics_keep_missing_amounts_and_energy_unknown():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-20T08:00:00+00:00",
+            location_type="public", charging_type="ac",
+            energy_valid=False, energy_kwh=0.0, public_cost_eur=5.0,
+        ),
+        _session(
+            "2026-12-21T08:00:00+00:00",
+            location_type="public", charging_type="ac",
+            energy_valid=True, energy_kwh=10.0, public_cost_eur=None,
+        ),
+    ])
+    stats = result["charging_breakdown"]["public"]
+    assert stats["known_cost_eur"] == 5.0
+    assert stats["priced_energy_kwh"] is None
+    assert stats["average_cost_per_kwh_eur"] is None
+    assert stats["sessions_with_cost_pct"] == 50.0
