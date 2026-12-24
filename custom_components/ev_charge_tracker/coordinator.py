@@ -822,15 +822,41 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return True
         return session is not None and session.get("location_type") == "public"
 
+    def _public_stop_snapshot_is_fresh(self, now=None) -> bool:
+        """Require recent reports from all three vehicle-side stop signals."""
+        now = now or dt_util.utcnow()
+        for key in (
+            CONF_PUBLIC_CHARGING_ENTITY,
+            CONF_PUBLIC_AC_CABLE_ENTITY,
+            CONF_PUBLIC_DC_CABLE_ENTITY,
+        ):
+            entity_id = self.config.get(key)
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if not _state_is_fresh(state, now, 600):
+                return False
+        return True
+
     def _check_public_stop_timeout(self) -> bool:
-        """Finalize only after the public stop signature stays stable for 30s."""
+        """Finalize only after a fresh public stop signature stays stable for 30s."""
         session = self.data.get("session")
         if session is None or session.get("location_type") != "public":
             return False
+        now = dt_util.utcnow()
         candidate = session.get("public_stop_candidate_at")
         if not candidate:
+            # After a restart the old candidate is deliberately discarded.
+            # Re-arm it only from a complete, recently reported OFF snapshot.
+            if (
+                self._public_stop_snapshot_is_fresh(now)
+                and public_stop_is_confirmed(
+                    vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
+                    ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
+                    dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
+                )
+            ):
+                session["public_stop_candidate_at"] = now.isoformat()
             return False
-        if not public_stop_is_stable(candidate, now=dt_util.utcnow(), confirmation_seconds=30):
+        if not public_stop_is_stable(candidate, now=now, confirmation_seconds=30):
             # Invalid persisted timestamps are discarded rather than blocking
             # the session lifecycle indefinitely.
             try:
@@ -838,10 +864,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             except (TypeError, ValueError):
                 session.pop("public_stop_candidate_at", None)
             return False
-        if not public_stop_is_confirmed(
-            vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
-            ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
-            dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
+        if (
+            not self._public_stop_snapshot_is_fresh(now)
+            or not public_stop_is_confirmed(
+                vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
+                ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
+                dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
+            )
         ):
             session.pop("public_stop_candidate_at", None)
             return False
