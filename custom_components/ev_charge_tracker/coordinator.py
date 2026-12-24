@@ -922,12 +922,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         matches = [
             record for record in self.data.get("history", [])
-            if isinstance(record, dict) and record.get("session_id") == session_id
+            if isinstance(record, dict) and (record.get("session_id") or record.get("started_at")) == session_id
         ]
         if not matches:
             return False
 
         record = matches[0]
+        record.setdefault("session_id", session_id)
         if record.get("ended_at") is None:
             return False
         previous = record.get("location_type")
