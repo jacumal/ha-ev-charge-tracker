@@ -409,8 +409,7 @@ def test_public_handler_never_takes_ownership_of_an_active_domestic_session(monk
     ("ac_state", "dc_state"),
     [
         ("Conectado", "Conectado"),
-        ("Desconectado", "Desconectado"),
-        ("unknown", "Desconectado"),
+        ("unknown", "Conectado"),
         ("Conectado", "unavailable"),
     ],
 )
@@ -428,6 +427,19 @@ def test_public_session_keeps_public_location_when_ac_dc_is_ambiguous(
     )
     assert coordinator.data["session"]["location_type"] == "public"
     assert coordinator.data["session"]["charging_type"] == "unknown"
+
+
+def test_public_session_does_not_start_without_any_connected_cable(monkeypatch):
+    now = [datetime(2026, 12, 24, 16, 15, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator._test_states["sensor.car_ac_cable"] = _state("Desconectado", now[0])
+    coordinator._test_states["sensor.car_dc_cable"] = _state("Desconectado", now[0])
+
+    assert not coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"] is None
 
 
 def test_domestic_primary_transition_still_uses_domestic_start_path(monkeypatch):
