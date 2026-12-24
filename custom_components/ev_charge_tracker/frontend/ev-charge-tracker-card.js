@@ -998,7 +998,13 @@ class EVChargeTrackerCard extends HTMLElement {
             const itemCost = isPublicSession
               ? (item.public_cost_eur != null ? Number(item.public_cost_eur) : null)
               : (item.cost != null ? Number(item.cost) : (item.known_cost != null ? Number(item.known_cost) : null));
-            const energyValid = item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
+            const energyValid = item.energy_valid !== false && item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
+            const energyCoverage = Number(item.energy_coverage_pct);
+            const energyMeasurementLabel = isPublicSession
+              ? (item.energy_measurement_status === "partial"
+                ? "Medición parcial" + (Number.isFinite(energyCoverage) ? " · cobertura " + this._fmt(energyCoverage,1) + "%" : "")
+                : (item.energy_measurement_status === "complete" ? "Medición completa" : "Medición no disponible"))
+              : "";
             const costValid = itemCost !== null && Number.isFinite(itemCost) && itemCost >= 0;
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
             const socDelta = socValid ? Number(item.soc_end) - Number(item.soc_start) : null;
@@ -1012,7 +1018,7 @@ class EVChargeTrackerCard extends HTMLElement {
               : "";
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${locationControl}${publicCostControl}</div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${energyMeasurementLabel ? `<div class="row-sub energy-measurement-${item.energy_measurement_status}">${energyMeasurementLabel}</div>` : ""}${locationControl}${publicCostControl}</div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
