@@ -226,8 +226,8 @@
           "public_power_entity": "Potencia de carga del vehículo (kW)",
           "public_voltage_entity": "Tensión de carga del vehículo (V)",
           "public_current_entity": "Corriente de batería del vehículo (A)",
-          "public_ac_cable_entity": "Estado del cable AC del vehículo (sensor)",
-          "public_dc_cable_entity": "Estado del cable DC del vehículo (sensor)",
+          "public_ac_cable_entity": "Cable AC conectado al vehículo (binary_sensor)",
+          "public_dc_cable_entity": "Cable DC conectado al vehículo (binary_sensor)",
           "public_soc_entity": "SOC del vehículo",
           "public_range_entity": "Autonomía del vehículo",
           "public_range_cltc_entity": "Autonomía CLTC del vehículo"
@@ -237,8 +237,8 @@
           "public_power_entity": "Potencia instantánea publicada por el vehículo en kW. Se integrará usando las marcas temporales reales de las actualizaciones OTA; los intervalos sin muestras válidas no acumularán energía.",
           "public_voltage_entity": "Tensión de carga en voltios. Se utilizará para contrastar la telemetría, no como sustituto de la potencia principal.",
           "public_current_entity": "Corriente de batería en amperios. Se utilizará para contrastar la telemetría; no se asumirá que representa el mismo punto eléctrico que la potencia de carga.",
-          "public_ac_cable_entity": "Sensor de texto/estado específico del cable AC del vehículo. Los estados no reconocidos se consideran desconocidos.",
-          "public_dc_cable_entity": "Sensor de texto/estado específico del cable DC del vehículo. Los estados no reconocidos se consideran desconocidos.",
+          "public_ac_cable_entity": "Sensor binario que indica si el cable de carga AC está conectado al vehículo. unknown/unavailable no se consideran desconectado.",
+          "public_dc_cable_entity": "Sensor binario que indica si el cable de carga DC está conectado al vehículo. unknown/unavailable no se consideran desconectado.",
           "public_soc_entity": "SOC utilizado para las sesiones públicas y para contrastar la energía integrada.",
           "public_range_entity": "Autonomía indicada por el vehículo para sesiones públicas.",
           "public_range_cltc_entity": "Autonomía CLTC indicada por el vehículo para sesiones públicas."
