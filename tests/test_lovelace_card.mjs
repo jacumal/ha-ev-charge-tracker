@@ -2837,3 +2837,41 @@ test("completed public history rows expose an optional editable euro cost", () =
   assert.match(source, /ev_charge_tracker\/set_public_session_cost/);
   assert.match(source, /public_cost_eur/);
 });
+
+
+test("complete analytics separates domestic efficiency from public AC and DC costs", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      sessions: [],
+      latest_session: null,
+      charging_analytics: {
+        session_count: 3,
+        monthly: {},
+        yearly: {},
+        session_comparisons: [],
+        charging_breakdown: {
+          domestic: { sessions: 1, average_efficiency_pct: 91.2 },
+          public: {
+            sessions: 2, known_cost_eur: 28, average_cost_per_session_eur: 14,
+            sessions_with_cost_pct: 100, efficiency_pct: null,
+          },
+          public_ac: { sessions: 1, average_cost_per_kwh_eur: 0.4, cost_per_100km_eur: 8 },
+          public_dc: { sessions: 1, average_cost_per_kwh_eur: 0.5, cost_per_100km_eur: 10 },
+          public_unknown: { sessions: 0 },
+        },
+      },
+    } },
+  });
+  assert.match(html, /Doméstica y pública/);
+  assert.match(html, /Eficiencia doméstica/);
+  assert.match(html, /91,2%/);
+  assert.match(html, /Pública AC/);
+  assert.match(html, /Pública DC/);
+  assert.match(html, /0,4 €/kWh/);
+  assert.match(html, /0,5 €/kWh/);
+  assert.match(html, /no se estima sin una medición independiente de energía de red/);
+});
