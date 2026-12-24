@@ -269,3 +269,25 @@ def test_public_cost_statistics_keep_missing_amounts_and_energy_unknown():
     assert stats["priced_energy_kwh"] is None
     assert stats["average_cost_per_kwh_eur"] is None
     assert stats["sessions_with_cost_pct"] == 50.0
+
+
+def test_public_average_cost_per_kwh_uses_only_costs_with_valid_energy():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-22T08:00:00+00:00",
+            location_type="public", charging_type="ac",
+            energy_valid=True, energy_kwh=10.0, public_cost_eur=5.0,
+        ),
+        _session(
+            "2026-12-23T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_valid=False, energy_kwh=0.0, public_cost_eur=10.0,
+        ),
+    ])
+    stats = result["charging_breakdown"]["public"]
+    # The second session's €10 is included in known total cost/session stats,
+    # but must not be divided by the first session's 10 kWh.
+    assert stats["known_cost_eur"] == 15.0
+    assert stats["average_cost_per_session_eur"] == 7.5
+    assert stats["priced_energy_kwh"] == 10.0
+    assert stats["average_cost_per_kwh_eur"] == 0.5
