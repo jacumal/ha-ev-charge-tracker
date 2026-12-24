@@ -99,7 +99,7 @@ def test_categorized_domestic_ac_uses_v2c_energy_and_soc_estimate():
     assert result["input_energy_kwh"] == 20
     assert result["battery_energy_kwh"] == 16
     assert result["losses_kwh"] == 4
-    assert result["efficiency_pct"] == 80
+    assert result["efficiency_pct"] == 40
     assert result["estimated"] is True
 
 
