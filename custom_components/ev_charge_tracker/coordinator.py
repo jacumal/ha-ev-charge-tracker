@@ -314,6 +314,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # A restart invalidates any in-progress stability window.
         if had_restored_session and self.data.get("session") is not None:
             self.data["session"].pop("evse_disconnect_since", None)
+            # A public stop candidate must be observed again after restart;
+            # time spent offline is not proof that the unplug state was stable.
+            if self.data["session"].get("location_type") == "public":
+                self.data["session"].pop("public_stop_candidate_at", None)
         self._reconcile_charging_state()
         # Recover an already-active public charge after HA restart when all
         # required V2C and vehicle signals are explicitly available.
@@ -461,6 +465,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         curve_updated = self._capture_curve_sample()
         drain_updated = self._capture_vampire_drain_observation()
         self._try_finalize()
+        self._check_public_stop_timeout()
         previous_efficiency = self.data.get("energy_efficiency")
         self._refresh_energy_efficiency()
         efficiency_changed = previous_efficiency != self.data.get("energy_efficiency")
@@ -753,9 +758,45 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 ac_cable_connected=ac,
                 dc_cable_connected=dc,
             ):
-                self._finalize_public_session()
+                # OTA entities can briefly report an inconsistent all-OFF
+                # snapshot while the vehicle is still connected. Require the
+                # complete stop signature to remain true for 30 seconds.
+                session.setdefault(
+                    "public_stop_candidate_at", dt_util.utcnow().isoformat()
+                )
+            else:
+                session.pop("public_stop_candidate_at", None)
+            self._check_public_stop_timeout()
             return True
         return session is not None and session.get("location_type") == "public"
+
+    def _check_public_stop_timeout(self) -> bool:
+        """Finalize only after the public stop signature stays stable for 30s."""
+        session = self.data.get("session")
+        if session is None or session.get("location_type") != "public":
+            return False
+        candidate = session.get("public_stop_candidate_at")
+        if not candidate:
+            return False
+        try:
+            candidate_at = datetime.fromisoformat(candidate)
+        except (TypeError, ValueError):
+            session.pop("public_stop_candidate_at", None)
+            return False
+        now = dt_util.utcnow()
+        if candidate_at.tzinfo is None:
+            candidate_at = candidate_at.replace(tzinfo=timezone.utc)
+        if (now - candidate_at).total_seconds() < 30:
+            return False
+        if not public_stop_is_confirmed(
+            vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
+            ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
+            dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
+        ):
+            session.pop("public_stop_candidate_at", None)
+            return False
+        self._finalize_public_session()
+        return True
 
     def _public_entity_value_from_id(self, entity_id: str | None) -> bool | None:
         state = self.hass.states.get(entity_id) if entity_id else None
