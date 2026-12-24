@@ -231,24 +231,19 @@ def test_charging_breakdown_separates_domestic_public_ac_and_dc():
     assert result["session_comparisons"][1]["efficiency_pct"] is None
 
 
-def test_public_cost_per_100km_uses_only_sessions_with_both_cost_and_distance():
+def test_public_cost_per_100km_is_not_reported_without_driving_consumption_data():
     result = build_charging_analytics([
         _session(
             "2026-12-10T08:00:00+00:00",
             location_type="public", charging_type="dc",
             energy_kwh=20.0, public_cost_eur=10.0,
-            odometer_start_km=100.0, odometer_end_km=200.0,
-        ),
-        _session(
-            "2026-12-11T08:00:00+00:00",
-            location_type="public", charging_type="dc",
-            energy_kwh=20.0, public_cost_eur=30.0,
-            odometer_start_km=200.0, odometer_end_km=None,
+            odometer_start_km=100.0, odometer_end_km=100.0,
         ),
     ])
     stats = result["charging_breakdown"]["public"]
-    assert stats["known_cost_eur"] == 40.0
-    assert stats["cost_per_100km_eur"] == 10.0
+    # Odometer does not advance while charging; charging-session distance is
+    # not a valid proxy for vehicle driving consumption.
+    assert "cost_per_100km_eur" not in stats
 
 
 def test_public_cost_statistics_keep_missing_amounts_and_energy_unknown():
