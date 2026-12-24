@@ -458,8 +458,6 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(coordinator._async_save.await_count, 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
     async def test_restart_restores_public_session_without_resetting_energy_or_duplicating_history(self):
@@ -626,3 +624,6 @@ if __name__ == "__main__":
         self.assertEqual(coordinator.data["status"], "charging")
         self.assertEqual(coordinator.data["history"], [{"session_id": "older"}])
         coordinator._async_save.assert_awaited_once()
+
+if __name__ == "__main__":
+    unittest.main()
