@@ -41,6 +41,7 @@ async def websocket_get_profiles(hass, connection, msg):
             key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_{key}")
             for key in SENSOR_KEYS
         }
+        entities["profile_entry_id"] = entry_id
         entities["manual_finalize"] = registry.async_get_entity_id(
             "button", DOMAIN, f"{entry_id}_manual_finalize"
         )
