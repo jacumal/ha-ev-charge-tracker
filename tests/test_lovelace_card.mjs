@@ -18,7 +18,7 @@ function createCard(config = {}, states = {}) {
   const registry = new Map();
   class HTMLElement {
     attachShadow() {
-      this.shadowRoot = { innerHTML: "" };
+      this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
       return this.shadowRoot;
     }
   }
