@@ -2810,3 +2810,30 @@ test("completed history rows expose an explicit domestic/public correction contr
   assert.match(html, /Pública/);
   assert.match(source, /ev_charge_tracker\/correct_session_location/);
 });
+
+
+test("completed public history rows expose an optional editable euro cost", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history", profile_entry_id: "entry-1" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      sessions: [{
+        session_id: "public-session-1",
+        started_at: "2026-12-24T08:00:00+00:00",
+        ended_at: "2026-12-24T09:00:00+00:00",
+        location_type: "public",
+        charging_type: "dc",
+        energy_kwh: 18.5,
+        public_cost_eur: null,
+      }],
+      latest_session: null,
+    } },
+  });
+  assert.match(html, /public-cost-input/);
+  assert.match(html, /Coste público/);
+  assert.match(html, /Pendiente/);
+  assert.match(source, /ev_charge_tracker\/set_public_session_cost/);
+  assert.match(source, /public_cost_eur/);
+});
