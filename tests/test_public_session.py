@@ -147,10 +147,9 @@ async def test_manual_location_correction_is_idempotent_and_rejects_missing_or_a
     record = {
         "session_id": "session-1",
         "ended_at": "2026-12-24T09:00:00+00:00",
-        "location_type": "domestic",
-        "classification_source": "manual",
-        "location_manually_corrected": True,
-        "original_location_type": "public",
+        "location_type": "public",
+        "classification_source": "automatic",
+        "location_manually_corrected": False,
     }
     coordinator.data = {"history": [record], "latest": dict(record)}
     saved = []
@@ -159,6 +158,13 @@ async def test_manual_location_correction_is_idempotent_and_rejects_missing_or_a
     coordinator._async_save = save
     coordinator.async_set_updated_data = lambda data: None
 
+    assert await coordinator.async_correct_session_location("session-1", "domestic")
+    assert len(saved) == 1
+    assert record["location_type"] == "domestic"
+    assert record["original_location_type"] == "public"
+    assert record["classification_source"] == "manual"
+    assert record["location_manually_corrected"] is True
+    # Repeating the same correction is idempotent and must not write again.
     assert await coordinator.async_correct_session_location("session-1", "domestic")
     assert len(saved) == 1
     assert not await coordinator.async_correct_session_location("missing", "public")
