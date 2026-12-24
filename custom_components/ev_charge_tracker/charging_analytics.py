@@ -184,6 +184,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             priced_energy = sum(x["energy_kwh"] for x in priced if x["energy_kwh"] is not None and x["energy_kwh"] > 0)
             distances = [x for x in priced if x["distance_km"] is not None]
             distance_total = sum(x["distance_km"] for x in distances)
+            cost_for_distance = sum(x["public_cost_eur"] for x in distances)
             return {
                 "sessions": len(items),
                 "energy_sessions": len(energies),
@@ -195,7 +196,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "priced_energy_kwh": round(priced_energy, 3) if priced_energy > 0 else None,
                 "average_cost_per_kwh_eur": round(cost_total / priced_energy, 4) if priced_energy > 0 else None,
                 "distance_with_cost_km": round(distance_total, 2) if distance_total > 0 else None,
-                "cost_per_100km_eur": round(cost_total * 100 / distance_total, 2) if distance_total > 0 else None,
+                "cost_per_100km_eur": round(cost_for_distance * 100 / distance_total, 2) if distance_total > 0 else None,
                 "efficiency_pct": None,
                 "efficiency_status": "not_measurable_without_grid_energy",
             }
