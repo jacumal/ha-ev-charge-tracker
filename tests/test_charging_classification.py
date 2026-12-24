@@ -1,5 +1,6 @@
 from custom_components.ev_charge_tracker.charging_classification import (
     classify_charging_type,
+    normalize_connection_state,
     classify_environment,
 )
 
@@ -57,3 +58,17 @@ def test_ac_and_dc_are_detected_only_from_exclusive_vehicle_cable_signal():
 def test_missing_or_conflicting_ac_dc_signals_remain_unknown():
     assert classify_charging_type(ac_cable_connected=None, dc_cable_connected=False) == "unknown"
     assert classify_charging_type(ac_cable_connected=True, dc_cable_connected=True) == "unknown"
+
+ 
+
+def test_normalize_connection_sensor_states_in_spanish_and_english():
+    assert normalize_connection_state("Conectado") is True
+    assert normalize_connection_state("Desenchufado") is False
+    assert normalize_connection_state("connected") is True
+    assert normalize_connection_state("unplugged") is False
+
+
+def test_unrecognized_connection_sensor_states_remain_unknown():
+    assert normalize_connection_state("Conectando") is None
+    assert normalize_connection_state("unknown") is None
+    assert normalize_connection_state(None) is None
