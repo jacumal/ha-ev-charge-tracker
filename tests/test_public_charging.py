@@ -1,5 +1,7 @@
 """Tests for timestamp-aware public charging energy integration."""
-from datetime import datetime, timezone
+from datetime import datetime
+
+import pytest
 
 from custom_components.ev_charge_tracker.public_charging import (
     add_public_power_sample,
@@ -22,7 +24,7 @@ def test_gap_is_not_extrapolated_and_next_sample_is_new_baseline():
     assert session["public_energy_kwh"] == 0
     assert len(session["public_measurement_gaps"]) == 1
     add_public_power_sample(session, 10, "2026-01-01T00:21:00+00:00")
-    assert session["public_energy_kwh"] == 10 / 60
+    assert session["public_energy_kwh"] == pytest.approx(10 / 60)
 
 
 def test_duplicate_out_of_order_and_invalid_samples_are_ignored():
