@@ -754,12 +754,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 started_at=now,
             )
             soc = self._public_number(CONF_PUBLIC_SOC_ENTITY)
+            # The configured vehicle odometer is independent from V2C and can
+            # therefore provide the distance baseline for public sessions too.
+            odometer_start = self._read_odometer(require_fresh=False)
             self.data["session"] = {
                 "started_at": now,
                 "ended_at": None,
                 "status": "charging",
                 "soc_start": soc if soc is not None and 0 < soc <= 100 else None,
                 "soc_end": None,
+                "odometer_start_km": odometer_start,
+                "odometer_end_km": None,
                 "energy_kwh": 0.0,
                 "energy_valid": False,
                 "cost": None,
@@ -901,6 +906,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["status"] = "completed"
         session["public_soc_end"] = self._public_number(CONF_PUBLIC_SOC_ENTITY)
         session["soc_end"] = session["public_soc_end"]
+        # Capture the final odometer only when its entity has a fresh reading.
+        odometer_end = self._read_odometer()
+        if odometer_end is not None:
+            session["odometer_end_km"] = odometer_end
         session.update(public_energy_quality(session, ended_at=ended_at))
         session["energy_kwh"] = session["energy_kwh"]
         session["energy_valid"] = session.get("public_last_power_at") is not None
