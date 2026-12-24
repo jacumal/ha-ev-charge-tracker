@@ -958,6 +958,58 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self._async_save()
         return True
 
+    async def async_set_public_session_cost(self, session_id: str, cost_eur: float | None) -> bool:
+        """Set or clear the manually entered cost of a consolidated public session."""
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("session_id is required")
+        if cost_eur is not None:
+            try:
+                cost_eur = float(cost_eur)
+            except (TypeError, ValueError):
+                raise ValueError("cost_eur must be a non-negative number or None") from None
+            if not (cost_eur == cost_eur and abs(cost_eur) != float("inf")) or cost_eur < 0:
+                raise ValueError("cost_eur must be a finite non-negative number")
+
+        matches = [
+            record for record in self.data.get("history", [])
+            if isinstance(record, dict)
+            and (record.get("session_id") or record.get("started_at")) == session_id
+        ]
+        if not matches:
+            return False
+        record = matches[0]
+        if record.get("ended_at") is None or record.get("location_type") != "public":
+            return False
+
+        previous = record.get("public_cost_eur")
+        if previous is not None:
+            try:
+                previous = float(previous)
+            except (TypeError, ValueError):
+                previous = None
+        if previous == cost_eur:
+            return True
+
+        record["public_cost_eur"] = cost_eur
+        if cost_eur is None:
+            record.pop("public_cost_entered_at", None)
+        else:
+            record["public_cost_entered_at"] = dt_util.utcnow().isoformat()
+
+        latest = self.data.get("latest")
+        if isinstance(latest, dict) and (
+            (latest.get("session_id") or latest.get("started_at")) == session_id
+        ):
+            latest["public_cost_eur"] = cost_eur
+            if cost_eur is None:
+                latest.pop("public_cost_entered_at", None)
+            else:
+                latest["public_cost_entered_at"] = record["public_cost_entered_at"]
+
+        self.async_set_updated_data(self.data)
+        await self._async_save()
+        return True
+
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
         now = datetime.now(timezone.utc).isoformat()
