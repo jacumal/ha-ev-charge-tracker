@@ -1,0 +1,50 @@
+"""Charging environment and connector classification helpers."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+Environment = Literal["domestic", "public", "unknown"]
+ChargingType = Literal["ac", "dc", "unknown"]
+
+
+def classify_environment(
+    *,
+    v2c_charging: bool | None,
+    vehicle_charging: bool | None,
+    v2c_cable_connected: bool | None,
+    vehicle_cable_connected: bool | None,
+) -> Environment:
+    """Classify a session using the agreed V2C/vehicle signal rules.
+
+    The exact public signature is evaluated first because it is a subset of
+    the broad domestic OR rule: vehicle charging + vehicle cable connected,
+    while both V2C signals are explicitly false.
+    Unknown values are never silently treated as false.
+    """
+    public_signature = (
+        vehicle_charging is True
+        and v2c_charging is False
+        and vehicle_cable_connected is True
+        and v2c_cable_connected is False
+    )
+    if public_signature:
+        return "public"
+
+    any_charging = v2c_charging is True or vehicle_charging is True
+    any_cable = v2c_cable_connected is True or vehicle_cable_connected is True
+    if any_charging and any_cable:
+        return "domestic"
+
+    return "unknown"
+
+
+def classify_charging_type(
+    *, ac_cable_connected: bool | None, dc_cable_connected: bool | None
+) -> ChargingType:
+    """Classify AC/DC strictly from the vehicle's dedicated cable sensors."""
+    if ac_cable_connected is True and dc_cable_connected is False:
+        return "ac"
+    if dc_cable_connected is True and ac_cable_connected is False:
+        return "dc"
+    return "unknown"
