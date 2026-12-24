@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.23";
+const CARD_VERSION = "0.2.24";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -974,9 +974,13 @@ class EVChargeTrackerCard extends HTMLElement {
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
             const socDelta = socValid ? Number(item.soc_end) - Number(item.soc_start) : null;
             const socDeltaValid = socDelta !== null && Number.isFinite(socDelta) && socDelta >= 0;
+            const sessionId = item.session_id || item.started_at;
+            const locationType = ["domestic", "public"].includes(item.location_type) ? item.location_type : "unknown";
+            const locationLabel = locationType === "domestic" ? "Doméstica" : locationType === "public" ? "Pública" : "Sin clasificar";
+            const locationControl = sessionId ? `<label class="session-location-control">Tipo de carga · ${locationLabel}${item.location_manually_corrected ? " · Corregida manualmente" : ""}<select class="session-location-select" data-session-id="${this._escape(String(sessionId))}" data-location-type="${locationType}" aria-label="Corregir tipo de carga"><option value="domestic" ${locationType === "domestic" ? "selected" : ""}>Doméstica</option><option value="public" ${locationType === "public" ? "selected" : ""}>Pública</option></select></label>` : "";
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true)+"%" : "SOC no registrado"}</div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${locationControl}</div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
@@ -999,6 +1003,28 @@ class EVChargeTrackerCard extends HTMLElement {
     }
     this._bindRangeChartInteractions();
     this._bindConsumptionChartInteractions();
+    this.shadowRoot.querySelectorAll(".session-location-select").forEach(select => {
+      if (select.dataset.chargeTrackBound) return;
+      select.dataset.chargeTrackBound = "true";
+      select.addEventListener("change", async () => {
+        if (!this._hass || typeof this._hass.callWS !== "function") return;
+        const previous = select.dataset.locationType || "";
+        select.disabled = true;
+        try {
+          await this._hass.callWS({
+            type: "ev_charge_tracker/correct_session_location",
+            entry_id: e.profile_entry_id,
+            session_id: select.dataset.sessionId,
+            location_type: select.value,
+          });
+          select.dataset.locationType = select.value;
+          this._render();
+        } catch (_) {
+          select.value = previous;
+          select.disabled = false;
+        }
+      });
+    });
     const manualFinalizeButton = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".manual-finalize-button") : null;
     if (manualFinalizeButton && canManualFinalize) {
