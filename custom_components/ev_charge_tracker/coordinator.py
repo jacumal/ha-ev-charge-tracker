@@ -303,7 +303,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Mirror the user's recovery automation: after HA starts, allow
         # integrations to settle before interpreting an OFF/zero-power sample.
         # The grace period is process-local and never survives another restart.
-        if had_restored_session:
+        if had_restored_session and not (
+            isinstance(restored_session_before, dict)
+            and restored_session_before.get("location_type") == "public"
+        ):
             if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
                 # V2C recovery owns its full 5-minute availability window and
                 # subsequent 30-second stabilization period. Do not layer the
@@ -332,7 +335,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._handle_public_state_change(
                     public_charging_entity, public_charging_state
                 )
-        observations = self._charging_observations()
+        observations = (
+            []
+            if self._public_session_active()
+            else self._charging_observations()
+        )
         if "on" in observations:
             self.data["diagnostic"] = (
                 "Sesión recuperada tras reiniciar Home Assistant"
@@ -340,9 +347,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )
         self._try_finalize()
         self._refresh_source_diagnostic()
-        if had_restored_session and self.data.get("session") is not None:
+        if (
+            had_restored_session
+            and self.data.get("session") is not None
+            and self.data["session"].get("location_type") != "public"
+        ):
             # A restart is a new observation point: do not carry a pre-restart
-            # dynamic price forward if its source is now unavailable.
+            # dynamic price forward if its source is now unavailable. Public
+            # sessions use independent OTA telemetry and must not inherit
+            # domestic tariff samples.
             self._capture_initial_tariff_prices(
                 self.data["session"], dt_util.utcnow().isoformat()
             )
