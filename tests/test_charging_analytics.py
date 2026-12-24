@@ -273,7 +273,8 @@ def test_public_average_cost_per_kwh_uses_only_costs_with_valid_energy():
         _session(
             "2026-12-22T08:00:00+00:00",
             location_type="public", charging_type="ac",
-            energy_valid=True, energy_kwh=10.0, public_cost_eur=5.0,
+            energy_valid=True, energy_kwh=10.0,
+            energy_measurement_status="complete", public_cost_eur=5.0,
         ),
         _session(
             "2026-12-23T08:00:00+00:00",
