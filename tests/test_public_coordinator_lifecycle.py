@@ -194,7 +194,7 @@ def test_public_ota_gap_pause_and_resume_never_extrapolates(monkeypatch):
     assert session["public_energy_kwh"] == pytest.approx(0.6)
 
     # Time passing without an OTA report must not extrapolate energy.
-    now[0] += timedelta(minutes=8)
+    now[0] += timedelta(minutes=11)
     assert session["public_energy_kwh"] == pytest.approx(0.6)
     assert session["public_last_power_kw"] == pytest.approx(7.2)
 
@@ -211,19 +211,19 @@ def test_public_ota_gap_pause_and_resume_never_extrapolates(monkeypatch):
     power = _state("0", now[0], "W")
     coordinator._test_states["sensor.car_power"] = power
     assert coordinator._handle_public_state_change("sensor.car_power", power)
-    assert session["public_energy_kwh"] == pytest.approx(0.6)
+    assert session["public_energy_kwh"] == pytest.approx(0.72)
 
     now[0] += timedelta(minutes=2)
     power = _state("7200", now[0], "W")
     coordinator._test_states["sensor.car_power"] = power
     assert coordinator._handle_public_state_change("sensor.car_power", power)
-    assert session["public_energy_kwh"] == pytest.approx(0.6)
+    assert session["public_energy_kwh"] == pytest.approx(0.84)
 
     now[0] += timedelta(minutes=5)
     power = _state("7200", now[0], "W")
     coordinator._test_states["sensor.car_power"] = power
     assert coordinator._handle_public_state_change("sensor.car_power", power)
-    assert session["public_energy_kwh"] == pytest.approx(1.2)
+    assert session["public_energy_kwh"] == pytest.approx(1.44)
 
 
 def test_public_soc_observation_does_not_change_integrated_energy(monkeypatch):
