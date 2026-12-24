@@ -20,7 +20,11 @@ from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
 from .units import convert_unit, normalize_currency_code
 from .battery_health import estimate_battery_health
 from .energy_efficiency import calculate_session_efficiency
-from .charging_classification import normalize_connection_state
+from .charging_classification import (
+    classify_charging_type,
+    classify_environment,
+    normalize_connection_state,
+)
 from .public_session import (
     public_session_metadata,
     public_start_is_confirmed,
@@ -1011,6 +1015,53 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self._async_save()
         return True
 
+    def _domestic_efficiency_metadata(self) -> dict:
+        """Capture domestic environment and connector classification without guessing.
+
+        The configured V2C energy entity is recorded as the source, but its
+        physical measurement boundary remains unverified until explicitly
+        confirmed. Categorized efficiency therefore stays withheld meanwhile.
+        """
+        location = classify_environment(
+            v2c_charging=self._public_entity_value_from_id(
+                self.config.get(CONF_CHARGING_ENTITY)
+            ),
+            vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
+            v2c_cable_connected=self._public_entity_value_from_id(
+                self.config.get(CONF_PLUGGED_ENTITY)
+            ),
+            vehicle_cable_connected=(
+                True
+                if self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY) is True
+                or self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY) is True
+                else False
+                if self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY) is False
+                and self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY) is False
+                else None
+            ),
+        )
+        charging_type = classify_charging_type(
+            ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
+            dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
+        )
+        return {
+            "location_type": location,
+            "charging_type": charging_type,
+            "classification_source": "automatic",
+            "location_manually_corrected": False,
+            "energy_source": "configured_energy_entity",
+            "energy_source_entity": self.config.get(CONF_ENERGY_ENTITY),
+            "energy_input_method": (
+                "v2c_cumulative_counter"
+                if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
+                else "v2c_session_counter"
+            ),
+            # Do not claim domestic_ac_meter until the configured sensor's
+            # physical boundary has been confirmed.
+            "energy_measurement_point": "unverified_configured_energy_entity",
+            "energy_measurement_point_verified": False,
+        }
+
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
         now = datetime.now(timezone.utc).isoformat()
@@ -1033,6 +1084,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["session"] = {
             "started_at": now,
             "ended_at": None,
+            **self._domestic_efficiency_metadata(),
             "soc_start": soc if soc is not None and 0 < soc <= 100 else None,
             "soc_max": soc if soc is not None and 0 < soc <= 100 else None,
             "soc_last": None,
@@ -2544,6 +2596,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             efficiency_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = session["energy_efficiency"]
+        # The categorized result is stored independently. An unverified meter
+        # boundary intentionally yields unknown_measurement_point rather than
+        # publishing an ungrounded domestic efficiency percentage.
+        from .energy_efficiency import calculate_categorized_session_efficiency
+        session["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
+            efficiency_record,
+            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+        )
+        self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
         # Learn effective charging power using a time-weighted trapezoidal
         # average. Ignore zero/near-zero samples (pauses) and long gaps so a
         # stale reading cannot distort the profile.
