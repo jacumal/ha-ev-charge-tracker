@@ -1418,7 +1418,7 @@ test("skips card rerenders for unrelated Home Assistant entity updates", () => {
   const registry = new Map();
   class HTMLElement {
     attachShadow() {
-      this.shadowRoot = { innerHTML: "" };
+      this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
       return this.shadowRoot;
     }
   }
@@ -1481,7 +1481,7 @@ test("refreshes time-dependent telemetry freshness once per minute and cleans up
   };
   class HTMLElement {
     attachShadow() {
-      this.shadowRoot = { innerHTML: "" };
+      this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
       return this.shadowRoot;
     }
   }
@@ -1596,7 +1596,7 @@ test("editor automatically applies the selected or sole profile unless entities 
 test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
   const registry = new Map();
   class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
     HTMLElement,
@@ -1650,7 +1650,7 @@ test("creates the minute freshness timer only when time-dependent telemetry is c
     clearInterval(id) { timers.delete(id); },
   };
   class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
     HTMLElement,
@@ -1972,7 +1972,7 @@ test("supports optional consumption history chart with configured Leapmotor stat
 test("skips optional consumption chart interaction binding when the host has no DOM query API", () => {
   const registry = new Map();
   class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
     HTMLElement,
@@ -1989,7 +1989,7 @@ test("skips optional consumption chart interaction binding when the host has no 
 test("calculates historical consumption from consecutive cumulative energy and mileage deltas", () => {
   const registry = new Map();
   class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
     HTMLElement,
@@ -2029,7 +2029,7 @@ test("calculates historical consumption from consecutive cumulative energy and m
 test("does not draw historical consumption across cumulative counter resets", () => {
   const registry = new Map();
   class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
     HTMLElement,
@@ -2082,7 +2082,7 @@ test("keeps the integration manifest and Lovelace card version synchronized", ()
 test("persists the consumption chart toggle from the Lovelace editor", () => {
   const registry = new Map();
   class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
     HTMLElement,
@@ -2116,7 +2116,7 @@ test("persists the consumption chart toggle from the Lovelace editor", () => {
 test("does not calculate a daily consumption value across missing statistics periods", () => {
   const registry = new Map();
   class HTMLElement {
-    attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; }
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
     HTMLElement,
@@ -2145,7 +2145,7 @@ test("does not calculate a daily consumption value across missing statistics per
 
 test("smooths low-distance consumption intervals with a distance-weighted rolling window", () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2172,7 +2172,7 @@ test("smooths low-distance consumption intervals with a distance-weighted rollin
 
 test("normalizes Wh and metres to kWh and kilometres in consumption history", () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2203,7 +2203,7 @@ test("normalizes Wh and metres to kWh and kilometres in consumption history", ()
 
 test("refuses to calculate consumption when cumulative sensor units are unknown or incompatible", () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2227,7 +2227,7 @@ test("refuses to calculate consumption when cumulative sensor units are unknown 
 test("consumption history schedules a thirty-minute refresh after successful statistics loading", async () => {
   const registry = new Map();
   const timers = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2251,7 +2251,7 @@ test("consumption history schedules a thirty-minute refresh after successful sta
 test("consumption history retries empty statistics no more than every thirty minutes", async () => {
   const registry = new Map();
   const timers = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2277,7 +2277,7 @@ test("refreshes only a three-day overlap instead of re-querying years of cached 
   const registry = new Map();
   const requests = [];
   const timers = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2321,7 +2321,7 @@ test("refreshes only a three-day overlap instead of re-querying years of cached 
 test("deduplicates consumption history Recorder requests across card instances", async () => {
   const registry = new Map();
   const requests = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2354,7 +2354,7 @@ test("deduplicates consumption history Recorder requests across card instances",
 
 test("shared history request completes for other cards when its initiating card disconnects", async () => {
   const registry = new Map(), pending = [], requests = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
     window: { setTimeout: () => 1, clearTimeout: () => {}, clearInterval: () => {} },
@@ -2382,7 +2382,7 @@ test("shared history request completes for other cards when its initiating card 
 
 test("consumption history releases loading after Recorder failure during hass refresh", async () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
     window: { setTimeout: () => 1, clearTimeout: () => {}, clearInterval: () => {} },
@@ -2406,7 +2406,7 @@ test("consumption history releases loading after Recorder failure during hass re
 
 test("isolates shared consumption history cache between Home Assistant connections", async () => {
   const registry = new Map(), requests = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
     window: { setTimeout: () => 1, clearTimeout: () => {} },
@@ -2431,7 +2431,7 @@ test("isolates shared consumption history cache between Home Assistant connectio
 
 test("refresh timer uses the remaining shared-cache lifetime", () => {
   const registry = new Map(), timers = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
     window: { setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: () => {} },
@@ -2446,7 +2446,7 @@ test("refresh timer uses the remaining shared-cache lifetime", () => {
 
 test("validates and normalizes the six-week average sensor unit", () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
   const Card = registry.get("ev-charge-tracker-card"), card = new Card();
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
@@ -2477,7 +2477,7 @@ test("validates and normalizes the six-week average sensor unit", () => {
 
 test("clears stale in-flight state when consumption chart entities are removed", async () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
     window: { clearTimeout: () => {} },
@@ -2492,7 +2492,7 @@ test("clears stale in-flight state when consumption chart entities are removed",
 
 test("renders consumption history without the optional six-week average sensor", () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
   const Card = registry.get("ev-charge-tracker-card"), card = new Card();
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
@@ -2518,7 +2518,7 @@ test("renders consumption history without the optional six-week average sensor",
 
 test("unsupported optional average units do not disable real consumption and mileage", () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
   const Card = registry.get("ev-charge-tracker-card"), card = new Card();
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10) + "T00:00:00Z";
@@ -2545,7 +2545,7 @@ test("unsupported optional average units do not disable real consumption and mil
 
 test("refresh key remains stable when the optional six-week average sensor is absent", () => {
   const registry = new Map(), timers = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) },
     window: { setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: () => {} },
@@ -2562,7 +2562,7 @@ test("refresh key remains stable when the optional six-week average sensor is ab
 
 test("shows actionable guidance when optional consumption history entities are missing", () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, { HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {} });
   const Card = registry.get("ev-charge-tracker-card"), card = new Card();
   const html = card._consumptionChartMarkup({}, "30d");
@@ -2572,7 +2572,7 @@ test("shows actionable guidance when optional consumption history entities are m
 test("retries missing all-history statistics with a ninety-five-day overlap, not a full-history query", async () => {
   const registry = new Map();
   const requests = [];
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
@@ -2599,7 +2599,7 @@ test("retries missing all-history statistics with a ninety-five-day overlap, not
 
 test("loads Home Assistant Recorder statistics with numeric millisecond timestamps", async () => {
   const registry = new Map();
-  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "" }; return this.shadowRoot; } }
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
     HTMLElement,
     customElements: { define: (name, constructor) => registry.set(name, constructor) },
