@@ -499,7 +499,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         })
 
     async def async_step_public_sensors(self, user_input=None):
-        """Configure the independent Leapmotor telemetry used for public sessions."""
+        """Configure the independent vehicle telemetry used for public sessions."""
         current = {**self.config_entry.data, **self.config_entry.options}
         keys = (
             CONF_PUBLIC_CHARGING_ENTITY,
