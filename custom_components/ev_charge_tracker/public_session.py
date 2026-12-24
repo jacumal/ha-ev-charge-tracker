@@ -58,3 +58,27 @@ def public_session_metadata(
         "public_measurement_gaps": [],
         "public_session_started_at": timestamp,
     }
+
+
+
+def public_stop_is_stable(
+    candidate_at: str | datetime | None,
+    *,
+    now: datetime,
+    confirmation_seconds: int = 30,
+) -> bool:
+    """Return whether a stop candidate has remained pending for the full window."""
+    if not isinstance(confirmation_seconds, int) or confirmation_seconds <= 0:
+        raise ValueError("confirmation_seconds must be a positive integer")
+    if isinstance(candidate_at, str):
+        try:
+            candidate_at = datetime.fromisoformat(candidate_at)
+        except (TypeError, ValueError):
+            return False
+    if not isinstance(candidate_at, datetime):
+        return False
+    if candidate_at.tzinfo is None:
+        candidate_at = candidate_at.replace(tzinfo=timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return (now.astimezone(timezone.utc) - candidate_at.astimezone(timezone.utc)).total_seconds() >= confirmation_seconds
