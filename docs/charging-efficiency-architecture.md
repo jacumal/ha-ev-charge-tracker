@@ -1,0 +1,72 @@
+# Charging efficiency architecture
+
+## Scope
+
+ChargeTrack reports three independent efficiency categories:
+
+- `domestic_ac`: domestic AC energy measured at the wallbox / installation meter.
+- `public_ac`: public AC energy measured at the AC charger output or another explicitly identified charger-side point.
+- `public_dc`: public DC energy measured at the DC charger output.
+
+Location (`domestic` / `public`), connector type (`ac` / `dc`) and measurement point are separate dimensions. A session must not be assigned to an efficiency category when any required dimension is unknown.
+
+## Energy model
+
+Every eligible session stores:
+
+- `efficiency_category`
+- `energy_input_kwh`: energy at the declared input measurement point.
+- `energy_input_source_entity` and `energy_input_method`.
+- `energy_measurement_point`: controlled value describing the physical meter boundary.
+- `battery_energy_kwh`: energy stored in the battery, measured directly when a trustworthy source exists, otherwise estimated from SOC delta and reference capacity.
+- `battery_energy_method`, `capacity_reference_kwh`, `soc_start`, `soc_end`.
+- `efficiency_pct`, `losses_kwh`, `efficiency_status`, and `measurement_quality`.
+
+The legacy `energy_kwh`, `dc_energy_kwh` and `energy_efficiency` fields remain readable for backwards compatibility. New fields are additive; historical records are not backfilled with invented values.
+
+## Calculation
+
+`battery_energy_kwh = reference_capacity_kwh * (soc_end - soc_start) / 100`
+
+`efficiency_pct = battery_energy_kwh / energy_input_kwh * 100`
+
+`losses_kwh = energy_input_kwh - battery_energy_kwh`
+
+The calculation is withheld when input energy, SOC endpoints, capacity, category or measurement boundary is missing or invalid. A result above 100% is an inconsistency, not a value to clamp. A provisional active-session result is marked `in_progress`; only a consolidated session is `available`.
+
+## Category boundaries
+
+| Category | Input energy | Required measurement boundary |
+|---|---|---|
+| Domestic AC | V2C / domestic meter counter delta | AC energy delivered by wallbox / installation meter |
+| Public AC | Public charger AC energy counter or validated AC-side power integration | AC output of public charger |
+| Public DC | Public charger DC energy counter or validated DC-side power integration | DC output of public charger |
+
+Vehicle-reported power must not be assumed to be charger-output energy. If the physical measurement point cannot be established, the session remains unclassified for efficiency. This prevents mixing charger conversion losses with vehicle-side losses.
+
+## Public telemetry quality
+
+Public power integration uses strictly increasing observation timestamps, trapezoidal integration and the existing maximum-gap rule. Store covered seconds, elapsed seconds, coverage percentage and gap count. A partial interval is never extrapolated. Duplicate or out-of-order reports contribute no energy.
+
+## Aggregation
+
+Each category has independent totals. Aggregate efficiency is energy-weighted:
+
+`sum(battery_energy_kwh) / sum(energy_input_kwh) * 100`
+
+Only valid, comparable sessions within the same category are included. Do not combine domestic AC, public AC and public DC into a single headline efficiency.
+
+## Home Assistant and Lovelace
+
+Expose category-specific efficiency, input energy, battery energy, losses, valid-session count and measurement quality. Per-session history must identify category, measurement point, measured/estimated provenance and validation status. The Lovelace surface must distinguish unavailable, provisional, partial and consolidated results.
+
+## Regression gates
+
+- V2C counter reset / session counter behavior and cumulative counter deltas.
+- Public AC and DC with complete, partial and discontinuous telemetry.
+- Unknown AC/DC classification and unknown measurement point.
+- Missing/stale SOC endpoints and capacity.
+- SOC resolution and physically inconsistent energy.
+- HA restart during active public and domestic sessions.
+- Idempotent finalization and no duplicate energy in history.
+- Legacy history compatibility and unchanged charging cost/session lifecycle.
