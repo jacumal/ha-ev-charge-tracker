@@ -402,3 +402,58 @@ def test_public_handler_never_takes_ownership_of_an_active_domestic_session(monk
     assert coordinator.data["session"]["location_type"] == "domestic"
     assert coordinator.data["session"]["energy_kwh"] == 2.4
     assert coordinator.data["history"] == []
+
+
+
+@pytest.mark.parametrize(
+    ("ac_state", "dc_state"),
+    [
+        ("Conectado", "Conectado"),
+        ("Desconectado", "Desconectado"),
+        ("unknown", "Desconectado"),
+        ("Conectado", "unavailable"),
+    ],
+)
+def test_public_session_keeps_public_location_when_ac_dc_is_ambiguous(
+    monkeypatch, ac_state, dc_state
+):
+    now = [datetime(2026, 12, 24, 16, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator._test_states["sensor.car_ac_cable"] = _state(ac_state, now[0])
+    coordinator._test_states["sensor.car_dc_cable"] = _state(dc_state, now[0])
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"]["location_type"] == "public"
+    assert coordinator.data["session"]["charging_type"] == "unknown"
+
+
+def test_domestic_primary_transition_still_uses_domestic_start_path(monkeypatch):
+    now = [datetime(2026, 12, 24, 16, 30, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator.config[CONF_CHARGING_ENTITY] = "binary_sensor.v2c_charging"
+    coordinator._handle_public_state_change = lambda *_: False
+    started = []
+    coordinator._start_session = lambda: started.append(True)
+    coordinator._charging_entity_ids = lambda: set()
+    coordinator._capture_curve_sample = lambda **_: None
+    coordinator._try_finalize = lambda: None
+    coordinator._refresh_energy_efficiency = lambda: None
+    coordinator._refresh_source_diagnostic = lambda: None
+    coordinator.async_set_updated_data = lambda *_: None
+    coordinator._schedule_save = lambda: None
+
+    old_state = _state("off", now[0] - timedelta(seconds=1))
+    new_state = _state("on", now[0])
+    event = SimpleNamespace(data={
+        "entity_id": "binary_sensor.v2c_charging",
+        "old_state": old_state,
+        "new_state": new_state,
+    })
+
+    coordinator._handle_state_change(event)
+
+    assert started == [True]
+    assert coordinator.data["session"] is None
