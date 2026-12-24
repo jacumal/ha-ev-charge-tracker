@@ -353,7 +353,6 @@ class EVChargeTrackerCard extends HTMLElement {
     const publicUnknownStats = chargingBreakdown.public_unknown || {};
     const publicCostValue = item => item.known_cost_eur == null ? "—" : this._fmt(item.known_cost_eur,2) + " €";
     const publicCostKwhValue = item => item.average_cost_per_kwh_eur == null ? "—" : this._fmt(item.average_cost_per_kwh_eur,3) + " €/kWh";
-    const publicCost100Value = item => item.cost_per_100km_eur == null ? "—" : this._fmt(item.cost_per_100km_eur,2) + " €/100 km";
     const segmentedAnalyticsMarkup = displayMode !== "compact" && (Number(domesticStats.sessions) > 0 || Number(publicStats.sessions) > 0) ? `<section class="history-summary" aria-label="Comparativa doméstica y pública">
       <div class="history-head"><h3>Doméstica y pública</h3><span class="count">${Number(domesticStats.sessions || 0) + Number(publicStats.sessions || 0)} sesiones clasificadas</span></div>
       <div class="history-summary-stats">
@@ -362,10 +361,10 @@ class EVChargeTrackerCard extends HTMLElement {
         <div><span>Coste público medio</span><strong>${publicStats.average_cost_per_session_eur == null ? "—" : this._fmt(publicStats.average_cost_per_session_eur,2) + " €/sesión"}</strong></div>
       </div>
       <div class="analytics-table">
-        <div class="analytics-row analytics-header"><span>Tipo</span><span>Cargas</span><span>Coste/kWh</span><span>Coste/100 km</span></div>
-        <div class="analytics-row"><span>Pública AC</span><span>${Number(publicAcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicAcStats)}</span><span>${publicCost100Value(publicAcStats)}</span></div>
-        <div class="analytics-row"><span>Pública DC</span><span>${Number(publicDcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicDcStats)}</span><span>${publicCost100Value(publicDcStats)}</span></div>
-        ${Number(publicUnknownStats.sessions) ? `<div class="analytics-row"><span>Pública · tipo pendiente</span><span>${Number(publicUnknownStats.sessions)}</span><span>—</span><span>—</span></div>` : ""}
+        <div class="analytics-row analytics-header"><span>Tipo</span><span>Cargas</span><span>Coste/kWh</span></div>
+        <div class="analytics-row"><span>Pública AC</span><span>${Number(publicAcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicAcStats)}</span></div>
+        <div class="analytics-row"><span>Pública DC</span><span>${Number(publicDcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicDcStats)}</span></div>
+        ${Number(publicUnknownStats.sessions) ? `<div class="analytics-row"><span>Pública · tipo pendiente</span><span>${Number(publicUnknownStats.sessions)}</span><span>—</span></div>` : ""}
       </div>
       <div class="chart-subtitle" style="margin-top:9px">Costes públicos calculados sólo con importes introducidos. Cobertura de coste: ${publicStats.sessions_with_cost_pct == null ? "—" : this._fmt(publicStats.sessions_with_cost_pct,1) + "%"}. La eficiencia pública no se estima sin una medición independiente de energía de red.</div>
     </section>` : "";
