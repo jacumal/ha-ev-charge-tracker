@@ -82,6 +82,19 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         soc_start, soc_end = _number(record.get("soc_start")), _number(record.get("soc_end"))
         soc_delta = round(soc_end - soc_start, 2) if soc_start is not None and soc_end is not None and 0 <= soc_start <= 100 and 0 <= soc_end <= 100 else None
 
+        location_type = record.get("location_type") if record.get("location_type") in ("domestic", "public") else "unknown"
+        charging_type = record.get("charging_type") if record.get("charging_type") in ("ac", "dc") else "unknown"
+        public_cost = _number(record.get("public_cost_eur")) if location_type == "public" else None
+        if public_cost is not None and public_cost < 0:
+            public_cost = None
+        odometer_start = _number(record.get("odometer_start_km"))
+        odometer_end = _number(record.get("odometer_end_km"))
+        distance_km = (
+            odometer_end - odometer_start
+            if odometer_start is not None and odometer_end is not None
+            and odometer_end > odometer_start else None
+        )
+        public_energy = energy if location_type == "public" else None
         normalized = {
             "started_at": record.get("started_at"),
             "energy_kwh": energy,
@@ -91,7 +104,13 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             "cost_per_kwh": known_cost / priced_energy if currency != "UNKNOWN" and known_cost is not None and priced_energy else None,
             "duration_seconds": duration,
             "soc_delta": soc_delta,
-            "efficiency_pct": efficiency,
+            "efficiency_pct": efficiency if location_type == "domestic" else None,
+            "location_type": location_type,
+            "charging_type": charging_type,
+            "public_cost_eur": public_cost,
+            "public_cost_per_kwh": public_cost / public_energy if public_cost is not None and public_energy is not None and public_energy > 0 else None,
+            "distance_km": distance_km,
+            "public_cost_per_100km": public_cost * 100 / distance_km if public_cost is not None and distance_km is not None and distance_km > 0 else None,
             "cost_status": "complete" if complete_cost else ("partial" if known_cost is not None else "unknown"),
         }
         month_key, year_key = started.strftime("%Y-%m"), started.strftime("%Y")
@@ -156,9 +175,55 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         return output
 
     comparisons.sort(key=lambda item: item.get("started_at") or "", reverse=True)
+    def category_stats(items, public=False):
+        energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
+        efficiencies = [x["efficiency_pct"] for x in items if x["efficiency_pct"] is not None]
+        if public:
+            priced = [x for x in items if x["public_cost_eur"] is not None]
+            cost_total = sum(x["public_cost_eur"] for x in priced)
+            priced_energy = sum(x["energy_kwh"] for x in priced if x["energy_kwh"] is not None and x["energy_kwh"] > 0)
+            distances = [x for x in priced if x["distance_km"] is not None]
+            distance_total = sum(x["distance_km"] for x in distances)
+            return {
+                "sessions": len(items),
+                "energy_sessions": len(energies),
+                "energy_kwh": round(sum(energies), 3),
+                "known_cost_sessions": len(priced),
+                "sessions_with_cost_pct": round(len(priced) / len(items) * 100, 1) if items else None,
+                "known_cost_eur": round(cost_total, 2) if priced else None,
+                "average_cost_per_session_eur": round(cost_total / len(priced), 2) if priced else None,
+                "priced_energy_kwh": round(priced_energy, 3) if priced_energy > 0 else None,
+                "average_cost_per_kwh_eur": round(cost_total / priced_energy, 4) if priced_energy > 0 else None,
+                "distance_with_cost_km": round(distance_total, 2) if distance_total > 0 else None,
+                "cost_per_100km_eur": round(cost_total * 100 / distance_total, 2) if distance_total > 0 else None,
+                "efficiency_pct": None,
+                "efficiency_status": "not_measurable_without_grid_energy",
+            }
+        return {
+            "sessions": len(items),
+            "energy_sessions": len(energies),
+            "energy_kwh": round(sum(energies), 3),
+            "average_efficiency_pct": round(sum(efficiencies) / len(efficiencies), 1) if efficiencies else None,
+            "efficiency_sessions": len(efficiencies),
+        }
+
+    domestic_items = [x for x in comparisons if x["location_type"] == "domestic"]
+    public_items = [x for x in comparisons if x["location_type"] == "public"]
+    public_ac = [x for x in public_items if x["charging_type"] == "ac"]
+    public_dc = [x for x in public_items if x["charging_type"] == "dc"]
+    public_unknown = [x for x in public_items if x["charging_type"] == "unknown"]
+    charging_breakdown = {
+        "domestic": category_stats(domestic_items),
+        "public": category_stats(public_items, public=True),
+        "public_ac": category_stats(public_ac, public=True),
+        "public_dc": category_stats(public_dc, public=True),
+        "public_unknown": category_stats(public_unknown, public=True),
+    }
+
     return {
         "monthly": finalize(monthly),
         "yearly": finalize(yearly),
         "session_comparisons": comparisons[:50],
         "session_count": len(comparisons),
+        "charging_breakdown": charging_breakdown,
     }
