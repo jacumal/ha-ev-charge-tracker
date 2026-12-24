@@ -40,6 +40,15 @@ from .const import (
     CONF_RANGE_CLTC_ENTITY,
     CONF_CONSUMPTION_TOTAL_ENERGY,
     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
+    CONF_PUBLIC_CHARGING_ENTITY,
+    CONF_PUBLIC_POWER_ENTITY,
+    CONF_PUBLIC_VOLTAGE_ENTITY,
+    CONF_PUBLIC_CURRENT_ENTITY,
+    CONF_PUBLIC_AC_CABLE_ENTITY,
+    CONF_PUBLIC_DC_CABLE_ENTITY,
+    CONF_PUBLIC_SOC_ENTITY,
+    CONF_PUBLIC_RANGE_ENTITY,
+    CONF_PUBLIC_RANGE_CLTC_ENTITY,
     CONF_VEHICLE_NAME,
     DOMAIN,
     ENERGY_MODE_SESSION,
@@ -259,12 +268,15 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 return await self.async_step_profile()
             if user_input["section"] == "tariffs":
                 return await self.async_step_tariffs()
+            if user_input["section"] == "public_sensors":
+                return await self.async_step_public_sensors()
             return await self.async_step_units()
         schema = vol.Schema({
             vol.Required("section", default="profile"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
-                        {"value": "profile", "label": "Sensores y comportamiento"},
+                        {"value": "profile", "label": "Sensores domésticos y comportamiento"},
+                        {"value": "public_sensors", "label": "Sensores de carga pública"},
                         {"value": "tariffs", "label": "Tarifas eléctricas"},
                         {"value": "units", "label": "Unidades y moneda"},
                     ],
@@ -485,6 +497,56 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 ("km/kWh", "km/kWh"), ("mi/kWh", "mi/kWh"), ("kWh/100mi", "kWh/100 mi")]),
             vol.Required(CONF_CURRENCY, default=current.get(CONF_CURRENCY, "EUR")): str,
         })
+
+    async def async_step_public_sensors(self, user_input=None):
+        """Configure the independent Leapmotor telemetry used for public sessions."""
+        current = {**self.config_entry.data, **self.config_entry.options}
+        keys = (
+            CONF_PUBLIC_CHARGING_ENTITY,
+            CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_VOLTAGE_ENTITY,
+            CONF_PUBLIC_CURRENT_ENTITY,
+            CONF_PUBLIC_AC_CABLE_ENTITY,
+            CONF_PUBLIC_DC_CABLE_ENTITY,
+            CONF_PUBLIC_SOC_ENTITY,
+            CONF_PUBLIC_RANGE_ENTITY,
+            CONF_PUBLIC_RANGE_CLTC_ENTITY,
+        )
+        if user_input is not None:
+            normalized = {key: (None if value == "" else value) for key, value in user_input.items()}
+            persisted = {**self.config_entry.options, **normalized}
+            # Omitted optional selectors represent an explicit clear in HA's
+            # options-flow payload, matching the existing profile editor.
+            for key in keys:
+                if key not in normalized:
+                    persisted[key] = None
+            return self.async_create_entry(title="", data=persisted)
+
+        def optional_entity(key, domain):
+            marker = vol.Optional(key, default=current[key]) if current.get(key) else vol.Optional(key)
+            return marker, _OptionalEntitySelector(selector.EntitySelectorConfig(domain=domain))
+
+        charging_key, charging_selector = optional_entity(CONF_PUBLIC_CHARGING_ENTITY, "binary_sensor")
+        power_key, power_selector = optional_entity(CONF_PUBLIC_POWER_ENTITY, "sensor")
+        voltage_key, voltage_selector = optional_entity(CONF_PUBLIC_VOLTAGE_ENTITY, "sensor")
+        current_key, current_selector = optional_entity(CONF_PUBLIC_CURRENT_ENTITY, "sensor")
+        ac_key, ac_selector = optional_entity(CONF_PUBLIC_AC_CABLE_ENTITY, "binary_sensor")
+        dc_key, dc_selector = optional_entity(CONF_PUBLIC_DC_CABLE_ENTITY, "binary_sensor")
+        soc_key, soc_selector = optional_entity(CONF_PUBLIC_SOC_ENTITY, "sensor")
+        range_key, range_selector = optional_entity(CONF_PUBLIC_RANGE_ENTITY, "sensor")
+        cltc_key, cltc_selector = optional_entity(CONF_PUBLIC_RANGE_CLTC_ENTITY, "sensor")
+        schema = vol.Schema({
+            charging_key: charging_selector,
+            power_key: power_selector,
+            voltage_key: voltage_selector,
+            current_key: current_selector,
+            ac_key: ac_selector,
+            dc_key: dc_selector,
+            soc_key: soc_selector,
+            range_key: range_selector,
+            cltc_key: cltc_selector,
+        })
+        return self.async_show_form(step_id="public_sensors", data_schema=schema)
 
     async def async_step_tariffs(self, user_input=None):
         """Choose the number of tariff periods."""
