@@ -17,6 +17,13 @@ from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
 from .units import convert_unit, normalize_currency_code
 from .battery_health import estimate_battery_health
 from .energy_efficiency import calculate_session_efficiency
+from .charging_classification import normalize_connection_state
+from .public_session import (
+    public_session_metadata,
+    public_start_is_confirmed,
+    public_stop_is_confirmed,
+)
+from .public_charging import add_public_power_sample, public_energy_quality
 
 from .const import (
     CONF_CHARGING_ENTITY,
@@ -50,6 +57,15 @@ from .const import (
     MAX_PRICE_SEGMENTS,
     PRICE_MODE_SENSOR,
     CONF_CURRENCY,
+    CONF_PUBLIC_CHARGING_ENTITY,
+    CONF_PUBLIC_POWER_ENTITY,
+    CONF_PUBLIC_VOLTAGE_ENTITY,
+    CONF_PUBLIC_CURRENT_ENTITY,
+    CONF_PUBLIC_AC_CABLE_ENTITY,
+    CONF_PUBLIC_DC_CABLE_ENTITY,
+    CONF_PUBLIC_SOC_ENTITY,
+    CONF_PUBLIC_RANGE_ENTITY,
+    CONF_PUBLIC_RANGE_CLTC_ENTITY,
     STORAGE_VERSION,
     UPDATE_INTERVAL,
     POWER_SAMPLE_INTERVAL_SECONDS,
@@ -244,6 +260,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             *([self.config[CONF_DC_ENERGY_ENTITY]] if self.config.get(CONF_DC_ENERGY_ENTITY) else []),
             *[self.config[key] for key in (CONF_CHARGING_CONFIRM_ENTITY, CONF_SOC_TARGET_ENTITY) if self.config.get(key)],
         ]
+        for key in (
+            CONF_PUBLIC_CHARGING_ENTITY,
+            CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_VOLTAGE_ENTITY,
+            CONF_PUBLIC_CURRENT_ENTITY,
+            CONF_PUBLIC_AC_CABLE_ENTITY,
+            CONF_PUBLIC_DC_CABLE_ENTITY,
+            CONF_PUBLIC_SOC_ENTITY,
+            CONF_PUBLIC_RANGE_ENTITY,
+            CONF_PUBLIC_RANGE_CLTC_ENTITY,
+        ):
+            if self.config.get(key):
+                entities.append(self.config[key])
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
@@ -484,6 +513,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         self._clear_source_diagnostic(entity_id)
 
+        # Public sessions are isolated from the domestic V2C lifecycle.
+        if self._handle_public_state_change(entity_id, new_state):
+            self.async_set_updated_data(self.data)
+            self._schedule_save()
+            return
+
         # V2C strategy mirrors the two HA automations: only the primary
         # binary sensor's OFF -> ON transition may start a session.
         old_state = event.data.get("old_state")
@@ -592,6 +627,159 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._refresh_source_diagnostic()
         self.async_set_updated_data(self.data)
         self._schedule_save()
+
+    def _public_entity_value(self, config_key: str) -> bool | None:
+        """Read a configured public sensor as a tri-state connection/charging value."""
+        entity_id = self.config.get(config_key)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        return normalize_connection_state(state.state)
+
+    def _public_session_active(self) -> bool:
+        session = self.data.get("session")
+        return bool(session and session.get("location_type") == "public")
+
+    def _handle_public_state_change(self, entity_id, new_state) -> bool:
+        """Own public-session start, telemetry and stop without V2C measurements."""
+        public_keys = (
+            CONF_PUBLIC_CHARGING_ENTITY,
+            CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_VOLTAGE_ENTITY,
+            CONF_PUBLIC_CURRENT_ENTITY,
+            CONF_PUBLIC_AC_CABLE_ENTITY,
+            CONF_PUBLIC_DC_CABLE_ENTITY,
+            CONF_PUBLIC_SOC_ENTITY,
+            CONF_PUBLIC_RANGE_ENTITY,
+            CONF_PUBLIC_RANGE_CLTC_ENTITY,
+        )
+        public_entities = {self.config.get(key) for key in public_keys if self.config.get(key)}
+        domestic_entities = {
+            self.config.get(CONF_CHARGING_ENTITY),
+            self.config.get(CONF_PLUGGED_ENTITY),
+        }
+
+        session = self.data.get("session")
+        if session is not None and session.get("location_type") != "public":
+            return False
+
+        if session is None:
+            if entity_id not in public_entities | domestic_entities:
+                return False
+            ac = self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY)
+            dc = self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY)
+            vehicle_cable = True if ac is True or dc is True else (
+                False if ac is False and dc is False else None
+            )
+            if not public_start_is_confirmed(
+                v2c_charging=self._public_entity_value_from_id(self.config.get(CONF_CHARGING_ENTITY)),
+                vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
+                v2c_cable_connected=self._public_entity_value_from_id(self.config.get(CONF_PLUGGED_ENTITY)),
+                vehicle_cable_connected=vehicle_cable,
+            ):
+                return False
+            now = dt_util.utcnow().isoformat()
+            metadata = public_session_metadata(
+                ac_cable_connected=ac,
+                dc_cable_connected=dc,
+                started_at=now,
+            )
+            soc = self._public_number(CONF_PUBLIC_SOC_ENTITY)
+            self.data["session"] = {
+                "started_at": now,
+                "ended_at": None,
+                "status": "charging",
+                "soc_start": soc if soc is not None and 0 < soc <= 100 else None,
+                "soc_end": None,
+                "energy_kwh": 0.0,
+                "energy_valid": False,
+                "cost": None,
+                "cost_complete": False,
+                "currency": self._currency_code(),
+                "public_voltage_v": self._public_number(CONF_PUBLIC_VOLTAGE_ENTITY),
+                "public_current_a": self._public_number(CONF_PUBLIC_CURRENT_ENTITY),
+                "public_soc_start": soc,
+                "public_soc_end": None,
+                **metadata,
+            }
+            self.data["status"] = "charging"
+            self.data["diagnostic"] = "Carga pública detectada"
+            session = self.data["session"]
+
+        if entity_id in public_entities and session is not None:
+            if entity_id == self.config.get(CONF_PUBLIC_POWER_ENTITY):
+                unit = (new_state.attributes.get("unit_of_measurement") or "").strip().lower()
+                power = _number(new_state.state)
+                if power is not None:
+                    if unit in ("w", "watt", "watts"):
+                        power /= 1000.0
+                    elif unit not in ("kw", "kilowatt", "kilowatts"):
+                        power = None
+                observed_at = (
+                    getattr(new_state, "last_reported", None)
+                    or getattr(new_state, "last_updated", None)
+                )
+                if power is not None and observed_at is not None:
+                    add_public_power_sample(session, power, observed_at)
+            if entity_id == self.config.get(CONF_PUBLIC_VOLTAGE_ENTITY):
+                session["public_voltage_v"] = self._public_number(CONF_PUBLIC_VOLTAGE_ENTITY)
+            if entity_id == self.config.get(CONF_PUBLIC_CURRENT_ENTITY):
+                session["public_current_a"] = self._public_number(CONF_PUBLIC_CURRENT_ENTITY)
+            if entity_id == self.config.get(CONF_PUBLIC_SOC_ENTITY):
+                soc = self._public_number(CONF_PUBLIC_SOC_ENTITY)
+                if soc is not None and 0 < soc <= 100:
+                    session["public_soc_last"] = soc
+                    session["public_soc_last_at"] = (
+                        getattr(new_state, "last_reported", None)
+                        or getattr(new_state, "last_updated", None)
+                    ).isoformat()
+            ac = self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY)
+            dc = self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY)
+            charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY)
+            if public_stop_is_confirmed(
+                vehicle_charging=charging,
+                ac_cable_connected=ac,
+                dc_cable_connected=dc,
+            ):
+                self._finalize_public_session()
+            return True
+        return session is not None and session.get("location_type") == "public"
+
+    def _public_entity_value_from_id(self, entity_id: str | None) -> bool | None:
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        return normalize_connection_state(state.state)
+
+    def _public_number(self, config_key: str) -> float | None:
+        entity_id = self.config.get(config_key)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        return _number(state.state)
+
+    def _finalize_public_session(self) -> None:
+        """Commit a public session without invoking domestic V2C finalization."""
+        session = self.data.get("session")
+        if session is None or session.get("location_type") != "public":
+            return
+        ended_at = dt_util.utcnow().isoformat()
+        session["ended_at"] = ended_at
+        session["completed_at"] = ended_at
+        session["status"] = "completed"
+        session["public_soc_end"] = self._public_number(CONF_PUBLIC_SOC_ENTITY)
+        session["soc_end"] = session["public_soc_end"]
+        session.update(public_energy_quality(session, ended_at=ended_at))
+        session["energy_kwh"] = session["energy_kwh"]
+        session["energy_valid"] = session.get("public_last_power_at") is not None
+        session["energy_source"] = "leapmotor_ota_power_integration"
+        record = dict(session)
+        record["session_id"] = record["started_at"]
+        self.data["latest"] = record
+        self.data["history"] = ([record] + self.data.get("history", []))[:MAX_HISTORY]
+        self.data["session"] = None
+        self.data["status"] = "idle"
+        self.data["diagnostic"] = "Carga pública consolidada"
 
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
