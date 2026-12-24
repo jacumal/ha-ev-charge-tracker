@@ -184,6 +184,7 @@ def test_charging_breakdown_separates_domestic_public_ac_and_dc():
             location_type="public",
             charging_type="ac",
             energy_kwh=20.0,
+            energy_measurement_status="complete",
             public_cost_eur=8.0,
             odometer_start_km=1100.0,
             odometer_end_km=1200.0,
@@ -194,6 +195,7 @@ def test_charging_breakdown_separates_domestic_public_ac_and_dc():
             location_type="public",
             charging_type="dc",
             energy_kwh=40.0,
+            energy_measurement_status="complete",
             public_cost_eur=20.0,
             odometer_start_km=1200.0,
             odometer_end_km=1300.0,
@@ -256,7 +258,7 @@ def test_public_cost_statistics_keep_missing_amounts_and_energy_unknown():
         _session(
             "2026-12-21T08:00:00+00:00",
             location_type="public", charging_type="ac",
-            energy_valid=True, energy_kwh=10.0, public_cost_eur=None,
+            energy_valid=True, energy_kwh=10.0, energy_measurement_status="complete", public_cost_eur=None,
         ),
     ])
     stats = result["charging_breakdown"]["public"]
@@ -286,3 +288,31 @@ def test_public_average_cost_per_kwh_uses_only_costs_with_valid_energy():
     assert stats["average_cost_per_session_eur"] == 7.5
     assert stats["priced_energy_kwh"] == 10.0
     assert stats["average_cost_per_kwh_eur"] == 0.5
+
+
+def test_public_partial_energy_is_not_used_for_full_session_cost_per_kwh():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-22T08:00:00+00:00",
+            location_type="public", charging_type="ac",
+            energy_valid=True, energy_kwh=5.0,
+            energy_measurement_status="partial",
+            public_cost_eur=10.0,
+        ),
+        _session(
+            "2026-12-23T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_valid=True, energy_kwh=20.0,
+            energy_measurement_status="complete",
+            public_cost_eur=10.0,
+        ),
+    ])
+    stats = result["charging_breakdown"]["public"]
+    assert stats["known_cost_eur"] == 20.0
+    assert stats["priced_energy_kwh"] == 20.0
+    assert stats["average_cost_per_kwh_eur"] == 0.5
+    partial = next(
+        item for item in result["session_comparisons"]
+        if item["energy_measurement_status"] == "partial"
+    )
+    assert partial["public_cost_per_kwh"] is None
