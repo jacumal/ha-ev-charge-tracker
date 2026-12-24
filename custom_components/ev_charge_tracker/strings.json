@@ -226,8 +226,8 @@
           "public_power_entity": "Potencia de carga Leapmotor (kW)",
           "public_voltage_entity": "Tensión de carga Leapmotor (V)",
           "public_current_entity": "Corriente de batería Leapmotor (A)",
-          "public_ac_cable_entity": "Cable AC conectado Leapmotor",
-          "public_dc_cable_entity": "Cable DC conectado Leapmotor",
+          "public_ac_cable_entity": "Estado del cable AC Leapmotor (sensor)",
+          "public_dc_cable_entity": "Estado del cable DC Leapmotor (sensor)",
           "public_soc_entity": "SOC Leapmotor",
           "public_range_entity": "Autonomía Leapmotor",
           "public_range_cltc_entity": "Autonomía CLTC Leapmotor"
@@ -237,8 +237,8 @@
           "public_power_entity": "Potencia instantánea publicada por Leapmotor en kW. Se integrará usando las marcas temporales reales de las actualizaciones OTA; los intervalos sin muestras válidas no acumularán energía.",
           "public_voltage_entity": "Tensión de carga en voltios. Se utilizará para contrastar la telemetría, no como sustituto de la potencia principal.",
           "public_current_entity": "Corriente de batería en amperios. Se utilizará para contrastar la telemetría; no se asumirá que representa el mismo punto eléctrico que la potencia de carga.",
-          "public_ac_cable_entity": "Sensor específico de cable AC del vehículo. La clasificación AC/DC se basará exclusivamente en estos sensores Leapmotor.",
-          "public_dc_cable_entity": "Sensor específico de cable DC del vehículo. La clasificación AC/DC se basará exclusivamente en estos sensores Leapmotor.",
+          "public_ac_cable_entity": "Sensor de texto/estado específico del cable AC del vehículo. Los estados no reconocidos se consideran desconocidos.",
+          "public_dc_cable_entity": "Sensor de texto/estado específico del cable DC del vehículo. Los estados no reconocidos se consideran desconocidos.",
           "public_soc_entity": "SOC utilizado para las sesiones públicas y para contrastar la energía integrada.",
           "public_range_entity": "Autonomía indicada por Leapmotor para sesiones públicas.",
           "public_range_cltc_entity": "Autonomía CLTC indicada por Leapmotor para sesiones públicas."
