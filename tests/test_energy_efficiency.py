@@ -70,3 +70,107 @@ def test_efficiency_rejects_dc_estimate_above_ac_energy():
 def test_efficiency_rejects_invalid_soc_values():
     assert calculate_session_efficiency(_record(soc_start=105), 80)["status"] == "missing_soc"
     assert calculate_session_efficiency(_record(soc_end=20), 80)["status"] == "below_resolution"
+
+
+from custom_components.ev_charge_tracker.energy_efficiency import (
+    calculate_categorized_session_efficiency,
+)
+
+
+def _categorized_record(**overrides):
+    record = {
+        "status": "completed",
+        "location_type": "domestic",
+        "charging_type": "ac",
+        "energy_measurement_point": "domestic_ac_meter",
+        "energy_valid": True,
+        "energy_kwh": 20.0,
+        "soc_start": 40.0,
+        "soc_end": 60.0,
+    }
+    record.update(overrides)
+    return record
+
+
+def test_categorized_domestic_ac_uses_v2c_energy_and_soc_estimate():
+    result = calculate_categorized_session_efficiency(_categorized_record(), 80)
+    assert result["status"] == "available"
+    assert result["category"] == "domestic_ac"
+    assert result["input_energy_kwh"] == 20
+    assert result["battery_energy_kwh"] == 16
+    assert result["losses_kwh"] == 4
+    assert result["efficiency_pct"] == 80
+    assert result["estimated"] is True
+
+
+def test_categorized_public_ac_requires_public_ac_meter_boundary_and_complete_quality():
+    record = _categorized_record(
+        location_type="public",
+        charging_type="ac",
+        energy_measurement_point="public_ac_output",
+        public_energy_kwh=30,
+        public_energy_valid=True,
+        measurement_quality="complete",
+        soc_start=20,
+        soc_end=50,
+    )
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["status"] == "available"
+    assert result["category"] == "public_ac"
+    assert result["input_energy_kwh"] == 30
+    assert result["battery_energy_kwh"] == 24
+
+
+def test_categorized_public_dc_is_separate_and_requires_dc_output_boundary():
+    record = _categorized_record(
+        location_type="public",
+        charging_type="dc",
+        energy_measurement_point="public_dc_output",
+        public_energy_kwh=30,
+        public_energy_valid=True,
+        measurement_quality="validated",
+        soc_start=20,
+        soc_end=50,
+    )
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["status"] == "available"
+    assert result["category"] == "public_dc"
+    assert result["efficiency_pct"] == 80
+
+
+def test_categorized_efficiency_withholds_unknown_category_or_measurement_boundary():
+    unknown = calculate_categorized_session_efficiency(
+        _categorized_record(charging_type="unknown"), 80
+    )
+    assert unknown["status"] == "unknown_category"
+    wrong_boundary = calculate_categorized_session_efficiency(
+        _categorized_record(energy_measurement_point="vehicle_reported_power"), 80
+    )
+    assert wrong_boundary["status"] == "unknown_measurement_point"
+    assert wrong_boundary["efficiency_pct"] is None
+
+
+def test_categorized_public_efficiency_withholds_partial_telemetry():
+    record = _categorized_record(
+        location_type="public",
+        charging_type="dc",
+        energy_measurement_point="public_dc_output",
+        public_energy_kwh=20,
+        public_energy_valid=True,
+        measurement_quality="partial",
+    )
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["status"] == "incomplete_measurement"
+    assert result["efficiency_pct"] is None
+
+
+def test_categorized_efficiency_rejects_energy_inconsistency_and_missing_soc():
+    inconsistent = calculate_categorized_session_efficiency(
+        _categorized_record(energy_kwh=10), 80
+    )
+    assert inconsistent["status"] == "inconsistent_energy"
+    assert inconsistent["efficiency_pct"] is None
+    missing_soc = calculate_categorized_session_efficiency(
+        _categorized_record(soc_end=None), 80
+    )
+    assert missing_soc["status"] == "missing_soc"
