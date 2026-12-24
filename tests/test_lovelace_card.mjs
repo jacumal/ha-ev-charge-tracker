@@ -2916,8 +2916,9 @@ test("public history labels partial OTA coverage and hides invalid energy values
       charging_analytics: { charging_breakdown: {} },
     } },
   });
-  assert.match(html, /Medición parcial · cobertura 40,0%/);
-  assert.match(html, /5,00 kWh/);
+  // _fmt intentionally trims insignificant trailing zeroes in es-ES.
+  assert.match(html, /Medición parcial · cobertura 40%/);
+  assert.match(html, /5 kWh/);
   assert.match(html, /Medición no disponible/);
-  assert.doesNotMatch(html, /0,00 kWh/);
+  assert.doesNotMatch(html, /0(?:,0+)? kWh/);
 });
