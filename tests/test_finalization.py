@@ -23,6 +23,68 @@ class SessionFinalizationTests(unittest.TestCase):
         }
         return coordinator
 
+    def test_confirmed_v2c_domestic_session_is_classified_as_ac_without_vehicle_cable_sensors(self):
+        from custom_components.ev_charge_tracker.const import (
+            CONF_CHARGING_ENTITY, CONF_ENERGY_ENTITY, CONF_ENERGY_MODE,
+            CONF_PLUGGED_ENTITY,
+        )
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.config = {
+            CONF_CHARGING_ENTITY: "binary_sensor.v2c_charging",
+            CONF_PLUGGED_ENTITY: "binary_sensor.v2c_plugged",
+            CONF_ENERGY_ENTITY: "sensor.v2c_energy",
+            CONF_ENERGY_MODE: "cumulative",
+        }
+        coordinator._public_entity_value_from_id = lambda entity_id: True
+        coordinator._public_entity_value = lambda config_key: None
+
+        metadata = coordinator._domestic_efficiency_metadata()
+
+        self.assertEqual(metadata["location_type"], "domestic")
+        self.assertEqual(metadata["charging_type"], "ac")
+        self.assertEqual(metadata["energy_measurement_point"], "domestic_ac_meter")
+        self.assertTrue(metadata["energy_measurement_point_verified"])
+
+    def test_finalize_persists_categorized_domestic_ac_efficiency_end_to_end(self):
+        from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+
+        session = {
+            "started_at": "2026-11-19T10:00:00+00:00",
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "status": "pending_finalization",
+            "location_type": "domestic",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_kwh": 20.0,
+            "energy_valid": True,
+            "soc_start": 40.0,
+            "soc_last": 60.0,
+            "soc_max": 60.0,
+            "price_per_kwh": 0.2,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+            "power_samples": [],
+            "learning_power_samples": [],
+            "price_samples": [],
+        }
+        coordinator = self.make_coordinator(session)
+        coordinator.config[CONF_BATTERY_REFERENCE_CAPACITY_KWH] = 80.0
+        coordinator._read_energy_kwh = Mock(return_value=20.0)
+        coordinator._refresh_battery_health = Mock()
+
+        coordinator._finalize()
+
+        result = coordinator.data["latest"]["categorized_energy_efficiency"]
+        self.assertEqual(result["status"], "available")
+        self.assertEqual(result["category"], "domestic_ac")
+        self.assertEqual(result["measurement_point"], "domestic_ac_meter")
+        self.assertEqual(result["input_energy_kwh"], 20.0)
+        self.assertEqual(result["battery_energy_kwh"], 16.0)
+        self.assertEqual(result["losses_kwh"], 4.0)
+        self.assertEqual(result["efficiency_pct"], 80.0)
+        self.assertEqual(coordinator.data["history"][0]["categorized_energy_efficiency"], result)
+        self.assertIsNone(coordinator.data["session"])
+
     def test_finalize_adds_one_history_record_and_clears_active_session(self):
         session = {
             "started_at": "2026-11-19T10:00:00+00:00",
