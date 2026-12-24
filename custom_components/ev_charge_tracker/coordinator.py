@@ -913,6 +913,51 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Carga pública consolidada"
 
+    async def async_correct_session_location(self, session_id: str, location_type: str) -> bool:
+        """Manually correct a completed session's domestic/public classification."""
+        if location_type not in ("domestic", "public"):
+            raise ValueError("location_type must be domestic or public")
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("session_id is required")
+
+        matches = [
+            record for record in self.data.get("history", [])
+            if isinstance(record, dict) and record.get("session_id") == session_id
+        ]
+        if not matches:
+            return False
+
+        record = matches[0]
+        if record.get("ended_at") is None:
+            return False
+        previous = record.get("location_type")
+        if previous not in ("domestic", "public"):
+            previous = "unknown"
+        if previous == location_type and record.get("classification_source") == "manual":
+            return True
+
+        corrected_at = dt_util.utcnow().isoformat()
+        record.setdefault("original_location_type", previous)
+        record["location_type"] = location_type
+        record["classification_source"] = "manual"
+        record["location_manually_corrected"] = True
+        record["location_corrected_at"] = corrected_at
+
+        latest = self.data.get("latest")
+        if isinstance(latest, dict) and latest.get("session_id") == session_id:
+            latest.update({
+                "original_location_type": record["original_location_type"],
+                "location_type": location_type,
+                "classification_source": "manual",
+                "location_manually_corrected": True,
+                "location_corrected_at": corrected_at,
+            })
+
+        self._refresh_charging_analytics()
+        self.async_set_updated_data(self.data)
+        await self._async_save()
+        return True
+
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
         now = datetime.now(timezone.utc).isoformat()
