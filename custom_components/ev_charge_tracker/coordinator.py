@@ -945,7 +945,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record["location_corrected_at"] = corrected_at
 
         latest = self.data.get("latest")
-        if isinstance(latest, dict) and latest.get("session_id") == session_id:
+        if isinstance(latest, dict) and (latest.get("session_id") or latest.get("started_at")) == session_id:
             latest.update({
                 "original_location_type": record["original_location_type"],
                 "location_type": location_type,
