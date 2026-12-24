@@ -101,7 +101,13 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             "location_type": location_type,
             "charging_type": charging_type,
             "public_cost_eur": public_cost,
-            "public_cost_per_kwh": public_cost / public_energy if public_cost is not None and public_energy is not None and public_energy > 0 else None,
+            "energy_measurement_status": record.get("energy_measurement_status"),
+            "public_cost_per_kwh": public_cost / public_energy if (
+                public_cost is not None
+                and public_energy is not None
+                and public_energy > 0
+                and record.get("energy_measurement_status") == "complete"
+            ) else None,
             "cost_status": "complete" if complete_cost else ("partial" if known_cost is not None else "unknown"),
         }
         month_key, year_key = started.strftime("%Y-%m"), started.strftime("%Y")
@@ -177,7 +183,9 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             # numerator while its energy is absent from the denominator.
             energy_priced = [
                 x for x in priced
-                if x["energy_kwh"] is not None and x["energy_kwh"] > 0
+                if x["energy_kwh"] is not None
+                and x["energy_kwh"] > 0
+                and x.get("energy_measurement_status") == "complete"
             ]
             priced_energy = sum(x["energy_kwh"] for x in energy_priced)
             cost_for_energy = sum(x["public_cost_eur"] for x in energy_priced)
