@@ -22,6 +22,7 @@ from .public_session import (
     public_session_metadata,
     public_start_is_confirmed,
     public_stop_is_confirmed,
+    public_stop_is_stable,
 )
 from .public_charging import add_public_power_sample, public_energy_quality
 
@@ -778,15 +779,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         candidate = session.get("public_stop_candidate_at")
         if not candidate:
             return False
-        try:
-            candidate_at = datetime.fromisoformat(candidate)
-        except (TypeError, ValueError):
-            session.pop("public_stop_candidate_at", None)
-            return False
-        now = dt_util.utcnow()
-        if candidate_at.tzinfo is None:
-            candidate_at = candidate_at.replace(tzinfo=timezone.utc)
-        if (now - candidate_at).total_seconds() < 30:
+        if not public_stop_is_stable(candidate, now=dt_util.utcnow(), confirmation_seconds=30):
+            # Invalid persisted timestamps are discarded rather than blocking
+            # the session lifecycle indefinitely.
+            try:
+                datetime.fromisoformat(candidate)
+            except (TypeError, ValueError):
+                session.pop("public_stop_candidate_at", None)
             return False
         if not public_stop_is_confirmed(
             vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
