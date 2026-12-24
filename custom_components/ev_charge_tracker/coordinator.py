@@ -1018,9 +1018,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _domestic_efficiency_metadata(self) -> dict:
         """Capture domestic environment and connector classification without guessing.
 
-        The configured V2C energy entity is recorded as the source, but its
-        physical measurement boundary remains unverified until explicitly
-        confirmed. Categorized efficiency therefore stays withheld meanwhile.
+        A confirmed V2C home-wallbox session is AC by construction. Public
+        sessions still require the vehicle's dedicated AC/DC cable signals;
+        unknown public connector telemetry is never inferred.
         """
         location = classify_environment(
             v2c_charging=self._public_entity_value_from_id(
@@ -1040,9 +1040,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 else None
             ),
         )
-        charging_type = classify_charging_type(
-            ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
-            dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
+        charging_type = (
+            "ac" if location == "domestic" else classify_charging_type(
+                ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
+                dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
+            )
         )
         return {
             "location_type": location,
