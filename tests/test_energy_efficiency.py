@@ -174,3 +174,47 @@ def test_categorized_efficiency_rejects_energy_inconsistency_and_missing_soc():
         _categorized_record(soc_end=None), 80
     )
     assert missing_soc["status"] == "missing_soc"
+
+
+def test_categorized_domestic_efficiency_withholds_unverified_v2c_meter_boundary():
+    record = _categorized_record(
+        energy_measurement_point="unverified_configured_energy_entity",
+        energy_valid=True,
+        energy_kwh=20,
+    )
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["status"] == "unknown_measurement_point"
+    assert result["category"] == "domestic_ac"
+    assert result["efficiency_pct"] is None
+    assert result["input_energy_kwh"] is None
+
+
+def test_categorized_efficiency_requires_a_valid_positive_input_counter():
+    missing = calculate_categorized_session_efficiency(
+        _categorized_record(energy_valid=False), 80
+    )
+    zero = calculate_categorized_session_efficiency(
+        _categorized_record(energy_kwh=0), 80
+    )
+    assert missing["status"] == "missing_input_energy"
+    assert zero["status"] == "missing_input_energy"
+    assert missing["efficiency_pct"] is None
+    assert zero["efficiency_pct"] is None
+
+
+def test_categorized_efficiency_does_not_clamp_physically_inconsistent_result():
+    result = calculate_categorized_session_efficiency(
+        _categorized_record(energy_kwh=10), 80
+    )
+    assert result["status"] == "inconsistent_energy"
+    assert result["battery_energy_kwh"] == 16
+    assert result["efficiency_pct"] is None
+    assert result["losses_kwh"] is None
+
+
+def test_categorized_efficiency_keeps_partial_session_distinct_from_completed():
+    result = calculate_categorized_session_efficiency(
+        _categorized_record(status="charging", soc_end=None, soc_last=50), 80
+    )
+    assert result["status"] == "in_progress"
+    assert result["efficiency_pct"] == 80
