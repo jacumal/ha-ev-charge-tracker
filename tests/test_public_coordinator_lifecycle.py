@@ -514,9 +514,11 @@ def test_public_finalization_commits_partial_measurement_and_is_idempotent(monke
     assert record["charging_type"] == "dc"
     assert record["public_energy_kwh"] == pytest.approx(2.75)
     assert record["energy_kwh"] == pytest.approx(2.75)
-    assert record["public_measurement_status"] == "partial"
+    assert record["energy_measurement_status"] == "partial"
+    assert record["measurement_gaps"] == 1
     assert record["public_measurement_gaps"] == session["public_measurement_gaps"]
-    assert record["public_covered_seconds"] == pytest.approx(600.0)
+    assert record["energy_covered_seconds"] == pytest.approx(600.0)
+    assert record["energy_coverage_pct"] == pytest.approx(33.3)
     assert record["public_soc_end"] == pytest.approx(65.0)
     assert record["energy_source"] == "leapmotor_ota_power_integration"
     assert coordinator.data["history"][0] is record
@@ -567,7 +569,7 @@ def test_new_public_session_preserves_completed_history_without_duplicate_latest
     coordinator._finalize_public_session()
     latest = coordinator.data["latest"]
 
-    assert latest["session_id"] == "second"
+    assert latest["session_id"] == second["started_at"]
     assert coordinator.data["history"] == [latest, first]
     assert len({item["session_id"] for item in coordinator.data["history"]}) == 2
     assert coordinator.data["history"][1]["energy_kwh"] == pytest.approx(8.1)
