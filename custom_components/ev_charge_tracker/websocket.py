@@ -9,6 +9,7 @@ import voluptuous as vol
 from .const import DOMAIN
 
 PROFILE_COMMAND = "ev_charge_tracker/profiles"
+CORRECT_SESSION_LOCATION_COMMAND = "ev_charge_tracker/correct_session_location"
 SENSOR_KEYS = (
     "status",
     "energy",
@@ -70,6 +71,33 @@ async def websocket_get_profiles(hass, connection, msg):
     connection.send_result(msg["id"], {"profiles": profiles})
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): CORRECT_SESSION_LOCATION_COMMAND,
+    vol.Required("entry_id"): str,
+    vol.Required("session_id"): str,
+    vol.Required("location_type"): vol.In(("domestic", "public")),
+})
+@websocket_api.async_response
+async def websocket_correct_session_location(hass, connection, msg):
+    """Correct a consolidated session's domestic/public classification."""
+    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
+        return
+    try:
+        updated = await coordinator.async_correct_session_location(
+            msg["session_id"], msg["location_type"]
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_location", str(err))
+        return
+    if not updated:
+        connection.send_error(msg["id"], "session_not_found", "Consolidated session not found")
+        return
+    connection.send_result(msg["id"], {"success": True})
+
+
 def async_register(hass) -> None:
     """Register the card's profile discovery command."""
     websocket_api.async_register_command(hass, websocket_get_profiles)
+    websocket_api.async_register_command(hass, websocket_correct_session_location)
