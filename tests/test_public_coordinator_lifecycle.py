@@ -105,7 +105,7 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     repeated_state = _state("7200", now[0], "W")
     coordinator._test_states["sensor.car_power"] = repeated_state
     assert coordinator._handle_public_state_change("sensor.car_power", repeated_state)
-    assert session["public_energy_kwh"] == pytest.approx(1.2)
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
     assert session["public_covered_seconds"] == 300
 
     # A complete, fresh OFF snapshot arms the 30-second stop confirmation.
@@ -138,7 +138,7 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     assert coordinator.data["status"] == "idle"
     assert coordinator.data["latest"]["location_type"] == "public"
     assert coordinator.data["latest"]["charging_type"] == "ac"
-    assert coordinator.data["latest"]["energy_kwh"] == pytest.approx(1.2)
+    assert coordinator.data["latest"]["energy_kwh"] == pytest.approx(0.6)
     assert coordinator.data["latest"]["energy_measurement_status"] == "partial"
     assert coordinator.data["history"][0]["session_id"] == coordinator.data["latest"]["session_id"]
 
