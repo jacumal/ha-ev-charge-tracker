@@ -1056,10 +1056,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
                 else "v2c_session_counter"
             ),
-            # Do not claim domestic_ac_meter until the configured sensor's
-            # physical boundary has been confirmed.
-            "energy_measurement_point": "unverified_configured_energy_entity",
-            "energy_measurement_point_verified": False,
+            # The user confirmed this configured V2C entity measures energy
+            # delivered by the wallbox to the vehicle (charger-side AC boundary).
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
         }
 
     def _start_session(self) -> None:
@@ -2591,7 +2591,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["status"] = "completed"
         session["completed_at"] = datetime.now(timezone.utc).isoformat()
         session["energy_efficiency_ac_valid"] = self._read_energy_kwh() is not None
-        efficiency_record = session if session["energy_efficiency_ac_valid"] else {**session, "energy_valid": False}
+        # Freeze the confirmed wallbox-output energy boundary into explicit
+        # category fields. A stale/missing live counter cannot validate the
+        # stored total as a fresh measurement.
+        session["energy_input_kwh"] = session.get("energy_kwh")
+        session["energy_input_valid"] = bool(
+            session.get("energy_valid") and session["energy_efficiency_ac_valid"]
+        )
+        efficiency_record = session if session["energy_efficiency_ac_valid"] else {
+            **session, "energy_valid": False, "energy_input_valid": False
+        }
         session["energy_efficiency"] = calculate_session_efficiency(
             efficiency_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
