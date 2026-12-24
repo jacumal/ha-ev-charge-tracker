@@ -2875,3 +2875,49 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
   assert.ok(html.includes("0,5 €/kWh"));
   assert.match(html, /no se estima sin una medición independiente de energía de red/);
 });
+
+
+test("public history labels partial OTA coverage and hides invalid energy values", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "2", attributes: {
+      sessions: [
+        {
+          session_id: "public-partial",
+          started_at: "2026-12-22T08:00:00Z",
+          ended_at: "2026-12-22T09:00:00Z",
+          status: "completed",
+          location_type: "public",
+          charging_type: "dc",
+          energy_valid: true,
+          energy_kwh: 5,
+          energy_measurement_status: "partial",
+          energy_coverage_pct: 40,
+          public_cost_eur: 10,
+        },
+        {
+          session_id: "public-no-energy",
+          started_at: "2026-12-23T08:00:00Z",
+          ended_at: "2026-12-23T09:00:00Z",
+          status: "completed",
+          location_type: "public",
+          charging_type: "ac",
+          energy_valid: false,
+          energy_kwh: 0,
+          energy_measurement_status: "partial",
+          energy_coverage_pct: 0,
+          public_cost_eur: null,
+        },
+      ],
+      latest_session: null,
+      charging_analytics: { charging_breakdown: {} },
+    } },
+  });
+  assert.match(html, /Medición parcial · cobertura 40,0%/);
+  assert.match(html, /5,00 kWh/);
+  assert.match(html, /Medición no disponible/);
+  assert.doesNotMatch(html, /0,00 kWh/);
+});
