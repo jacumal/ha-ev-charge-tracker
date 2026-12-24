@@ -789,7 +789,7 @@ class EVChargeTrackerCard extends HTMLElement {
         
         .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:center;padding:13px 14px;margin:8px 0;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:15px;background:var(--secondary-background-color)}
         .row-main{min-width:0}.row-date{font-size:12px;font-weight:700}.row-sub{margin-top:4px;font-size:10px;color:var(--secondary-text-color)}
-        .session-location-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--secondary-text-color)}.session-location-select{max-width:145px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit}.row-stats{display:flex;gap:14px;justify-content:flex-end}.row-value{text-align:right;font-size:13px;font-weight:700;white-space:nowrap}.row-value small{display:block;margin-top:3px;color:var(--secondary-text-color);font-size:9px;font-weight:500}.row-energy{grid-column:1/-1;height:3px;border-radius:5px;background:var(--divider-color);overflow:hidden}.row-energy span{display:block;height:100%;background:var(--primary-color);border-radius:inherit}.cost-partial{color:var(--warning-color)!important}.history-empty{padding:24px 16px;text-align:center;border:1px dashed var(--divider-color);border-radius:15px;color:var(--secondary-text-color);font-size:12px;line-height:1.5}
+        .session-location-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--secondary-text-color)}.session-location-select{max-width:145px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit}.public-cost-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--secondary-text-color)}.public-cost-input{width:88px;padding:6px 8px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit}.public-cost-save{padding:6px 10px;border:0;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color);font:inherit;font-weight:650;cursor:pointer}.public-cost-save:disabled{opacity:.55;cursor:default}.public-cost-note{flex-basis:100%;font-size:9px;opacity:.8}.row-stats{display:flex;gap:14px;justify-content:flex-end}.row-value{text-align:right;font-size:13px;font-weight:700;white-space:nowrap}.row-value small{display:block;margin-top:3px;color:var(--secondary-text-color);font-size:9px;font-weight:500}.row-energy{grid-column:1/-1;height:3px;border-radius:5px;background:var(--divider-color);overflow:hidden}.row-energy span{display:block;height:100%;background:var(--primary-color);border-radius:inherit}.cost-partial{color:var(--warning-color)!important}.history-empty{padding:24px 16px;text-align:center;border:1px dashed var(--divider-color);border-radius:15px;color:var(--secondary-text-color);font-size:12px;line-height:1.5}
         .chart-card{border-radius:19px;background:linear-gradient(155deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 84%,var(--secondary-background-color)));box-shadow:inset 0 1px color-mix(in srgb,var(--primary-text-color) 4%,transparent)}
         .chart-title{font-size:12px;font-weight:750;letter-spacing:-.01em}.chart-subtitle{font-size:10px;color:var(--secondary-text-color)}
         .bars{height:94px;gap:8px;border-bottom:1px solid var(--divider-color);padding:0 4px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 30px,color-mix(in srgb,var(--divider-color) 45%,transparent) 31px)}
@@ -969,7 +969,10 @@ class EVChargeTrackerCard extends HTMLElement {
           </section>` : ""}
           ${displayMode === "complete" && rows.length ? rows.map(item => {
             const itemEnergy = Number(item.energy_kwh);
-            const itemCost = item.cost != null ? Number(item.cost) : (item.known_cost != null ? Number(item.known_cost) : null);
+            const isPublicSession = item.location_type === "public";
+            const itemCost = isPublicSession
+              ? (item.public_cost_eur != null ? Number(item.public_cost_eur) : null)
+              : (item.cost != null ? Number(item.cost) : (item.known_cost != null ? Number(item.known_cost) : null));
             const energyValid = item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
             const costValid = itemCost !== null && Number.isFinite(itemCost) && itemCost >= 0;
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
@@ -979,9 +982,12 @@ class EVChargeTrackerCard extends HTMLElement {
             const locationType = ["domestic", "public"].includes(item.location_type) ? item.location_type : "unknown";
             const locationLabel = locationType === "domestic" ? "Doméstica" : locationType === "public" ? "Pública" : "Sin clasificar";
             const locationControl = e.profile_entry_id && sessionId ? `<label class="session-location-control">Tipo de carga · ${locationLabel}${item.location_manually_corrected ? " · Corregida manualmente" : ""}<select class="session-location-select" data-session-id="${this._escape(String(sessionId))}" data-location-type="${locationType}" aria-label="Corregir tipo de carga"><option value="domestic" ${locationType === "domestic" ? "selected" : ""}>Doméstica</option><option value="public" ${locationType === "public" ? "selected" : ""}>Pública</option></select></label>` : "";
+            const publicCostControl = e.profile_entry_id && sessionId && isPublicSession
+              ? `<div class="public-cost-control"><label for="public-cost-${this._escape(String(sessionId))}">Coste público (€)</label><input id="public-cost-${this._escape(String(sessionId))}" class="public-cost-input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Pendiente" value="${item.public_cost_eur == null ? "" : this._escape(String(item.public_cost_eur))}" data-session-id="${this._escape(String(sessionId))}" aria-label="Coste de esta carga pública en euros"><button class="public-cost-save" type="button" data-session-id="${this._escape(String(sessionId))}">Guardar</button><span class="public-cost-note">Importe opcional; déjalo vacío y guarda para borrar el coste.</span></div>`
+              : "";
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${locationControl}</div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${locationControl}${publicCostControl}</div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
@@ -1004,6 +1010,36 @@ class EVChargeTrackerCard extends HTMLElement {
     }
     this._bindRangeChartInteractions();
     this._bindConsumptionChartInteractions();
+    this.shadowRoot.querySelectorAll(".public-cost-save").forEach(button => {
+      if (button.dataset.chargeTrackBound) return;
+      button.dataset.chargeTrackBound = "true";
+      button.addEventListener("click", async () => {
+        if (!this._hass || typeof this._hass.callWS !== "function") return;
+        const sessionId = button.dataset.sessionId;
+        const input = this.shadowRoot.querySelector(`.public-cost-input[data-session-id="${sessionId}"]`);
+        if (!input) return;
+        const raw = input.value.trim();
+        const cost = raw === "" ? null : Number(raw);
+        if (cost !== null && (!Number.isFinite(cost) || cost < 0)) {
+          input.setCustomValidity("Introduce un importe válido igual o superior a 0 €.");
+          input.reportValidity?.();
+          return;
+        }
+        input.setCustomValidity("");
+        button.disabled = true;
+        try {
+          await this._hass.callWS({
+            type: "ev_charge_tracker/set_public_session_cost",
+            entry_id: e.profile_entry_id,
+            session_id: sessionId,
+            cost_eur: cost,
+          });
+          this._render();
+        } catch (_) {
+          button.disabled = false;
+        }
+      });
+    });
     this.shadowRoot.querySelectorAll(".session-location-select").forEach(select => {
       if (select.dataset.chargeTrackBound) return;
       select.dataset.chargeTrackBound = "true";
