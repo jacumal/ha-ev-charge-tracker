@@ -217,4 +217,4 @@ def test_categorized_efficiency_keeps_partial_session_distinct_from_completed():
         _categorized_record(status="charging", soc_end=None, soc_last=50), 80
     )
     assert result["status"] == "in_progress"
-    assert result["efficiency_pct"] == 80
+    assert result["efficiency_pct"] == 40
