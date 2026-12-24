@@ -174,3 +174,93 @@ async def test_manual_location_correction_is_idempotent_and_rejects_missing_or_a
     assert not await coordinator.async_correct_session_location("active", "public")
     with pytest.raises(ValueError):
         await coordinator.async_correct_session_location("session-1", "unknown")
+
+
+@pytest.mark.asyncio
+async def test_public_session_cost_can_be_entered_updated_and_cleared(monkeypatch):
+    from datetime import datetime, timezone
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    record = {
+        "session_id": "public-session-1",
+        "started_at": "2026-12-24T08:00:00+00:00",
+        "ended_at": "2026-12-24T09:00:00+00:00",
+        "location_type": "public",
+        "public_cost_eur": None,
+        "energy_kwh": 18.5,
+    }
+    coordinator.data = {"history": [record], "latest": dict(record)}
+    saved = []
+    updated = []
+    async def save():
+        saved.append(True)
+    coordinator._async_save = save
+    coordinator.async_set_updated_data = lambda data: updated.append(data)
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc),
+    )
+
+    assert await coordinator.async_set_public_session_cost("public-session-1", 12.75)
+    assert record["public_cost_eur"] == pytest.approx(12.75)
+    assert record["public_cost_entered_at"] == "2026-12-24T10:00:00+00:00"
+    assert coordinator.data["latest"]["public_cost_eur"] == pytest.approx(12.75)
+    assert saved == [True]
+    assert updated == [coordinator.data]
+
+    # Repeating the same amount is idempotent and does not rewrite storage.
+    assert await coordinator.async_set_public_session_cost("public-session-1", 12.75)
+    assert saved == [True]
+
+    # Zero is a valid explicitly entered cost, not the same as an unknown cost.
+    assert await coordinator.async_set_public_session_cost("public-session-1", 0)
+    assert record["public_cost_eur"] == 0.0
+    assert len(saved) == 2
+
+    # An empty field clears the amount and its entered timestamp.
+    assert await coordinator.async_set_public_session_cost("public-session-1", None)
+    assert record["public_cost_eur"] is None
+    assert "public_cost_entered_at" not in record
+    assert coordinator.data["latest"]["public_cost_eur"] is None
+    assert "public_cost_entered_at" not in coordinator.data["latest"]
+    assert len(saved) == 3
+
+
+@pytest.mark.asyncio
+async def test_public_session_cost_rejects_invalid_values_and_non_public_or_active_sessions():
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    public = {
+        "session_id": "public",
+        "ended_at": "2026-12-24T09:00:00+00:00",
+        "location_type": "public",
+        "public_cost_eur": None,
+    }
+    domestic = {
+        "session_id": "domestic",
+        "ended_at": "2026-12-24T09:00:00+00:00",
+        "location_type": "domestic",
+    }
+    active = {
+        "session_id": "active",
+        "ended_at": None,
+        "location_type": "public",
+    }
+    coordinator.data = {"history": [public, domestic, active], "latest": dict(public)}
+    saved = []
+    async def save():
+        saved.append(True)
+    coordinator._async_save = save
+    coordinator.async_set_updated_data = lambda data: None
+
+    for invalid in (-0.01, float("nan"), float("inf"), "not-a-number"):
+        with pytest.raises(ValueError):
+            await coordinator.async_set_public_session_cost("public", invalid)
+
+    assert not await coordinator.async_set_public_session_cost("missing", 5)
+    assert not await coordinator.async_set_public_session_cost("domestic", 5)
+    assert not await coordinator.async_set_public_session_cost("active", 5)
+    assert saved == []
+    assert public["public_cost_eur"] is None
