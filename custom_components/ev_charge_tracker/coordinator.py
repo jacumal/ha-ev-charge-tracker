@@ -462,6 +462,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Expose current state and retry eligible session finalization."""
         previous_session = self.data.get("session")
         diagnostics_changed = self._reconcile_source_diagnostics()
+
+        # A public session has its own OTA lifecycle and must never pass through
+        # domestic SOC, curve, vampire-drain or V2C finalization routines.
+        if previous_session and previous_session.get("location_type") == "public":
+            self._check_public_stop_timeout()
+            if diagnostics_changed or self.data.get("session") is None:
+                await self._async_save()
+            self._refresh_source_diagnostic()
+            return self.data
+
         soc_updated = self._capture_soc_observation()
         curve_updated = self._capture_curve_sample()
         drain_updated = self._capture_vampire_drain_observation()
@@ -2170,6 +2180,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Finalize only after every configured charging source is stopped and energy is stable."""
         session = self.data.get("session")
         if session is None:
+            return
+        # Defensive boundary: public sessions are finalized exclusively by
+        # their OTA stop-confirmation state machine, regardless of profile strategy.
+        if session.get("location_type") == "public":
             return
         strategy = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER)
         if strategy == FINALIZE_MANUAL:
