@@ -3,9 +3,25 @@
 from __future__ import annotations
 
 from typing import Literal
+import unicodedata
 
 Environment = Literal["domestic", "public", "unknown"]
 ChargingType = Literal["ac", "dc", "unknown"]
+
+
+def normalize_connection_state(value: str | bool | None) -> bool | None:
+    """Normalize a known cable sensor state without guessing unknown values."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return None
+    normalized = unicodedata.normalize("NFKD", str(value).strip().lower())
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    if normalized in {"on", "true", "1", "yes", "si", "connected", "conectado", "conectada", "plugged", "enchufado", "enchufada"}:
+        return True
+    if normalized in {"off", "false", "0", "no", "disconnected", "desconectado", "desconectada", "unplugged", "desenchufado", "desenchufada"}:
+        return False
+    return None
 
 
 def classify_environment(
