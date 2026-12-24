@@ -72,3 +72,31 @@ def test_unrecognized_connection_sensor_states_remain_unknown():
     assert normalize_connection_state("Conectando") is None
     assert normalize_connection_state("unknown") is None
     assert normalize_connection_state(None) is None
+
+
+
+def test_ac_dc_both_connected_is_unknown():
+    assert classify_charging_type(
+        ac_cable_connected=True, dc_cable_connected=True
+    ) == "unknown"
+
+
+def test_ac_dc_neither_connected_is_unknown():
+    assert classify_charging_type(
+        ac_cable_connected=False, dc_cable_connected=False
+    ) == "unknown"
+
+
+def test_ac_dc_unknown_and_false_is_unknown():
+    assert classify_charging_type(
+        ac_cable_connected=None, dc_cable_connected=False
+    ) == "unknown"
+    assert classify_charging_type(
+        ac_cable_connected=True, dc_cable_connected=None
+    ) == "unknown"
+
+
+def test_normalized_unavailable_and_transition_states_remain_unknown():
+    assert normalize_connection_state("unavailable") is None
+    assert normalize_connection_state("No disponible") is None
+    assert normalize_connection_state("Conectando") is None
