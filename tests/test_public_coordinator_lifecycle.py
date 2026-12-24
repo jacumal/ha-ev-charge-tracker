@@ -469,3 +469,107 @@ def test_domestic_primary_transition_still_uses_domestic_start_path(monkeypatch)
 
     assert started == [True]
     assert coordinator.data["session"] is None
+
+def test_public_finalization_commits_partial_measurement_and_is_idempotent(monkeypatch):
+    now = [datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    previous = {"session_id": "older-session", "energy_kwh": 4.2, "location_type": "public"}
+    coordinator.data["history"] = [previous]
+    coordinator.data["latest"] = previous
+    started = now[0] - timedelta(minutes=30)
+    session = {
+        "session_id": "current-session",
+        "started_at": started.isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "dc",
+        "public_energy_kwh": 2.75,
+        "public_covered_seconds": 600.0,
+        "public_measurement_gaps": [
+            {"at": (started + timedelta(minutes=15)).isoformat(), "duration_seconds": 900}
+        ],
+        "public_last_power_kw": 50.0,
+        "public_last_power_at": (started + timedelta(minutes=20)).isoformat(),
+        "public_soc_start": 40.0,
+        "public_soc_end": None,
+    }
+    coordinator.data["session"] = session
+    coordinator.data["status"] = "charging"
+
+    monkeypatch.setattr(coordinator, "_public_number", lambda _key: 65.0)
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: now[0],
+    )
+
+    coordinator._finalize_public_session()
+
+    record = coordinator.data["latest"]
+    assert coordinator.data["session"] is None
+    assert coordinator.data["status"] == "idle"
+    assert record["status"] == "completed"
+    assert record["ended_at"] == now[0].isoformat()
+    assert record["location_type"] == "public"
+    assert record["charging_type"] == "dc"
+    assert record["public_energy_kwh"] == pytest.approx(2.75)
+    assert record["energy_kwh"] == pytest.approx(2.75)
+    assert record["public_measurement_status"] == "partial"
+    assert record["public_measurement_gaps"] == session["public_measurement_gaps"]
+    assert record["public_covered_seconds"] == pytest.approx(600.0)
+    assert record["public_soc_end"] == pytest.approx(65.0)
+    assert record["energy_source"] == "leapmotor_ota_power_integration"
+    assert coordinator.data["history"][0] is record
+    assert coordinator.data["history"][1] is previous
+    assert coordinator.data["latest"] is record
+
+    history_after_first_commit = list(coordinator.data["history"])
+    coordinator._finalize_public_session()
+    assert coordinator.data["history"] == history_after_first_commit
+    assert coordinator.data["latest"] is record
+
+
+def test_new_public_session_preserves_completed_history_without_duplicate_latest(monkeypatch):
+    now = [datetime(2026, 12, 24, 19, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    first = {
+        "session_id": "first",
+        "started_at": (now[0] - timedelta(hours=2)).isoformat(),
+        "ended_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "status": "completed",
+        "location_type": "public",
+        "charging_type": "ac",
+        "energy_kwh": 8.1,
+        "public_measurement_status": "complete",
+    }
+    coordinator.data["latest"] = first
+    coordinator.data["history"] = [first]
+
+    second = {
+        "session_id": "second",
+        "started_at": now[0].isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "dc",
+        "public_energy_kwh": 0.0,
+        "public_covered_seconds": 0.0,
+        "public_measurement_gaps": [],
+    }
+    coordinator.data["session"] = second
+    coordinator.data["status"] = "charging"
+    monkeypatch.setattr(coordinator, "_public_number", lambda _key: None)
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: now[0] + timedelta(minutes=1),
+    )
+
+    coordinator._finalize_public_session()
+    latest = coordinator.data["latest"]
+
+    assert latest["session_id"] == "second"
+    assert coordinator.data["history"] == [latest, first]
+    assert len({item["session_id"] for item in coordinator.data["history"]}) == 2
+    assert coordinator.data["history"][1]["energy_kwh"] == pytest.approx(8.1)
+    assert coordinator.data["history"][1]["charging_type"] == "ac"
+
