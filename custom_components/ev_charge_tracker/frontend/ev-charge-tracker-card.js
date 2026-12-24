@@ -345,6 +345,31 @@ class EVChargeTrackerCard extends HTMLElement {
       ${displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length ? `<div class="chart-title" style="margin-top:14px">Comparativa de sesiones recientes</div><div class="analytics-table"><div class="analytics-row analytics-header compare"><span>Fecha</span><span>Energía</span><span>Coste</span><span>Duración</span><span>SOC</span><span>Eficiencia</span></div>${analytics.session_comparisons.slice(0,10).map(item => `<div class="analytics-row compare"><span>${this._escape(this._date(item.started_at))}</span><span>${item.energy_kwh == null ? "—" : this._fmt(item.energy_kwh,1) + " kWh"}</span><span>${item.known_cost == null ? "—" : this._fmt(item.known_cost,2) + " " + (item.currency === "EUR" ? "€" : this._escape(item.currency || ""))}</span><span>${item.duration_seconds == null ? "—" : this._duration(item.duration_seconds/60)}</span><span>${item.soc_delta == null ? "—" : "+" + this._fmt(item.soc_delta,1) + "%"}</span><span>${item.efficiency_pct == null ? "—" : this._fmt(item.efficiency_pct,1) + "%"}</span></div>`).join("")}</div>` : ""}
     </section>` : "";
 
+    const chargingBreakdown = analytics.charging_breakdown && typeof analytics.charging_breakdown === "object" ? analytics.charging_breakdown : {};
+    const domesticStats = chargingBreakdown.domestic || {};
+    const publicStats = chargingBreakdown.public || {};
+    const publicAcStats = chargingBreakdown.public_ac || {};
+    const publicDcStats = chargingBreakdown.public_dc || {};
+    const publicUnknownStats = chargingBreakdown.public_unknown || {};
+    const publicCostValue = item => item.known_cost_eur == null ? "—" : this._fmt(item.known_cost_eur,2) + " €";
+    const publicCostKwhValue = item => item.average_cost_per_kwh_eur == null ? "—" : this._fmt(item.average_cost_per_kwh_eur,3) + " €/kWh";
+    const publicCost100Value = item => item.cost_per_100km_eur == null ? "—" : this._fmt(item.cost_per_100km_eur,2) + " €/100 km";
+    const segmentedAnalyticsMarkup = displayMode !== "compact" && (Number(domesticStats.sessions) > 0 || Number(publicStats.sessions) > 0) ? `<section class="history-summary" aria-label="Comparativa doméstica y pública">
+      <div class="history-head"><h3>Doméstica y pública</h3><span class="count">${Number(domesticStats.sessions || 0) + Number(publicStats.sessions || 0)} sesiones clasificadas</span></div>
+      <div class="history-summary-stats">
+        <div><span>Eficiencia doméstica</span><strong>${domesticStats.average_efficiency_pct == null ? "—" : this._fmt(domesticStats.average_efficiency_pct,1) + "%"}</strong></div>
+        <div><span>Coste público conocido</span><strong>${publicCostValue(publicStats)}</strong></div>
+        <div><span>Coste público medio</span><strong>${publicStats.average_cost_per_session_eur == null ? "—" : this._fmt(publicStats.average_cost_per_session_eur,2) + " €/sesión"}</strong></div>
+      </div>
+      <div class="analytics-table">
+        <div class="analytics-row analytics-header"><span>Tipo</span><span>Cargas</span><span>Coste/kWh</span><span>Coste/100 km</span></div>
+        <div class="analytics-row"><span>Pública AC</span><span>${Number(publicAcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicAcStats)}</span><span>${publicCost100Value(publicAcStats)}</span></div>
+        <div class="analytics-row"><span>Pública DC</span><span>${Number(publicDcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicDcStats)}</span><span>${publicCost100Value(publicDcStats)}</span></div>
+        ${Number(publicUnknownStats.sessions) ? `<div class="analytics-row"><span>Pública · tipo pendiente</span><span>${Number(publicUnknownStats.sessions)}</span><span>—</span><span>—</span></div>` : ""}
+      </div>
+      <div class="chart-subtitle" style="margin-top:9px">Costes públicos calculados sólo con importes introducidos. Cobertura de coste: ${publicStats.sessions_with_cost_pct == null ? "—" : this._fmt(publicStats.sessions_with_cost_pct,1) + "%"}. La eficiencia pública no se estima sin una medición independiente de energía de red.</div>
+    </section>` : "";
+
     const batteryHealthSoh = this._number(e.battery_health_soh);
     const socRate = this._number(e.soc_rate);
     const rangeRate = this._number(e.range_rate);
@@ -958,6 +983,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </section>
           </div>` : ""}
           ${chargingAnalyticsMarkup}
+          ${segmentedAnalyticsMarkup}
           ${displayMode !== "compact" ? `<div class="history-head"><h3>Histórico de cargas</h3><span class="count">${rows.length} registros</span></div>
           ${completedSessions.length ? `<section class="history-summary" aria-label="Resumen del histórico">
             <div class="history-summary-stats">
