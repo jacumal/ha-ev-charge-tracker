@@ -537,7 +537,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const completedSessions = allSessions;
     const totalHistoryEnergy = needsHistory ? completedSessions.reduce((sum, item) => {
       const value = Number(item.energy_kwh);
-      return item.energy_kwh != null && Number.isFinite(value) && value >= 0 ? sum + value : sum;
+      return item.energy_valid !== false && item.energy_kwh != null && Number.isFinite(value) && value >= 0 ? sum + value : sum;
     }, 0) : 0;
     const fullyPricedSessions = needsHistory ? completedSessions.filter(item =>
       item.cost != null && Number.isFinite(Number(item.cost)) && Number(item.cost) >= 0 &&
@@ -550,7 +550,7 @@ class EVChargeTrackerCard extends HTMLElement {
     }, 0);
     const averageHistoryCost = pricedHistoryEnergy > 0 ? totalHistoryCost / pricedHistoryEnergy : null;
     const recentRows = needsHistory ? allSessions.slice(0, 8).slice().reverse() : [];
-    const chartRows = recentRows.filter(item => item.energy_kwh != null && item.energy_kwh !== "" && Number.isFinite(Number(item.energy_kwh)) && Number(item.energy_kwh) >= 0);
+    const chartRows = recentRows.filter(item => item.energy_valid !== false && item.energy_kwh != null && item.energy_kwh !== "" && Number.isFinite(Number(item.energy_kwh)) && Number(item.energy_kwh) >= 0);
     const niceChartMax = value => { const safe = Math.max(0, Number(value) || 0); if (safe === 0) return 1; const magnitude = 10 ** Math.floor(Math.log10(safe)); const normalized = safe / magnitude; const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10; return step * magnitude; };
     const maxEnergy = niceChartMax(Math.max(0, ...chartRows.map(item => Number(item.energy_kwh))));
     // Cost history is independent of energy display: a known cost can still
@@ -1001,9 +1001,11 @@ class EVChargeTrackerCard extends HTMLElement {
             const energyValid = item.energy_valid !== false && item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
             const energyCoverage = Number(item.energy_coverage_pct);
             const energyMeasurementLabel = isPublicSession
-              ? (item.energy_measurement_status === "partial"
-                ? "Medición parcial" + (Number.isFinite(energyCoverage) ? " · cobertura " + this._fmt(energyCoverage,1) + "%" : "")
-                : (item.energy_measurement_status === "complete" ? "Medición completa" : "Medición no disponible"))
+              ? (!energyValid
+                ? "Medición no disponible"
+                : (item.energy_measurement_status === "partial"
+                  ? "Medición parcial" + (Number.isFinite(energyCoverage) ? " · cobertura " + this._fmt(energyCoverage,1) + "%" : "")
+                  : (item.energy_measurement_status === "complete" ? "Medición completa" : "Medición no disponible")))
               : "";
             const costValid = itemCost !== null && Number.isFinite(itemCost) && itemCost >= 0;
             const socValid = item.soc_start != null && item.soc_end != null && Number.isFinite(Number(item.soc_start)) && Number.isFinite(Number(item.soc_end));
