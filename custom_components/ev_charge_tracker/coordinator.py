@@ -912,7 +912,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["odometer_end_km"] = odometer_end
         session.update(public_energy_quality(session, ended_at=ended_at))
         session["energy_kwh"] = session["energy_kwh"]
-        session["energy_valid"] = session.get("public_last_power_at") is not None
+        # A first OTA sample is only an integration baseline, not measured energy.
+        session["energy_valid"] = float(session.get("public_covered_seconds", 0.0) or 0.0) > 0
         session["energy_source"] = "leapmotor_ota_power_integration"
         record = dict(session)
         record["session_id"] = record["started_at"]
