@@ -4,7 +4,7 @@
 
 ChargeTrack reports three independent efficiency categories:
 
-- `domestic_ac`: domestic AC energy measured at the wallbox / installation meter.
+- `domestic_ac`: domestic AC energy measured at the V2C wallbox output (confirmed by the user as energy delivered to the vehicle).
 - `public_ac`: public AC energy measured at the AC charger output or another explicitly identified charger-side point.
 - `public_dc`: public DC energy measured at the DC charger output.
 
@@ -38,7 +38,7 @@ The calculation is withheld when input energy, SOC endpoints, capacity, category
 
 | Category | Input energy | Required measurement boundary |
 |---|---|---|
-| Domestic AC | V2C / domestic meter counter delta | AC energy delivered by wallbox / installation meter |
+| Domestic AC | V2C cumulative/session counter delta | AC energy delivered by the V2C wallbox to the vehicle (confirmed measurement boundary) |
 | Public AC | Public charger AC energy counter or validated AC-side power integration | AC output of public charger |
 | Public DC | Public charger DC energy counter or validated DC-side power integration | DC output of public charger |
 
