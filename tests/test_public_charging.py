@@ -1,0 +1,58 @@
+"""Tests for timestamp-aware public charging energy integration."""
+from datetime import datetime, timezone
+
+from custom_components.ev_charge_tracker.public_charging import (
+    add_public_power_sample,
+    public_energy_quality,
+)
+
+
+def test_integrates_trapezoid_using_actual_timestamps():
+    session = {"started_at": "2026-01-01T00:00:00+00:00"}
+    assert add_public_power_sample(session, 10, "2026-01-01T00:00:00+00:00")
+    assert add_public_power_sample(session, 20, "2026-01-01T00:06:00+00:00")
+    assert session["public_energy_kwh"] == 1.5
+    assert session["public_covered_seconds"] == 360
+
+
+def test_gap_is_not_extrapolated_and_next_sample_is_new_baseline():
+    session = {"started_at": "2026-01-01T00:00:00+00:00"}
+    add_public_power_sample(session, 10, "2026-01-01T00:00:00+00:00")
+    add_public_power_sample(session, 10, "2026-01-01T00:20:00+00:00")
+    assert session["public_energy_kwh"] == 0
+    assert len(session["public_measurement_gaps"]) == 1
+    add_public_power_sample(session, 10, "2026-01-01T00:21:00+00:00")
+    assert session["public_energy_kwh"] == 10 / 60
+
+
+def test_duplicate_out_of_order_and_invalid_samples_are_ignored():
+    session = {}
+    assert add_public_power_sample(session, 5, "2026-01-01T00:00:00+00:00")
+    assert not add_public_power_sample(session, 8, "2026-01-01T00:00:00+00:00")
+    assert not add_public_power_sample(session, 8, "2025-12-31T23:59:00+00:00")
+    assert not add_public_power_sample(session, -1, "2026-01-01T00:01:00+00:00")
+    assert not add_public_power_sample(session, float("nan"), "2026-01-01T00:01:00+00:00")
+    assert session["public_energy_kwh"] == 0
+
+
+def test_coverage_reports_partial_measurement_and_elapsed_time():
+    session = {
+        "started_at": "2026-01-01T00:00:00+00:00",
+        "public_energy_kwh": 0.5,
+        "public_covered_seconds": 300,
+        "public_last_power_at": "2026-01-01T00:05:00+00:00",
+        "public_measurement_gaps": [{"duration_seconds": 600}],
+    }
+    result = public_energy_quality(
+        session, ended_at="2026-01-01T00:15:00+00:00"
+    )
+    assert result["energy_kwh"] == 0.5
+    assert result["energy_measurement_status"] == "partial"
+    assert result["energy_coverage_pct"] == 33.3
+    assert result["measurement_gaps"] == 1
+
+
+def test_naive_timestamp_is_normalized_to_utc():
+    session = {}
+    assert add_public_power_sample(session, 7.4, datetime(2026, 1, 1))
+    assert session["public_last_power_at"] == "2026-01-01T00:00:00+00:00"
