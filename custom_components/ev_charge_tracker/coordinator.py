@@ -8,7 +8,10 @@ from homeassistant.util import dt as dt_util
 import logging
 
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -287,6 +290,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._unsub.append(
             async_track_state_change_event(self.hass, entities, self._handle_state_change)
         )
+        # Public OTA power sensors often re-report the same kW value. Those
+        # observations still carry a new last_reported timestamp and are
+        # essential for time-based energy integration.
+        public_power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
+        if public_power_entity:
+            self._unsub.append(
+                async_track_state_report_event(
+                    self.hass, [public_power_entity], self._handle_state_report
+                )
+            )
         # Reconcile persisted source warnings against the current HA state on
         # startup so a warning from before a restart cannot remain indefinitely.
         for entity_id in entities:
@@ -668,6 +681,21 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._refresh_source_diagnostic()
         self.async_set_updated_data(self.data)
         self._schedule_save()
+
+    @callback
+    def _handle_state_report(self, event) -> None:
+        """Capture repeated OTA reports even when the numeric power is unchanged."""
+        if getattr(self, "_charge_tracker_shutdown", False):
+            return
+        entity_id = event.data.get("entity_id")
+        if entity_id != self.config.get(CONF_PUBLIC_POWER_ENTITY):
+            return
+        new_state = event.data.get("new_state")
+        if new_state is None or new_state.state in ("unknown", "unavailable"):
+            return
+        if self._handle_public_state_change(entity_id, new_state):
+            self.async_set_updated_data(self.data)
+            self._schedule_save()
 
     def _public_entity_value(self, config_key: str) -> bool | None:
         """Read a configured public sensor as a tri-state connection/charging value."""
