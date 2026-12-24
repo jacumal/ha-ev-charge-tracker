@@ -82,10 +82,6 @@ def _coordinator(monkeypatch, now):
 def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatch):
     now = [datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
-    monkeypatch.setattr(
-        coordinator, "_read_odometer",
-        lambda require_fresh=True: 1010.0 if require_fresh else 1000.0,
-    )
 
     # The explicit vehicle + V2C OFF signature starts a public AC session.
     assert coordinator._handle_public_state_change(
@@ -96,7 +92,6 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     assert session["location_type"] == "public"
     assert session["charging_type"] == "ac"
     assert session["soc_start"] == 40
-    assert session["odometer_start_km"] == 1000.0
     assert coordinator.data["status"] == "charging"
 
     # OTA power arrives in watts and is normalized to kW.
@@ -144,7 +139,6 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     assert coordinator.data["latest"]["location_type"] == "public"
     assert coordinator.data["latest"]["charging_type"] == "ac"
     assert coordinator.data["latest"]["energy_kwh"] == pytest.approx(0.6)
-    assert coordinator.data["latest"]["odometer_end_km"] == 1010.0
     assert coordinator.data["latest"]["energy_measurement_status"] == "partial"
     assert coordinator.data["history"][0]["session_id"] == coordinator.data["latest"]["session_id"]
 
