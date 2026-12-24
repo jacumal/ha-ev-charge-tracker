@@ -220,28 +220,28 @@
       },
       "public_sensors": {
         "title": "Public charging sensors",
-        "description": "Assign Leapmotor entities used exclusively during public charging sessions. They do not replace or modify domestic-profile sensors. Leave a field empty if the vehicle does not provide that value.",
+        "description": "Assign vehicle entities used exclusively during public charging sessions. They do not replace or modify domestic-profile sensors. Leave a field empty if the vehicle does not provide that value.",
         "data": {
-          "public_charging_entity": "Leapmotor charging state (binary_sensor)",
-          "public_power_entity": "Leapmotor charging power (kW)",
-          "public_voltage_entity": "Leapmotor charging voltage (V)",
-          "public_current_entity": "Leapmotor battery current (A)",
-          "public_ac_cable_entity": "Leapmotor AC cable state (sensor)",
-          "public_dc_cable_entity": "Leapmotor DC cable state (sensor)",
-          "public_soc_entity": "Leapmotor SOC",
-          "public_range_entity": "Leapmotor range",
-          "public_range_cltc_entity": "Leapmotor CLTC range"
+          "public_charging_entity": "Vehicle charging state (binary_sensor)",
+          "public_power_entity": "Vehicle charging power (kW)",
+          "public_voltage_entity": "Vehicle charging voltage (V)",
+          "public_current_entity": "Vehicle battery current (A)",
+          "public_ac_cable_entity": "Vehicle AC cable state (sensor)",
+          "public_dc_cable_entity": "Vehicle DC cable state (sensor)",
+          "public_soc_entity": "Vehicle SOC",
+          "public_range_entity": "Vehicle range",
+          "public_range_cltc_entity": "Vehicle CLTC range"
         },
         "data_description": {
           "public_charging_entity": "Vehicle binary charging state used to detect public charging lifecycle; it does not replace the domestic V2C charging state.",
-          "public_power_entity": "Instantaneous Leapmotor charging power in kW. Integrate using actual OTA observation timestamps; do not accumulate energy across intervals without valid samples.",
+          "public_power_entity": "Instantaneous vehicle charging power in kW. Integrate using actual OTA observation timestamps; do not accumulate energy across intervals without valid samples.",
           "public_voltage_entity": "Charging voltage in volts. Used to cross-check telemetry, not as a substitute for the primary power signal.",
           "public_current_entity": "Battery current in amperes. Used to cross-check telemetry; do not assume it represents the same electrical point as charging power.",
           "public_ac_cable_entity": "Vehicle AC cable state sensor. Unrecognized values are treated as unknown.",
           "public_dc_cable_entity": "Vehicle DC cable state sensor. Unrecognized values are treated as unknown.",
           "public_soc_entity": "SOC used for public sessions and to cross-check integrated energy.",
-          "public_range_entity": "Leapmotor-reported range for public sessions.",
-          "public_range_cltc_entity": "Leapmotor-reported CLTC range for public sessions."
+          "public_range_entity": "Vehicle-reported range for public sessions.",
+          "public_range_cltc_entity": "Vehicle-reported CLTC range for public sessions."
         }
       }
     },
