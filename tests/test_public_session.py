@@ -1,3 +1,4 @@
+import pytest
 from custom_components.ev_charge_tracker.public_session import (
     public_session_metadata,
     public_start_is_confirmed,
@@ -92,3 +93,78 @@ def test_public_stop_stability_rejects_invalid_candidate():
         "not-a-timestamp",
         now=datetime(2026, 12, 24, 8, 1, tzinfo=timezone.utc),
     )
+
+
+@pytest.mark.asyncio
+async def test_manual_location_correction_updates_history_and_latest_without_touching_acdc(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    record = {
+        "session_id": "2026-12-24T08:00:00+00:00",
+        "started_at": "2026-12-24T08:00:00+00:00",
+        "ended_at": "2026-12-24T09:00:00+00:00",
+        "location_type": "public",
+        "charging_type": "dc",
+        "classification_source": "automatic",
+        "location_manually_corrected": False,
+        "public_energy_kwh": 12.5,
+        "cost": None,
+    }
+    coordinator.data = {"history": [record], "latest": dict(record)}
+    saved = []
+    updated = []
+    async def save():
+        saved.append(True)
+    coordinator._async_save = save
+    coordinator.async_set_updated_data = lambda data: updated.append(data)
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc),
+    )
+
+    assert await coordinator.async_correct_session_location(record["session_id"], "domestic")
+    assert record["location_type"] == "domestic"
+    assert record["original_location_type"] == "public"
+    assert record["classification_source"] == "manual"
+    assert record["location_manually_corrected"] is True
+    assert record["location_corrected_at"] == "2026-12-24T10:00:00+00:00"
+    assert record["charging_type"] == "dc"
+    assert record["public_energy_kwh"] == 12.5
+    assert record["cost"] is None
+    assert coordinator.data["latest"]["location_type"] == "domestic"
+    assert coordinator.data["latest"]["charging_type"] == "dc"
+    assert saved and updated
+
+
+@pytest.mark.asyncio
+async def test_manual_location_correction_is_idempotent_and_rejects_missing_or_active_sessions():
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    record = {
+        "session_id": "session-1",
+        "ended_at": "2026-12-24T09:00:00+00:00",
+        "location_type": "domestic",
+        "classification_source": "manual",
+        "location_manually_corrected": True,
+        "original_location_type": "public",
+    }
+    coordinator.data = {"history": [record], "latest": dict(record)}
+    saved = []
+    async def save():
+        saved.append(True)
+    coordinator._async_save = save
+    coordinator.async_set_updated_data = lambda data: None
+
+    assert await coordinator.async_correct_session_location("session-1", "domestic")
+    assert len(saved) == 1
+    assert not await coordinator.async_correct_session_location("missing", "public")
+
+    active = dict(record, session_id="active", ended_at=None)
+    coordinator.data["history"].append(active)
+    assert not await coordinator.async_correct_session_location("active", "public")
+    with pytest.raises(ValueError):
+        await coordinator.async_correct_session_location("session-1", "unknown")
