@@ -460,3 +460,169 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    async def test_restart_restores_public_session_without_resetting_energy_or_duplicating_history(self):
+        import json
+        from datetime import datetime, timezone
+        import custom_components.ev_charge_tracker.coordinator as coordinator_module
+        from custom_components.ev_charge_tracker.const import (
+            CONF_CHARGING_ENTITY, CONF_ENERGY_ENTITY, CONF_PLUGGED_ENTITY,
+            CONF_PUBLIC_CHARGING_ENTITY, CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY,
+            CONF_PUBLIC_SOC_ENTITY, CONF_PUBLIC_VOLTAGE_ENTITY,
+            CONF_PUBLIC_CURRENT_ENTITY,
+        )
+
+        now = datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc)
+        old_stop_candidate = "2026-12-24T14:59:00+00:00"
+        restored_session = {
+            "started_at": "2026-12-24T14:00:00+00:00",
+            "ended_at": None,
+            "status": "charging",
+            "location_type": "public",
+            "charging_type": "dc",
+            "public_energy_kwh": 3.25,
+            "public_covered_seconds": 900.0,
+            "public_measurement_gaps": [{"at": "2026-12-24T14:20:00+00:00", "duration_seconds": 700}],
+            "public_last_power_kw": 50.0,
+            "public_last_power_at": "2026-12-24T14:45:00+00:00",
+            "public_soc_start": 40.0,
+            "public_soc_last": 55.0,
+            "public_stop_candidate_at": old_stop_candidate,
+        }
+        previous_record = {"session_id": "older", "location_type": "public", "energy_kwh": 1.1}
+        coordinator = object.__new__(coordinator_module.EVChargeCoordinator)
+        coordinator.store = SimpleNamespace(async_load=AsyncMock(return_value={
+            "status": "charging",
+            "session": restored_session,
+            "latest": previous_record,
+            "history": [previous_record],
+            "diagnostic": "Carga pública detectada",
+        }))
+        coordinator.data = {
+            "status": "idle", "session": None, "latest": None,
+            "history": [], "diagnostic": "",
+        }
+        coordinator.config = {
+            CONF_CHARGING_ENTITY: "binary_sensor.v2c_charging",
+            CONF_ENERGY_ENTITY: "sensor.v2c_energy",
+            CONF_PLUGGED_ENTITY: "binary_sensor.v2c_cable",
+            CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.car_charging",
+            CONF_PUBLIC_POWER_ENTITY: "sensor.car_power",
+            CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.car_ac_cable",
+            CONF_PUBLIC_DC_CABLE_ENTITY: "sensor.car_dc_cable",
+            CONF_PUBLIC_SOC_ENTITY: "sensor.car_soc",
+            CONF_PUBLIC_VOLTAGE_ENTITY: "sensor.car_voltage",
+            CONF_PUBLIC_CURRENT_ENTITY: "sensor.car_current",
+        }
+        states = {
+            "binary_sensor.v2c_charging": SimpleNamespace(state="off", last_reported=now, last_updated=now),
+            "binary_sensor.v2c_cable": SimpleNamespace(state="off", last_reported=now, last_updated=now),
+            "binary_sensor.car_charging": SimpleNamespace(state="on", last_reported=now, last_updated=now),
+            "sensor.car_power": SimpleNamespace(state="50000", attributes={"unit_of_measurement": "W"}, last_reported=now, last_updated=now),
+            "sensor.car_ac_cable": SimpleNamespace(state="Desconectado", last_reported=now, last_updated=now),
+            "sensor.car_dc_cable": SimpleNamespace(state="Conectado", last_reported=now, last_updated=now),
+            "sensor.car_soc": SimpleNamespace(state="55", attributes={"unit_of_measurement": "%"}, last_reported=now, last_updated=now),
+            "sensor.car_voltage": SimpleNamespace(state="400", last_reported=now, last_updated=now),
+            "sensor.car_current": SimpleNamespace(state="125", last_reported=now, last_updated=now),
+        }
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        coordinator._unsub = []
+        coordinator._async_save = AsyncMock()
+        coordinator._refresh_battery_health = Mock()
+        coordinator._refresh_vampire_drain = Mock()
+        coordinator._try_finalize = Mock()
+        unsubscribe_change = Mock()
+        unsubscribe_report = Mock()
+
+        with patch.object(coordinator_module, "async_track_state_change_event", return_value=unsubscribe_change), patch.object(
+            coordinator_module, "async_track_state_report_event", return_value=unsubscribe_report
+        ), patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
+            await coordinator.async_setup()
+
+        self.assertIs(coordinator.data["session"], restored_session)
+        self.assertEqual(coordinator.data["status"], "charging")
+        self.assertEqual(restored_session["location_type"], "public")
+        self.assertEqual(restored_session["charging_type"], "dc")
+        self.assertEqual(restored_session["public_energy_kwh"], 3.25)
+        self.assertEqual(restored_session["public_covered_seconds"], 900.0)
+        self.assertEqual(restored_session["public_measurement_gaps"], [
+            {"at": "2026-12-24T14:20:00+00:00", "duration_seconds": 700}
+        ])
+        self.assertEqual(restored_session["public_last_power_kw"], 50.0)
+        self.assertNotIn("public_stop_candidate_at", restored_session)
+        self.assertEqual(coordinator.data["history"], [previous_record])
+        self.assertIs(coordinator.data["latest"], previous_record)
+        self.assertEqual(coordinator._unsub, [unsubscribe_change, unsubscribe_report])
+        coordinator._async_save.assert_awaited_once()
+        # The persisted payload must remain JSON-serializable by Home Assistant Store.
+        json.dumps(coordinator.data)
+
+    async def test_restart_detects_public_session_from_explicit_fresh_vehicle_and_v2c_signals(self):
+        from datetime import datetime, timezone
+        import custom_components.ev_charge_tracker.coordinator as coordinator_module
+        from custom_components.ev_charge_tracker.const import (
+            CONF_CHARGING_ENTITY, CONF_ENERGY_ENTITY, CONF_PLUGGED_ENTITY,
+            CONF_PUBLIC_CHARGING_ENTITY, CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY,
+            CONF_PUBLIC_SOC_ENTITY, CONF_PUBLIC_VOLTAGE_ENTITY,
+            CONF_PUBLIC_CURRENT_ENTITY,
+        )
+
+        now = datetime(2026, 12, 24, 16, 0, tzinfo=timezone.utc)
+        coordinator = object.__new__(coordinator_module.EVChargeCoordinator)
+        coordinator.store = SimpleNamespace(async_load=AsyncMock(return_value={
+            "status": "idle", "session": None, "latest": None,
+            "history": [{"session_id": "older"}], "diagnostic": "Esperando una nueva carga",
+        }))
+        coordinator.data = {
+            "status": "idle", "session": None, "latest": None,
+            "history": [], "diagnostic": "",
+        }
+        coordinator.config = {
+            CONF_CHARGING_ENTITY: "binary_sensor.v2c_charging",
+            CONF_ENERGY_ENTITY: "sensor.v2c_energy",
+            CONF_PLUGGED_ENTITY: "binary_sensor.v2c_cable",
+            CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.car_charging",
+            CONF_PUBLIC_POWER_ENTITY: "sensor.car_power",
+            CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.car_ac_cable",
+            CONF_PUBLIC_DC_CABLE_ENTITY: "sensor.car_dc_cable",
+            CONF_PUBLIC_SOC_ENTITY: "sensor.car_soc",
+            CONF_PUBLIC_VOLTAGE_ENTITY: "sensor.car_voltage",
+            CONF_PUBLIC_CURRENT_ENTITY: "sensor.car_current",
+        }
+        states = {
+            "binary_sensor.v2c_charging": SimpleNamespace(state="off", last_reported=now, last_updated=now),
+            "binary_sensor.v2c_cable": SimpleNamespace(state="off", last_reported=now, last_updated=now),
+            "binary_sensor.car_charging": SimpleNamespace(state="on", last_reported=now, last_updated=now),
+            "sensor.car_power": SimpleNamespace(state="0", attributes={"unit_of_measurement": "kW"}, last_reported=now, last_updated=now),
+            "sensor.car_ac_cable": SimpleNamespace(state="Desconectado", last_reported=now, last_updated=now),
+            "sensor.car_dc_cable": SimpleNamespace(state="Conectado", last_reported=now, last_updated=now),
+            "sensor.car_soc": SimpleNamespace(state="62", attributes={"unit_of_measurement": "%"}, last_reported=now, last_updated=now),
+            "sensor.car_voltage": SimpleNamespace(state="400", last_reported=now, last_updated=now),
+            "sensor.car_current": SimpleNamespace(state="0", last_reported=now, last_updated=now),
+        }
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)))
+        coordinator._unsub = []
+        coordinator._async_save = AsyncMock()
+        coordinator._refresh_battery_health = Mock()
+        coordinator._refresh_vampire_drain = Mock()
+        coordinator._try_finalize = Mock()
+        unsubscribe_change = Mock()
+        unsubscribe_report = Mock()
+
+        with patch.object(coordinator_module, "async_track_state_change_event", return_value=unsubscribe_change), patch.object(
+            coordinator_module, "async_track_state_report_event", return_value=unsubscribe_report
+        ), patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
+            await coordinator.async_setup()
+
+        session = coordinator.data["session"]
+        self.assertIsNotNone(session)
+        self.assertEqual(session["location_type"], "public")
+        self.assertEqual(session["charging_type"], "dc")
+        self.assertEqual(session["soc_start"], 62.0)
+        self.assertEqual(session["public_energy_kwh"], 0.0)
+        self.assertEqual(coordinator.data["status"], "charging")
+        self.assertEqual(coordinator.data["history"], [{"session_id": "older"}])
+        coordinator._async_save.assert_awaited_once()
