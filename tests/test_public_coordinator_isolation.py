@@ -61,3 +61,89 @@ def test_periodic_update_uses_public_stop_gate_without_domestic_measurements():
     assert calls == ["public_stop"]
     coordinator._async_save.assert_not_awaited()
     assert coordinator.data["session"]["location_type"] == "public"
+
+
+def test_public_stop_rearms_after_restart_from_fresh_off_snapshot(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    from custom_components.ev_charge_tracker.const import (
+        CONF_PUBLIC_CHARGING_ENTITY,
+        CONF_PUBLIC_AC_CABLE_ENTITY,
+        CONF_PUBLIC_DC_CABLE_ENTITY,
+    )
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+    coordinator = _public_coordinator()
+    coordinator.config.update({
+        CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.car_charging",
+        CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.ac_cable",
+        CONF_PUBLIC_DC_CABLE_ENTITY: "sensor.dc_cable",
+    })
+    states = {
+        "binary_sensor.car_charging": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+        "sensor.ac_cable": SimpleNamespace(
+            state="Desconectado", last_reported=now, last_updated=now, attributes={}
+        ),
+        "sensor.dc_cable": SimpleNamespace(
+            state="Desconectado", last_reported=now, last_updated=now, attributes={}
+        ),
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+    finalized = []
+    coordinator._finalize_public_session = lambda: finalized.append(True)
+
+    # First fresh OFF snapshot after restart arms a new 30-second window.
+    assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"]["public_stop_candidate_at"] == now.isoformat()
+    assert finalized == []
+
+    later = now + timedelta(seconds=31)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: later)
+    assert coordinator._check_public_stop_timeout()
+    assert finalized == [True]
+
+
+def test_public_stop_does_not_arm_from_stale_off_snapshot(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    from custom_components.ev_charge_tracker.const import (
+        CONF_PUBLIC_CHARGING_ENTITY,
+        CONF_PUBLIC_AC_CABLE_ENTITY,
+        CONF_PUBLIC_DC_CABLE_ENTITY,
+    )
+
+    now = datetime.now(timezone.utc)
+    stale = now - timedelta(seconds=601)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+    coordinator = _public_coordinator()
+    coordinator.config.update({
+        CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.car_charging",
+        CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.ac_cable",
+        CONF_PUBLIC_DC_CABLE_ENTITY: "sensor.dc_cable",
+    })
+    states = {
+        "binary_sensor.car_charging": SimpleNamespace(
+            state="off", last_reported=stale, last_updated=stale, attributes={}
+        ),
+        "sensor.ac_cable": SimpleNamespace(
+            state="off", last_reported=stale, last_updated=stale, attributes={}
+        ),
+        "sensor.dc_cable": SimpleNamespace(
+            state="off", last_reported=stale, last_updated=stale, attributes={}
+        ),
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+
+    assert not coordinator._check_public_stop_timeout()
+    assert "public_stop_candidate_at" not in coordinator.data["session"]
