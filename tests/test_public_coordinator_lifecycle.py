@@ -576,6 +576,10 @@ def test_new_public_session_preserves_completed_history_without_duplicate_latest
     latest = coordinator.data["latest"]
 
     assert latest["session_id"] == second["started_at"]
+    # No interval was integrated: a single/missing OTA sample is only a baseline,
+    # never a valid 0 kWh measurement.
+    assert latest["energy_valid"] is False
+    assert latest["energy_kwh"] == 0.0
     assert coordinator.data["history"] == [latest, first]
     assert len({item["session_id"] for item in coordinator.data["history"]}) == 2
     assert coordinator.data["history"][1]["energy_kwh"] == pytest.approx(8.1)
