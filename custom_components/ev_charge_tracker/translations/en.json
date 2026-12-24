@@ -74,7 +74,7 @@
     "step": {
       "init": {
         "title": "Profile settings",
-        "description": "Choose which profile settings to edit. Changing sensor mappings does not delete saved sessions.",
+        "description": "Choose which profile settings to edit. Changing sensor mappings does not delete saved sessions. Public telemetry is configured independently from domestic sensors.",
         "data": {
           "section": "Settings section"
         }
@@ -216,6 +216,32 @@
         "data_description": {
           "price": "Enter a non-negative numeric price in the profile currency per kWh, including VAT and all applicable taxes. The integration does not add taxes.",
           "price_entity": "Select a numeric sensor reporting the final price per kWh in the profile currency (for example EUR/kWh). If unavailable or invalid, affected energy remains unpriced; the manual value is never used as a fallback."
+        }
+      },
+      "public_sensors": {
+        "title": "Public charging sensors",
+        "description": "Assign Leapmotor entities used exclusively during public charging sessions. They do not replace or modify domestic-profile sensors. Leave a field empty if the vehicle does not provide that value.",
+        "data": {
+          "public_charging_entity": "Leapmotor charging state (binary_sensor)",
+          "public_power_entity": "Leapmotor charging power (kW)",
+          "public_voltage_entity": "Leapmotor charging voltage (V)",
+          "public_current_entity": "Leapmotor battery current (A)",
+          "public_ac_cable_entity": "Leapmotor AC cable connected",
+          "public_dc_cable_entity": "Leapmotor DC cable connected",
+          "public_soc_entity": "Leapmotor SOC",
+          "public_range_entity": "Leapmotor range",
+          "public_range_cltc_entity": "Leapmotor CLTC range"
+        },
+        "data_description": {
+          "public_charging_entity": "Vehicle binary charging state used to detect public charging lifecycle; it does not replace the domestic V2C charging state.",
+          "public_power_entity": "Instantaneous Leapmotor charging power in kW. Integrate using actual OTA observation timestamps; do not accumulate energy across intervals without valid samples.",
+          "public_voltage_entity": "Charging voltage in volts. Used to cross-check telemetry, not as a substitute for the primary power signal.",
+          "public_current_entity": "Battery current in amperes. Used to cross-check telemetry; do not assume it represents the same electrical point as charging power.",
+          "public_ac_cable_entity": "Vehicle AC-specific cable sensor. AC/DC classification relies exclusively on these Leapmotor sensors.",
+          "public_dc_cable_entity": "Vehicle DC-specific cable sensor. AC/DC classification relies exclusively on these Leapmotor sensors.",
+          "public_soc_entity": "SOC used for public sessions and to cross-check integrated energy.",
+          "public_range_entity": "Leapmotor-reported range for public sessions.",
+          "public_range_cltc_entity": "Leapmotor-reported CLTC range for public sessions."
         }
       }
     },
