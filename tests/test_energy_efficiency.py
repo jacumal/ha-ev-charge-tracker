@@ -218,3 +218,32 @@ def test_categorized_efficiency_keeps_partial_session_distinct_from_completed():
     )
     assert result["status"] == "in_progress"
     assert result["efficiency_pct"] == 40
+
+
+def test_categorized_domestic_ac_uses_explicit_confirmed_wallbox_input_fields():
+    result = calculate_categorized_session_efficiency(
+        _categorized_record(
+            energy_input_kwh=20.0,
+            energy_input_valid=True,
+            energy_input_method="v2c_cumulative_counter",
+        ),
+        80,
+    )
+    assert result["status"] == "available"
+    assert result["measurement_point"] == "domestic_ac_meter"
+    assert result["input_energy_kwh"] == 20.0
+    assert result["input_energy_method"] == "v2c_cumulative_counter"
+    assert result["efficiency_pct"] == 80.0
+
+
+def test_categorized_domestic_ac_does_not_use_stored_input_when_counter_is_stale():
+    result = calculate_categorized_session_efficiency(
+        _categorized_record(
+            energy_input_kwh=20.0,
+            energy_input_valid=False,
+            energy_valid=True,
+        ),
+        80,
+    )
+    assert result["status"] == "missing_input_energy"
+    assert result["efficiency_pct"] is None
