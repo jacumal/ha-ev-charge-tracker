@@ -315,6 +315,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if had_restored_session and self.data.get("session") is not None:
             self.data["session"].pop("evse_disconnect_since", None)
         self._reconcile_charging_state()
+        # Recover an already-active public charge after HA restart when all
+        # required V2C and vehicle signals are explicitly available.
+        if self.data.get("session") is None:
+            public_charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
+            public_charging_state = (
+                self.hass.states.get(public_charging_entity)
+                if public_charging_entity else None
+            )
+            if public_charging_state is not None and public_charging_state.state not in ("unknown", "unavailable"):
+                self._handle_public_state_change(
+                    public_charging_entity, public_charging_state
+                )
         observations = self._charging_observations()
         if "on" in observations:
             self.data["diagnostic"] = (
