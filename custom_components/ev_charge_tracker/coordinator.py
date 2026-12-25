@@ -1981,6 +1981,49 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["energy_efficiency"] = result
         if isinstance(record, dict):
             record["energy_efficiency"] = result
+        self._refresh_categorized_energy_efficiency()
+
+    def _refresh_categorized_energy_efficiency(self) -> None:
+        """Refresh category-aware efficiency from fresh session measurements."""
+        session = self.data.get("session")
+        if not isinstance(session, dict):
+            return
+
+        calculation_record = dict(session)
+        now = dt_util.utcnow()
+        if session.get("location_type") == "public":
+            meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
+            meter_state = self.hass.states.get(meter_entity) if meter_entity else None
+            if not _state_is_fresh(meter_state, now, 600):
+                calculation_record["energy_input_valid"] = False
+                calculation_record["public_energy_valid"] = False
+
+            soc_entity = self.config.get(CONF_PUBLIC_SOC_ENTITY)
+            soc_state = self.hass.states.get(soc_entity) if soc_entity else None
+            if _state_is_fresh(soc_state, now, 600):
+                calculation_record["soc_last"] = _number(soc_state.state)
+            else:
+                calculation_record["soc_last"] = None
+                calculation_record["soc_max"] = None
+        else:
+            # The stored session total is useful only while the configured
+            # domestic meter and the live SOC endpoint are both fresh.
+            if self._read_energy_kwh() is None:
+                calculation_record["energy_valid"] = False
+                calculation_record["energy_input_valid"] = False
+            live_soc = self._read_soc()
+            if live_soc is None:
+                calculation_record["soc_last"] = None
+                calculation_record["soc_max"] = None
+            else:
+                calculation_record["soc_last"] = live_soc
+
+        result = calculate_categorized_session_efficiency(
+            calculation_record,
+            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+        )
+        session["categorized_energy_efficiency"] = result
+        self.data["categorized_energy_efficiency"] = result
 
     def _read_number(self, config_key: str) -> float | None:
         entity_id = self.config.get(config_key)
