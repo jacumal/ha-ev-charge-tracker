@@ -80,6 +80,56 @@ def add_public_power_sample(
     return True
 
 
+def mark_public_power_discontinuity(
+    session: dict,
+    observed_at: str | datetime,
+    *,
+    reason: str,
+) -> bool:
+    """Break OTA power integration across pause/resume/stop boundaries.
+
+    Power samples on either side of a charging-state transition must never be
+    joined into a trapezoid: doing so would attribute energy to an interval in
+    which charging may have been paused or disconnected.
+    """
+    if reason not in ("pause", "resume", "stop"):
+        return False
+    at = _timestamp(observed_at)
+    if at is None:
+        return False
+
+    def add_gap(start: datetime | None, end: datetime) -> None:
+        if start is None:
+            return
+        elapsed = (end - start).total_seconds()
+        if elapsed <= 0:
+            return
+        gaps = session.setdefault("public_measurement_gaps", [])
+        gaps.append({
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "duration_seconds": round(elapsed, 3),
+        })
+        if len(gaps) > 200:
+            del gaps[:-200]
+
+    previous_at = _timestamp(session.get("public_last_power_at"))
+    add_gap(previous_at, at)
+    session.pop("public_last_power_at", None)
+    session.pop("public_last_power_kw", None)
+    session.pop("public_last_power_sample_at", None)
+
+    if reason == "pause":
+        session["public_power_pause_started_at"] = at.isoformat()
+    elif reason == "resume":
+        pause_at = _timestamp(session.pop("public_power_pause_started_at", None))
+        add_gap(pause_at, at)
+    else:
+        pause_at = _timestamp(session.pop("public_power_pause_started_at", None))
+        add_gap(pause_at, at)
+    return True
+
+
 def public_energy_quality(session: dict, *, ended_at: str | datetime | None = None) -> dict:
     """Return measured energy, coverage and partial-measurement metadata."""
     started = _timestamp(session.get("started_at"))
