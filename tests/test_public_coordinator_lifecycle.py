@@ -841,6 +841,7 @@ def test_public_category_efficiency_updates_live_from_charger_meter_and_soc(monk
     # categorized efficiency before the session is finalized.
     now[0] += timedelta(minutes=5)
     coordinator._test_states["sensor.public_meter"] = _state("110", now[0], "kWh")
+    coordinator._test_states["sensor.car_soc"] = _state("50", now[0], "%")
     assert coordinator._handle_public_state_change(
         "sensor.public_meter",
         coordinator._test_states["sensor.public_meter"],
