@@ -887,10 +887,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if ac is True or dc is True:
                     session["status"] = "paused"
                     self.data["status"] = "paused"
-            if self._public_stop_is_confirmed():
-                # OTA entities can briefly report an inconsistent all-OFF
-                # snapshot while the vehicle is still connected. Require the
-                # complete stop signature to remain true for 30 seconds.
+            if (
+                self._public_stop_snapshot_is_fresh()
+                and self._public_stop_is_confirmed()
+            ):
+                # Arm the stability window only from a complete, fresh OFF
+                # snapshot. Stale OFF values must never start the timer.
                 session.setdefault(
                     "public_stop_candidate_at", dt_util.utcnow().isoformat()
                 )
