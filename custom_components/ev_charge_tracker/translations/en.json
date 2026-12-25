@@ -223,8 +223,8 @@
         "description": "Assign vehicle entities used exclusively during public charging sessions. They do not replace or modify domestic-profile sensors. Leave a field empty if the vehicle does not provide that value.",
         "data": {
           "public_charging_entity": "Vehicle charging state (binary_sensor)",
-          "public_energy_entity": "Public charger-output energy meter (kWh or Wh)",
-          "public_energy_mode": "Choose whether the meter resets for each session or keeps a cumulative total.",
+          "public_energy_entity": "Public charger energy meter",
+          "public_energy_mode": "Public energy meter type",
           "public_power_entity": "Vehicle charging power (kW)",
           "public_voltage_entity": "Vehicle charging voltage (V)",
           "public_current_entity": "Vehicle battery current (A)",
