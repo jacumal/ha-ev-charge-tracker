@@ -760,7 +760,13 @@ class EVChargeCategoryEfficiencySensor(EVChargeBaseSensor):
         candidates = []
         active = self.coordinator.data.get("session")
         if isinstance(active, dict):
-            candidates.append(active)
+            active_category = {
+                ("domestic", "ac"): "domestic_ac",
+                ("public", "ac"): "public_ac",
+                ("public", "dc"): "public_dc",
+            }.get((active.get("location_type"), active.get("charging_type")))
+            if active_category == self._category:
+                return active
         candidates.extend(
             record for record in self.coordinator.data.get("history", [])
             if isinstance(record, dict)
