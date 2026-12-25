@@ -947,11 +947,31 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self, session: dict, state, *, allow_initial_baseline: bool = False
     ) -> bool:
         """Capture a fresh public charger-output energy counter observation."""
+        meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
+        meter_mode = self.config.get(CONF_PUBLIC_ENERGY_MODE, "session")
+
+        if allow_initial_baseline:
+            # Bind the baseline to the exact entity and counter semantics used
+            # when this session began. A later options change must never reuse
+            # the old numeric baseline against a different meter.
+            session["public_meter_source_entity"] = meter_entity
+            session["public_meter_mode"] = meter_mode
+        elif (
+            session.get("public_meter_source_entity") != meter_entity
+            or session.get("public_meter_mode") != meter_mode
+        ):
+            session["energy_input_valid"] = False
+            session["public_energy_valid"] = False
+            session["measurement_quality"] = "partial"
+            session["public_meter_source_changed"] = True
+            return False
+
         if state is None or state.state in ("unknown", "unavailable"):
             if allow_initial_baseline:
                 session["public_meter_baseline_missing"] = True
             session["energy_input_valid"] = False
             session["public_energy_valid"] = False
+            session["measurement_quality"] = "partial"
             return False
         observed_at = (
             getattr(state, "last_reported", None)
@@ -962,7 +982,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             state.state,
             state.attributes.get("unit_of_measurement"),
             observed_at,
-            mode=self.config.get(CONF_PUBLIC_ENERGY_MODE, "session"),
+            mode=meter_mode,
             now=dt_util.utcnow(),
             allow_initial_baseline=allow_initial_baseline,
         )
@@ -971,6 +991,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session["public_meter_baseline_missing"] = True
             session["energy_input_valid"] = False
             session["public_energy_valid"] = False
+            session["measurement_quality"] = "partial"
         return accepted
 
     def _public_entity_value_from_id(self, entity_id: str | None) -> bool | None:
