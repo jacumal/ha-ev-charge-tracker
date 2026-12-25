@@ -790,8 +790,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # must not be combined with a fresh vehicle ON event.
             if not self._public_start_snapshot_is_fresh():
                 return False
-            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
-            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
+            # Only fresh vehicle connector reports may establish the
+            # public start signature. A stale ON value must not be reused.
+            ac = self._public_start_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
+            dc = self._public_start_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
             vehicle_cable = True if ac is True or dc is True else (
                 False if ac is False and dc is False else None
             )
@@ -938,27 +940,44 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             dc_cable_connected=self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY),
         )
 
-    def _public_start_snapshot_is_fresh(self, now=None) -> bool:
-        """Require a fresh, complete vehicle/V2C signature before starting public."""
+    def _public_start_cable_state(self, key: str, now=None) -> bool | None:
+        """Return a connector state only when its report is recent and usable."""
+        entity_id = self.config.get(key)
+        if not entity_id:
+            return False
         now = now or dt_util.utcnow()
+        state = self.hass.states.get(entity_id)
+        if not _state_is_fresh(state, now, 600):
+            return None
+        return normalize_connection_state(state.state)
+
+    def _public_start_snapshot_is_fresh(self, now=None) -> bool:
+        """Require fresh primary signals and at least one fresh cable report."""
+        now = now or dt_util.utcnow()
+        primary_keys = (
+            CONF_CHARGING_ENTITY,
+            CONF_PLUGGED_ENTITY,
+            CONF_PUBLIC_CHARGING_ENTITY,
+        )
+        for key in primary_keys:
+            entity_id = self.config.get(key)
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if not _state_is_fresh(state, now, 600):
+                return False
+
         cable_keys = [
             key for key in (CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY)
             if self.config.get(key)
         ]
         if not cable_keys:
             return False
-        keys = [
-            CONF_CHARGING_ENTITY,
-            CONF_PLUGGED_ENTITY,
-            CONF_PUBLIC_CHARGING_ENTITY,
-            *cable_keys,
-        ]
-        for key in keys:
-            entity_id = self.config.get(key)
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if not _state_is_fresh(state, now, 600):
-                return False
-        return True
+        # AC/DC classification may remain unknown when one connector entity
+        # is unavailable. A fresh report from the other connector is enough
+        # to establish that the public cable is present.
+        return any(
+            _state_is_fresh(self.hass.states.get(self.config.get(key)), now, 600)
+            for key in cable_keys
+        )
 
     def _public_stop_snapshot_is_fresh(self, now=None) -> bool:
         """Require fresh reports from charging and each configured cable sensor."""
