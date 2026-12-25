@@ -301,11 +301,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Public OTA power sensors often re-report the same kW value. Those
         # observations still carry a new last_reported timestamp and are
         # essential for time-based energy integration.
-        public_power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
-        if public_power_entity:
+        public_report_entities = [
+            entity_id for entity_id in (
+                self.config.get(CONF_PUBLIC_POWER_ENTITY),
+                self.config.get(CONF_PUBLIC_ENERGY_ENTITY),
+            ) if entity_id
+        ]
+        if public_report_entities:
             self._unsub.append(
                 async_track_state_report_event(
-                    self.hass, [public_power_entity], self._handle_state_report
+                    self.hass, public_report_entities, self._handle_state_report
                 )
             )
         # Reconcile persisted source warnings against the current HA state on
@@ -356,6 +361,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self._handle_public_state_change(
                     public_charging_entity, public_charging_state
                 )
+        # Reconcile a restored public meter immediately. State-change listeners
+        # do not fire when an integration republishes the same numeric value;
+        # capture the current fresh reading so a restart cannot leave the last
+        # charger-side observation stale until the next energy increment.
+        if self._public_session_active():
+            meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
+            meter_state = self.hass.states.get(meter_entity) if meter_entity else None
+            if meter_state is not None:
+                self._capture_public_energy_meter(self.data["session"], meter_state)
         observations = (
             []
             if self._public_session_active()
@@ -703,7 +717,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if getattr(self, "_charge_tracker_shutdown", False):
             return
         entity_id = event.data.get("entity_id")
-        if entity_id != self.config.get(CONF_PUBLIC_POWER_ENTITY):
+        report_entities = {
+            self.config.get(CONF_PUBLIC_POWER_ENTITY),
+            self.config.get(CONF_PUBLIC_ENERGY_ENTITY),
+        }
+        if entity_id not in report_entities:
             return
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable"):
