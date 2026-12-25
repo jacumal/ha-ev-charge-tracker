@@ -101,6 +101,8 @@ async def async_setup_entry(
         EVChargeDcEnergySensor(coordinator, entry),
         EVChargeEnergyLossSensor(coordinator, entry),
         EVChargeEfficiencySensor(coordinator, entry),
+        EVChargeCategorizedEfficiencySensor(coordinator, entry),
+        EVChargeCategorizedInputEnergySensor(coordinator, entry),
     ]
     if coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeRangeRateSensor(coordinator, entry))
@@ -687,6 +689,65 @@ class EVChargeEfficiencySensor(EVChargeBaseSensor):
     @property
     def extra_state_attributes(self):
         return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeCategorizedEfficiencySensor(EVChargeBaseSensor):
+    """Category-aware charger-to-battery efficiency."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator, entry):
+        super().__init__(
+            coordinator, entry, "categorized_energy_efficiency",
+            "Eficiencia de carga · Categoría", "mdi:chart-donut"
+        )
+
+    def _result(self):
+        return (
+            self.coordinator.data.get("categorized_energy_efficiency")
+            or (self.coordinator.data.get("latest") or {}).get("categorized_energy_efficiency")
+            or {}
+        )
+
+    @property
+    def native_value(self):
+        result = self._result()
+        return result.get("efficiency_pct") if result.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self._result())
+
+
+class EVChargeCategorizedInputEnergySensor(EVChargeBaseSensor):
+    """Measured charger-side input energy used by categorized efficiency."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(
+            coordinator, entry, "categorized_input_energy",
+            "Energía de entrada medida · Categoría", "mdi:meter-electric"
+        )
+
+    def _result(self):
+        return (
+            self.coordinator.data.get("categorized_energy_efficiency")
+            or (self.coordinator.data.get("latest") or {}).get("categorized_energy_efficiency")
+            or {}
+        )
+
+    @property
+    def native_value(self):
+        result = self._result()
+        return result.get("input_energy_kwh") if result.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self._result())
 
 
 class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
