@@ -1,4 +1,7 @@
-from custom_components.ev_charge_tracker.energy_efficiency import calculate_session_efficiency
+from custom_components.ev_charge_tracker.energy_efficiency import (
+    calculate_categorized_session_efficiency,
+    calculate_session_efficiency,
+)
 
 
 def _record(**overrides):
