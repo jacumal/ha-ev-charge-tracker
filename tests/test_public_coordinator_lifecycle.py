@@ -1077,3 +1077,33 @@ def test_configured_public_cable_unknown_or_unavailable_never_confirms_stop(
     assert "public_stop_candidate_at" not in session
     assert coordinator.data["history"] == []
 
+
+
+def test_stale_public_off_snapshot_cannot_arm_stop_confirmation(monkeypatch):
+    now = [datetime(2026, 12, 25, 20, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    session = {
+        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "ac",
+        "public_energy_kwh": 2.0,
+        "public_measurement_gaps": [],
+    }
+    coordinator.data["session"] = session
+    coordinator.data["status"] = "charging"
+
+    # The latest power event is fresh, but the charging/cable OFF values are
+    # older than the accepted telemetry window and cannot start the timer.
+    stale_at = now[0] - timedelta(seconds=601)
+    coordinator._test_states["binary_sensor.car_charging"] = _state("off", stale_at)
+    coordinator._test_states["sensor.car_ac_cable"] = _state("Desconectado", stale_at)
+    coordinator._test_states["sensor.car_dc_cable"] = _state("Desconectado", stale_at)
+    fresh_power = _state("0", now[0], "kW")
+    coordinator._test_states["sensor.car_power"] = fresh_power
+
+    assert coordinator._handle_public_state_change("sensor.car_power", fresh_power)
+    assert "public_stop_candidate_at" not in session
+    assert coordinator.data["session"] is session
+    assert coordinator.data["history"] == []
