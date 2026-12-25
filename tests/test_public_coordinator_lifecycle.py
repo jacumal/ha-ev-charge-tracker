@@ -726,6 +726,16 @@ def test_public_pause_and_resume_keeps_same_session_and_exposes_paused_status(mo
     assert coordinator.data["status"] == "charging"
     assert session["public_energy_kwh"] >= energy_before_pause
     assert coordinator.data["history"] == []
+    assert "public_power_pause_started_at" in session
+
+    # The next OTA power report after resume is a new baseline; it must not
+    # integrate across the paused interval.
+    now[0] += timedelta(seconds=1)
+    resumed_power = _state("7200", now[0], "W")
+    coordinator._test_states["sensor.car_power"] = resumed_power
+    coordinator._handle_public_state_change("sensor.car_power", resumed_power)
+    assert session["public_energy_kwh"] == pytest.approx(energy_before_pause)
+    assert "public_power_pause_started_at" not in session
 
 
 def test_restored_public_session_recovers_paused_state_without_new_session(monkeypatch):
