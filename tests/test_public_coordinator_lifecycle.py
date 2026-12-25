@@ -518,8 +518,14 @@ def test_public_finalization_commits_partial_measurement_and_is_idempotent(monke
     assert record["public_energy_kwh"] == pytest.approx(2.75)
     assert record["energy_kwh"] == pytest.approx(2.75)
     assert record["energy_measurement_status"] == "partial"
-    assert record["measurement_gaps"] == 1
+    # The fixture already contains one historical gap. Finalization also
+    # closes the unobserved interval from the last OTA sample to session stop.
+    assert record["measurement_gaps"] == 2
     assert record["public_measurement_gaps"] == session["public_measurement_gaps"]
+    assert record["public_measurement_gaps"][-1]["from"] == (
+        started + timedelta(minutes=20)
+    ).isoformat()
+    assert record["public_measurement_gaps"][-1]["to"] == now[0].isoformat()
     assert record["energy_covered_seconds"] == pytest.approx(600.0)
     assert record["energy_coverage_pct"] == pytest.approx(33.3)
     assert record["public_soc_end"] == pytest.approx(65.0)
