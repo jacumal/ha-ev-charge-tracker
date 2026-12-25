@@ -511,6 +511,37 @@ def test_public_session_keeps_public_location_when_ac_dc_is_ambiguous(
     assert coordinator.data["session"]["charging_type"] == "unknown"
 
 
+
+
+def test_stale_public_cable_on_is_not_used_to_confirm_public_start(monkeypatch):
+    now = [datetime(2026, 12, 24, 16, 5, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    stale_at = now[0] - timedelta(minutes=11)
+    coordinator._test_states["sensor.car_ac_cable"] = _state("Conectado", stale_at)
+    coordinator._test_states["sensor.car_dc_cable"] = _state("Desconectado", now[0])
+
+    assert not coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"] is None
+
+
+def test_fresh_public_cable_can_start_when_other_cable_report_is_stale(monkeypatch):
+    now = [datetime(2026, 12, 24, 16, 10, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    stale_at = now[0] - timedelta(minutes=11)
+    coordinator._test_states["sensor.car_ac_cable"] = _state("Conectado", now[0])
+    coordinator._test_states["sensor.car_dc_cable"] = _state("Conectado", stale_at)
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"]["location_type"] == "public"
+    assert coordinator.data["session"]["charging_type"] == "unknown"
+
+
 def test_public_session_does_not_start_without_any_connected_cable(monkeypatch):
     now = [datetime(2026, 12, 24, 16, 15, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
