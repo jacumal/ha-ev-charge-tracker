@@ -2945,3 +2945,38 @@ test("public history labels partial OTA coverage and hides invalid energy values
   assert.match(html, /Medición no disponible/);
   assert.doesNotMatch(html, /0(?:,0+)? kWh/);
 });
+
+
+test("public or unclassified sessions never fall back to legacy AC/DC efficiency", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.history": { state: "charging", attributes: {
+      current_session: {
+        status: "charging",
+        location_type: "public",
+        charging_type: "unknown",
+        energy_efficiency: {
+          status: "available",
+          efficiency_pct: 95.0,
+          ac_energy_kwh: 20.0,
+          dc_energy_kwh: 19.0,
+        },
+        categorized_energy_efficiency: {
+          status: "unknown_category",
+          category: null,
+          efficiency_pct: null,
+        },
+      },
+      latest_session: null,
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /TIPO DE CARGA NO CLASIFICADO/);
+  assert.match(html, /SIN CLASIFICAR/);
+  assert.doesNotMatch(html, /95(?:,0)?%/);
+  assert.doesNotMatch(html, /Eficiencia de carga · AC\/DC/);
+});
