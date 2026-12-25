@@ -273,7 +273,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         return output
 
     comparisons.sort(key=lambda item: item.get("started_at") or "", reverse=True)
-    def category_stats(items, public=False):
+    def category_stats(items, public=False, separate_efficiency=False):
         energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
         efficiency_items = [x for x in items if x["efficiency_pct"] is not None]
         weighted_efficiency, aggregated_input, aggregated_battery, weighted_sessions = _aggregate_efficiency(efficiency_items)
@@ -311,8 +311,20 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "average_cost_per_session_eur": round(cost_total / len(priced), 2) if priced else None,
                 "priced_energy_kwh": round(priced_energy, 3) if priced_energy > 0 else None,
                 "average_cost_per_kwh_eur": round(cost_for_energy / priced_energy, 4) if priced_energy > 0 else None,
-                **efficiency_fields,
-                "efficiency_status": "available" if weighted_efficiency is not None else "not_measurable_without_valid_meter_and_battery_energy",
+                **({
+                    "efficiency_pct": None,
+                    "efficiency_sessions": len(efficiency_items),
+                    "efficiency_weighted_sessions": None,
+                    "efficiency_sessions_without_energy_pair": None,
+                    "efficiency_input_energy_kwh": None,
+                    "efficiency_battery_energy_kwh": None,
+                    "efficiency_losses_kwh": None,
+                } if separate_efficiency else efficiency_fields),
+                "efficiency_status": (
+                    "separated_by_charging_type" if separate_efficiency
+                    else "available" if weighted_efficiency is not None
+                    else "not_measurable_without_valid_meter_and_battery_energy"
+                ),
             }
         return {
             "sessions": len(items),
@@ -329,7 +341,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
     public_unknown = [x for x in public_items if x["charging_type"] == "unknown"]
     charging_breakdown = {
         "domestic": category_stats(domestic_items),
-        "public": category_stats(public_items, public=True),
+        # Public AC and DC efficiencies are deliberately reported only in
+        # their dedicated buckets; a combined public percentage would mix
+        # different charging technologies and measurement conditions.
+        "public": category_stats(public_items, public=True, separate_efficiency=True),
         "public_ac": category_stats(public_ac, public=True),
         "public_dc": category_stats(public_dc, public=True),
         "public_unknown": category_stats(public_unknown, public=True),
