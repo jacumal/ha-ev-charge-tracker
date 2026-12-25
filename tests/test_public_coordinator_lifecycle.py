@@ -617,3 +617,61 @@ def test_public_meter_report_event_updates_restored_session_without_double_count
     assert session["energy_input_valid"] is True
     assert session["public_meter_last_kwh"] == 52.0
     assert session["public_meter_last_at"] == now[0].isoformat()
+
+
+def test_public_meter_recovers_after_temporary_unavailable_state_without_losing_baseline(monkeypatch):
+    from custom_components.ev_charge_tracker.const import CONF_PUBLIC_ENERGY_ENTITY
+
+    now = [datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator.config[CONF_PUBLIC_ENERGY_ENTITY] = "sensor.public_meter"
+    session = {
+        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "dc",
+        "public_meter_baseline_kwh": 40.0,
+        "public_meter_last_kwh": 52.0,
+        "public_meter_last_at": (now[0] - timedelta(minutes=2)).isoformat(),
+        "energy_input_kwh": 12.0,
+        "energy_input_valid": True,
+        "public_energy_valid": True,
+        "public_meter_reset_detected": False,
+        "energy_measurement_point": "public_dc_output",
+        "energy_measurement_point_verified": True,
+    }
+    coordinator.data["session"] = session
+
+    # A temporary unavailable state invalidates confidence but must not erase
+    # the persisted baseline or the last accepted counter reading.
+    event = SimpleNamespace(data={
+        "entity_id": "sensor.public_meter",
+        "old_state": _state("52.0", now[0] - timedelta(minutes=1), "kWh"),
+        "new_state": _state("unavailable", now[0], "kWh"),
+    })
+    coordinator.async_set_updated_data = lambda data: None
+    coordinator._schedule_save = lambda: None
+    coordinator._handle_state_change(event)
+    assert session["energy_input_valid"] is False
+    assert session["public_meter_baseline_kwh"] == 40.0
+    assert session["public_meter_last_kwh"] == 52.0
+    assert session["energy_input_kwh"] == 12.0
+
+    # A fresh report at the same counter value restores validity without
+    # adding the already-counted energy a second time.
+    now[0] += timedelta(minutes=1)
+    recovered = _state("52.0", now[0], "kWh")
+    coordinator._test_states["sensor.public_meter"] = recovered
+    event = SimpleNamespace(data={
+        "entity_id": "sensor.public_meter",
+        "old_state": _state("unavailable", now[0] - timedelta(minutes=1), "kWh"),
+        "new_state": recovered,
+    })
+    coordinator._handle_state_change(event)
+    assert session["energy_input_valid"] is True
+    assert session["public_energy_valid"] is True
+    assert session["energy_input_kwh"] == 12.0
+    assert session["public_meter_baseline_kwh"] == 40.0
+    assert session["public_meter_last_kwh"] == 52.0
+    assert session["energy_measurement_point"] == "public_dc_output"
