@@ -959,7 +959,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["public_meter_source_entity"] = meter_entity
             session["public_meter_mode"] = meter_mode
         elif (
-            session.get("public_meter_source_entity") != meter_entity
+            session.get("public_meter_source_changed")
+            or session.get("public_meter_source_entity") != meter_entity
             or session.get("public_meter_mode") != meter_mode
         ):
             session["energy_input_valid"] = False
