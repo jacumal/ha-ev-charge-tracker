@@ -56,7 +56,12 @@ def _aggregate_efficiency(items):
         battery_total = sum(pair[1] for pair in valid_pairs)
         return battery_total / input_total * 100, input_total, battery_total, len(valid_pairs)
     if len(items) == 1:
-        return _number(items[0].get("efficiency_pct")), None, None, 0
+        item = items[0]
+        if (
+            item.get("efficiency_input_energy_kwh") is None
+            and item.get("efficiency_battery_energy_kwh") is None
+        ):
+            return _number(item.get("efficiency_pct")), None, None, 0
     return None, None, None, 0
 
 
