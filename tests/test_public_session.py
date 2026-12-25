@@ -293,8 +293,8 @@ def test_public_ac_finalization_uses_verified_charger_meter_not_vehicle_ota_ener
     now = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
     fresh_soc_state = SimpleNamespace(
         state="60",
-        last_reported=now.replace(minute=59),
-        last_updated=now.replace(minute=59),
+        last_reported=now.replace(hour=9, minute=59),
+        last_updated=now.replace(hour=9, minute=59),
     )
     coordinator = object.__new__(EVChargeCoordinator)
     coordinator.config = {
