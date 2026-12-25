@@ -568,6 +568,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if new_state is None or new_state.state in ("unknown", "unavailable"):
             if self.data.get("session") is not None and self._is_tariff_price_entity(entity_id):
                 self._append_tariff_price_sample(entity_id, None)
+            if (
+                entity_id == self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
+                and self._public_session_active()
+            ):
+                self.data["session"]["energy_input_valid"] = False
+                self.data["session"]["public_energy_valid"] = False
+                self.data["session"]["measurement_quality"] = "partial"
             self._set_source_diagnostic(entity_id)
             self.async_set_updated_data(self.data)
             self._schedule_save()
