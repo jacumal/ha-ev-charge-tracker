@@ -82,7 +82,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         legacy_pct = _number(legacy_efficiency.get("efficiency_pct")) if isinstance(legacy_efficiency, dict) else None
         category = categorized.get("category")
         efficiency = _number(categorized.get("efficiency_pct")) if categorized.get("status") == "available" else None
-        if efficiency is None and category in (None, "domestic_ac"):
+        if efficiency is None and record.get("location_type") == "domestic" and category in (None, "domestic_ac"):
             efficiency = legacy_pct
         if efficiency is not None and not 0 < efficiency <= 100:
             efficiency = None
@@ -140,7 +140,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         for key, items in sorted(source.items()):
             energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
             durations = [x["duration_seconds"] for x in items if x["duration_seconds"] is not None]
-            efficiency_items = [x for x in items if x["efficiency_pct"] is not None]
+            efficiency_items = [x for x in items if x["efficiency_pct"] is not None and x["efficiency_category"] == "domestic_ac"]
             efficiency_input = sum(x["efficiency_input_energy_kwh"] for x in efficiency_items if x["efficiency_input_energy_kwh"] is not None)
             efficiency_battery = sum(x["efficiency_battery_energy_kwh"] for x in efficiency_items if x["efficiency_battery_energy_kwh"] is not None)
             weighted_efficiency = (efficiency_battery / efficiency_input * 100) if efficiency_input > 0 else None
