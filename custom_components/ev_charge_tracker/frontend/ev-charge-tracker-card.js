@@ -1703,7 +1703,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["soc_start","Batería al inicio"],["soc_end","Batería al final"],
       ["soc_increase","Aumento de batería"],["soc_rate","Velocidad SOC por hora"],["range_rate","Autonomía ganada por hora"],["vampire_drain","Batería en reposo · Consumo estimado"],["current_soc","Batería actual"],["soc_target","SOC objetivo (sensor del vehículo o cargador)"],["power","Potencia instantánea de carga (W o kW)"],
       ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],["parked","Vehículo aparcado (necesario para analizar consumo en reposo)"],
-      ["duration","Duración"],["history","Histórico"],["battery_health_soh","Salud batería · SOH"],["battery_health_capacity","Salud batería · Capacidad"],["battery_health_degradation","Salud batería · Pérdida"],["battery_health_samples","Salud batería · Sesiones válidas"],["battery_health_confidence","Salud batería · Confianza"],["manual_finalize","Confirmar finalización manual"],
+      ["duration","Duración"],["history","Histórico"],["categorized_energy_efficiency","Eficiencia de carga · Categoría"],["categorized_input_energy","Energía de entrada medida · Categoría"],["battery_health_soh","Salud batería · SOH"],["battery_health_capacity","Salud batería · Capacidad"],["battery_health_degradation","Salud batería · Pérdida"],["battery_health_samples","Salud batería · Sesiones válidas"],["battery_health_confidence","Salud batería · Confianza"],["manual_finalize","Confirmar finalización manual"],
     ];
     this.shadowRoot.innerHTML = [
       "<style>",
