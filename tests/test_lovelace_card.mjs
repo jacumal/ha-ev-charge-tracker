@@ -2867,13 +2867,16 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
     } },
   });
   assert.match(html, /Doméstica y pública/);
-  assert.match(html, /Eficiencia doméstica/);
+  assert.match(html, /Eficiencia doméstica AC/);
+  assert.match(html, /Eficiencia pública AC/);
+  assert.match(html, /Eficiencia pública DC/);
   assert.match(html, /91,2%/);
   assert.match(html, /Pública AC/);
   assert.match(html, /Pública DC/);
   assert.ok(html.includes("0,4 €/kWh"));
   assert.ok(html.includes("0,5 €/kWh"));
-  assert.match(html, /no se estima sin una medición independiente de energía de red/);
+  assert.match(html, /medición válida e independiente de energía de entrada del cargador/);
+  assert.doesNotMatch(html, /la eficiencia pública no se estima/);
 });
 
 
