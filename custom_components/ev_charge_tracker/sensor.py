@@ -809,6 +809,10 @@ class EVChargeCategoryEfficiencySensor(EVChargeBaseSensor):
         stats = self._category_stats()
         return {
             **result,
+            "efficiency_pct": result.get("efficiency_pct"),
+            "input_energy_kwh": result.get("input_energy_kwh"),
+            "battery_energy_kwh": result.get("battery_energy_kwh"),
+            "losses_kwh": result.get("losses_kwh"),
             "category": self._category,
             "session_status": record.get("status"),
             "session_id": record.get("session_id") or record.get("started_at"),
