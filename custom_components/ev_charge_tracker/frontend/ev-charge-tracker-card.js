@@ -356,17 +356,19 @@ class EVChargeTrackerCard extends HTMLElement {
     const segmentedAnalyticsMarkup = displayMode !== "compact" && (Number(domesticStats.sessions) > 0 || Number(publicStats.sessions) > 0) ? `<section class="history-summary" aria-label="Comparativa doméstica y pública">
       <div class="history-head"><h3>Doméstica y pública</h3><span class="count">${Number(domesticStats.sessions || 0) + Number(publicStats.sessions || 0)} sesiones clasificadas</span></div>
       <div class="history-summary-stats">
-        <div><span>Eficiencia doméstica</span><strong>${domesticStats.average_efficiency_pct == null ? "—" : this._fmt(domesticStats.average_efficiency_pct,1) + "%"}</strong></div>
+        <div><span>Eficiencia doméstica AC</span><strong>${domesticStats.average_efficiency_pct == null ? "—" : this._fmt(domesticStats.average_efficiency_pct,1) + "%"}</strong></div>
+        <div><span>Eficiencia pública AC</span><strong>${publicAcStats.efficiency_pct == null ? "—" : this._fmt(publicAcStats.efficiency_pct,1) + "%"}</strong></div>
+        <div><span>Eficiencia pública DC</span><strong>${publicDcStats.efficiency_pct == null ? "—" : this._fmt(publicDcStats.efficiency_pct,1) + "%"}</strong></div>
         <div><span>Coste público conocido</span><strong>${publicCostValue(publicStats)}</strong></div>
-        <div><span>Coste público medio</span><strong>${publicStats.average_cost_per_session_eur == null ? "—" : this._fmt(publicStats.average_cost_per_session_eur,2) + " €/sesión"}</strong></div>
       </div>
       <div class="analytics-table">
-        <div class="analytics-row analytics-header"><span>Tipo</span><span>Cargas</span><span>Coste/kWh</span></div>
-        <div class="analytics-row"><span>Pública AC</span><span>${Number(publicAcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicAcStats)}</span></div>
-        <div class="analytics-row"><span>Pública DC</span><span>${Number(publicDcStats.sessions) || 0}</span><span>${publicCostKwhValue(publicDcStats)}</span></div>
-        ${Number(publicUnknownStats.sessions) ? `<div class="analytics-row"><span>Pública · tipo pendiente</span><span>${Number(publicUnknownStats.sessions)}</span><span>—</span></div>` : ""}
+        <div class="analytics-row analytics-header"><span>Tipo</span><span>Cargas</span><span>Eficiencia</span><span>Coste/kWh</span></div>
+        <div class="analytics-row"><span>Doméstica AC</span><span>${Number(domesticStats.sessions) || 0}</span><span>${domesticStats.average_efficiency_pct == null ? "—" : this._fmt(domesticStats.average_efficiency_pct,1) + "%"}</span><span>—</span></div>
+        <div class="analytics-row"><span>Pública AC</span><span>${Number(publicAcStats.sessions) || 0}</span><span>${publicAcStats.efficiency_pct == null ? "—" : this._fmt(publicAcStats.efficiency_pct,1) + "%"}</span><span>${publicCostKwhValue(publicAcStats)}</span></div>
+        <div class="analytics-row"><span>Pública DC</span><span>${Number(publicDcStats.sessions) || 0}</span><span>${publicDcStats.efficiency_pct == null ? "—" : this._fmt(publicDcStats.efficiency_pct,1) + "%"}</span><span>${publicCostKwhValue(publicDcStats)}</span></div>
+        ${Number(publicUnknownStats.sessions) ? `<div class="analytics-row"><span>Pública · tipo pendiente</span><span>${Number(publicUnknownStats.sessions)}</span><span>—</span><span>—</span></div>` : ""}
       </div>
-      <div class="chart-subtitle" style="margin-top:9px">Costes públicos calculados sólo con importes introducidos. Cobertura de coste: ${publicStats.sessions_with_cost_pct == null ? "—" : this._fmt(publicStats.sessions_with_cost_pct,1) + "%"}. La eficiencia pública no se estima sin una medición independiente de energía de red.</div>
+      <div class="chart-subtitle" style="margin-top:9px">La eficiencia se muestra sólo cuando existe una medición válida e independiente de energía de entrada del cargador y energía transferida a la batería. Costes públicos calculados sólo con importes introducidos. Cobertura de coste: ${publicStats.sessions_with_cost_pct == null ? "—" : this._fmt(publicStats.sessions_with_cost_pct,1) + "%" }.</div>
     </section>` : "";
 
     const batteryHealthSoh = this._number(e.battery_health_soh);
