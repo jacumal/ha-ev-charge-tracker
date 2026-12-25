@@ -351,16 +351,25 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._reconcile_charging_state()
         # Recover an already-active public charge after HA restart when all
         # required V2C and vehicle signals are explicitly available.
-        if self.data.get("session") is None:
-            public_charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
-            public_charging_state = (
-                self.hass.states.get(public_charging_entity)
-                if public_charging_entity else None
+        public_charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
+        public_charging_state = (
+            self.hass.states.get(public_charging_entity)
+            if public_charging_entity else None
+        )
+        if (
+            public_charging_state is not None
+            and public_charging_state.state not in ("unknown", "unavailable")
+            and (
+                self.data.get("session") is None
+                or self._public_session_active()
             )
-            if public_charging_state is not None and public_charging_state.state not in ("unknown", "unavailable"):
-                self._handle_public_state_change(
-                    public_charging_entity, public_charging_state
-                )
+        ):
+            # Reconcile both a newly detected public charge and a restored
+            # public session. This restores charging/paused UI state from the
+            # explicit vehicle signal while retaining the existing session ID.
+            self._handle_public_state_change(
+                public_charging_entity, public_charging_state
+            )
         # Reconcile a restored public meter immediately. State-change listeners
         # do not fire when an integration republishes the same numeric value;
         # capture the current fresh reading so a restart cannot leave the last
