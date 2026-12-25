@@ -60,7 +60,16 @@ def capture_public_meter_reading(
             previous_time = datetime.fromisoformat(previous_at)
             if previous_time.tzinfo is None:
                 previous_time = previous_time.replace(tzinfo=timezone.utc)
-            if timestamp <= previous_time.astimezone(timezone.utc):
+            previous_time = previous_time.astimezone(timezone.utc)
+            # HA may emit both a state-change and a state-report event for the
+            # same observation, or restore the exact same reading at startup.
+            # Treat an identical timestamp/value pair as an idempotent no-op.
+            if timestamp == previous_time:
+                previous_value = session.get("public_meter_last_kwh")
+                return previous_value is not None and math.isclose(
+                    energy_kwh, float(previous_value), rel_tol=0.0, abs_tol=1e-9
+                )
+            if timestamp < previous_time:
                 return False
         except (TypeError, ValueError):
             session["energy_input_valid"] = False
