@@ -2,7 +2,11 @@
 
 from types import SimpleNamespace
 
-from custom_components.ev_charge_tracker.sensor import EVChargeCategoryEfficiencySensor
+from custom_components.ev_charge_tracker.sensor import (
+    EVChargeCategoryEfficiencySensor,
+    EVChargeCategorizedEfficiencySensor,
+    EVChargeCategorizedInputEnergySensor,
+)
 
 
 def _sensor(category, data):
@@ -78,3 +82,52 @@ def test_active_category_sensor_does_not_show_a_previous_session_as_current():
     assert attributes["session_status"] == "charging"
     assert attributes["started_at"] == "2026-12-25T10:00:00+00:00"
     assert attributes["efficiency_pct"] is None
+
+
+
+def test_generic_efficiency_sensor_does_not_fall_back_to_previous_session():
+    previous = _record(
+        "domestic_ac", "domestic", "ac", "2026-12-23T10:00:00+00:00",
+        90.0, 20.0, 18.0,
+    )
+    active = {
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "dc",
+        "started_at": "2026-12-25T10:00:00+00:00",
+    }
+    data = {
+        "session": active,
+        "latest": previous,
+        "categorized_energy_efficiency": previous["categorized_energy_efficiency"],
+        "history": [previous],
+    }
+    sensor = object.__new__(EVChargeCategorizedEfficiencySensor)
+    sensor.coordinator = SimpleNamespace(data=data)
+
+    assert sensor.native_value is None
+    assert sensor.extra_state_attributes == {}
+
+
+def test_categorized_input_energy_sensor_does_not_fall_back_to_previous_session():
+    previous = _record(
+        "domestic_ac", "domestic", "ac", "2026-12-23T10:00:00+00:00",
+        90.0, 20.0, 18.0,
+    )
+    active = {
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "dc",
+        "started_at": "2026-12-25T10:00:00+00:00",
+    }
+    data = {
+        "session": active,
+        "latest": previous,
+        "categorized_energy_efficiency": previous["categorized_energy_efficiency"],
+        "history": [previous],
+    }
+    sensor = object.__new__(EVChargeCategorizedInputEnergySensor)
+    sensor.coordinator = SimpleNamespace(data=data)
+
+    assert sensor.native_value is None
+    assert sensor.extra_state_attributes == {}
