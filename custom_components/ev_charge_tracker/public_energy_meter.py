@@ -142,6 +142,7 @@ def finalize_public_meter_measurement(session: dict, *, now: datetime | None = N
     valid = bool(
         fresh
         and not session.get("public_meter_reset_detected")
+        and not session.get("public_meter_source_changed")
         and session.get("energy_input_valid")
         and isinstance(session.get("energy_input_kwh"), (int, float))
         and session["energy_input_kwh"] > 0
