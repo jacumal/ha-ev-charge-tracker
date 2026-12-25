@@ -415,7 +415,7 @@ def test_monthly_and_yearly_public_manual_costs_are_separately_aggregated():
         _session(
             "2026-12-10T08:00:00+00:00",
             location_type="public", charging_type="ac",
-            energy_valid=True, energy_kwh=20.0, known_cost=None, priced_energy_kwh=None, currency="UNKNOWN",
+            energy_valid=True, energy_kwh=20.0, known_cost=None, priced_energy_kwh=None,
             energy_measurement_status="complete", public_cost_eur=8.0,
         ),
         _session(
