@@ -103,6 +103,9 @@ async def async_setup_entry(
         EVChargeEfficiencySensor(coordinator, entry),
         EVChargeCategorizedEfficiencySensor(coordinator, entry),
         EVChargeCategorizedInputEnergySensor(coordinator, entry),
+        EVChargeCategoryEfficiencySensor(coordinator, entry, "domestic_ac"),
+        EVChargeCategoryEfficiencySensor(coordinator, entry, "public_ac"),
+        EVChargeCategoryEfficiencySensor(coordinator, entry, "public_dc"),
     ]
     if coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeRangeRateSensor(coordinator, entry))
@@ -719,6 +722,95 @@ class EVChargeCategorizedEfficiencySensor(EVChargeBaseSensor):
     @property
     def extra_state_attributes(self):
         return dict(self._result())
+
+
+
+
+class EVChargeCategoryEfficiencySensor(EVChargeBaseSensor):
+    """Latest efficiency for one charging category, with aggregate quality metadata."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    _CATEGORY_NAMES = {
+        "domestic_ac": "Eficiencia de carga doméstica AC",
+        "public_ac": "Eficiencia de carga pública AC",
+        "public_dc": "Eficiencia de carga pública DC",
+    }
+    _ANALYTICS_KEYS = {
+        "domestic_ac": "domestic",
+        "public_ac": "public_ac",
+        "public_dc": "public_dc",
+    }
+
+    def __init__(self, coordinator, entry, category):
+        if category not in self._CATEGORY_NAMES:
+            raise ValueError(f"Unsupported efficiency category: {category}")
+        super().__init__(
+            coordinator,
+            entry,
+            f"categorized_efficiency_{category}",
+            self._CATEGORY_NAMES[category],
+            "mdi:percent-outline",
+        )
+        self._category = category
+
+    def _record(self):
+        candidates = []
+        active = self.coordinator.data.get("session")
+        if isinstance(active, dict):
+            candidates.append(active)
+        candidates.extend(
+            record for record in self.coordinator.data.get("history", [])
+            if isinstance(record, dict)
+        )
+        latest = self.coordinator.data.get("latest")
+        if isinstance(latest, dict):
+            candidates.append(latest)
+        for record in candidates:
+            result = record.get("categorized_energy_efficiency")
+            if isinstance(result, dict) and result.get("category") == self._category:
+                return record
+        return {}
+
+    def _result(self):
+        record = self._record()
+        result = record.get("categorized_energy_efficiency")
+        if isinstance(result, dict) and result.get("category") == self._category:
+            return result
+        return {}
+
+    def _category_stats(self):
+        history = self.coordinator.data.get("history", [])
+        analytics = build_charging_analytics(history)
+        breakdown = analytics.get("charging_breakdown", {})
+        return breakdown.get(self._ANALYTICS_KEYS[self._category], {})
+
+    @property
+    def native_value(self):
+        result = self._result()
+        return (
+            result.get("efficiency_pct")
+            if result.get("status") in ("available", "in_progress")
+            else None
+        )
+
+    @property
+    def extra_state_attributes(self):
+        record = self._record()
+        result = self._result()
+        stats = self._category_stats()
+        return {
+            **result,
+            "category": self._category,
+            "session_status": record.get("status"),
+            "session_id": record.get("session_id") or record.get("started_at"),
+            "started_at": record.get("started_at"),
+            "valid_session_count": stats.get("efficiency_weighted_sessions", 0),
+            "sessions_with_efficiency": stats.get("efficiency_sessions", 0),
+            "sessions_without_energy_pair": stats.get("efficiency_sessions_without_energy_pair", 0),
+        }
 
 
 class EVChargeCategorizedInputEnergySensor(EVChargeBaseSensor):
