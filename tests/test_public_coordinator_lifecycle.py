@@ -880,3 +880,50 @@ def test_public_meter_unavailable_at_session_start_never_uses_late_baseline(monk
     assert "public_meter_baseline_kwh" not in session
     assert session["energy_input_valid"] is False
     assert session["measurement_quality"] == "partial"
+
+
+
+def test_public_meter_entity_or_mode_change_invalidates_active_session(monkeypatch):
+    from custom_components.ev_charge_tracker.const import (
+        CONF_PUBLIC_ENERGY_ENTITY,
+        CONF_PUBLIC_ENERGY_MODE,
+    )
+
+    now = [datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator.config[CONF_PUBLIC_ENERGY_ENTITY] = "sensor.public_meter"
+    coordinator.config[CONF_PUBLIC_ENERGY_MODE] = "cumulative"
+    coordinator._test_states["sensor.public_meter"] = _state("100", now[0], "kWh")
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+    assert session["public_meter_source_entity"] == "sensor.public_meter"
+    assert session["public_meter_mode"] == "cumulative"
+
+    now[0] += timedelta(minutes=5)
+    reading = _state("110", now[0], "kWh")
+    coordinator._test_states["sensor.public_meter"] = reading
+    assert coordinator._handle_public_state_change("sensor.public_meter", reading)
+    assert session["energy_input_kwh"] == pytest.approx(10.0)
+    assert session["energy_input_valid"] is True
+
+    # Switching the configured entity mid-session must not compare a new
+    # counter with the old meter's baseline.
+    coordinator.config[CONF_PUBLIC_ENERGY_ENTITY] = "sensor.other_public_meter"
+    now[0] += timedelta(minutes=1)
+    other = _state("500", now[0], "kWh")
+    coordinator._test_states["sensor.other_public_meter"] = other
+    assert not coordinator._handle_public_state_change("sensor.other_public_meter", other)
+    assert session["public_meter_source_changed"] is True
+    assert session["energy_input_valid"] is False
+    assert session["measurement_quality"] == "partial"
+
+    # Changing counter mode is equally unsafe, even if the entity is unchanged.
+    coordinator.config[CONF_PUBLIC_ENERGY_ENTITY] = "sensor.public_meter"
+    coordinator.config[CONF_PUBLIC_ENERGY_MODE] = "session"
+    assert not coordinator._capture_public_energy_meter(session, reading)
+    assert session["public_meter_source_changed"] is True
+    assert session["energy_input_valid"] is False
