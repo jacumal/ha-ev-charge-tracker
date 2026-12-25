@@ -847,6 +847,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             ac = self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY)
             dc = self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY)
             charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY)
+            # Distinguish a genuine pause from a completed unplug. A vehicle
+            # that reports charging OFF while either connector remains present
+            # keeps the same session open and exposes its paused state to UI.
+            if charging is True:
+                session["status"] = "charging"
+                self.data["status"] = "charging"
+            elif charging is False and (ac is True or dc is True):
+                session["status"] = "paused"
+                self.data["status"] = "paused"
             if public_stop_is_confirmed(
                 vehicle_charging=charging,
                 ac_cable_connected=ac,
