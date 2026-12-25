@@ -896,6 +896,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session.setdefault(
                     "public_stop_candidate_at", dt_util.utcnow().isoformat()
                 )
+                session["status"] = "pending_finalization"
+                self.data["status"] = "pending_finalization"
             else:
                 session.pop("public_stop_candidate_at", None)
             self._check_public_stop_timeout()
