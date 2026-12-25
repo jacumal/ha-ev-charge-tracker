@@ -16,6 +16,9 @@ from custom_components.ev_charge_tracker.const import (
     CONF_PUBLIC_AC_CABLE_ENTITY,
     CONF_PUBLIC_DC_CABLE_ENTITY,
     CONF_PUBLIC_SOC_ENTITY,
+    CONF_PUBLIC_ENERGY_ENTITY,
+    CONF_PUBLIC_ENERGY_MODE,
+    CONF_BATTERY_REFERENCE_CAPACITY_KWH,
     CONF_PUBLIC_RANGE_ENTITY,
     CONF_PUBLIC_RANGE_CLTC_ENTITY,
 )
@@ -814,3 +817,38 @@ async def test_manual_public_cost_update_clear_and_persistence_are_session_scope
     # A domestic session cannot be edited through the public-cost action.
     assert not await coordinator.async_set_public_session_cost("domestic-session-1", 99.0)
     assert domestic["known_cost"] == 2.5
+
+
+def test_public_category_efficiency_updates_live_from_charger_meter_and_soc(monkeypatch):
+    now = [datetime(2026, 12, 24, 14, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    from custom_components.ev_charge_tracker.const import CONF_PUBLIC_ENERGY_MODE
+
+    coordinator.config.update({
+        CONF_PUBLIC_ENERGY_ENTITY: "sensor.public_meter",
+        CONF_PUBLIC_ENERGY_MODE: "cumulative",
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0,
+    })
+    coordinator._test_states["sensor.public_meter"] = _state("100", now[0], "kWh")
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["categorized_energy_efficiency"]["status"] == "missing_input_energy"
+
+    # A fresh charger counter increase and current SOC should update the
+    # categorized efficiency before the session is finalized.
+    now[0] += timedelta(minutes=5)
+    coordinator._test_states["sensor.public_meter"] = _state("110", now[0], "kWh")
+    assert coordinator._handle_public_state_change(
+        "sensor.public_meter",
+        coordinator._test_states["sensor.public_meter"],
+    )
+
+    result = coordinator.data["categorized_energy_efficiency"]
+    assert result["status"] == "in_progress"
+    assert result["category"] == "public_ac"
+    assert result["input_energy_kwh"] == pytest.approx(10.0)
+    assert result["battery_energy_kwh"] == pytest.approx(8.0)
+    assert result["efficiency_pct"] == pytest.approx(80.0)
