@@ -988,3 +988,80 @@ def test_public_session_with_one_configured_cable_sensor_starts_and_finalizes(
     assert coordinator._check_public_stop_timeout()
     assert coordinator.data["session"] is None
     assert coordinator.data["latest"]["charging_type"] == charging_type
+
+
+
+@pytest.mark.parametrize(
+    ("configured_entity", "unconfigured_key", "charging_type"),
+    [
+        ("sensor.car_ac_cable", CONF_PUBLIC_DC_CABLE_ENTITY, "ac"),
+        ("sensor.car_dc_cable", CONF_PUBLIC_AC_CABLE_ENTITY, "dc"),
+    ],
+)
+def test_restored_public_session_with_one_configured_cable_finalizes_safely(
+    monkeypatch, configured_entity, unconfigured_key, charging_type
+):
+    now = [datetime(2026, 12, 25, 18, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator.config[unconfigured_key] = None
+    unconfigured_entity = (
+        "sensor.car_dc_cable"
+        if unconfigured_key == CONF_PUBLIC_DC_CABLE_ENTITY
+        else "sensor.car_ac_cable"
+    )
+    coordinator._test_states.pop(unconfigured_entity)
+
+    restored = {
+        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": charging_type,
+        "public_energy_kwh": 3.2,
+        "public_covered_seconds": 1800,
+        "public_measurement_gaps": [],
+    }
+    coordinator.data["session"] = restored
+    coordinator.data["status"] = "charging"
+
+    # Startup must re-arm from the one configured cable and charging state.
+    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
+    coordinator._test_states[configured_entity] = _state("Desconectado", now[0])
+    assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is restored
+    assert restored["public_stop_candidate_at"] == now[0].isoformat()
+
+    now[0] += timedelta(seconds=31)
+    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
+    coordinator._test_states[configured_entity] = _state("Desconectado", now[0])
+    assert coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is None
+    assert coordinator.data["latest"]["charging_type"] == charging_type
+    assert coordinator.data["latest"]["energy_kwh"] == pytest.approx(3.2)
+
+
+@pytest.mark.parametrize("invalid_state", ["unknown", "unavailable"])
+def test_configured_public_cable_unknown_or_unavailable_never_confirms_stop(
+    monkeypatch, invalid_state
+):
+    now = [datetime(2026, 12, 25, 19, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    session = {
+        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "ac",
+        "public_energy_kwh": 1.5,
+        "public_measurement_gaps": [],
+        "public_stop_candidate_at": (now[0] - timedelta(seconds=31)).isoformat(),
+    }
+    coordinator.data["session"] = session
+    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
+    coordinator._test_states["sensor.car_ac_cable"] = _state(invalid_state, now[0])
+    coordinator._test_states["sensor.car_dc_cable"] = _state("Desconectado", now[0])
+
+    assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is session
+    assert "public_stop_candidate_at" not in session
+    assert coordinator.data["history"] == []
