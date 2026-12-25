@@ -835,7 +835,9 @@ def test_public_category_efficiency_updates_live_from_charger_meter_and_soc(monk
         "binary_sensor.car_charging",
         coordinator._test_states["binary_sensor.car_charging"],
     )
-    assert coordinator.data["categorized_energy_efficiency"]["status"] == "missing_input_energy"
+    # Until a positive counter delta establishes the configured charger-side
+    # boundary, the category must remain unverified.
+    assert coordinator.data["categorized_energy_efficiency"]["status"] == "unknown_measurement_point"
 
     # A fresh charger counter increase and current SOC should update the
     # categorized efficiency before the session is finalized.
