@@ -946,8 +946,21 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["ended_at"] = ended_at
         session["completed_at"] = ended_at
         session["status"] = "completed"
-        session["public_soc_end"] = self._public_number(CONF_PUBLIC_SOC_ENTITY)
-        session["soc_end"] = session["public_soc_end"]
+        # A retained numeric SOC is not necessarily a current endpoint.
+        # Only accept a final vehicle SOC observation when its own report
+        # timestamp is fresh; otherwise efficiency must remain unavailable.
+        public_soc_entity = self.config.get(CONF_PUBLIC_SOC_ENTITY)
+        public_soc_state = (
+            self.hass.states.get(public_soc_entity)
+            if public_soc_entity else None
+        )
+        public_soc_end = (
+            self._public_number(CONF_PUBLIC_SOC_ENTITY)
+            if _state_is_fresh(public_soc_state, dt_util.utcnow(), 600)
+            else None
+        )
+        session["public_soc_end"] = public_soc_end
+        session["soc_end"] = public_soc_end
         session.update(public_energy_quality(session, ended_at=ended_at))
         session["energy_kwh"] = session["energy_kwh"]
         # A first OTA sample is only an integration baseline, not measured energy.
