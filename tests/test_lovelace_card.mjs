@@ -2870,7 +2870,10 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
             },
           },
         },
-        session_comparisons: [],
+        session_comparisons: [
+          { started_at: "2026-12-03T08:00:00+00:00", energy_kwh: 20, known_cost: 8, currency: "EUR", duration_seconds: 3600, soc_delta: 20, efficiency_pct: 90, efficiency_category: "public_ac" },
+          { started_at: "2026-12-04T08:00:00+00:00", energy_kwh: 40, known_cost: 20, currency: "EUR", duration_seconds: 1800, soc_delta: 30, efficiency_pct: 75, efficiency_category: "public_dc" },
+        ],
         charging_breakdown: {
           domestic: { sessions: 1, average_efficiency_pct: 91.2 },
           public: {
@@ -2894,6 +2897,8 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
   assert.match(html, /91,2%/);
   assert.match(html, /Pública AC/);
   assert.match(html, /Pública DC/);
+  assert.match(html, /90,0%<small>Pública AC<\/small>/);
+  assert.match(html, /75,0%<small>Pública DC<\/small>/);
   assert.ok(html.includes("0,4 €/kWh"));
   assert.ok(html.includes("0,5 €/kWh"));
   assert.match(html, /medición válida e independiente de energía de entrada del cargador/);
