@@ -1003,6 +1003,19 @@ test("keeps all ten approved pixel-art GIFs in the configuration legend", () => 
   assert.equal(legend.includes("/ev_charge_tracker/charger-images/"), false);
 });
 
+test("a paused public session remains visibly paused while its cable is connected", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
+    "sensor.status": { state: "paused", attributes: {} },
+    "binary_sensor.plugged": { state: "on", attributes: {} },
+    "sensor.history": { state: "paused", attributes: {
+      current_session: { status: "paused", location_type: "public", charging_type: "ac" },
+    } },
+  });
+  assert.match(html, /Sesión pausada/);
+  assert.match(html, /status pause/);
+  assert.doesNotMatch(html, /Listo para cargar · Cable conectado/);
+});
+
 test("waiting with a connected cable uses a blue neutral indicator and ready caption", () => {
   const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } }, {
     "sensor.status": { state: "idle", attributes: {} },
