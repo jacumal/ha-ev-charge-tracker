@@ -2784,7 +2784,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record = dict(session)
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
-        self.data["history"] = ([record] + self.data.get("history", []))[:MAX_HISTORY]
+        # Idempotent commit: a recovered active session may already have a
+        # historical copy (for example after interruption between snapshot
+        # writes). Replace that copy using the stable session identifier.
+        history = self.data.get("history", [])
+        if not isinstance(history, list):
+            history = []
+        session_id = record["session_id"]
+        history = [
+            old_record for old_record in history
+            if not isinstance(old_record, dict)
+            or old_record.get("session_id") != session_id
+        ]
+        self.data["history"] = ([record] + history)[:MAX_HISTORY]
         for old_record in self.data["history"][20:]:
             if isinstance(old_record, dict):
                 old_record.pop("curve_samples", None)
