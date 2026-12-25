@@ -55,6 +55,15 @@ def capture_public_meter_reading(
     if not math.isfinite(energy_kwh) or energy_kwh < 0:
         return False
 
+    # A detected counter reset makes the session total irrecoverable. Do
+    # not let a later reading that climbs above the pre-reset value silently
+    # restore validity or publish an in-progress efficiency.
+    if session.get("public_meter_reset_detected"):
+        session["energy_input_valid"] = False
+        session["public_energy_valid"] = False
+        session["measurement_quality"] = "partial"
+        return False
+
     previous_at = session.get("public_meter_last_at")
     if previous_at:
         try:
