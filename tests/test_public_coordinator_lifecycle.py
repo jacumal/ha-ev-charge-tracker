@@ -579,3 +579,41 @@ def test_new_public_session_preserves_completed_history_without_duplicate_latest
     assert coordinator.data["history"][1]["energy_kwh"] == pytest.approx(8.1)
     assert coordinator.data["history"][1]["charging_type"] == "ac"
 
+
+def test_public_meter_report_event_updates_restored_session_without_double_count(monkeypatch):
+    from custom_components.ev_charge_tracker.const import CONF_PUBLIC_ENERGY_ENTITY
+
+    now = [datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator.config[CONF_PUBLIC_ENERGY_ENTITY] = "sensor.public_meter"
+    coordinator._test_states["sensor.public_meter"] = _state("52.0", now[0], "kWh")
+    session = {
+        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "ac",
+        "public_meter_baseline_kwh": 40.0,
+        "public_meter_last_kwh": 52.0,
+        "public_meter_last_at": (now[0] - timedelta(minutes=1)).isoformat(),
+        "energy_input_kwh": 12.0,
+        "energy_input_valid": True,
+        "public_meter_reset_detected": False,
+    }
+    coordinator.data["session"] = session
+    coordinator._handle_public_state_change("sensor.public_meter", coordinator._test_states["sensor.public_meter"])
+    assert session["energy_input_kwh"] == 12.0
+    assert session["energy_input_valid"] is True
+
+    # A newer state-report event with the same meter value refreshes freshness.
+    now[0] += timedelta(minutes=1)
+    report = _state("52.0", now[0], "kWh")
+    coordinator._test_states["sensor.public_meter"] = report
+    event = SimpleNamespace(data={"entity_id": "sensor.public_meter", "new_state": report})
+    coordinator.async_set_updated_data = lambda data: None
+    coordinator._schedule_save = lambda: None
+    coordinator._handle_state_report(event)
+    assert session["energy_input_kwh"] == 12.0
+    assert session["energy_input_valid"] is True
+    assert session["public_meter_last_kwh"] == 52.0
+    assert session["public_meter_last_at"] == now[0].isoformat()
