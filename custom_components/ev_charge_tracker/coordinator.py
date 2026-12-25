@@ -32,7 +32,11 @@ from .public_session import (
     public_stop_is_confirmed,
     public_stop_is_stable,
 )
-from .public_charging import add_public_power_sample, public_energy_quality
+from .public_charging import (
+    add_public_power_sample,
+    mark_public_power_discontinuity,
+    public_energy_quality,
+)
 
 from .const import (
     CONF_CHARGING_ENTITY,
@@ -867,11 +871,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # that reports charging OFF while either connector remains present
             # keeps the same session open and exposes its paused state to UI.
             if charging is True:
+                if session.get("public_power_pause_started_at"):
+                    mark_public_power_discontinuity(
+                        session, dt_util.utcnow(), reason="resume"
+                    )
                 session["status"] = "charging"
                 self.data["status"] = "charging"
-            elif charging is False and (ac is True or dc is True):
-                session["status"] = "paused"
-                self.data["status"] = "paused"
+            elif charging is False:
+                # Do not integrate OTA power across a pause or unplug boundary.
+                # The next fresh power report becomes a new baseline.
+                if not session.get("public_power_pause_started_at"):
+                    mark_public_power_discontinuity(
+                        session, dt_util.utcnow(), reason="pause"
+                    )
+                if ac is True or dc is True:
+                    session["status"] = "paused"
+                    self.data["status"] = "paused"
             if self._public_stop_is_confirmed():
                 # OTA entities can briefly report an inconsistent all-OFF
                 # snapshot while the vehicle is still connected. Require the
