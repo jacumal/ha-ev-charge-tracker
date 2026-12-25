@@ -189,7 +189,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "average_cost_per_kwh": single["average_cost_per_kwh"] if single else None,
                 "cost_complete_sessions": sum(x["complete_sessions"] for x in currency_breakdown.values()),
                 "average_duration_minutes": round(sum(durations) / len(durations) / 60, 1) if durations else None,
-                "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,\n                "efficiency_sessions": len(efficiency_items),\n                "efficiency_input_energy_kwh": round(efficiency_input, 3) if efficiency_input > 0 else None,\n                "efficiency_battery_energy_kwh": round(efficiency_battery, 3) if efficiency_battery > 0 else None,
+                "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
+                "efficiency_sessions": len(efficiency_items),
+                "efficiency_input_energy_kwh": round(efficiency_input, 3) if efficiency_input > 0 else None,
+                "efficiency_battery_energy_kwh": round(efficiency_battery, 3) if efficiency_battery > 0 else None,
                 "currency_breakdown": currency_breakdown,
             }
         return output
