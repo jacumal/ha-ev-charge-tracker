@@ -88,3 +88,16 @@ def test_pause_and_resume_boundaries_never_integrate_across_unknown_power_interv
     assert session["public_energy_kwh"] == pytest.approx(0.6)
     assert session["public_covered_seconds"] == 300
     assert len(session["public_measurement_gaps"]) == 2
+
+
+def test_final_stop_closes_open_pause_gap_and_clears_pause_marker():
+    session = {
+        "started_at": "2026-01-01T00:00:00+00:00",
+        "public_power_pause_started_at": "2026-01-01T00:06:00+00:00",
+        "public_measurement_gaps": [],
+    }
+    assert mark_public_power_discontinuity(
+        session, "2026-01-01T00:10:00+00:00", reason="stop"
+    )
+    assert "public_power_pause_started_at" not in session
+    assert session["public_measurement_gaps"][0]["duration_seconds"] == 240
