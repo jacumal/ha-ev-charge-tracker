@@ -283,11 +283,27 @@ def test_public_ac_metadata_does_not_claim_vehicle_ota_power_as_charger_meter():
 
 def test_public_ac_finalization_uses_verified_charger_meter_not_vehicle_ota_energy(monkeypatch):
     from datetime import datetime, timezone
+    from types import SimpleNamespace
     from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
-    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+    from custom_components.ev_charge_tracker.const import (
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH,
+        CONF_PUBLIC_SOC_ENTITY,
+    )
 
+    now = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
+    fresh_soc_state = SimpleNamespace(
+        state="60",
+        last_reported=now.replace(minute=59),
+        last_updated=now.replace(minute=59),
+    )
     coordinator = object.__new__(EVChargeCoordinator)
-    coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+    coordinator.config = {
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0,
+        CONF_PUBLIC_SOC_ENTITY: "sensor.public_soc",
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: fresh_soc_state)
+    )
     coordinator.data = {
         "session": {
             "started_at": "2026-12-25T09:00:00+00:00",
@@ -314,7 +330,7 @@ def test_public_ac_finalization_uses_verified_charger_meter_not_vehicle_ota_ener
     coordinator._public_number = lambda key: 60.0
     monkeypatch.setattr(
         "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
-        lambda: datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc),
+        lambda: now,
     )
 
     coordinator._finalize_public_session()
