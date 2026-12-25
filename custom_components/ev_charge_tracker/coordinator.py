@@ -599,6 +599,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["session"]["public_energy_valid"] = False
                 self.data["session"]["measurement_quality"] = "partial"
             self._set_source_diagnostic(entity_id)
+            self._refresh_categorized_energy_efficiency()
             self.async_set_updated_data(self.data)
             self._schedule_save()
             return
@@ -879,6 +880,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             else:
                 session.pop("public_stop_candidate_at", None)
             self._check_public_stop_timeout()
+            self._refresh_categorized_energy_efficiency()
             return True
         return session is not None and session.get("location_type") == "public"
 
