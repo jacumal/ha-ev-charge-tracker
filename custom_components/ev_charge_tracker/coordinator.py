@@ -1042,6 +1042,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session is None or session.get("location_type") != "public":
             return
         ended_at = dt_util.utcnow().isoformat()
+        # Close the final OTA interval at the lifecycle boundary and clear any
+        # persisted pause marker; never leave an open interval in session data.
+        mark_public_power_discontinuity(session, ended_at, reason="stop")
         session["ended_at"] = ended_at
         session["completed_at"] = ended_at
         session["status"] = "completed"
