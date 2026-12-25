@@ -231,8 +231,8 @@
           "public_soc_entity": "SOC del vehículo",
           "public_range_entity": "Autonomía del vehículo",
           "public_range_cltc_entity": "Autonomía CLTC del vehículo",
-          "public_energy_entity": "Public charger energy meter",
-          "public_energy_mode": "Public energy meter type"
+          "public_energy_entity": "Contador de energía del cargador público",
+          "public_energy_mode": "Tipo de contador de energía público"
         },
         "data_description": {
           "public_charging_entity": "Estado binario del vehículo. Se utilizará para detectar el ciclo de carga pública; no sustituye al estado V2C doméstico.",
@@ -244,8 +244,8 @@
           "public_soc_entity": "SOC utilizado para las sesiones públicas y para contrastar la energía integrada.",
           "public_range_entity": "Autonomía indicada por el vehículo para sesiones públicas.",
           "public_range_cltc_entity": "Autonomía CLTC indicada por el vehículo para sesiones públicas.",
-          "public_energy_entity": "Energy output meter on the public charger, in kWh, Wh or MWh. It must measure the charger side, not vehicle-estimated energy or energy stored in the battery.",
-          "public_energy_mode": "Choose session energy if the meter resets for each charge, or cumulative meter if it retains a historical total."
+          "public_energy_entity": "Contador de energía de salida del cargador público, en kWh, Wh o MWh. Debe medir la energía en el lado del cargador, no una estimación del vehículo ni la energía almacenada en la batería.",
+          "public_energy_mode": "Selecciona energía de sesión si el contador se reinicia en cada carga, o contador acumulativo si conserva un total histórico."
         }
       }
     },
