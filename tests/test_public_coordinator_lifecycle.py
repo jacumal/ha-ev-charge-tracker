@@ -714,6 +714,7 @@ def test_public_pause_and_resume_keeps_same_session_and_exposes_paused_status(mo
     assert session["status"] == "paused"
     assert coordinator.data["status"] == "paused"
     assert coordinator.data["history"] == []
+    assert "public_power_pause_started_at" in session
 
     # Resume on the same connected cable; retain session identity and energy.
     now[0] += timedelta(minutes=3)
@@ -726,7 +727,7 @@ def test_public_pause_and_resume_keeps_same_session_and_exposes_paused_status(mo
     assert coordinator.data["status"] == "charging"
     assert session["public_energy_kwh"] >= energy_before_pause
     assert coordinator.data["history"] == []
-    assert "public_power_pause_started_at" in session
+    assert "public_power_pause_started_at" not in session
 
     # The next OTA power report after resume is a new baseline; it must not
     # integrate across the paused interval.
