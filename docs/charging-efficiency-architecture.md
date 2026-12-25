@@ -42,7 +42,7 @@ The calculation is withheld when input energy, SOC endpoints, capacity, category
 | Public AC | Public charger AC energy counter or validated AC-side power integration | AC output of public charger |
 | Public DC | Public charger DC energy counter or validated DC-side power integration | DC output of public charger |
 
-Vehicle-reported power must not be assumed to be charger-output energy. If the physical measurement point cannot be established, the session remains unclassified for efficiency. This prevents mixing charger conversion losses with vehicle-side losses.
+Vehicle-reported power (including the current Leapmotor OTA power stream) must not be assumed to be charger-output energy. It remains available for session telemetry and power analytics, but is explicitly excluded from `energy_input_kwh` and public efficiency until a charger-side meter is configured and its physical boundary is verified. Public AC sessions can therefore be correctly classified as AC while their efficiency remains unavailable; classification alone does not establish a valid input-energy meter. This prevents mixing charger conversion losses with vehicle-side losses.
 
 ## Public telemetry quality
 
