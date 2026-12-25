@@ -247,3 +247,40 @@ def test_categorized_domestic_ac_does_not_use_stored_input_when_counter_is_stale
     )
     assert result["status"] == "missing_input_energy"
     assert result["efficiency_pct"] is None
+
+
+def test_categorized_efficiency_falls_back_when_preferred_energy_field_is_null():
+    record = {
+        "location_type": "domestic",
+        "charging_type": "ac",
+        "energy_measurement_point": "domestic_ac_meter",
+        "energy_input_kwh": None,
+        "energy_input_valid": True,
+        "energy_kwh": 20.0,
+        "energy_valid": True,
+        "status": "completed",
+        "soc_start": 40.0,
+        "soc_end": 60.0,
+    }
+    result = calculate_categorized_session_efficiency(record, 80.0)
+    assert result["status"] == "available"
+    assert result["input_energy_kwh"] == 20.0
+    assert result["battery_energy_kwh"] == 16.0
+    assert result["efficiency_pct"] == 80.0
+
+
+def test_in_progress_efficiency_preserves_zero_soc_instead_of_using_maximum():
+    record = {
+        "location_type": "domestic",
+        "charging_type": "ac",
+        "energy_measurement_point": "domestic_ac_meter",
+        "energy_input_kwh": 10.0,
+        "energy_input_valid": True,
+        "status": "charging",
+        "soc_start": 0.0,
+        "soc_last": 0.0,
+        "soc_max": 50.0,
+    }
+    result = calculate_categorized_session_efficiency(record, 80.0)
+    assert result["status"] == "below_resolution"
+    assert result["efficiency_pct"] is None
