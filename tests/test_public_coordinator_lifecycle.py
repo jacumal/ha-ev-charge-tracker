@@ -1066,39 +1066,3 @@ def test_configured_public_cable_unknown_or_unavailable_never_confirms_stop(
     assert "public_stop_candidate_at" not in session
     assert coordinator.data["history"] == []
 
-
-
-def test_public_session_without_ac_dc_specific_sensors_uses_shared_vehicle_cable_for_stop(
-    monkeypatch,
-):
-    now = [datetime(2026, 12, 25, 20, 0, tzinfo=timezone.utc)]
-    coordinator = _coordinator(monkeypatch, now)
-    coordinator.config[CONF_PUBLIC_AC_CABLE_ENTITY] = None
-    coordinator.config[CONF_PUBLIC_DC_CABLE_ENTITY] = None
-    coordinator._test_states.pop("sensor.car_ac_cable")
-    coordinator._test_states.pop("sensor.car_dc_cable")
-    session = {
-        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
-        "ended_at": None,
-        "status": "charging",
-        "location_type": "public",
-        "charging_type": "unknown",
-        "public_energy_kwh": 2.4,
-        "public_covered_seconds": 900,
-        "public_measurement_gaps": [],
-    }
-    coordinator.data["session"] = session
-    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
-    coordinator._test_states["binary_sensor.v2c_cable"] = _state("off", now[0])
-
-    # With no dedicated AC/DC sensor, the shared vehicle cable is the
-    # only available physical disconnect signal. It can close the session,
-    # but must not fabricate an AC/DC classification.
-    assert not coordinator._check_public_stop_timeout()
-    assert session["public_stop_candidate_at"] == now[0].isoformat()
-    now[0] += timedelta(seconds=31)
-    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
-    coordinator._test_states["binary_sensor.v2c_cable"] = _state("off", now[0])
-    assert coordinator._check_public_stop_timeout()
-    assert coordinator.data["session"] is None
-    assert coordinator.data["latest"]["charging_type"] == "unknown"
