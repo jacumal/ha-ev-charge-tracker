@@ -325,6 +325,37 @@ class SessionFinalizationTests(unittest.TestCase):
         self.assertEqual(len(coordinator.data["history"]), 1)
         self.assertIs(coordinator.data["latest"], first_record)
 
+    def test_finalize_replaces_existing_history_record_for_restored_active_session(self):
+        started_at = "2026-11-19T10:00:00+00:00"
+        previous_record = {
+            "session_id": started_at,
+            "started_at": started_at,
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "energy_kwh": 2.0,
+            "energy_valid": True,
+            "status": "completed",
+        }
+        coordinator = self.make_coordinator({
+            "started_at": started_at,
+            "ended_at": "2026-11-19T11:00:00+00:00",
+            "energy_kwh": 3.0,
+            "energy_valid": True,
+            "price_per_kwh": 0.1,
+            "cost_complete": True,
+            "tariff_breakdown": {},
+        })
+        coordinator.data["history"] = [previous_record, {"session_id": "older-session"}]
+
+        coordinator._finalize()
+
+        matching = [
+            item for item in coordinator.data["history"]
+            if item.get("session_id") == started_at
+        ]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0]["energy_kwh"], 3.0)
+        self.assertEqual(coordinator.data["history"][1]["session_id"], "older-session")
+
     def test_repeated_finalization_contributes_exactly_one_analytics_session(self):
         coordinator = self.make_coordinator({
             "started_at": "2026-11-19T10:00:00+00:00",
