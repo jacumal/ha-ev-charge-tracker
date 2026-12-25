@@ -2850,8 +2850,26 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
       latest_session: null,
       charging_analytics: {
         session_count: 3,
-        monthly: {},
-        yearly: {},
+        monthly: {
+          "2026-12": {
+            sessions: 3, energy_kwh: 70, cost_eur: 20,
+            efficiency_by_category: {
+              domestic_ac: { efficiency_pct: 82.5, sessions: 2 },
+              public_ac: { efficiency_pct: 90.0, sessions: 1 },
+              public_dc: { efficiency_pct: 75.0, sessions: 1 },
+            },
+          },
+        },
+        yearly: {
+          "2026": {
+            sessions: 3, energy_kwh: 70, cost_eur: 20,
+            efficiency_by_category: {
+              domestic_ac: { efficiency_pct: 82.5, sessions: 2 },
+              public_ac: { efficiency_pct: 90.0, sessions: 1 },
+              public_dc: { efficiency_pct: 75.0, sessions: 1 },
+            },
+          },
+        },
         session_comparisons: [],
         charging_breakdown: {
           domestic: { sessions: 1, average_efficiency_pct: 91.2 },
