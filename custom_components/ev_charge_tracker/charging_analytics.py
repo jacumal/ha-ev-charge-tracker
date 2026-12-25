@@ -167,6 +167,22 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
             durations = [x["duration_seconds"] for x in items if x["duration_seconds"] is not None]
             efficiency_items = [x for x in items if x["efficiency_pct"] is not None and x["efficiency_category"] == "domestic_ac"]
+            efficiency_by_category = {}
+            for efficiency_category in ("domestic_ac", "public_ac", "public_dc"):
+                category_items = [
+                    x for x in items
+                    if x["efficiency_pct"] is not None
+                    and x["efficiency_category"] == efficiency_category
+                ]
+                category_pct, category_input, category_battery = _aggregate_efficiency(category_items)
+                efficiency_by_category[efficiency_category] = {
+                    "efficiency_pct": round(category_pct, 1) if category_pct is not None else None,
+                    "sessions": len(category_items),
+                    "input_energy_kwh": round(category_input, 3) if category_input is not None else None,
+                    "battery_energy_kwh": round(category_battery, 3) if category_battery is not None else None,
+                    "losses_kwh": round(category_input - category_battery, 3)
+                    if category_input is not None and category_battery is not None else None,
+                }
             weighted_efficiency, aggregated_input, aggregated_battery = _aggregate_efficiency(efficiency_items)
             efficiency_input = aggregated_input or 0.0
             efficiency_battery = aggregated_battery or 0.0
@@ -216,6 +232,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "cost_complete_sessions": sum(x["complete_sessions"] for x in currency_breakdown.values()),
                 "average_duration_minutes": round(sum(durations) / len(durations) / 60, 1) if durations else None,
                 "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
+                "efficiency_by_category": efficiency_by_category,
                 "efficiency_sessions": len(efficiency_items),
                 "efficiency_input_energy_kwh": round(efficiency_input, 3) if efficiency_input > 0 else None,
                 "efficiency_battery_energy_kwh": round(efficiency_battery, 3) if efficiency_battery > 0 else None,
