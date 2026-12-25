@@ -275,6 +275,8 @@ def test_public_average_cost_per_kwh_uses_only_costs_with_valid_energy():
             location_type="public", charging_type="ac",
             energy_valid=True, energy_kwh=10.0,
             energy_measurement_status="complete", public_cost_eur=5.0,
+            energy_input_kwh=10.0, energy_input_valid=True,
+            energy_measurement_point_verified=True, measurement_quality="validated",
         ),
         _session(
             "2026-12-23T08:00:00+00:00",
@@ -306,6 +308,8 @@ def test_public_partial_energy_is_not_used_for_full_session_cost_per_kwh():
             energy_valid=True, energy_kwh=20.0,
             energy_measurement_status="complete",
             public_cost_eur=10.0,
+            energy_input_kwh=20.0, energy_input_valid=True,
+            energy_measurement_point_verified=True, measurement_quality="validated",
         ),
     ])
     stats = result["charging_breakdown"]["public"]
@@ -417,6 +421,8 @@ def test_monthly_and_yearly_public_manual_costs_are_separately_aggregated():
             location_type="public", charging_type="ac",
             energy_valid=True, energy_kwh=20.0, known_cost=None, priced_energy_kwh=None,
             energy_measurement_status="complete", public_cost_eur=8.0,
+            energy_input_kwh=20.0, energy_input_valid=True,
+            energy_measurement_point_verified=True, measurement_quality="validated",
         ),
         _session(
             "2026-12-11T08:00:00+00:00",
@@ -442,6 +448,28 @@ def test_monthly_and_yearly_public_manual_costs_are_separately_aggregated():
     assert year["public_cost_sessions"] == 2
     assert year["public_priced_energy_kwh"] == 20.0
     assert year["public_average_cost_per_kwh_eur"] == 0.4
+
+
+def test_complete_vehicle_ota_energy_is_not_used_as_public_cost_meter():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-24T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_valid=True, energy_kwh=30.0,
+            energy_measurement_status="complete", public_cost_eur=15.0,
+            energy_source="leapmotor_ota_power_integration",
+            energy_input_valid=False,
+            energy_measurement_point_verified=False,
+        ),
+    ])
+    stats = result["charging_breakdown"]["public"]
+    assert stats["known_cost_eur"] == 15.0
+    assert stats["priced_energy_kwh"] is None
+    assert stats["average_cost_per_kwh_eur"] is None
+    comparison = result["session_comparisons"][0]
+    assert comparison["energy_kwh"] == 30.0  # OTA analytics remain visible.
+    assert comparison["public_meter_energy_kwh"] is None
+    assert comparison["public_cost_per_kwh"] is None
 
 
 def test_incomplete_legacy_efficiency_does_not_poison_valid_weighted_sessions():
