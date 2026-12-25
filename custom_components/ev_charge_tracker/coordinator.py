@@ -70,8 +70,6 @@ from .const import (
     CONF_PUBLIC_POWER_ENTITY,
     CONF_PUBLIC_ENERGY_ENTITY,
     CONF_PUBLIC_ENERGY_MODE,
-    CONF_PUBLIC_ENERGY_ENTITY,
-    CONF_PUBLIC_ENERGY_MODE,
     CONF_PUBLIC_VOLTAGE_ENTITY,
     CONF_PUBLIC_CURRENT_ENTITY,
     CONF_PUBLIC_AC_CABLE_ENTITY,
@@ -724,6 +722,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         public_keys = (
             CONF_PUBLIC_CHARGING_ENTITY,
             CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_ENERGY_ENTITY,
             CONF_PUBLIC_VOLTAGE_ENTITY,
             CONF_PUBLIC_CURRENT_ENTITY,
             CONF_PUBLIC_AC_CABLE_ENTITY,
@@ -947,14 +946,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # A first OTA sample is only an integration baseline, not measured energy.
         session["energy_valid"] = float(session.get("public_covered_seconds", 0.0) or 0.0) > 0
         session["energy_source"] = "leapmotor_ota_power_integration"
-        # Vehicle-side OTA power is useful for telemetry and session analytics,
-        # but it is not a public charger-output meter. Never feed it into the
-        # charger-to-battery efficiency denominator.
-        session["energy_input_kwh"] = None
-        session["energy_input_valid"] = False
-        session["public_energy_valid"] = False
-        session["energy_measurement_point"] = None
-        session["energy_measurement_point_verified"] = False
+        # Vehicle-side OTA power remains separate from the charger-side meter.
         # A configured public meter is the only accepted denominator for
         # public efficiency. OTA power remains a separate vehicle-side metric.
         finalize_public_meter_measurement(session, now=dt_util.utcnow())
