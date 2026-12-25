@@ -31,6 +31,32 @@ def _duration_seconds(record, started):
     return seconds if seconds >= 0 and math.isfinite(seconds) else None
 
 
+def _aggregate_efficiency(items):
+    """Return a defensible efficiency aggregate without averaging unknown weights.
+
+    A single legacy session may retain its recorded percentage even when its
+    historical energy components were not stored. Multiple sessions require
+    complete input/battery energy pairs so the result can be energy-weighted.
+    """
+    if not items:
+        return None, None, None
+    pairs = [
+        (item.get("efficiency_input_energy_kwh"), item.get("efficiency_battery_energy_kwh"))
+        for item in items
+    ]
+    if len(items) == 1 and (pairs[0][0] is None or pairs[0][1] is None):
+        return _number(items[0].get("efficiency_pct")), None, None
+    if any(
+        input_energy is None or battery_energy is None
+        or input_energy <= 0 or battery_energy <= 0 or battery_energy > input_energy
+        for input_energy, battery_energy in pairs
+    ):
+        return None, None, None
+    input_total = sum(pair[0] for pair in pairs)
+    battery_total = sum(pair[1] for pair in pairs)
+    return (battery_total / input_total * 100, input_total, battery_total) if input_total > 0 else (None, None, None)
+
+
 def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
     """Aggregate valid completed sessions using Home Assistant's local calendar.
 
@@ -141,9 +167,9 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
             durations = [x["duration_seconds"] for x in items if x["duration_seconds"] is not None]
             efficiency_items = [x for x in items if x["efficiency_pct"] is not None and x["efficiency_category"] == "domestic_ac"]
-            efficiency_input = sum(x["efficiency_input_energy_kwh"] for x in efficiency_items if x["efficiency_input_energy_kwh"] is not None)
-            efficiency_battery = sum(x["efficiency_battery_energy_kwh"] for x in efficiency_items if x["efficiency_battery_energy_kwh"] is not None)
-            weighted_efficiency = (efficiency_battery / efficiency_input * 100) if efficiency_input > 0 else None
+            weighted_efficiency, aggregated_input, aggregated_battery = _aggregate_efficiency(efficiency_items)
+            efficiency_input = aggregated_input or 0.0
+            efficiency_battery = aggregated_battery or 0.0
             currencies = defaultdict(lambda: {"known_cost": 0.0, "priced_cost": 0.0, "priced_energy_kwh": 0.0, "complete_sessions": 0, "known_cost_sessions": 0})
             for item in items:
                 bucket = currencies[item["currency"]]
@@ -201,9 +227,9 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
     def category_stats(items, public=False):
         energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
         efficiency_items = [x for x in items if x["efficiency_pct"] is not None]
-        input_energy = sum(x["efficiency_input_energy_kwh"] for x in efficiency_items if x["efficiency_input_energy_kwh"] is not None)
-        battery_energy = sum(x["efficiency_battery_energy_kwh"] for x in efficiency_items if x["efficiency_battery_energy_kwh"] is not None)
-        weighted_efficiency = battery_energy / input_energy * 100 if input_energy > 0 else None
+        weighted_efficiency, aggregated_input, aggregated_battery = _aggregate_efficiency(efficiency_items)
+        input_energy = aggregated_input or 0.0
+        battery_energy = aggregated_battery or 0.0
         efficiency_fields = {
             "efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
             "efficiency_sessions": len(efficiency_items),
