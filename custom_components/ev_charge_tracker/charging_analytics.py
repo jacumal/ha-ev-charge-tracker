@@ -137,7 +137,16 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         public_cost = _number(record.get("public_cost_eur")) if location_type == "public" else None
         if public_cost is not None and public_cost < 0:
             public_cost = None
-        public_energy = energy if location_type == "public" else None
+        public_meter_energy = (
+            _number(record.get("energy_input_kwh"))
+            if location_type == "public"
+            and record.get("energy_input_valid")
+            and record.get("energy_measurement_point_verified")
+            and record.get("measurement_quality") == "validated"
+            else None
+        )
+        if public_meter_energy is not None and public_meter_energy <= 0:
+            public_meter_energy = None
         normalized = {
             "started_at": record.get("started_at"),
             "energy_kwh": energy,
@@ -156,11 +165,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             "charging_type": charging_type,
             "public_cost_eur": public_cost,
             "energy_measurement_status": record.get("energy_measurement_status"),
-            "public_cost_per_kwh": public_cost / public_energy if (
-                public_cost is not None
-                and public_energy is not None
-                and public_energy > 0
-                and record.get("energy_measurement_status") == "complete"
+            "public_meter_energy_kwh": public_meter_energy,
+            "public_meter_energy_valid": public_meter_energy is not None,
+            "public_cost_per_kwh": public_cost / public_meter_energy if (
+                public_cost is not None and public_meter_energy is not None
             ) else None,
             "cost_status": "complete" if complete_cost else ("partial" if known_cost is not None else "unknown"),
         }
@@ -233,11 +241,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             public_cost_items = [x for x in items if x["public_cost_eur"] is not None]
             public_energy_items = [
                 x for x in public_cost_items
-                if x["energy_kwh"] is not None
-                and x["energy_kwh"] > 0
-                and x.get("energy_measurement_status") == "complete"
+                if x.get("public_meter_energy_kwh") is not None
+                and x.get("public_meter_energy_valid")
             ]
-            public_priced_energy = sum(x["energy_kwh"] for x in public_energy_items)
+            public_priced_energy = sum(x["public_meter_energy_kwh"] for x in public_energy_items)
             public_priced_cost = sum(x["public_cost_eur"] for x in public_energy_items)
             output[key] = {
                 "sessions": len(items),
@@ -289,11 +296,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             # numerator while its energy is absent from the denominator.
             energy_priced = [
                 x for x in priced
-                if x["energy_kwh"] is not None
-                and x["energy_kwh"] > 0
-                and x.get("energy_measurement_status") == "complete"
+                if x.get("public_meter_energy_kwh") is not None
+                and x.get("public_meter_energy_valid")
             ]
-            priced_energy = sum(x["energy_kwh"] for x in energy_priced)
+            priced_energy = sum(x["public_meter_energy_kwh"] for x in energy_priced)
             cost_for_energy = sum(x["public_cost_eur"] for x in energy_priced)
             return {
                 "sessions": len(items),
