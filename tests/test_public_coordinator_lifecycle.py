@@ -855,3 +855,28 @@ def test_public_category_efficiency_updates_live_from_charger_meter_and_soc(monk
     assert result["input_energy_kwh"] == pytest.approx(10.0)
     assert result["battery_energy_kwh"] == pytest.approx(8.0)
     assert result["efficiency_pct"] == pytest.approx(80.0)
+
+
+def test_public_meter_unavailable_at_session_start_never_uses_late_baseline(monkeypatch):
+    from custom_components.ev_charge_tracker.const import CONF_PUBLIC_ENERGY_ENTITY
+
+    now = [datetime(2026, 12, 24, 22, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator.config[CONF_PUBLIC_ENERGY_ENTITY] = "sensor.public_meter"
+    # No meter state exists when the public session starts.
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+    assert session["public_meter_baseline_missing"] is True
+
+    # A later counter value cannot become a new baseline and produce a partial
+    # but apparently validated energy total.
+    now[0] += timedelta(minutes=5)
+    late = _state("15", now[0], "kWh")
+    coordinator._test_states["sensor.public_meter"] = late
+    assert coordinator._handle_public_state_change("sensor.public_meter", late)
+    assert "public_meter_baseline_kwh" not in session
+    assert session["energy_input_valid"] is False
+    assert session["measurement_quality"] == "partial"
