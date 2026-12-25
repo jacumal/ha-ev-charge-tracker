@@ -708,6 +708,12 @@ class EVChargeCategorizedEfficiencySensor(EVChargeBaseSensor):
         )
 
     def _result(self):
+        # While a new session is active, never fall back to the previous
+        # completed session's result. The active session remains authoritative
+        # even before its first valid efficiency sample is available.
+        active = self.coordinator.data.get("session")
+        if isinstance(active, dict):
+            return active.get("categorized_energy_efficiency") or {}
         return (
             self.coordinator.data.get("categorized_energy_efficiency")
             or (self.coordinator.data.get("latest") or {}).get("categorized_energy_efficiency")
@@ -836,6 +842,12 @@ class EVChargeCategorizedInputEnergySensor(EVChargeBaseSensor):
         )
 
     def _result(self):
+        # While a new session is active, never fall back to the previous
+        # completed session's result. The active session remains authoritative
+        # even before its first valid efficiency sample is available.
+        active = self.coordinator.data.get("session")
+        if isinstance(active, dict):
+            return active.get("categorized_energy_efficiency") or {}
         return (
             self.coordinator.data.get("categorized_energy_efficiency")
             or (self.coordinator.data.get("latest") or {}).get("categorized_energy_efficiency")
