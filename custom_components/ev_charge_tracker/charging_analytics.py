@@ -220,6 +220,15 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 }
             single_code = next(iter(currency_breakdown)) if len(currency_breakdown) == 1 else None
             single = currency_breakdown.get(single_code) if single_code and single_code != "UNKNOWN" else None
+            public_cost_items = [x for x in items if x["public_cost_eur"] is not None]
+            public_energy_items = [
+                x for x in public_cost_items
+                if x["energy_kwh"] is not None
+                and x["energy_kwh"] > 0
+                and x.get("energy_measurement_status") == "complete"
+            ]
+            public_priced_energy = sum(x["energy_kwh"] for x in public_energy_items)
+            public_priced_cost = sum(x["public_cost_eur"] for x in public_energy_items)
             output[key] = {
                 "sessions": len(items),
                 "energy_sessions": len(energies),
@@ -230,6 +239,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "priced_energy_kwh": single["priced_energy_kwh"] if single else None,
                 "average_cost_per_kwh": single["average_cost_per_kwh"] if single else None,
                 "cost_complete_sessions": sum(x["complete_sessions"] for x in currency_breakdown.values()),
+                "public_cost_eur": round(sum(x["public_cost_eur"] for x in public_cost_items), 2) if public_cost_items else None,
+                "public_cost_sessions": len(public_cost_items),
+                "public_priced_energy_kwh": round(public_priced_energy, 3) if public_priced_energy > 0 else None,
+                "public_average_cost_per_kwh_eur": round(public_priced_cost / public_priced_energy, 4) if public_priced_energy > 0 else None,
                 "average_duration_minutes": round(sum(durations) / len(durations) / 60, 1) if durations else None,
                 "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
                 "efficiency_by_category": efficiency_by_category,
