@@ -223,6 +223,8 @@
         "description": "Asigna las entidades del vehículo utilizadas exclusivamente durante las cargas públicas. No sustituyen ni modifican los sensores del perfil doméstico. Deja un campo vacío si el vehículo no ofrece ese dato.",
         "data": {
           "public_charging_entity": "Estado de carga del vehículo (binary_sensor)",
+          "public_energy_entity": "Contador de energía entregada por el cargador público (kWh o Wh)",
+          "public_energy_mode": "Indica si el contador se reinicia en cada sesión o conserva un total acumulado.",
           "public_power_entity": "Potencia de carga del vehículo (kW)",
           "public_voltage_entity": "Tensión de carga del vehículo (V)",
           "public_current_entity": "Corriente de batería del vehículo (A)",
