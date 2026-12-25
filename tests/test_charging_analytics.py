@@ -384,10 +384,17 @@ def test_categorized_efficiency_is_energy_weighted_and_separated_by_charge_type(
     assert public_dc["efficiency_pct"] == 75.0
     assert public_dc["efficiency_losses_kwh"] == 10.0
 
-    # Monthly legacy efficiency remains domestic-only and energy-weighted.
+    # Monthly and yearly analytics retain all three categories independently.
     month = result["monthly"]["2026-12"]
     assert month["average_efficiency_pct"] == 82.5
     assert month["efficiency_sessions"] == 2
+    assert month["efficiency_by_category"]["domestic_ac"]["efficiency_pct"] == 82.5
+    assert month["efficiency_by_category"]["public_ac"]["efficiency_pct"] == 90.0
+    assert month["efficiency_by_category"]["public_dc"]["efficiency_pct"] == 75.0
+    year = result["yearly"]["2026"]["efficiency_by_category"]
+    assert year["domestic_ac"]["efficiency_pct"] == 82.5
+    assert year["public_ac"]["efficiency_pct"] == 90.0
+    assert year["public_dc"]["efficiency_pct"] == 75.0
 
 
 def test_public_legacy_efficiency_is_not_misclassified_as_verified_grid_efficiency():
