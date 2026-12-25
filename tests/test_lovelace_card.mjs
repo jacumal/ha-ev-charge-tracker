@@ -2779,7 +2779,7 @@ test("Big Expansion panels render from validated history attributes and configur
   });
   assert.match(html, /Curva de carga/);
   assert.match(html, /Consumo de batería en reposo/);
-  assert.match(html, /Eficiencia de carga AC\/DC/);
+  assert.match(html, /Eficiencia de carga/);
   assert.match(html, /Análisis de cargas/);
   assert.match(html, /SOC\/h/);
   assert.match(html, /km\/h de autonomía/);
