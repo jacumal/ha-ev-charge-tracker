@@ -39,14 +39,14 @@ The calculation is withheld when input energy, SOC endpoints, capacity, category
 | Category | Input energy | Required measurement boundary |
 |---|---|---|
 | Domestic AC | V2C cumulative/session counter delta | AC energy delivered by the V2C wallbox to the vehicle (confirmed measurement boundary) |
-| Public AC | Public charger AC energy counter or validated AC-side power integration | AC output of public charger |
-| Public DC | Public charger DC energy counter or validated DC-side power integration | DC output of public charger |
+| Public AC | Validated public charger AC energy counter | AC output of public charger |
+| Public DC | Validated public charger DC energy counter | DC output of public charger |
 
 Vehicle-reported power (including the current Leapmotor OTA power stream) must not be assumed to be charger-output energy. It remains available for session telemetry and power analytics, but is explicitly excluded from `energy_input_kwh` and public efficiency until a charger-side meter is configured and its physical boundary is verified. Public AC sessions can therefore be correctly classified as AC while their efficiency remains unavailable; classification alone does not establish a valid input-energy meter. This prevents mixing charger conversion losses with vehicle-side losses.
 
 ## Public telemetry quality
 
-Public power integration uses strictly increasing observation timestamps, trapezoidal integration and the existing maximum-gap rule. Store covered seconds, elapsed seconds, coverage percentage and gap count. A partial interval is never extrapolated. Duplicate or out-of-order reports contribute no energy.
+Vehicle-side public power integration uses strictly increasing observation timestamps, trapezoidal integration and the existing maximum-gap rule to provide a separate telemetry estimate. It stores covered seconds, elapsed seconds, coverage percentage and gap count. A partial interval is never extrapolated; duplicate or out-of-order reports contribute no energy. This estimate is not a charger-side input meter and must not be used as the denominator for public AC/DC efficiency or public charger cost per kWh. Public efficiency currently requires a validated charger-side energy counter.
 
 ## Aggregation
 
