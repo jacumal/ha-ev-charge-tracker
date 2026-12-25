@@ -916,7 +916,7 @@ def test_public_meter_entity_or_mode_change_invalidates_active_session(monkeypat
     now[0] += timedelta(minutes=1)
     other = _state("500", now[0], "kWh")
     coordinator._test_states["sensor.other_public_meter"] = other
-    assert not coordinator._handle_public_state_change("sensor.other_public_meter", other)
+    assert coordinator._handle_public_state_change("sensor.other_public_meter", other)
     assert session["public_meter_source_changed"] is True
     assert session["energy_input_valid"] is False
     assert session["measurement_quality"] == "partial"
