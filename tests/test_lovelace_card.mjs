@@ -2897,8 +2897,8 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
   assert.match(html, /91,2%/);
   assert.match(html, /Pública AC/);
   assert.match(html, /Pública DC/);
-  assert.match(html, /90,0%<small>Pública AC<\/small>/);
-  assert.match(html, /75,0%<small>Pública DC<\/small>/);
+  assert.match(html, /90%<small>Pública AC<\/small>/);
+  assert.match(html, /75%<small>Pública DC<\/small>/);
   assert.ok(html.includes("0,4 €/kWh"));
   assert.ok(html.includes("0,5 €/kWh"));
   assert.match(html, /medición válida e independiente de energía de entrada del cargador/);
