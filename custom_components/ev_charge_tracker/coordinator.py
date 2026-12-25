@@ -948,6 +948,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     ) -> bool:
         """Capture a fresh public charger-output energy counter observation."""
         if state is None or state.state in ("unknown", "unavailable"):
+            if allow_initial_baseline:
+                session["public_meter_baseline_missing"] = True
             session["energy_input_valid"] = False
             session["public_energy_valid"] = False
             return False
