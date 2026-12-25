@@ -111,9 +111,10 @@ def test_categorized_public_ac_requires_public_ac_meter_boundary_and_complete_qu
         location_type="public",
         charging_type="ac",
         energy_measurement_point="public_ac_output",
-        public_energy_kwh=30,
-        public_energy_valid=True,
-        measurement_quality="complete",
+        energy_input_kwh=30,
+        energy_input_valid=True,
+        energy_input_method="public_charger_session_counter",
+        measurement_quality="validated",
         soc_start=20,
         soc_end=50,
     )
@@ -129,8 +130,9 @@ def test_categorized_public_dc_is_separate_and_requires_dc_output_boundary():
         location_type="public",
         charging_type="dc",
         energy_measurement_point="public_dc_output",
-        public_energy_kwh=30,
-        public_energy_valid=True,
+        energy_input_kwh=30,
+        energy_input_valid=True,
+        energy_input_method="public_charger_cumulative_counter",
         measurement_quality="validated",
         soc_start=20,
         soc_end=50,
@@ -158,8 +160,8 @@ def test_categorized_public_efficiency_withholds_partial_telemetry():
         location_type="public",
         charging_type="dc",
         energy_measurement_point="public_dc_output",
-        public_energy_kwh=20,
-        public_energy_valid=True,
+        energy_input_kwh=20,
+        energy_input_valid=True,
         measurement_quality="partial",
     )
     result = calculate_categorized_session_efficiency(record, 80)
@@ -286,4 +288,38 @@ def test_in_progress_efficiency_preserves_zero_soc_instead_of_using_maximum():
     }
     result = calculate_categorized_session_efficiency(record, 80.0)
     assert result["status"] == "below_resolution"
+    assert result["efficiency_pct"] is None
+
+
+def test_public_efficiency_never_uses_vehicle_ota_energy_as_charger_input():
+    record = _categorized_record(
+        location_type="public",
+        charging_type="ac",
+        energy_measurement_point="public_ac_output",
+        public_energy_kwh=30.0,
+        public_energy_valid=True,
+        energy_valid=True,
+        measurement_quality="complete",
+        soc_start=20,
+        soc_end=50,
+    )
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["status"] == "missing_input_energy"
+    assert result["input_energy_kwh"] is None
+    assert result["efficiency_pct"] is None
+
+
+def test_public_efficiency_requires_validated_charger_meter_quality():
+    record = _categorized_record(
+        location_type="public",
+        charging_type="dc",
+        energy_measurement_point="public_dc_output",
+        energy_input_kwh=30.0,
+        energy_input_valid=True,
+        public_energy_kwh=30.0,
+        public_energy_valid=True,
+        measurement_quality="complete",
+    )
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["status"] == "incomplete_measurement"
     assert result["efficiency_pct"] is None
