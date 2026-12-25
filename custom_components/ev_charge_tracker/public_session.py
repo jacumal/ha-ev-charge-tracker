@@ -54,6 +54,14 @@ def public_session_metadata(
         "location_manually_corrected": False,
         "public_cost_eur": None,
         "public_energy_kwh": 0.0,
+        # Leapmotor OTA power is vehicle-side telemetry, not a charger-output meter.
+        # Keep it for session analytics, but never treat it as public AC input energy.
+        "energy_measurement_point": None,
+        "energy_measurement_point_verified": False,
+        "energy_input_kwh": None,
+        "energy_input_valid": False,
+        "public_energy_valid": False,
+        "energy_input_method": "vehicle_side_power_telemetry",
         "public_covered_seconds": 0.0,
         "public_measurement_gaps": [],
         "public_session_started_at": timestamp,
