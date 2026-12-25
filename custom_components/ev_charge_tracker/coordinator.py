@@ -998,7 +998,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record = dict(session)
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
-        self.data["history"] = ([record] + self.data.get("history", []))[:MAX_HISTORY]
+        # The Store persists the active session and history as one snapshot,
+        # but a restored/legacy snapshot may already contain the committed
+        # session while still carrying its active copy. Use the stable start
+        # timestamp as the idempotency key and replace, never append twice.
+        history = self.data.get("history", [])
+        if not isinstance(history, list):
+            history = []
+        session_id = record["session_id"]
+        history = [
+            old_record for old_record in history
+            if not isinstance(old_record, dict)
+            or old_record.get("session_id") != session_id
+        ]
+        self.data["history"] = ([record] + history)[:MAX_HISTORY]
         self.data["session"] = None
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Carga pública consolidada"
