@@ -193,7 +193,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
         hasAnalytics:root.querySelector('[aria-label="Estadísticas mensuales y anuales"]') !== null,
         hasVampire:root.querySelector('[aria-label="Consumo de batería en reposo"]') !== null,
-        hasEfficiency:root.querySelector('[aria-label="Eficiencia energética AC a DC"]') !== null,
+        hasEfficiency:root.querySelector('[aria-label="Eficiencia energética por categoría"]') !== null,
         vampirePadding:getComputedStyle(root.querySelector(".vampire-drain")).padding,
         vampireBorderRadius:getComputedStyle(root.querySelector(".vampire-drain")).borderRadius,
         vampireFontSize:getComputedStyle(root.querySelector(".vampire-drain-head strong")).fontSize,
