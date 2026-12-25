@@ -153,3 +153,19 @@ def test_public_meter_does_not_move_missing_start_baseline_to_first_later_readin
     finalize_public_meter_measurement(session, now=NOW)
     assert session["energy_input_valid"] is False
     assert session["measurement_quality"] == "partial"
+
+
+def test_public_meter_reset_remains_invalid_even_after_counter_exceeds_old_value():
+    session = {"charging_type": "dc"}
+    assert _capture(session, 50, NOW - timedelta(minutes=4), mode="cumulative")
+    assert _capture(session, 55, NOW - timedelta(minutes=3), mode="cumulative")
+    assert not _capture(session, 2, NOW - timedelta(minutes=2), mode="cumulative")
+    assert session["public_meter_reset_detected"] is True
+
+    # A post-reset counter eventually exceeds the old pre-reset reading. It
+    # must not be mistaken for a continuous cumulative total.
+    assert not _capture(session, 60, NOW - timedelta(minutes=1), mode="cumulative")
+    assert session["energy_input_valid"] is False
+    assert session["public_energy_valid"] is False
+    assert session["measurement_quality"] == "partial"
+    assert session["energy_input_kwh"] == 5.0
