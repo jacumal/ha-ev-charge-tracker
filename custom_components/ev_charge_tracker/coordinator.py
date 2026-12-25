@@ -823,7 +823,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
             meter_state = self.hass.states.get(meter_entity) if meter_entity else None
             if meter_state is not None:
-                self._capture_public_energy_meter(session, meter_state)
+                self._capture_public_energy_meter(
+                    session, meter_state, allow_initial_baseline=True
+                )
+            elif meter_entity:
+                session["public_meter_baseline_missing"] = True
 
         if entity_id in public_entities and session is not None:
             if entity_id == self.config.get(CONF_PUBLIC_ENERGY_ENTITY):
@@ -939,7 +943,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._finalize_public_session()
         return True
 
-    def _capture_public_energy_meter(self, session: dict, state) -> bool:
+    def _capture_public_energy_meter(
+        self, session: dict, state, *, allow_initial_baseline: bool = False
+    ) -> bool:
         """Capture a fresh public charger-output energy counter observation."""
         if state is None or state.state in ("unknown", "unavailable"):
             session["energy_input_valid"] = False
@@ -956,8 +962,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             observed_at,
             mode=self.config.get(CONF_PUBLIC_ENERGY_MODE, "session"),
             now=dt_util.utcnow(),
+            allow_initial_baseline=allow_initial_baseline,
         )
         if not accepted:
+            if allow_initial_baseline:
+                session["public_meter_baseline_missing"] = True
             session["energy_input_valid"] = False
             session["public_energy_valid"] = False
         return accepted
