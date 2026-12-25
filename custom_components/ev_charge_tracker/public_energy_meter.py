@@ -16,6 +16,7 @@ def capture_public_meter_reading(
     mode: str = "session",
     max_age_seconds: int = 600,
     now: datetime | None = None,
+    allow_initial_baseline: bool = True,
 ) -> bool:
     """Capture a charger-output meter reading and derive session input energy.
 
@@ -77,9 +78,18 @@ def capture_public_meter_reading(
 
     baseline = session.get("public_meter_baseline_kwh")
     if baseline is None:
-        # First valid observation establishes the boundary. It is not energy
-        # delivered during the session, even if the counter is already nonzero.
+        # If the start-of-session observation was missing or invalid, a later
+        # reading cannot safely reconstruct energy already delivered. Never
+        # silently move the baseline forward and validate a partial session.
+        if session.get("public_meter_baseline_missing") or not allow_initial_baseline:
+            session["energy_input_valid"] = False
+            session["public_energy_valid"] = False
+            session["measurement_quality"] = "partial"
+            return False
+        # The first valid observation is accepted only when captured at the
+        # confirmed session start. It is a baseline, not delivered energy.
         session["public_meter_baseline_kwh"] = energy_kwh
+        session["public_meter_baseline_missing"] = False
         session["public_meter_last_kwh"] = energy_kwh
         session["public_meter_last_at"] = timestamp.isoformat()
         session["energy_input_kwh"] = 0.0
