@@ -941,14 +941,14 @@ def test_public_meter_entity_or_mode_change_invalidates_active_session(monkeypat
 
 
 @pytest.mark.parametrize(
-    ("configured_key", "configured_entity", "unconfigured_key", "charging_type", "cable_value"),
+    ("configured_entity", "unconfigured_key", "charging_type", "cable_value"),
     [
-        (CONF_PUBLIC_AC_CABLE_ENTITY, "sensor.car_ac_cable", CONF_PUBLIC_DC_CABLE_ENTITY, "ac", "Conectado"),
-        (CONF_PUBLIC_DC_CABLE_ENTITY, "sensor.car_dc_cable", CONF_PUBLIC_AC_CABLE_ENTITY, "dc", "Conectado"),
+        ("sensor.car_ac_cable", CONF_PUBLIC_DC_CABLE_ENTITY, "ac", "Conectado"),
+        ("sensor.car_dc_cable", CONF_PUBLIC_AC_CABLE_ENTITY, "dc", "Conectado"),
     ],
 )
 def test_public_session_with_one_configured_cable_sensor_starts_and_finalizes(
-    monkeypatch, configured_key, configured_entity, unconfigured_key, charging_type, cable_value
+    monkeypatch, configured_entity, unconfigured_key, charging_type, cable_value
 ):
     now = [datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
