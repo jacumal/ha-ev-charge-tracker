@@ -128,3 +128,28 @@ def test_restored_meter_rejects_counter_reset_after_restart():
     finalize_public_meter_measurement(session, now=NOW)
     assert session["energy_input_valid"] is False
     assert session["measurement_quality"] == "partial"
+
+
+def test_public_meter_does_not_move_missing_start_baseline_to_first_later_reading():
+    session = {
+        "charging_type": "ac",
+        "public_meter_baseline_missing": True,
+        "energy_input_valid": False,
+    }
+    # The first available report arrives after charging has already started.
+    # It must not be reinterpreted as a session-start baseline.
+    assert not capture_public_meter_reading(
+        session,
+        15.0,
+        "kWh",
+        NOW - timedelta(minutes=1),
+        mode="cumulative",
+        now=NOW,
+        allow_initial_baseline=False,
+    )
+    assert "public_meter_baseline_kwh" not in session
+    assert session["energy_input_valid"] is False
+    assert session["measurement_quality"] == "partial"
+    finalize_public_meter_measurement(session, now=NOW)
+    assert session["energy_input_valid"] is False
+    assert session["measurement_quality"] == "partial"
