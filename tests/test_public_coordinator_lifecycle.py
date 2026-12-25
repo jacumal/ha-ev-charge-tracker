@@ -675,3 +675,47 @@ def test_public_meter_recovers_after_temporary_unavailable_state_without_losing_
     assert session["public_meter_baseline_kwh"] == 40.0
     assert session["public_meter_last_kwh"] == 52.0
     assert session["energy_measurement_point"] == "public_dc_output"
+
+
+def test_public_pause_and_resume_keeps_same_session_and_exposes_paused_status(monkeypatch):
+    now = [datetime(2026, 12, 24, 19, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+    session_id = session["started_at"]
+
+    # Integrate two fresh power observations before the pause.
+    for minute in (0, 5):
+        now[0] += timedelta(minutes=minute if minute else 0)
+        power = _state("7200", now[0], "W")
+        coordinator._test_states["sensor.car_power"] = power
+        coordinator._handle_public_state_change("sensor.car_power", power)
+    energy_before_pause = session["public_energy_kwh"]
+
+    # Charging stops but the AC connector remains attached: this is a pause,
+    # not a completed session or a new charging event.
+    now[0] += timedelta(minutes=1)
+    paused = _state("off", now[0])
+    coordinator._test_states["binary_sensor.car_charging"] = paused
+    assert coordinator._handle_public_state_change("binary_sensor.car_charging", paused)
+    assert coordinator.data["session"] is session
+    assert session["started_at"] == session_id
+    assert session["status"] == "paused"
+    assert coordinator.data["status"] == "paused"
+    assert coordinator.data["history"] == []
+
+    # Resume on the same connected cable; retain session identity and energy.
+    now[0] += timedelta(minutes=3)
+    resumed = _state("on", now[0])
+    coordinator._test_states["binary_sensor.car_charging"] = resumed
+    assert coordinator._handle_public_state_change("binary_sensor.car_charging", resumed)
+    assert coordinator.data["session"] is session
+    assert session["started_at"] == session_id
+    assert session["status"] == "charging"
+    assert coordinator.data["status"] == "charging"
+    assert session["public_energy_kwh"] >= energy_before_pause
+    assert coordinator.data["history"] == []
