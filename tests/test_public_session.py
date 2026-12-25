@@ -279,3 +279,95 @@ def test_public_ac_metadata_does_not_claim_vehicle_ota_power_as_charger_meter():
     assert session["energy_input_valid"] is False
     assert session["public_energy_valid"] is False
     assert session["energy_input_method"] == "vehicle_side_power_telemetry"
+
+
+def test_public_ac_finalization_uses_verified_charger_meter_not_vehicle_ota_energy(monkeypatch):
+    from datetime import datetime, timezone
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+    coordinator.data = {
+        "session": {
+            "started_at": "2026-12-25T09:00:00+00:00",
+            "ended_at": None,
+            "status": "charging",
+            "location_type": "public",
+            "charging_type": "ac",
+            "soc_start": 40.0,
+            "public_energy_kwh": 15.0,
+            "public_covered_seconds": 300.0,
+            "public_measurement_gaps": [],
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "public_energy_valid": True,
+            "energy_input_method": "public_charger_cumulative_counter",
+            "energy_measurement_point": "public_ac_output",
+            "energy_measurement_point_verified": True,
+            "public_meter_last_at": "2026-12-25T09:59:00+00:00",
+            "public_meter_reset_detected": False,
+        },
+        "history": [],
+        "latest": None,
+    }
+    coordinator._public_number = lambda key: 60.0
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc),
+    )
+
+    coordinator._finalize_public_session()
+
+    record = coordinator.data["latest"]
+    result = record["categorized_energy_efficiency"]
+    assert record["energy_kwh"] == 15.0  # OTA analytics remain separate.
+    assert record["energy_input_kwh"] == 20.0
+    assert record["energy_measurement_point"] == "public_ac_output"
+    assert record["energy_input_valid"] is True
+    assert result["status"] == "available"
+    assert result["category"] == "public_ac"
+    assert result["input_energy_kwh"] == 20.0
+    assert result["battery_energy_kwh"] == 16.0
+    assert result["efficiency_pct"] == 80.0
+
+
+def test_public_ac_finalization_without_charger_meter_keeps_efficiency_unavailable(monkeypatch):
+    from datetime import datetime, timezone
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+    coordinator.data = {
+        "session": {
+            "started_at": "2026-12-25T09:00:00+00:00",
+            "ended_at": None,
+            "status": "charging",
+            "location_type": "public",
+            "charging_type": "ac",
+            "soc_start": 40.0,
+            "public_soc_end": None,
+            "public_energy_kwh": 15.0,
+            "public_covered_seconds": 300.0,
+            "public_measurement_gaps": [],
+            "energy_input_kwh": None,
+            "energy_input_valid": False,
+            "public_energy_valid": False,
+            "energy_measurement_point": None,
+            "energy_measurement_point_verified": False,
+        },
+        "history": [],
+        "latest": None,
+    }
+    coordinator._public_number = lambda key: 60.0
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc),
+    )
+
+    coordinator._finalize_public_session()
+
+    result = coordinator.data["latest"]["categorized_energy_efficiency"]
+    assert result["status"] == "unknown_measurement_point"
+    assert result["efficiency_pct"] is None
