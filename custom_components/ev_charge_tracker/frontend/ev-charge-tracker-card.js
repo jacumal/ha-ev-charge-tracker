@@ -718,7 +718,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .status.active .dot { background:#30d158; box-shadow:0 0 0 3px color-mix(in srgb,#30d158 18%,transparent),0 0 10px color-mix(in srgb,#30d158 70%,transparent); animation:ct-status-charge-pulse 1.15s ease-in-out infinite; }
         @keyframes ct-status-charge-pulse { 0%,100% { opacity:.48; box-shadow:0 0 0 2px color-mix(in srgb,#30d158 12%,transparent),0 0 5px color-mix(in srgb,#30d158 48%,transparent); } 50% { opacity:1; box-shadow:0 0 0 5px color-mix(in srgb,#30d158 22%,transparent),0 0 13px color-mix(in srgb,#30d158 88%,transparent); } }
         .status.warn .dot { background:var(--warning-color,#d69b32); }
-.status.idle .dot{background:#8b929b}.status.connected .dot{background:#3b9cff}.status.pending .dot,.status.stopped .dot{background:#e5a23b}.status.completed .dot{background:#3b9cff}.status.disconnected .dot{background:#8b929b}
+.status.idle .dot{background:#8b929b}.status.connected .dot{background:#3b9cff}.status.pending .dot,.status.stopped .dot,.status.pause .dot{background:#e5a23b}.status.completed .dot{background:#3b9cff}.status.disconnected .dot{background:#8b929b}
         .vehicle-visual{margin-top:0;min-width:0;container-type:inline-size}
         .vehicle-stage{position:relative;display:block;min-width:0;width:100%;height:var(--ct-stage-height,clamp(154px,38cqi,250px));overflow:hidden;isolation:isolate;transform:scale(var(--ct-stage-zoom,1));transform-origin:top center;margin-bottom:var(--ct-stage-bottom-gap,0px);background:var(--card-background-color,transparent)}
         .state-scene-image{position:relative;z-index:0;display:block;width:100%;height:100%;object-fit:contain;object-position:center}
@@ -902,7 +902,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2>${vehicleLabel !== title || vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div>` : ""}</div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
+            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "paused" ? "pause" : status === "completed" ? "completed" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
