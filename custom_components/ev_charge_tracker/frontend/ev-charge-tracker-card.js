@@ -242,7 +242,7 @@ class EVChargeTrackerCard extends HTMLElement {
         ? "unavailable"
         : statusState.state);
     const statusLabels = {
-      idle: "En espera", charging: "Cargando",
+      idle: "En espera", charging: "Cargando", paused: "Sesión pausada",
       pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
@@ -497,7 +497,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)));
+    const statusLabel = currentPaused ? "Sesión pausada" : (inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status))));
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
