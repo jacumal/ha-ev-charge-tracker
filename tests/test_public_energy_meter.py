@@ -1,0 +1,73 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from custom_components.ev_charge_tracker.public_energy_meter import (
+    capture_public_meter_reading,
+    finalize_public_meter_measurement,
+)
+
+
+NOW = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+
+
+def _capture(session, value, at, *, unit="kWh", mode="session", now=NOW):
+    return capture_public_meter_reading(
+        session, value, unit, at, mode=mode, now=now
+    )
+
+
+@pytest.mark.parametrize("mode", ["session", "cumulative"])
+def test_public_meter_uses_start_baseline_and_counts_only_charger_energy(mode):
+    session = {"charging_type": "ac"}
+    assert _capture(session, 100, NOW - timedelta(minutes=5), mode=mode)
+    assert session["energy_input_kwh"] == 0
+    assert not session["energy_input_valid"]
+    assert _capture(session, 112.5, NOW - timedelta(minutes=1), mode=mode)
+    assert session["energy_input_kwh"] == 12.5
+    assert session["energy_input_valid"]
+    assert session["energy_measurement_point"] == "public_ac_output"
+    assert session["energy_measurement_point_verified"]
+    assert session["measurement_quality"] == "validated"
+
+
+def test_public_meter_normalizes_wh_and_marks_dc_output():
+    session = {"charging_type": "dc"}
+    assert _capture(session, 1000, NOW - timedelta(minutes=2), unit="Wh")
+    assert _capture(session, 2500, NOW - timedelta(minutes=1), unit="Wh")
+    assert session["energy_input_kwh"] == 1.5
+    assert session["energy_measurement_point"] == "public_dc_output"
+
+
+def test_public_meter_rejects_stale_unknown_unit_and_out_of_order_readings():
+    session = {"charging_type": "ac"}
+    assert not _capture(session, 10, NOW - timedelta(hours=1))
+    assert not _capture(session, 10, NOW, unit="mystery")
+    assert _capture(session, 10, NOW - timedelta(minutes=2))
+    assert not _capture(session, 12, NOW - timedelta(minutes=3))
+    assert session["energy_input_kwh"] == 0
+
+
+def test_public_meter_counter_reset_invalidates_measurement():
+    session = {"charging_type": "dc"}
+    assert _capture(session, 50, NOW - timedelta(minutes=3), mode="cumulative")
+    assert _capture(session, 55, NOW - timedelta(minutes=2), mode="cumulative")
+    assert not _capture(session, 2, NOW - timedelta(minutes=1), mode="cumulative")
+    assert session["public_meter_reset_detected"]
+    finalize_public_meter_measurement(session, now=NOW)
+    assert not session["energy_input_valid"]
+    assert session["measurement_quality"] == "partial"
+
+
+def test_public_meter_finalization_rejects_stale_or_zero_measurement():
+    stale = {"charging_type": "ac"}
+    assert _capture(stale, 20, NOW - timedelta(minutes=20))
+    assert _capture(stale, 25, NOW - timedelta(minutes=15))
+    finalize_public_meter_measurement(stale, now=NOW)
+    assert not stale["energy_input_valid"]
+
+    zero = {"charging_type": "ac"}
+    assert _capture(zero, 20, NOW - timedelta(minutes=2))
+    assert _capture(zero, 20, NOW - timedelta(minutes=1))
+    finalize_public_meter_measurement(zero, now=NOW)
+    assert not zero["energy_input_valid"]
