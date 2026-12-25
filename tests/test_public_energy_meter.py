@@ -61,10 +61,15 @@ def test_public_meter_counter_reset_invalidates_measurement():
 
 def test_public_meter_finalization_rejects_stale_or_zero_measurement():
     stale = {"charging_type": "ac"}
-    assert _capture(stale, 20, NOW - timedelta(minutes=20))
-    assert _capture(stale, 25, NOW - timedelta(minutes=15))
+    first_reading_at = NOW - timedelta(minutes=20)
+    last_reading_at = NOW - timedelta(minutes=15)
+    # Each observation is fresh when received; the session is finalized later,
+    # after the last meter update has become stale.
+    assert _capture(stale, 20, first_reading_at, now=first_reading_at)
+    assert _capture(stale, 25, last_reading_at, now=last_reading_at)
     finalize_public_meter_measurement(stale, now=NOW)
     assert not stale["energy_input_valid"]
+    assert stale["measurement_quality"] == "partial"
 
     zero = {"charging_type": "ac"}
     assert _capture(zero, 20, NOW - timedelta(minutes=2))
