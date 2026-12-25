@@ -264,3 +264,18 @@ async def test_public_session_cost_rejects_invalid_values_and_non_public_or_acti
     assert not await coordinator.async_set_public_session_cost("active", 5)
     assert saved == []
     assert public["public_cost_eur"] is None
+
+
+def test_public_ac_metadata_does_not_claim_vehicle_ota_power_as_charger_meter():
+    session = public_session_metadata(
+        ac_cable_connected=True,
+        dc_cable_connected=False,
+        started_at="2026-12-24T08:00:00+00:00",
+    )
+    assert session["charging_type"] == "ac"
+    assert session["energy_measurement_point"] is None
+    assert session["energy_measurement_point_verified"] is False
+    assert session["energy_input_kwh"] is None
+    assert session["energy_input_valid"] is False
+    assert session["public_energy_valid"] is False
+    assert session["energy_input_method"] == "vehicle_side_power_telemetry"
