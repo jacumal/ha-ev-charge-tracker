@@ -75,10 +75,26 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             and priced_energy >= energy - 0.0001
         )
         duration = _duration_seconds(record, started)
-        efficiency_record = record.get("energy_efficiency")
-        efficiency = _number(efficiency_record.get("efficiency_pct")) if isinstance(efficiency_record, dict) else None
-        if efficiency is not None and not 0 <= efficiency <= 100:
+        categorized = record.get("categorized_energy_efficiency")
+        if not isinstance(categorized, dict):
+            categorized = {}
+        legacy_efficiency = record.get("energy_efficiency")
+        legacy_pct = _number(legacy_efficiency.get("efficiency_pct")) if isinstance(legacy_efficiency, dict) else None
+        category = categorized.get("category")
+        efficiency = _number(categorized.get("efficiency_pct")) if categorized.get("status") == "available" else None
+        if efficiency is None and category in (None, "domestic_ac"):
+            efficiency = legacy_pct
+        if efficiency is not None and not 0 < efficiency <= 100:
             efficiency = None
+        input_energy = _number(categorized.get("input_energy_kwh")) if categorized.get("status") == "available" else None
+        battery_energy = _number(categorized.get("battery_energy_kwh")) if categorized.get("status") == "available" else None
+        losses_energy = _number(categorized.get("losses_kwh")) if categorized.get("status") == "available" else None
+        if input_energy is None and efficiency is not None and record.get("location_type") == "domestic":
+            input_energy = _number(record.get("energy_input_kwh", record.get("energy_kwh")))
+            battery_energy = _number(legacy_efficiency.get("dc_energy_kwh")) if isinstance(legacy_efficiency, dict) else None
+            losses_energy = input_energy - battery_energy if input_energy is not None and battery_energy is not None else None
+        if input_energy is None or battery_energy is None or input_energy <= 0 or battery_energy <= 0 or battery_energy > input_energy:
+            input_energy = battery_energy = losses_energy = None
         soc_start, soc_end = _number(record.get("soc_start")), _number(record.get("soc_end"))
         soc_delta = round(soc_end - soc_start, 2) if soc_start is not None and soc_end is not None and 0 <= soc_start <= 100 and 0 <= soc_end <= 100 else None
 
@@ -97,7 +113,11 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             "cost_per_kwh": known_cost / priced_energy if currency != "UNKNOWN" and known_cost is not None and priced_energy else None,
             "duration_seconds": duration,
             "soc_delta": soc_delta,
-            "efficiency_pct": efficiency if location_type == "domestic" else None,
+            "efficiency_pct": efficiency,
+            "efficiency_category": category or ("domestic_ac" if location_type == "domestic" and efficiency is not None else None),
+            "efficiency_input_energy_kwh": input_energy,
+            "efficiency_battery_energy_kwh": battery_energy,
+            "efficiency_losses_kwh": losses_energy,
             "location_type": location_type,
             "charging_type": charging_type,
             "public_cost_eur": public_cost,
@@ -120,7 +140,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         for key, items in sorted(source.items()):
             energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
             durations = [x["duration_seconds"] for x in items if x["duration_seconds"] is not None]
-            efficiencies = [x["efficiency_pct"] for x in items if x["efficiency_pct"] is not None]
+            efficiency_items = [x for x in items if x["efficiency_pct"] is not None]
+            efficiency_input = sum(x["efficiency_input_energy_kwh"] for x in efficiency_items if x["efficiency_input_energy_kwh"] is not None)
+            efficiency_battery = sum(x["efficiency_battery_energy_kwh"] for x in efficiency_items if x["efficiency_battery_energy_kwh"] is not None)
+            weighted_efficiency = (efficiency_battery / efficiency_input * 100) if efficiency_input > 0 else None
             currencies = defaultdict(lambda: {"known_cost": 0.0, "priced_cost": 0.0, "priced_energy_kwh": 0.0, "complete_sessions": 0, "known_cost_sessions": 0})
             for item in items:
                 bucket = currencies[item["currency"]]
@@ -166,7 +189,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "average_cost_per_kwh": single["average_cost_per_kwh"] if single else None,
                 "cost_complete_sessions": sum(x["complete_sessions"] for x in currency_breakdown.values()),
                 "average_duration_minutes": round(sum(durations) / len(durations) / 60, 1) if durations else None,
-                "average_efficiency_pct": round(sum(efficiencies) / len(efficiencies), 1) if efficiencies else None,
+                "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,\n                "efficiency_sessions": len(efficiency_items),\n                "efficiency_input_energy_kwh": round(efficiency_input, 3) if efficiency_input > 0 else None,\n                "efficiency_battery_energy_kwh": round(efficiency_battery, 3) if efficiency_battery > 0 else None,
                 "currency_breakdown": currency_breakdown,
             }
         return output
@@ -174,7 +197,17 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
     comparisons.sort(key=lambda item: item.get("started_at") or "", reverse=True)
     def category_stats(items, public=False):
         energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
-        efficiencies = [x["efficiency_pct"] for x in items if x["efficiency_pct"] is not None]
+        efficiency_items = [x for x in items if x["efficiency_pct"] is not None]
+        input_energy = sum(x["efficiency_input_energy_kwh"] for x in efficiency_items if x["efficiency_input_energy_kwh"] is not None)
+        battery_energy = sum(x["efficiency_battery_energy_kwh"] for x in efficiency_items if x["efficiency_battery_energy_kwh"] is not None)
+        weighted_efficiency = battery_energy / input_energy * 100 if input_energy > 0 else None
+        efficiency_fields = {
+            "efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
+            "efficiency_sessions": len(efficiency_items),
+            "efficiency_input_energy_kwh": round(input_energy, 3) if input_energy > 0 else None,
+            "efficiency_battery_energy_kwh": round(battery_energy, 3) if battery_energy > 0 else None,
+            "efficiency_losses_kwh": round(input_energy - battery_energy, 3) if input_energy > 0 and battery_energy > 0 else None,
+        }
         if public:
             priced = [x for x in items if x["public_cost_eur"] is not None]
             cost_total = sum(x["public_cost_eur"] for x in priced)
@@ -199,15 +232,15 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "average_cost_per_session_eur": round(cost_total / len(priced), 2) if priced else None,
                 "priced_energy_kwh": round(priced_energy, 3) if priced_energy > 0 else None,
                 "average_cost_per_kwh_eur": round(cost_for_energy / priced_energy, 4) if priced_energy > 0 else None,
-                "efficiency_pct": None,
-                "efficiency_status": "not_measurable_without_grid_energy",
+                **efficiency_fields,
+                "efficiency_status": "available" if weighted_efficiency is not None else "not_measurable_without_valid_meter_and_battery_energy",
             }
         return {
             "sessions": len(items),
             "energy_sessions": len(energies),
             "energy_kwh": round(sum(energies), 3),
-            "average_efficiency_pct": round(sum(efficiencies) / len(efficiencies), 1) if efficiencies else None,
-            "efficiency_sessions": len(efficiencies),
+            **efficiency_fields,
+            "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
         }
 
     domestic_items = [x for x in comparisons if x["location_type"] == "domestic"]
