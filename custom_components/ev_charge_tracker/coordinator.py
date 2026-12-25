@@ -893,29 +893,44 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return self._public_entity_value(key)
 
     def _public_stop_is_confirmed(self) -> bool:
-        """Confirm unplug using every configured cable signal, never missing telemetry."""
-        if not any(self.config.get(key) for key in (
-            CONF_PUBLIC_AC_CABLE_ENTITY,
-            CONF_PUBLIC_DC_CABLE_ENTITY,
-        )):
-            return False
+        """Confirm unplug from configured AC/DC sensors or the shared vehicle cable."""
+        ac_configured = bool(self.config.get(CONF_PUBLIC_AC_CABLE_ENTITY))
+        dc_configured = bool(self.config.get(CONF_PUBLIC_DC_CABLE_ENTITY))
+        if ac_configured or dc_configured:
+            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
+            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
+        else:
+            # AC/DC-specific sensors are optional. If neither is configured,
+            # reuse the vehicle cable sensor already required for public start.
+            # The session remains unclassified, but can still end safely.
+            vehicle_cable = self._public_entity_value_from_id(
+                self.config.get(CONF_PLUGGED_ENTITY)
+            )
+            ac, dc = vehicle_cable, False
         return public_stop_is_confirmed(
             vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
-            ac_cable_connected=self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY),
-            dc_cable_connected=self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY),
+            ac_cable_connected=ac,
+            dc_cable_connected=dc,
         )
 
     def _public_stop_snapshot_is_fresh(self, now=None) -> bool:
-        """Require fresh reports from charging and each configured cable sensor."""
+        """Require fresh reports from charging and every cable signal in use."""
         now = now or dt_util.utcnow()
         keys = [CONF_PUBLIC_CHARGING_ENTITY]
         cable_keys = [
             key for key in (CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY)
             if self.config.get(key)
         ]
-        if not cable_keys:
-            return False
-        keys.extend(cable_keys)
+        if cable_keys:
+            keys.extend(cable_keys)
+        else:
+            # Match the fallback used by _public_stop_is_confirmed.
+            if not self.config.get(CONF_PLUGGED_ENTITY):
+                return False
+            entity_id = self.config.get(CONF_PLUGGED_ENTITY)
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if not _state_is_fresh(state, now, 600):
+                return False
         for key in keys:
             entity_id = self.config.get(key)
             state = self.hass.states.get(entity_id) if entity_id else None
