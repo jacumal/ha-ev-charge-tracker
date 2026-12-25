@@ -243,7 +243,9 @@
           "public_dc_cable_entity": "Vehicle DC cable state sensor. Unrecognized values are treated as unknown.",
           "public_soc_entity": "SOC used for public sessions and to cross-check integrated energy.",
           "public_range_entity": "Vehicle-reported range for public sessions.",
-          "public_range_cltc_entity": "Vehicle-reported CLTC range for public sessions."
+          "public_range_cltc_entity": "Vehicle-reported CLTC range for public sessions.",
+          "public_energy_entity": "Public charger energy output meter, in kWh, Wh or MWh. It must measure the charger side, not vehicle-estimated energy or energy stored in the battery.",
+          "public_energy_mode": "Choose session energy if the meter resets for each charge, or cumulative meter if it retains a historical total."
         }
       }
     },
