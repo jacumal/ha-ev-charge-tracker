@@ -386,6 +386,13 @@ def test_categorized_efficiency_is_energy_weighted_and_separated_by_charge_type(
     assert domestic["efficiency_losses_kwh"] == 7.0
     assert domestic["average_efficiency_pct"] == 82.5
 
+    # The combined public bucket must not calculate a blended AC/DC
+    # efficiency; those results belong to the separate technology buckets.
+    public = breakdown["public"]
+    assert public["efficiency_pct"] is None
+    assert public["efficiency_status"] == "separated_by_charging_type"
+    assert public["efficiency_sessions"] == 2
+
     public_ac = breakdown["public_ac"]
     assert public_ac["efficiency_sessions"] == 1
     assert public_ac["efficiency_pct"] == 90.0
