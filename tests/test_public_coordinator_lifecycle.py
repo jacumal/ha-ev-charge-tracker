@@ -938,3 +938,53 @@ def test_public_meter_entity_or_mode_change_invalidates_active_session(monkeypat
     assert not coordinator._capture_public_energy_meter(session, reading)
     assert session["public_meter_source_changed"] is True
     assert session["energy_input_valid"] is False
+
+
+@pytest.mark.parametrize(
+    ("configured_key", "configured_entity", "unconfigured_key", "charging_type", "cable_value"),
+    [
+        (CONF_PUBLIC_AC_CABLE_ENTITY, "sensor.car_ac_cable", CONF_PUBLIC_DC_CABLE_ENTITY, "ac", "Conectado"),
+        (CONF_PUBLIC_DC_CABLE_ENTITY, "sensor.car_dc_cable", CONF_PUBLIC_AC_CABLE_ENTITY, "dc", "Conectado"),
+    ],
+)
+def test_public_session_with_one_configured_cable_sensor_starts_and_finalizes(
+    monkeypatch, configured_key, configured_entity, unconfigured_key, charging_type, cable_value
+):
+    now = [datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator.config[unconfigured_key] = None
+    unconfigured_entity = (
+        "sensor.car_dc_cable"
+        if unconfigured_key == CONF_PUBLIC_DC_CABLE_ENTITY
+        else "sensor.car_ac_cable"
+    )
+    coordinator._test_states.pop(unconfigured_entity)
+
+    # A single configured cable sensor is enough to classify the public
+    # connector type and detect the beginning of a public session.
+    coordinator._test_states[configured_entity] = _state(cable_value, now[0])
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+    assert session["location_type"] == "public"
+    assert session["charging_type"] == charging_type
+
+    # The configured cable and charging state both report OFF. The absent,
+    # unconfigured cable entity must not block the stop candidate.
+    now[0] += timedelta(minutes=10)
+    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
+    coordinator._test_states[configured_entity] = _state("Desconectado", now[0])
+    assert coordinator._handle_public_state_change(
+        configured_entity, coordinator._test_states[configured_entity]
+    )
+    assert session.get("public_stop_candidate_at") == now[0].isoformat()
+
+    # Fresh OFF reports after the 30-second stability window finalize once.
+    now[0] += timedelta(seconds=31)
+    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
+    coordinator._test_states[configured_entity] = _state("Desconectado", now[0])
+    assert coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is None
+    assert coordinator.data["latest"]["charging_type"] == charging_type
