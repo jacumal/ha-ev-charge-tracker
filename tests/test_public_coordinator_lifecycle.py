@@ -759,3 +759,58 @@ def test_restored_public_session_recovers_paused_state_without_new_session(monke
     assert coordinator.data["session"] is restored
     assert restored["status"] == "charging"
     assert restored["public_energy_kwh"] == pytest.approx(1.25)
+
+
+@pytest.mark.asyncio
+async def test_manual_public_cost_update_clear_and_persistence_are_session_scoped(monkeypatch):
+    from copy import deepcopy
+
+    now = [datetime(2026, 12, 24, 21, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    public = {
+        "session_id": "public-session-1",
+        "started_at": "2026-12-24T18:00:00+00:00",
+        "ended_at": "2026-12-24T18:45:00+00:00",
+        "location_type": "public",
+        "charging_type": "dc",
+        "public_cost_eur": None,
+    }
+    domestic = {
+        "session_id": "domestic-session-1",
+        "started_at": "2026-12-23T18:00:00+00:00",
+        "ended_at": "2026-12-23T19:00:00+00:00",
+        "location_type": "domestic",
+        "known_cost": 2.5,
+    }
+    coordinator.data["history"] = [public, domestic]
+    coordinator.data["latest"] = dict(public)
+    coordinator.async_set_updated_data = lambda data: None
+    persisted = []
+
+    async def save():
+        persisted.append(deepcopy(coordinator.data))
+
+    coordinator._async_save = save
+
+    assert await coordinator.async_set_public_session_cost("public-session-1", 12.75)
+    assert public["public_cost_eur"] == 12.75
+    assert coordinator.data["latest"]["public_cost_eur"] == 12.75
+    assert public["public_cost_entered_at"] == now[0].isoformat()
+    assert domestic["known_cost"] == 2.5
+    assert persisted[-1]["history"][0]["public_cost_eur"] == 12.75
+
+    # Simulate restoration from the persisted Store payload.
+    restored = deepcopy(persisted[-1])
+    assert restored["history"][0]["public_cost_eur"] == 12.75
+    assert restored["latest"]["public_cost_eur"] == 12.75
+
+    # Clearing a cost removes both the amount and its entry timestamp.
+    assert await coordinator.async_set_public_session_cost("public-session-1", None)
+    assert "public_cost_eur" in public and public["public_cost_eur"] is None
+    assert "public_cost_entered_at" not in public
+    assert "public_cost_entered_at" not in coordinator.data["latest"]
+    assert persisted[-1]["history"][0]["public_cost_eur"] is None
+
+    # A domestic session cannot be edited through the public-cost action.
+    assert not await coordinator.async_set_public_session_cost("domestic-session-1", 99.0)
+    assert domestic["known_cost"] == 2.5
