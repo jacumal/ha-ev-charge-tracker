@@ -231,7 +231,7 @@ def test_charging_breakdown_separates_domestic_public_ac_and_dc():
     assert breakdown["public"]["average_cost_per_kwh_eur"] == round(28 / 60, 4)
     assert "cost_per_100km_eur" not in breakdown["public"]
     assert breakdown["public"]["efficiency_pct"] is None
-    assert breakdown["public"]["efficiency_status"] == "not_measurable_without_valid_meter_and_battery_energy"
+    assert breakdown["public"]["efficiency_status"] == "separated_by_charging_type"
     assert breakdown["public_ac"]["sessions"] == 1
     assert breakdown["public_ac"]["known_cost_eur"] == 8.0
     assert breakdown["public_dc"]["sessions"] == 1
