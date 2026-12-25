@@ -2870,6 +2870,8 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
   assert.match(html, /Eficiencia doméstica AC/);
   assert.match(html, /Eficiencia pública AC/);
   assert.match(html, /Eficiencia pública DC/);
+  assert.match(html, /Eficiencia mensual por categoría/);
+  assert.match(html, /Eficiencia anual por categoría/);
   assert.match(html, /91,2%/);
   assert.match(html, /Pública AC/);
   assert.match(html, /Pública DC/);
