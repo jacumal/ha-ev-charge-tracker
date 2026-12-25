@@ -442,3 +442,66 @@ def test_monthly_and_yearly_public_manual_costs_are_separately_aggregated():
     assert year["public_cost_sessions"] == 2
     assert year["public_priced_energy_kwh"] == 20.0
     assert year["public_average_cost_per_kwh_eur"] == 0.4
+
+
+def test_incomplete_legacy_efficiency_does_not_poison_valid_weighted_sessions():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-11T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            categorized_energy_efficiency={
+                "status": "available",
+                "category": "domestic_ac",
+                "input_energy_kwh": 10.0,
+                "battery_energy_kwh": 8.0,
+                "efficiency_pct": 80.0,
+            },
+        ),
+        _session(
+            "2026-12-12T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            categorized_energy_efficiency={
+                "status": "available",
+                "category": "domestic_ac",
+                "efficiency_pct": 90.0,
+            },
+        ),
+    ])
+
+    domestic = result["charging_breakdown"]["domestic"]
+    assert domestic["efficiency_sessions"] == 2
+    assert domestic["efficiency_weighted_sessions"] == 1
+    assert domestic["efficiency_sessions_without_energy_pair"] == 1
+    assert domestic["average_efficiency_pct"] == 80.0
+    assert domestic["efficiency_input_energy_kwh"] == 10.0
+
+    monthly = result["monthly"]["2026-12"]
+    assert monthly["efficiency_by_category"]["domestic_ac"]["sessions"] == 2
+    assert monthly["efficiency_by_category"]["domestic_ac"]["energy_weighted_sessions"] == 1
+    assert monthly["efficiency_by_category"]["domestic_ac"]["sessions_without_energy_pair"] == 1
+    assert monthly["efficiency_by_category"]["domestic_ac"]["efficiency_pct"] == 80.0
+
+
+def test_multiple_legacy_percentages_without_energy_pairs_are_not_averaged():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-13T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            energy_efficiency={"efficiency_pct": 80.0},
+        ),
+        _session(
+            "2026-12-14T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            energy_efficiency={"efficiency_pct": 90.0},
+        ),
+    ])
+
+    domestic = result["charging_breakdown"]["domestic"]
+    assert domestic["efficiency_sessions"] == 2
+    assert domestic["efficiency_weighted_sessions"] == 0
+    assert domestic["efficiency_sessions_without_energy_pair"] == 2
+    assert domestic["average_efficiency_pct"] is None
