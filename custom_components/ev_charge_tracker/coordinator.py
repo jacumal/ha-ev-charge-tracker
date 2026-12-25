@@ -376,10 +376,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # charger-side observation stale until the next energy increment.
         if self._public_session_active():
             meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
-            session["public_meter_source_entity"] = meter_entity
-            session["public_meter_mode"] = self.config.get(CONF_PUBLIC_ENERGY_MODE, "session")
             meter_state = self.hass.states.get(meter_entity) if meter_entity else None
             if meter_state is not None:
+                # Keep the source identity captured at session start. A restart
+                # must not silently rebind a persisted baseline to current options.
                 self._capture_public_energy_meter(self.data["session"], meter_state)
         observations = (
             []
