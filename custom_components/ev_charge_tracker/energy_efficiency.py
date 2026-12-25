@@ -158,11 +158,13 @@ def calculate_categorized_session_efficiency(
         input_valid = record.get("energy_input_valid", record.get("energy_valid", False))
         input_method = record.get("energy_input_method", "v2c_energy_counter")
     else:
+        # Public OTA power integration is vehicle-side telemetry, not energy
+        # delivered by the charger. Public efficiency requires an explicit,
+        # validated charger-side counter pair; never fall back to
+        # public_energy_kwh or public_energy_valid.
         input_energy = _finite(record.get("energy_input_kwh"))
-        if input_energy is None:
-            input_energy = _finite(record.get("public_energy_kwh"))
-        input_valid = record.get("energy_input_valid", record.get("public_energy_valid", False))
-        input_method = record.get("energy_input_method", "public_power_integration")
+        input_valid = record.get("energy_input_valid") is True
+        input_method = record.get("energy_input_method")
 
     if not input_valid or input_energy is None or input_energy <= 0:
         result["status"] = "missing_input_energy"
@@ -172,7 +174,7 @@ def calculate_categorized_session_efficiency(
 
     quality = record.get("measurement_quality")
     result["measurement_quality"] = quality
-    if category != "domestic_ac" and quality not in ("complete", "validated"):
+    if category != "domestic_ac" and quality != "validated":
         result["status"] = "incomplete_measurement"
         return result
 
