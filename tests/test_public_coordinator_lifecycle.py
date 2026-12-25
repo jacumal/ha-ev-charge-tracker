@@ -224,6 +224,35 @@ def test_missing_v2c_off_telemetry_never_starts_public_session(monkeypatch):
     assert coordinator.data["status"] == "idle"
 
 
+def test_stale_v2c_or_vehicle_cable_snapshot_never_starts_public_session(monkeypatch):
+    now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    stale_at = now[0] - timedelta(minutes=11)
+    coordinator._test_states["binary_sensor.v2c_cable"] = _state("off", stale_at)
+
+    assert not coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"] is None
+    assert coordinator.data["status"] == "idle"
+
+
+def test_stale_public_soc_is_not_captured_as_session_start(monkeypatch):
+    now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator._test_states["sensor.car_soc"] = _state(
+        "40", now[0] - timedelta(minutes=11), "%"
+    )
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"]["soc_start"] is None
+    assert coordinator.data["session"]["public_soc_start"] is None
+
+
 
 def test_public_ota_gap_pause_and_resume_never_extrapolates(monkeypatch):
     now = [datetime(2026, 12, 24, 11, 0, tzinfo=timezone.utc)]
