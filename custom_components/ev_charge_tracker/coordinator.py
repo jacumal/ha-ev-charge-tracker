@@ -781,8 +781,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session is None:
             if entity_id not in public_entities | domestic_entities:
                 return False
-            ac = self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY)
-            dc = self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY)
+            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
+            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
             vehicle_cable = True if ac is True or dc is True else (
                 False if ac is False and dc is False else None
             )
@@ -860,8 +860,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         getattr(new_state, "last_reported", None)
                         or getattr(new_state, "last_updated", None)
                     ).isoformat()
-            ac = self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY)
-            dc = self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY)
+            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
+            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
             charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY)
             # Distinguish a genuine pause from a completed unplug. A vehicle
             # that reports charging OFF while either connector remains present
@@ -872,11 +872,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             elif charging is False and (ac is True or dc is True):
                 session["status"] = "paused"
                 self.data["status"] = "paused"
-            if public_stop_is_confirmed(
-                vehicle_charging=charging,
-                ac_cable_connected=ac,
-                dc_cable_connected=dc,
-            ):
+            if self._public_stop_is_confirmed():
                 # OTA entities can briefly report an inconsistent all-OFF
                 # snapshot while the vehicle is still connected. Require the
                 # complete stop signature to remain true for 30 seconds.
@@ -890,14 +886,37 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return True
         return session is not None and session.get("location_type") == "public"
 
-    def _public_stop_snapshot_is_fresh(self, now=None) -> bool:
-        """Require recent reports from all three vehicle-side stop signals."""
-        now = now or dt_util.utcnow()
-        for key in (
-            CONF_PUBLIC_CHARGING_ENTITY,
+    def _public_cable_state(self, key: str) -> bool | None:
+        """Return a configured cable state; an unconfigured cable type is absent."""
+        if not self.config.get(key):
+            return False
+        return self._public_entity_value(key)
+
+    def _public_stop_is_confirmed(self) -> bool:
+        """Confirm unplug using every configured cable signal, never missing telemetry."""
+        if not any(self.config.get(key) for key in (
             CONF_PUBLIC_AC_CABLE_ENTITY,
             CONF_PUBLIC_DC_CABLE_ENTITY,
-        ):
+        )):
+            return False
+        return public_stop_is_confirmed(
+            vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
+            ac_cable_connected=self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY),
+            dc_cable_connected=self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY),
+        )
+
+    def _public_stop_snapshot_is_fresh(self, now=None) -> bool:
+        """Require fresh reports from charging and each configured cable sensor."""
+        now = now or dt_util.utcnow()
+        keys = [CONF_PUBLIC_CHARGING_ENTITY]
+        cable_keys = [
+            key for key in (CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY)
+            if self.config.get(key)
+        ]
+        if not cable_keys:
+            return False
+        keys.extend(cable_keys)
+        for key in keys:
             entity_id = self.config.get(key)
             state = self.hass.states.get(entity_id) if entity_id else None
             if not _state_is_fresh(state, now, 600):
@@ -916,11 +935,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # Re-arm it only from a complete, recently reported OFF snapshot.
             if (
                 self._public_stop_snapshot_is_fresh(now)
-                and public_stop_is_confirmed(
-                    vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
-                    ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
-                    dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
-                )
+                and self._public_stop_is_confirmed()
             ):
                 session["public_stop_candidate_at"] = now.isoformat()
             return False
@@ -934,11 +949,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return False
         if (
             not self._public_stop_snapshot_is_fresh(now)
-            or not public_stop_is_confirmed(
-                vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
-                ac_cable_connected=self._public_entity_value(CONF_PUBLIC_AC_CABLE_ENTITY),
-                dc_cable_connected=self._public_entity_value(CONF_PUBLIC_DC_CABLE_ENTITY),
-            )
+            or not self._public_stop_is_confirmed()
         ):
             session.pop("public_stop_candidate_at", None)
             return False
