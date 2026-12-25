@@ -921,8 +921,15 @@ def test_public_meter_entity_or_mode_change_invalidates_active_session(monkeypat
     assert session["energy_input_valid"] is False
     assert session["measurement_quality"] == "partial"
 
-    # Changing counter mode is equally unsafe, even if the entity is unchanged.
+    # Reverting the configuration cannot repair a session whose measurement
+    # boundary was interrupted: the missing interval is unrecoverable.
     coordinator.config[CONF_PUBLIC_ENERGY_ENTITY] = "sensor.public_meter"
+    coordinator.config[CONF_PUBLIC_ENERGY_MODE] = "cumulative"
+    assert not coordinator._capture_public_energy_meter(session, reading)
+    assert session["public_meter_source_changed"] is True
+    assert session["energy_input_valid"] is False
+
+    # Changing counter mode is equally unsafe, even if the entity is unchanged.
     coordinator.config[CONF_PUBLIC_ENERGY_MODE] = "session"
     assert not coordinator._capture_public_energy_meter(session, reading)
     assert session["public_meter_source_changed"] is True
