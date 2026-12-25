@@ -719,3 +719,43 @@ def test_public_pause_and_resume_keeps_same_session_and_exposes_paused_status(mo
     assert coordinator.data["status"] == "charging"
     assert session["public_energy_kwh"] >= energy_before_pause
     assert coordinator.data["history"] == []
+
+
+def test_restored_public_session_recovers_paused_state_without_new_session(monkeypatch):
+    now = [datetime(2026, 12, 24, 20, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    restored = {
+        "started_at": (now[0] - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "ac",
+        "public_energy_kwh": 1.25,
+        "public_covered_seconds": 600,
+        "public_measurement_gaps": [],
+    }
+    coordinator.data["session"] = restored
+    coordinator.data["status"] = "charging"
+
+    # HA restarts while the vehicle is paused but remains physically connected.
+    coordinator._test_states["binary_sensor.car_charging"] = _state("off", now[0])
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"] is restored
+    assert restored["status"] == "paused"
+    assert coordinator.data["status"] == "paused"
+    assert restored["public_energy_kwh"] == pytest.approx(1.25)
+    assert coordinator.data["history"] == []
+
+    # The next explicit ON observation resumes the same restored session.
+    now[0] += timedelta(minutes=4)
+    coordinator._test_states["binary_sensor.car_charging"] = _state("on", now[0])
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"] is restored
+    assert restored["status"] == "charging"
+    assert restored["public_energy_kwh"] == pytest.approx(1.25)
