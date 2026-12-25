@@ -101,3 +101,22 @@ def test_final_stop_closes_open_pause_gap_and_clears_pause_marker():
     )
     assert "public_power_pause_started_at" not in session
     assert session["public_measurement_gaps"][0]["duration_seconds"] == 240
+
+
+def test_stop_boundary_preserves_evidence_of_valid_power_samples():
+    session = {"started_at": "2026-01-01T00:00:00+00:00"}
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:00:00+00:00")
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:10:00+00:00")
+
+    # Stopping exactly at the last observation clears the integration baseline
+    # without creating an unobserved interval. The accepted samples must still
+    # be reflected in the final quality assessment.
+    assert mark_public_power_discontinuity(
+        session, "2026-01-01T00:10:00+00:00", reason="stop"
+    )
+    result = public_energy_quality(
+        session, ended_at="2026-01-01T00:10:00+00:00"
+    )
+    assert session["public_power_sample_count"] == 2
+    assert result["energy_measurement_status"] == "complete"
+    assert result["energy_coverage_pct"] == 100.0
