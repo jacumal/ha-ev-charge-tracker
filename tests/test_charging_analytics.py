@@ -408,3 +408,37 @@ def test_public_legacy_efficiency_is_not_misclassified_as_verified_grid_efficien
     stats = result["charging_breakdown"]["public_dc"]
     assert stats["efficiency_pct"] is None
     assert stats["efficiency_sessions"] == 0
+
+
+def test_monthly_and_yearly_public_manual_costs_are_separately_aggregated():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-10T08:00:00+00:00",
+            location_type="public", charging_type="ac",
+            energy_valid=True, energy_kwh=20.0,
+            energy_measurement_status="complete", public_cost_eur=8.0,
+        ),
+        _session(
+            "2026-12-11T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_valid=True, energy_kwh=30.0,
+            energy_measurement_status="partial", public_cost_eur=12.0,
+        ),
+        _session(
+            "2026-12-12T08:00:00+00:00",
+            location_type="domestic", charging_type="ac",
+            energy_kwh=10.0, known_cost=1.5, priced_energy_kwh=10.0,
+            cost_status="complete",
+        ),
+    ])
+    month = result["monthly"]["2026-12"]
+    year = result["yearly"]["2026"]
+    assert month["known_cost"] == 1.5
+    assert month["public_cost_eur"] == 20.0
+    assert month["public_cost_sessions"] == 2
+    assert month["public_priced_energy_kwh"] == 20.0
+    assert month["public_average_cost_per_kwh_eur"] == 0.4
+    assert year["public_cost_eur"] == 20.0
+    assert year["public_cost_sessions"] == 2
+    assert year["public_priced_energy_kwh"] == 20.0
+    assert year["public_average_cost_per_kwh_eur"] == 0.4
