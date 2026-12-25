@@ -152,11 +152,15 @@ def calculate_categorized_session_efficiency(
         return result
 
     if category == "domestic_ac":
-        input_energy = _finite(record.get("energy_input_kwh", record.get("energy_kwh")))
+        input_energy = _finite(record.get("energy_input_kwh"))
+        if input_energy is None:
+            input_energy = _finite(record.get("energy_kwh"))
         input_valid = record.get("energy_input_valid", record.get("energy_valid", False))
         input_method = record.get("energy_input_method", "v2c_energy_counter")
     else:
-        input_energy = _finite(record.get("energy_input_kwh", record.get("public_energy_kwh")))
+        input_energy = _finite(record.get("energy_input_kwh"))
+        if input_energy is None:
+            input_energy = _finite(record.get("public_energy_kwh"))
         input_valid = record.get("energy_input_valid", record.get("public_energy_valid", False))
         input_method = record.get("energy_input_method", "public_power_integration")
 
@@ -179,9 +183,9 @@ def calculate_categorized_session_efficiency(
     else:
         start = _finite(record.get("soc_start"))
         completed = record.get("status") == "completed"
-        end = _finite(record.get("soc_end")) if completed else (
-            _finite(record.get("soc_last")) or _finite(record.get("soc_max"))
-        )
+        end = _finite(record.get("soc_end")) if completed else _finite(record.get("soc_last"))
+        if not completed and end is None:
+            end = _finite(record.get("soc_max"))
         if start is None or end is None or not (0 <= start <= 100 and 0 <= end <= 100):
             result["status"] = "missing_soc"
             return result
