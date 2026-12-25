@@ -146,6 +146,56 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     assert coordinator.data["history"][0]["session_id"] == coordinator.data["latest"]["session_id"]
 
 
+def test_public_stop_signature_exposes_pending_finalization_until_confirmed(monkeypatch):
+    now = [datetime(2026, 12, 24, 8, 30, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+
+    now[0] += timedelta(minutes=10)
+    for entity_id, value in (
+        ("binary_sensor.car_charging", "off"),
+        ("sensor.car_ac_cable", "Desconectado"),
+        ("sensor.car_dc_cable", "Desconectado"),
+    ):
+        coordinator._test_states[entity_id] = _state(value, now[0])
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"] is session
+    assert session["status"] == "pending_finalization"
+    assert coordinator.data["status"] == "pending_finalization"
+
+    # The 30-second stability window is still required before consolidation.
+    now[0] += timedelta(seconds=29)
+    for entity_id in (
+        "binary_sensor.car_charging",
+        "sensor.car_ac_cable",
+        "sensor.car_dc_cable",
+    ):
+        old_state = coordinator._test_states[entity_id]
+        coordinator._test_states[entity_id] = _state(old_state.state, now[0])
+    assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is session
+
+    now[0] += timedelta(seconds=2)
+    for entity_id in (
+        "binary_sensor.car_charging",
+        "sensor.car_ac_cable",
+        "sensor.car_dc_cable",
+    ):
+        old_state = coordinator._test_states[entity_id]
+        coordinator._test_states[entity_id] = _state(old_state.state, now[0])
+    assert coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is None
+    assert coordinator.data["status"] == "idle"
+
+
 def test_public_dc_classification_does_not_depend_on_v2c_power(monkeypatch):
     now = [datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
