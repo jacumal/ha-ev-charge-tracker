@@ -19,7 +19,8 @@ from .tariff import allocate_energy_by_time, validate_periods
 from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
 from .units import convert_unit, normalize_currency_code
 from .battery_health import estimate_battery_health
-from .energy_efficiency import calculate_session_efficiency
+from .energy_efficiency import calculate_session_efficiency, calculate_categorized_session_efficiency
+from .public_energy_meter import capture_public_meter_reading, finalize_public_meter_measurement
 from .charging_classification import (
     classify_charging_type,
     classify_environment,
@@ -67,6 +68,8 @@ from .const import (
     CONF_CURRENCY,
     CONF_PUBLIC_CHARGING_ENTITY,
     CONF_PUBLIC_POWER_ENTITY,
+    CONF_PUBLIC_ENERGY_ENTITY,
+    CONF_PUBLIC_ENERGY_MODE,
     CONF_PUBLIC_VOLTAGE_ENTITY,
     CONF_PUBLIC_CURRENT_ENTITY,
     CONF_PUBLIC_AC_CABLE_ENTITY,
@@ -271,6 +274,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for key in (
             CONF_PUBLIC_CHARGING_ENTITY,
             CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_ENERGY_ENTITY,
             CONF_PUBLIC_VOLTAGE_ENTITY,
             CONF_PUBLIC_CURRENT_ENTITY,
             CONF_PUBLIC_AC_CABLE_ENTITY,
@@ -778,8 +782,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["status"] = "charging"
             self.data["diagnostic"] = "Carga pública detectada"
             session = self.data["session"]
+            # Capture a charger-side baseline at the confirmed session start.
+            # The first reading is never counted as delivered session energy.
+            meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
+            meter_state = self.hass.states.get(meter_entity) if meter_entity else None
+            if meter_state is not None:
+                self._capture_public_energy_meter(session, meter_state)
 
         if entity_id in public_entities and session is not None:
+            if entity_id == self.config.get(CONF_PUBLIC_ENERGY_ENTITY):
+                self._capture_public_energy_meter(session, new_state)
             if entity_id == self.config.get(CONF_PUBLIC_POWER_ENTITY):
                 unit = (new_state.attributes.get("unit_of_measurement") or "").strip().lower()
                 power = _number(new_state.state)
@@ -881,6 +893,29 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._finalize_public_session()
         return True
 
+    def _capture_public_energy_meter(self, session: dict, state) -> bool:
+        """Capture a fresh public charger-output energy counter observation."""
+        if state is None or state.state in ("unknown", "unavailable"):
+            session["energy_input_valid"] = False
+            session["public_energy_valid"] = False
+            return False
+        observed_at = (
+            getattr(state, "last_reported", None)
+            or getattr(state, "last_updated", None)
+        )
+        accepted = capture_public_meter_reading(
+            session,
+            state.state,
+            state.attributes.get("unit_of_measurement"),
+            observed_at,
+            mode=self.config.get(CONF_PUBLIC_ENERGY_MODE, "session"),
+            now=dt_util.utcnow(),
+        )
+        if not accepted:
+            session["energy_input_valid"] = False
+            session["public_energy_valid"] = False
+        return accepted
+
     def _public_entity_value_from_id(self, entity_id: str | None) -> bool | None:
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state in ("unknown", "unavailable"):
@@ -918,8 +953,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["public_energy_valid"] = False
         session["energy_measurement_point"] = None
         session["energy_measurement_point_verified"] = False
-        session["energy_input_method"] = "vehicle_side_power_telemetry"
-        session["measurement_quality"] = session.get("energy_measurement_status", "partial")
+        # A configured public meter is the only accepted denominator for
+        # public efficiency. OTA power remains a separate vehicle-side metric.
+        finalize_public_meter_measurement(session, now=dt_util.utcnow())
+        if not session.get("energy_measurement_point_verified"):
+            session["energy_measurement_point"] = None
+        session["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
+            session,
+            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+        )
+        self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
         record = dict(session)
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
