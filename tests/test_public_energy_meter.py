@@ -76,3 +76,55 @@ def test_public_meter_finalization_rejects_stale_or_zero_measurement():
     assert _capture(zero, 20, NOW - timedelta(minutes=1))
     finalize_public_meter_measurement(zero, now=NOW)
     assert not zero["energy_input_valid"]
+
+def test_identical_meter_report_is_idempotent_and_does_not_invalidate_energy():
+    session = {"charging_type": "ac"}
+    observed_at = NOW - timedelta(minutes=2)
+    assert _capture(session, 100, observed_at, mode="cumulative")
+    assert _capture(session, 112.5, observed_at + timedelta(minutes=1), mode="cumulative")
+    assert session["energy_input_kwh"] == 12.5
+    assert session["energy_input_valid"] is True
+
+    # Duplicate report from HA's state-report path must not invalidate it.
+    assert _capture(session, 112.5, observed_at + timedelta(minutes=1), mode="cumulative")
+    assert session["energy_input_kwh"] == 12.5
+    assert session["energy_input_valid"] is True
+
+
+def test_restored_meter_session_continues_from_persisted_baseline_after_restart():
+    # Simulate the persisted session restored by HA after the process restarts.
+    session = {
+        "charging_type": "dc",
+        "public_meter_baseline_kwh": 40.0,
+        "public_meter_last_kwh": 52.0,
+        "public_meter_last_at": (NOW - timedelta(minutes=5)).isoformat(),
+        "energy_input_kwh": 12.0,
+        "energy_input_valid": True,
+        "energy_input_method": "public_charger_cumulative_counter",
+        "public_meter_reset_detected": False,
+    }
+    # Startup re-reads the unchanged counter with a fresh report timestamp.
+    assert _capture(session, 52.0, NOW - timedelta(minutes=1), mode="cumulative")
+    assert session["energy_input_kwh"] == 12.0
+    assert session["energy_input_valid"] is True
+    # A subsequent increase continues from the original baseline exactly once.
+    assert _capture(session, 53.5, NOW, mode="cumulative")
+    assert session["energy_input_kwh"] == 13.5
+    assert session["energy_measurement_point"] == "public_dc_output"
+
+
+def test_restored_meter_rejects_counter_reset_after_restart():
+    session = {
+        "charging_type": "ac",
+        "public_meter_baseline_kwh": 40.0,
+        "public_meter_last_kwh": 52.0,
+        "public_meter_last_at": (NOW - timedelta(minutes=5)).isoformat(),
+        "energy_input_kwh": 12.0,
+        "energy_input_valid": True,
+        "public_meter_reset_detected": False,
+    }
+    assert not _capture(session, 1.0, NOW, mode="cumulative")
+    assert session["public_meter_reset_detected"] is True
+    finalize_public_meter_measurement(session, now=NOW)
+    assert session["energy_input_valid"] is False
+    assert session["measurement_quality"] == "partial"
