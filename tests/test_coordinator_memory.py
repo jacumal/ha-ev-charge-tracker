@@ -492,6 +492,50 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertAlmostEqual(result["energy_kwh_per_day"], 3.84, places=2)
         self.assertAlmostEqual(result["average_power_w"], 160.0, places=1)
 
+    def test_vampire_drain_reports_zero_when_soc_drop_is_below_resolution(self):
+        end = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80,
+        }
+        self.coordinator.data = {
+            "vampire_drain_samples": [
+                {"at": (end - timedelta(hours=6)).isoformat(), "soc_pct": 60.0},
+                {"at": (end - timedelta(hours=3)).isoformat(), "soc_pct": 59.9},
+                {"at": end.isoformat(), "soc_pct": 59.8},
+            ]
+        }
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
+            self.coordinator._refresh_vampire_drain()
+        result = self.coordinator.data["vampire_drain"]
+        self.assertEqual(result["status"], "no_detectable_drain")
+        self.assertEqual(result["soc_percent_per_day"], 0.0)
+        self.assertEqual(result["energy_kwh_per_day"], 0.0)
+        self.assertEqual(result["average_power_w"], 0.0)
+        self.assertEqual(result["window_hours"], 6.0)
+
+    def test_vampire_drain_zero_result_does_not_require_battery_capacity(self):
+        end = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        self.coordinator.config = {
+            CONF_PARKED_ENTITY: "binary_sensor.parked",
+            CONF_PLUGGED_ENTITY: "binary_sensor.plugged",
+            CONF_SOC_ENTITY: "sensor.soc",
+        }
+        self.coordinator.data = {
+            "vampire_drain_samples": [
+                {"at": (end - timedelta(hours=6)).isoformat(), "soc_pct": 60.0},
+                {"at": (end - timedelta(hours=3)).isoformat(), "soc_pct": 60.0},
+                {"at": end.isoformat(), "soc_pct": 60.0},
+            ]
+        }
+        with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
+            self.coordinator._refresh_vampire_drain()
+        result = self.coordinator.data["vampire_drain"]
+        self.assertEqual(result["status"], "no_detectable_drain")
+        self.assertEqual(result["energy_kwh_per_day"], 0.0)
+
     def test_vampire_drain_exposes_independent_24h_and_7d_windows(self):
         end = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
         self.coordinator.config = {
