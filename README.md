@@ -14,7 +14,8 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 - Estimate charging speed in SOC percentage points per hour and added driving range per hour.
 - Monitor vampire drain during parked periods and distinguish standby consumption from charging activity.
 - Compare charging input energy with estimated or measured battery energy to assess charging efficiency.
-- Keep domestic AC, public AC and public DC efficiency separate, with energy-weighted historical analytics.\n- Review monthly and yearly charging analytics, including energy, cost and session summaries.
+- Keep domestic AC, public AC and public DC efficiency separate, with energy-weighted historical analytics.
+- Review monthly and yearly charging analytics, including energy, cost and session summaries.
 - Recover active or pending sessions after a Home Assistant restart.
 - Configure manual, sensor-based and time-of-use electricity prices.
 - Use the bundled Lovelace card with responsive layouts and light/dark themes.
