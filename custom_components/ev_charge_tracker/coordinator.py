@@ -1940,7 +1940,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     return {"status": "collecting", "window_hours": round(hours, 1)}
                 drop = start_soc - end_soc
                 if drop < 0.5:
-                    return {"status": "below_resolution", "window_hours": round(hours, 1)}
+                    return {
+                        "status": "no_detectable_drain",
+                        "soc_percent_per_day": 0.0,
+                        "energy_kwh_per_day": 0.0,
+                        "average_power_w": 0.0,
+                        "window_hours": round(hours, 1),
+                        "start_at": start_at.isoformat(),
+                        "end_at": end.isoformat(),
+                        "sample_count": sum(1 for at, _ in parsed if start_at <= at <= end),
+                        "estimated": True,
+                    }
                 percent_per_day = drop / hours * 24
                 if percent_per_day > 10:
                     return {"status": "implausible_rate", "window_hours": round(hours, 1)}
@@ -1972,7 +1982,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if hours < 6:
                 result["status"] = "collecting"
             elif drop < 0.5:
-                result["status"] = "below_resolution"
+                result.update({
+                    "status": "no_detectable_drain",
+                    "soc_percent_per_day": 0.0,
+                    "energy_kwh_per_day": 0.0,
+                    "average_power_w": 0.0,
+                    "window_hours": round(hours, 1),
+                })
             elif drop / hours * 24 > 10:
                 result["status"] = "implausible_rate"
             else:
