@@ -260,3 +260,86 @@ class V2CWorkflowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_v2c_cable_disconnect_then_odometer_and_soc_consolidates_end_to_end(self):
+        from custom_components.ev_charge_tracker.const import (
+            CONF_CHARGING_ENTITY,
+            CONF_FINALIZATION,
+            CONF_ODOMETER_ENTITY,
+            CONF_PLUGGED_ENTITY,
+            FINALIZE_ODOMETER,
+        )
+
+        started = datetime(2026, 12, 26, 8, 0, tzinfo=timezone.utc)
+        disconnected = started + timedelta(minutes=45)
+        odometer_changed = disconnected + timedelta(minutes=2)
+        session = {
+            "status": "charging",
+            "started_at": started.isoformat(),
+            "ended_at": None,
+            "odometer_start_km": 45000.0,
+            "soc_max": 86.0,
+            "soc_end": None,
+            "energy_valid": True,
+            "energy_kwh": 18.4,
+            "tariff_breakdown": {},
+            "power_samples": [],
+        }
+        config = {
+            CONF_CHARGING_ENTITY: "binary_sensor.v2c_charging",
+            CONF_PLUGGED_ENTITY: "binary_sensor.v2c_cable",
+            CONF_ODOMETER_ENTITY: "sensor.odometer",
+            CONF_FINALIZATION: FINALIZE_ODOMETER,
+        }
+        states = {
+            # Vehicle telemetry can lag behind the physical cable signal.
+            "binary_sensor.v2c_charging": SimpleNamespace(
+                state="on", last_changed=started, last_updated=disconnected,
+            ),
+            "binary_sensor.v2c_cable": SimpleNamespace(
+                state="off", last_changed=disconnected, last_updated=disconnected,
+            ),
+            "sensor.odometer": SimpleNamespace(
+                state="45001",
+                last_changed=odometer_changed,
+                last_updated=odometer_changed,
+                attributes={"unit_of_measurement": "km"},
+            ),
+        }
+        coordinator = self.make_coordinator(session, config, states)
+        coordinator._read_odometer = Mock(return_value=45001.0)
+        coordinator._finalize = Mock()
+
+        def stop_session(reason):
+            session["ended_at"] = disconnected.isoformat()
+            session["status"] = "pending_finalization"
+            session["finalization_reason"] = reason
+            coordinator.data["status"] = "pending_finalization"
+
+        coordinator._stop_session = Mock(side_effect=stop_session)
+
+        # Phase 1: a real cable disconnect ends the active session even if
+        # the vehicle's charging binary sensor still reports ON.
+        with patch.object(
+            coordinator_module.dt_util, "utcnow", return_value=disconnected
+        ):
+            coordinator._try_finalize_v2c_automation(session, disconnected)
+
+        coordinator._stop_session.assert_called_once_with(reason="cable_disconnected")
+        self.assertEqual(session["status"], "pending_finalization")
+        self.assertEqual(session["finalization_reason"], "cable_disconnected")
+        coordinator._finalize.assert_not_called()
+
+        # Phase 2: the odometer increment and captured maximum SOC are both
+        # valid, so the session is consolidated without requiring fresh energy.
+        with patch.object(
+            coordinator_module.dt_util, "utcnow", return_value=odometer_changed
+        ):
+            coordinator._try_finalize_v2c_automation(session, odometer_changed)
+
+        coordinator._finalize.assert_called_once()
+        self.assertEqual(session["odometer_end_km"], 45001.0)
+        self.assertEqual(session["soc_end"], 86.0)
+        self.assertEqual(session["energy_kwh"], 18.4)
+        self.assertEqual(session["finalization_reason"], "cable_disconnected")
