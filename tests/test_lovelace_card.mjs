@@ -2753,9 +2753,9 @@ test("Big Expansion panels render from validated history attributes and configur
       ],
     },
     vampire_drain: {
-      status: "available", energy_kwh_per_day: 1.2, soc_percent_per_day: 1.5,
-      average_power_w: 50, window_hours: 24, sample_count: 24,
-      windows: { "24h": { status: "available", energy_kwh_per_day: 1.2, soc_percent_per_day: 1.5 } },
+      status: "no_detectable_drain", energy_kwh_per_day: 0, soc_percent_per_day: 0,
+      average_power_w: 0, window_hours: 24, sample_count: 24,
+      windows: { "24h": { status: "no_detectable_drain", energy_kwh_per_day: 0, soc_percent_per_day: 0 } },
     },
     energy_efficiency: {
       status: "in_progress", estimated: false, ac_energy_kwh: 2.4,
@@ -2786,12 +2786,15 @@ test("Big Expansion panels render from validated history attributes and configur
     "sensor.history": { state: "2.2", attributes: historyAttributes },
     "sensor.soc_rate": { state: "12.0", attributes: {} },
     "sensor.range_rate": { state: "100", attributes: {} },
-    "sensor.vampire_drain": { state: "1.2", attributes: {} },
+    "sensor.vampire_drain": { state: "0", attributes: {} },
     "binary_sensor.parked": { state: "on", attributes: {} },
     "binary_sensor.plugged": { state: "off", attributes: {} },
   });
   assert.match(html, /Curva de carga/);
   assert.match(html, /Consumo de batería en reposo/);
+  assert.match(html, /TODO OK · SIN CONSUMO DETECTABLE/);
+  assert.match(html, /vampire-drain is-ok/);
+  assert.match(html, /0,000 kWh/);
   assert.match(html, /Eficiencia de carga/);
   assert.match(html, /Análisis de cargas/);
   assert.match(html, /SOC\/h/);
