@@ -63,10 +63,10 @@ def normalize_session_state(
 
     if pause_at is None:
         pause_at = now_utc
-        if pause_confirmation_seconds > 0:
-            return "charging" if previous_state == "charging" else "paused", pause_at.isoformat()
 
     elapsed = max(0.0, (now_utc - pause_at).total_seconds())
+    if elapsed < pause_confirmation_seconds:
+        return previous_state or "paused", pause_at.isoformat()
     if elapsed >= stop_after_pause_seconds:
         return "stop", pause_at.isoformat()
     return "paused", pause_at.isoformat()
