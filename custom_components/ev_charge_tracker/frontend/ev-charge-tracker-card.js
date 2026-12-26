@@ -455,7 +455,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const latestCurrencyLabel = currency === "EUR" ? "€" : String(currency || "EUR");
 
     const record = current || latest || {};
-    const currentPaused = current?.status === "paused";
+    const currentPaused = current?.status === "paused" || current?.status === "stop";
+    const currentStopped = current?.status === "stop";
     const manualFinalizeState = this._state(e.manual_finalize);
     const manualFinalizeMode = this._attr(e.history, "finalization_mode", null) === "manual";
     const showManualFinalize = Boolean(
@@ -559,6 +560,7 @@ class EVChargeTrackerCard extends HTMLElement {
       status === "unavailable" ? "unavailable" :
       (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
       (statusWarning || inconsistentConnection ? "error" :
+      (currentStopped ? "stop-connected" :
       (currentPaused ? "pause" :
       (charging ? "charging" :
       (sessionPending ? (hasPluggedReading && cableDisconnected ? "completed" : "stop-connected") :
