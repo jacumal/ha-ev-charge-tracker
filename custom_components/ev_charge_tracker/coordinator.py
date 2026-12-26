@@ -837,14 +837,55 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 # buckets on every coordinator refresh. A bounded catch-up avoids
                 # counting a long Home Assistant outage as active charging time.
                 elapsed = max(0.0, min(120.0, (now - last_at).total_seconds()))
-                buckets = session.setdefault("state_durations_seconds", {
-                    "charging": 0.0, "paused": 0.0, "stop": 0.0,
-                })
-                bucket = previous if previous in buckets else None
-                if bucket and elapsed > 0:
-                    buckets[bucket] = round(float(buckets.get(bucket, 0.0)) + elapsed, 3)
             except (TypeError, ValueError):
-                pass
+                elapsed = 0.0
+
+        pause_at_before = session.get("pause_started_at")
+        state, pause_at = normalize_session_state(
+            now=now,
+            previous_state=previous,
+            power_kw=power_kw,
+            charging=charging,
+            cable_connected=cable_connected,
+            pause_started_at=pause_at_before,
+            power_available=power_available,
+        )
+
+        buckets = session.setdefault("state_durations_seconds", {
+            "charging": 0.0, "paused": 0.0, "stop": 0.0,
+        })
+        pending_pause = max(0.0, _number(session.get("pause_pending_seconds")) or 0.0)
+        if elapsed > 0:
+            if previous == "charging" and pause_at_before:
+                # The 30-second pause confirmation window is provisional. Hold
+                # its duration aside until the signal either confirms a pause
+                # or clears, instead of incorrectly counting it as charging.
+                pending_pause += elapsed
+            elif previous in buckets:
+                buckets[previous] = round(
+                    float(buckets.get(previous, 0.0)) + elapsed, 3
+                )
+
+        if previous == "charging" and pause_at_before:
+            if state in ("paused", "stop"):
+                buckets["paused"] = round(
+                    float(buckets.get("paused", 0.0)) + pending_pause, 3
+                )
+                pending_pause = 0.0
+            elif state == "charging" and pause_at is None:
+                # Power resumed before the pause was confirmed: the provisional
+                # interval was still part of the charging session.
+                buckets["charging"] = round(
+                    float(buckets.get("charging", 0.0)) + pending_pause, 3
+                )
+                pending_pause = 0.0
+        elif state in ("paused", "stop") and pending_pause > 0:
+            buckets["paused"] = round(
+                float(buckets.get("paused", 0.0)) + pending_pause, 3
+            )
+            pending_pause = 0.0
+
+        session["pause_pending_seconds"] = round(pending_pause, 3)
         session["state_last_accounted_at"] = now.isoformat()
         state, pause_at = normalize_session_state(
             now=now,
