@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 from custom_components.ev_charge_tracker.const import (
@@ -337,4 +338,96 @@ def test_persisted_session_payload_keeps_provisional_pause_fields(monkeypatch):
         "charging": 1200.0, "paused": 0.0, "stop": 0.0,
     }
     assert restored["normalized_state"] == "charging"
+    assert restored["ended_at"] is None
+
+
+async def test_async_setup_restores_provisional_pause_from_store_without_losing_fields(monkeypatch):
+    """A real coordinator startup must load and retain the provisional pause payload."""
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+    started = now - timedelta(minutes=25)
+    pause_started = now - timedelta(seconds=20)
+    last_accounted = now - timedelta(seconds=5)
+    session = {
+        "started_at": started.isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "normalized_state": "charging",
+        "pause_started_at": pause_started.isoformat(),
+        "pause_pending_seconds": 15.0,
+        "state_last_accounted_at": last_accounted.isoformat(),
+        "state_durations_seconds": {
+            "charging": 1200.0,
+            "paused": 0.0,
+            "stop": 0.0,
+        },
+        "state_transitions": [],
+        "location_type": "domestic",
+    }
+    payload = {
+        "status": "charging",
+        "session": session,
+        "latest": None,
+        "history": [],
+        "diagnostic": "",
+    }
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {
+        CONF_CHARGING_ENTITY: "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "finalization": "manual",
+    }
+    coordinator.data = {
+        "status": "idle",
+        "session": None,
+        "latest": None,
+        "history": [],
+        "diagnostic": "",
+    }
+    coordinator.store = SimpleNamespace(
+        async_load=AsyncMock(return_value=payload),
+        async_save=AsyncMock(),
+    )
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(
+            get=lambda entity_id: SimpleNamespace(
+                state="on" if entity_id == "binary_sensor.charging" else "10",
+                attributes={"unit_of_measurement": "kWh"},
+                last_updated=now,
+                last_reported=now,
+            )
+        )
+    )
+    coordinator._unsub = []
+    coordinator.entry = SimpleNamespace(entry_id="restore-test")
+
+    monkeypatch.setattr(module, "dt_util", SimpleNamespace(utcnow=lambda: now))
+    monkeypatch.setattr(module, "async_track_state_change_event", lambda *args: lambda: None)
+    monkeypatch.setattr(module, "async_track_state_report_event", lambda *args: lambda: None)
+
+    with (
+        patch.object(coordinator, "_refresh_battery_health"),
+        patch.object(coordinator, "_refresh_vampire_drain"),
+        patch.object(coordinator, "_reconcile_source_diagnostics", return_value=False),
+        patch.object(coordinator, "_reconcile_charging_state"),
+        patch.object(coordinator, "_charging_observations", return_value=["on"]),
+        patch.object(coordinator, "_try_finalize"),
+        patch.object(coordinator, "_refresh_source_diagnostic"),
+        patch.object(coordinator, "_capture_initial_tariff_prices"),
+    ):
+        await coordinator.async_setup()
+
+    restored = coordinator.data["session"]
+    assert restored is not None
+    assert restored["normalized_state"] == "charging"
+    assert restored["pause_started_at"] == pause_started.isoformat()
+    assert restored["pause_pending_seconds"] == 15.0
+    assert restored["state_last_accounted_at"] == last_accounted.isoformat()
+    assert restored["state_durations_seconds"] == {
+        "charging": 1200.0,
+        "paused": 0.0,
+        "stop": 0.0,
+    }
     assert restored["ended_at"] is None
