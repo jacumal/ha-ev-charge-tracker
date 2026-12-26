@@ -130,6 +130,38 @@ class InitialSocSnapshotTests(unittest.TestCase):
         self.assertEqual(coordinator.data["session"]["soc_last"], 53.0)
         self.assertEqual(coordinator.data["session"]["soc_max"], 53.0)
 
+    def test_persisted_active_and_completed_records_keep_initial_soc(self):
+        """Startup compaction must not rewrite the initial SOC snapshot."""
+        coordinator = self.make_coordinator(None)
+        active = {
+            "started_at": "2026-12-26T19:00:00+00:00",
+            "soc_start": 51.0,
+            "soc_last": 53.0,
+            "soc_max": 53.0,
+            "curve_samples": [
+                {"at": "2026-12-26T19:00:00+00:00", "soc_pct": 51.0},
+                {"at": "2026-12-26T19:05:00+00:00", "soc_pct": 53.0},
+            ],
+        }
+        completed = {
+            "session_id": active["started_at"],
+            "soc_start": 51.0,
+            "soc_end": 53.0,
+        }
+        coordinator.data = {
+            "session": active,
+            "latest": completed.copy(),
+            "history": [completed.copy()],
+        }
+
+        coordinator._bound_persisted_data()
+
+        self.assertEqual(coordinator.data["session"]["soc_start"], 51.0)
+        self.assertEqual(coordinator.data["session"]["soc_last"], 53.0)
+        self.assertEqual(coordinator.data["session"]["curve_samples"][0]["soc_pct"], 51.0)
+        self.assertEqual(coordinator.data["latest"]["soc_start"], 51.0)
+        self.assertEqual(coordinator.data["history"][0]["soc_start"], 51.0)
+
     def test_zero_percent_soc_is_used_as_initial_snapshot(self):
         state = SimpleNamespace(
             state="0",
