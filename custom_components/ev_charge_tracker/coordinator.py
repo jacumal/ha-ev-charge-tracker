@@ -1906,7 +1906,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if at.tzinfo is None:
                     at = at.replace(tzinfo=timezone.utc)
                 soc = _number(item.get("soc_pct"))
-                if soc is not None and 0 < soc <= 100:
+                if _valid_soc(soc):
                     parsed.append((at, soc))
             parsed.sort(key=lambda item: item[0])
             if len(parsed) < 3:
@@ -2212,7 +2212,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if age < 0 or age > 600:
             return False
         value = _number(state.state)
-        if value is None or not 0 < value <= 100:
+        if not _valid_soc(value):
             return False
         previous_at = session.get("soc_last_at")
         if previous_at:
