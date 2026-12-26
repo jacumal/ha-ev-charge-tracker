@@ -95,7 +95,7 @@ def test_normalized_timeline_accounts_each_state_before_transition(monkeypatch):
     coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
     assert coordinator._update_normalized_session_state()
     assert session["normalized_state"] == "stop"
-    assert session["state_durations_seconds"]["paused"] == 600.0
+    assert session["state_durations_seconds"]["paused"] == 120.0  # Recovery is capped at 120 seconds.
     assert session["ended_at"] is None
     assert coordinator.data["status"] == "stop"
 
