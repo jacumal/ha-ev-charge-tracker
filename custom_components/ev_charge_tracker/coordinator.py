@@ -2139,9 +2139,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             soc_entity = self.config.get(CONF_PUBLIC_SOC_ENTITY)
             soc_state = self.hass.states.get(soc_entity) if soc_entity else None
             if _state_is_fresh(soc_state, now, 600):
-                calculation_record["soc_last"] = _number(soc_state.state)
+                calculation_record["soc_last"] = _soc_from_state(soc_state)
             else:
                 calculation_record["soc_last"] = None
+                calculation_record["soc_max"] = None
+            if calculation_record["soc_last"] is None:
                 calculation_record["soc_max"] = None
         else:
             # The stored session total is useful only while the configured
