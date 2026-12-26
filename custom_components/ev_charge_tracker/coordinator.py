@@ -1270,17 +1270,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if result != record.get("categorized_energy_efficiency"):
                 record["categorized_energy_efficiency"] = result
                 changed = True
-                # Keep the generic HA efficiency entity aligned when the
-                # migrated record is also the latest completed session.
-                latest_record = self.data.get("latest")
-                record_id = record.get("session_id") or record.get("started_at")
-                latest_id = (
-                    latest_record.get("session_id") or latest_record.get("started_at")
-                    if isinstance(latest_record, dict) else None
-                )
-                if record_id and record_id == latest_id:
+            # Keep the generic HA efficiency entity aligned when the migrated
+            # record is also the latest completed session, even if the latest
+            # snapshot already had an equivalent result of its own.
+            latest_record = self.data.get("latest")
+            record_id = record.get("session_id") or record.get("started_at")
+            latest_id = (
+                latest_record.get("session_id") or latest_record.get("started_at")
+                if isinstance(latest_record, dict) else None
+            )
+            if record_id and record_id == latest_id:
+                if latest_record.get("categorized_energy_efficiency") != result:
                     latest_record["categorized_energy_efficiency"] = result
+                    changed = True
+                if self.data.get("categorized_energy_efficiency") != result:
                     self.data["categorized_energy_efficiency"] = result
+                    changed = True
         if changed:
             self.data["historical_efficiency_migration_version"] = 1
         return changed
