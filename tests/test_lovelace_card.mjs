@@ -521,6 +521,13 @@ test("clamps the history display to at most 50 records", () => {
   assert.match(html, /50 registros/);
 });
 
+test("binds the sole profile for legacy cards without overwriting manual entity assignments", () => {
+  assert.match(source, /else if \(!selectedId && this\._profiles\.length === 1\)/);
+  assert.match(source, /profile_entry_id: this\._profiles\[0\]\.entry_id/);
+  assert.match(source, /Legacy cards may have manually assigned entities[\s\S]*without[\s\S]*replacing those entity mappings/);
+  assert.match(source, /e\.profile_entry_id && sessionId \? `<label class="session-location-control">/);
+});
+
 test("preserves profile synchronization without the old visual editor or image upload", () => {
   assert.match(source, /_syncSelectedProfile/);
   assert.match(source, /profile_manual_override: false/);
@@ -1591,7 +1598,7 @@ test("editor automatically applies the selected or sole profile unless entities 
   await editor._loadProfiles(true);
   assert.equal(editor._config.entities.soc, "sensor.legacy_soc", "legacy manual entity mappings must be preserved");
   assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_samples", "legacy battery-health mappings must be preserved");
-  assert.equal(editor._config.profile_entry_id, undefined, "a legacy card without a selected profile must remain unlinked");
+  assert.equal(editor._config.profile_entry_id, "profile-1", "a legacy card with one available profile should be linked for history actions");
 
   // A legacy card may already be linked to a profile and still contain
   // manually customized entity IDs, without the newer override flag.
@@ -2827,6 +2834,28 @@ test("completed history rows expose an explicit domestic/public correction contr
   assert.match(source, /ev_charge_tracker\/correct_session_location/);
 });
 
+
+test("domestic history rows keep the editable type selector but hide public cost input", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history", profile_entry_id: "entry-1" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      sessions: [{
+        session_id: "domestic-session-1",
+        started_at: "2026-12-24T08:00:00+00:00",
+        ended_at: "2026-12-24T09:00:00+00:00",
+        location_type: "domestic",
+        charging_type: "ac",
+        energy_kwh: 18.5,
+      }],
+      latest_session: null,
+    } },
+  });
+  assert.match(html, /session-location-select/);
+  assert.doesNotMatch(html, /<input[^>]*class="public-cost-input"/);
+});
 
 test("completed public history rows expose an optional editable euro cost", () => {
   const html = createCard({
