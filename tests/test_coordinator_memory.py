@@ -732,5 +732,197 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertFalse(asyncio.run(self.coordinator._async_check_vampire_drain_alert()))
         service_call.assert_not_awaited()
 
+    def test_historical_efficiency_migration_leaves_legacy_record_unchanged(self):
+        legacy = {
+            "session_id": "legacy-1",
+            "location_type": "unknown",
+            "energy_kwh": 18.0,
+            "energy_valid": True,
+            "energy_efficiency": {"status": "available", "efficiency_pct": 87.0},
+        }
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {"history": [dict(legacy)], "latest": None}
+
+        changed = self.coordinator._migrate_historical_efficiency_metadata()
+
+        self.assertFalse(changed)
+        self.assertEqual(self.coordinator.data["history"][0], legacy)
+        self.assertNotIn("historical_efficiency_migration_version", self.coordinator.data)
+
+    def test_historical_efficiency_migration_recalculates_only_verified_domestic_meter(self):
+        record = {
+            "session_id": "domestic-verified",
+            "location_type": "domestic",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "energy_input_method": "v2c_cumulative_counter",
+            "status": "completed",
+            "soc_start": 40.0,
+            "soc_end": 60.0,
+        }
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {"history": [record], "latest": None}
+
+        changed = self.coordinator._migrate_historical_efficiency_metadata()
+
+        self.assertTrue(changed)
+        result = record["categorized_energy_efficiency"]
+        self.assertEqual(result["status"], "available")
+        self.assertEqual(result["category"], "domestic_ac")
+        self.assertEqual(result["efficiency_pct"], 80.0)
+        self.assertEqual(self.coordinator.data["historical_efficiency_migration_version"], 1)
+
+    def test_historical_efficiency_migration_does_not_calculate_unverified_meter(self):
+        record = {
+            "session_id": "public-unverified",
+            "location_type": "public",
+            "charging_type": "dc",
+            "energy_measurement_point": "public_dc_output",
+            "energy_measurement_point_verified": False,
+            "energy_input_kwh": 30.0,
+            "energy_input_valid": True,
+            "measurement_quality": "validated",
+            "status": "completed",
+            "soc_start": 20.0,
+            "soc_end": 50.0,
+        }
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {"history": [record], "latest": None}
+
+        changed = self.coordinator._migrate_historical_efficiency_metadata()
+
+        self.assertFalse(changed)
+        self.assertNotIn("categorized_energy_efficiency", record)
+
+    def test_manual_location_correction_preserves_connector_and_rejects_wrong_meter_boundary(self):
+        record = {
+            "session_id": "public-dc-1",
+            "ended_at": "2026-12-20T10:00:00+00:00",
+            "location_type": "public",
+            "charging_type": "dc",
+            "energy_measurement_point": "public_dc_output",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 30.0,
+            "energy_input_valid": True,
+            "measurement_quality": "validated",
+            "status": "completed",
+            "soc_start": 20.0,
+            "soc_end": 50.0,
+        }
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {"history": [record], "latest": None}
+        self.coordinator.async_set_updated_data = lambda data: None
+        self.coordinator._async_save = AsyncMock()
+
+        changed = asyncio.run(
+            self.coordinator.async_correct_session_location("public-dc-1", "domestic")
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(record["location_type"], "domestic")
+        self.assertEqual(record["charging_type"], "dc")
+        # The retained DC connector conflicts with a domestic location;
+        # preserve both facts and report an unclassifiable category.
+        self.assertEqual(
+            record["categorized_energy_efficiency"]["status"],
+            "unknown_category",
+        )
+        self.coordinator._async_save.assert_awaited_once()
+
+    def test_manual_location_correction_repeat_is_idempotent(self):
+        record = {
+            "session_id": "domestic-1",
+            "ended_at": "2026-12-20T10:00:00+00:00",
+            "location_type": "domestic",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "status": "completed",
+            "soc_start": 40.0,
+            "soc_end": 60.0,
+            "classification_source": "manual",
+        }
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {"history": [record], "latest": None}
+        self.coordinator._async_save = AsyncMock()
+
+        changed = asyncio.run(
+            self.coordinator.async_correct_session_location("domestic-1", "domestic")
+        )
+
+        self.assertTrue(changed)
+        self.coordinator._async_save.assert_not_awaited()
+
+    def test_manual_location_correction_refreshes_latest_and_compatibility_efficiency(self):
+        record = {
+            "session_id": "domestic-latest",
+            "ended_at": "2026-12-20T10:00:00+00:00",
+            "location_type": "public",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "status": "completed",
+            "soc_start": 40.0,
+            "soc_end": 60.0,
+        }
+        old_result = {"status": "available", "category": "public_dc", "efficiency_pct": 55.0}
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {
+            "history": [record],
+            "latest": dict(record),
+            "categorized_energy_efficiency": old_result,
+        }
+        self.coordinator.async_set_updated_data = lambda data: None
+        self.coordinator._async_save = AsyncMock()
+
+        changed = asyncio.run(
+            self.coordinator.async_correct_session_location("domestic-latest", "domestic")
+        )
+
+        self.assertTrue(changed)
+        expected = record["categorized_energy_efficiency"]
+        self.assertEqual(self.coordinator.data["latest"]["categorized_energy_efficiency"], expected)
+        self.assertEqual(self.coordinator.data["categorized_energy_efficiency"], expected)
+
+    def test_startup_migration_syncs_latest_and_generic_efficiency_snapshots(self):
+        history_record = {
+            "session_id": "latest-migration",
+            "started_at": "2026-12-20T08:00:00+00:00",
+            "location_type": "domestic",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "energy_input_method": "v2c_cumulative_counter",
+            "status": "completed",
+            "soc_start": 40.0,
+            "soc_end": 60.0,
+        }
+        latest_record = dict(history_record)
+        latest_record.pop("categorized_energy_efficiency", None)
+        stale_result = {"status": "available", "category": "public_dc", "efficiency_pct": 55.0}
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {
+            "history": [history_record],
+            "latest": latest_record,
+            "categorized_energy_efficiency": stale_result,
+        }
+
+        changed = self.coordinator._migrate_historical_efficiency_metadata()
+
+        self.assertTrue(changed)
+        expected = history_record["categorized_energy_efficiency"]
+        self.assertEqual(latest_record["categorized_energy_efficiency"], expected)
+        self.assertEqual(self.coordinator.data["categorized_energy_efficiency"], expected)
+
 if __name__ == "__main__":
     unittest.main()
+

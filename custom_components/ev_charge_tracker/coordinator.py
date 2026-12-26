@@ -265,6 +265,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if isinstance(saved, dict):
             self.data.update(saved)
         persisted_state_changed = self._bound_persisted_data()
+        history_reclassified = self._migrate_historical_efficiency_metadata()
         self._refresh_battery_health()
         self._refresh_vampire_drain()
         self.data.setdefault("source_diagnostics", {})
@@ -428,7 +429,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # explicit charging observation. Unknown/unavailable telemetry alone
         # must not rewrite a restored active session on every HA restart.
         session_changed = self.data.get("session") != restored_session_before
-        if observations or session_changed or diagnostics_changed or persisted_state_changed:
+        if observations or session_changed or diagnostics_changed or persisted_state_changed or history_reclassified:
             await self._async_save()
 
     def _bound_persisted_data(self) -> bool:
@@ -1148,7 +1149,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["energy_measurement_point"] = None
         session["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
             session,
-            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+            getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
         record = dict(session)
@@ -1191,31 +1192,103 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if record.get("ended_at") is None:
             return False
         previous = record.get("location_type")
-        if previous not in ("domestic", "public"):
-            previous = "unknown"
         if previous == location_type and record.get("classification_source") == "manual":
             return True
 
+        if previous not in ("domestic", "public"):
+            previous = "unknown"
         corrected_at = dt_util.utcnow().isoformat()
         record.setdefault("original_location_type", previous)
         record["location_type"] = location_type
         record["classification_source"] = "manual"
         record["location_manually_corrected"] = True
         record["location_corrected_at"] = corrected_at
+        # Location correction must not rewrite the independently observed
+        # connector type (AC/DC). Missing category evidence stays unknown.
+        # Recalculate from the session's own persisted measurements only. The
+        # calculator rejects missing/invalid charger-side energy and unknown
+        # measurement boundaries; public OTA energy is never promoted.
+        record["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
+            record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
 
         latest = self.data.get("latest")
         if isinstance(latest, dict) and (latest.get("session_id") or latest.get("started_at")) == session_id:
             latest.update({
                 "original_location_type": record["original_location_type"],
                 "location_type": location_type,
+                "charging_type": record.get("charging_type"),
                 "classification_source": "manual",
                 "location_manually_corrected": True,
                 "location_corrected_at": corrected_at,
+                "categorized_energy_efficiency": record["categorized_energy_efficiency"],
             })
+            # Keep the coordinator-level compatibility snapshot in sync.
+            # Generic efficiency sensors prefer this field over the latest record.
+            self.data["categorized_energy_efficiency"] = record["categorized_energy_efficiency"]
 
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
+
+    def _migrate_historical_efficiency_metadata(self) -> bool:
+        """Backfill only category metadata proven by persisted session evidence."""
+        changed = False
+        records = list(self.data.get("history", []))
+        latest = self.data.get("latest")
+        if isinstance(latest, dict):
+            records.append(latest)
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            location = record.get("location_type")
+            charging_type = record.get("charging_type")
+            # A domestic wallbox is AC. Never infer public AC/DC from power,
+            # duration, cost, or OTA vehicle telemetry.
+            # Leave genuinely legacy/unclassified records byte-for-byte intact.
+            # Backfill only when category and physical charger-side boundary
+            # are both explicit in the persisted session.
+            if (location, charging_type) not in (
+                ("domestic", "ac"), ("public", "ac"), ("public", "dc")
+            ):
+                continue
+            expected_points = {
+                ("domestic", "ac"): "domestic_ac_meter",
+                ("public", "ac"): "public_ac_output",
+                ("public", "dc"): "public_dc_output",
+            }
+            if record.get("energy_measurement_point") != expected_points[(location, charging_type)]:
+                continue
+            # Migration is a metadata backfill, not a way to rewrite an
+            # unverified historical measurement as a categorized result.
+            # Leave records with absent/false verification untouched.
+            if record.get("energy_measurement_point_verified") is not True:
+                continue
+            result = calculate_categorized_session_efficiency(
+                record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            )
+            if result != record.get("categorized_energy_efficiency"):
+                record["categorized_energy_efficiency"] = result
+                changed = True
+            # Keep the generic HA efficiency entity aligned when the migrated
+            # record is also the latest completed session, even if the latest
+            # snapshot already had an equivalent result of its own.
+            latest_record = self.data.get("latest")
+            record_id = record.get("session_id") or record.get("started_at")
+            latest_id = (
+                latest_record.get("session_id") or latest_record.get("started_at")
+                if isinstance(latest_record, dict) else None
+            )
+            if record_id and record_id == latest_id:
+                if latest_record.get("categorized_energy_efficiency") != result:
+                    latest_record["categorized_energy_efficiency"] = result
+                    changed = True
+                if self.data.get("categorized_energy_efficiency") != result:
+                    self.data["categorized_energy_efficiency"] = result
+                    changed = True
+        if changed:
+            self.data["historical_efficiency_migration_version"] = 1
+        return changed
 
     async def async_set_public_session_cost(self, session_id: str, cost_eur: float | None) -> bool:
         """Set or clear the manually entered cost of a consolidated public session."""
@@ -2130,7 +2203,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 calculation_record["soc_last"] = None
                 calculation_record["soc_max"] = None
         result = calculate_session_efficiency(
-            calculation_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            calculation_record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = result
         if isinstance(record, dict):
@@ -2176,7 +2249,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         result = calculate_categorized_session_efficiency(
             calculation_record,
-            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+            getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         session["categorized_energy_efficiency"] = result
         self.data["categorized_energy_efficiency"] = result
@@ -2777,7 +2850,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _refresh_battery_health(self) -> None:
         """Recalculate the cached estimate only at restore/finalization boundaries."""
         try:
-            reference = self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            reference = getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
             efficiency = self.config.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)
             self.data["battery_health"] = estimate_battery_health(
                 self.data.get("history", []), reference, efficiency
@@ -2915,7 +2988,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             **session, "energy_valid": False, "energy_input_valid": False
         }
         session["energy_efficiency"] = calculate_session_efficiency(
-            efficiency_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            efficiency_record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = session["energy_efficiency"]
         # The categorized result is stored independently. An unverified meter
@@ -2924,7 +2997,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         from .energy_efficiency import calculate_categorized_session_efficiency
         session["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
             efficiency_record,
-            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+            getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
         # Learn effective charging power using a time-weighted trapezoidal

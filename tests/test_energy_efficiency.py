@@ -86,6 +86,7 @@ def _categorized_record(**overrides):
         "location_type": "domestic",
         "charging_type": "ac",
         "energy_measurement_point": "domestic_ac_meter",
+        "energy_measurement_point_verified": True,
         "energy_valid": True,
         "energy_kwh": 20.0,
         "soc_start": 40.0,
@@ -153,6 +154,14 @@ def test_categorized_efficiency_withholds_unknown_category_or_measurement_bounda
     )
     assert wrong_boundary["status"] == "unknown_measurement_point"
     assert wrong_boundary["efficiency_pct"] is None
+
+
+def test_categorized_efficiency_requires_verified_physical_measurement_boundary():
+    record = _categorized_record(energy_measurement_point_verified=False)
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["status"] == "unverified_measurement_point"
+    assert result["efficiency_pct"] is None
+    assert result["input_energy_kwh"] is None
 
 
 def test_categorized_public_efficiency_withholds_partial_telemetry():
@@ -259,6 +268,7 @@ def test_categorized_efficiency_falls_back_when_preferred_energy_field_is_null()
         "location_type": "domestic",
         "charging_type": "ac",
         "energy_measurement_point": "domestic_ac_meter",
+        "energy_measurement_point_verified": True,
         "energy_input_kwh": None,
         "energy_input_valid": True,
         "energy_kwh": 20.0,
@@ -279,6 +289,7 @@ def test_in_progress_efficiency_preserves_zero_soc_instead_of_using_maximum():
         "location_type": "domestic",
         "charging_type": "ac",
         "energy_measurement_point": "domestic_ac_meter",
+        "energy_measurement_point_verified": True,
         "energy_input_kwh": 10.0,
         "energy_input_valid": True,
         "status": "charging",
