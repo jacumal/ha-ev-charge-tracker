@@ -74,8 +74,6 @@ def test_normalized_timeline_accounts_each_state_before_transition(monkeypatch):
 
     now = start + timedelta(seconds=90)
     monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
-    for state in coordinator.hass.states.__dict__.values():
-        pass
     # Refresh the observation timestamps without changing the zero-power signal.
     states = {
         "sensor.power": SimpleNamespace(state="0", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "kW"}),
