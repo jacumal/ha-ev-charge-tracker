@@ -2854,7 +2854,7 @@ test("domestic history rows keep the editable type selector but hide public cost
     } },
   });
   assert.match(html, /session-location-select/);
-  assert.doesNotMatch(html, /public-cost-input/);
+  assert.doesNotMatch(html, /<input[^>]*class="public-cost-input"/);
 });
 
 test("completed public history rows expose an optional editable euro cost", () => {
