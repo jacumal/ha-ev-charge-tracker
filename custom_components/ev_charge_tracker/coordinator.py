@@ -1492,6 +1492,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         ):
             self._capture_dc_energy_measurement(dc_energy_reading)
         self._capture_curve_sample(force=True)
+        # If the trigger-time snapshot was unavailable but the forced first
+        # curve sample contains a fresh SOC observation, use that same
+        # session-start observation as the immutable initial battery value.
+        if self.data["session"].get("soc_start") is None:
+            initial_curve = self.data["session"].get("curve_samples") or []
+            if initial_curve and _valid_soc(initial_curve[0].get("soc_pct")):
+                initial_soc = initial_curve[0]["soc_pct"]
+                self.data["session"]["soc_start"] = initial_soc
+                self.data["session"]["soc_max"] = initial_soc
         self._refresh_energy_efficiency()
 
     def _energy_unit_is_wh(self) -> bool:
@@ -1617,8 +1626,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     )
                     session["soc_last"] = value
                     session["soc_last_at"] = observed_at.isoformat()
-                    if session.get("soc_start") is None:
-                        session["soc_start"] = value
+                    # soc_start is an immutable trigger-time snapshot. Later
+                    # vehicle refreshes update soc_last/soc_max only.
                     previous = session.get("soc_max")
                     # Preserve a timestamp for the maximum so it can be used as a
                     # final SOC fallback only when it was observed near session end.
