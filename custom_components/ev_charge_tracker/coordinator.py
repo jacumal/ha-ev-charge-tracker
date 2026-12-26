@@ -1700,10 +1700,23 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 buckets = session.setdefault("state_durations_seconds", {
                     "charging": 0.0, "paused": 0.0, "stop": 0.0,
                 })
-                if previous_state in buckets and elapsed > 0:
-                    buckets[previous_state] = round(
-                        float(buckets.get(previous_state, 0.0)) + elapsed, 3
+                pending_pause = max(
+                    0.0, _number(session.get("pause_pending_seconds")) or 0.0
+                )
+                if previous_state == "charging" and session.get("pause_started_at"):
+                    buckets["paused"] = round(
+                        float(buckets.get("paused", 0.0)) + pending_pause + elapsed, 3
                     )
+                else:
+                    if previous_state in buckets and elapsed > 0:
+                        buckets[previous_state] = round(
+                            float(buckets.get(previous_state, 0.0)) + elapsed, 3
+                        )
+                    if pending_pause > 0:
+                        buckets["paused"] = round(
+                            float(buckets.get("paused", 0.0)) + pending_pause, 3
+                        )
+                session["pause_pending_seconds"] = 0.0
             except (TypeError, ValueError):
                 pass
         session["state_last_accounted_at"] = observed_at
