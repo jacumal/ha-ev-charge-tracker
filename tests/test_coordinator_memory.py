@@ -732,9 +732,6 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertFalse(asyncio.run(self.coordinator._async_check_vampire_drain_alert()))
         service_call.assert_not_awaited()
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_historical_efficiency_migration_leaves_legacy_record_unchanged(self):
         legacy = {
             "session_id": "legacy-1",
@@ -858,3 +855,41 @@ if __name__ == "__main__":
 
         self.assertTrue(changed)
         self.coordinator._async_save.assert_not_awaited()
+
+    def test_manual_location_correction_refreshes_latest_and_compatibility_efficiency(self):
+        record = {
+            "session_id": "domestic-latest",
+            "ended_at": "2026-12-20T10:00:00+00:00",
+            "location_type": "domestic",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "status": "completed",
+            "soc_start": 40.0,
+            "soc_end": 60.0,
+            "classification_source": "manual",
+        }
+        old_result = {"status": "available", "category": "public_dc", "efficiency_pct": 55.0}
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {
+            "history": [record],
+            "latest": dict(record),
+            "categorized_energy_efficiency": old_result,
+        }
+        self.coordinator.async_set_updated_data = lambda data: None
+        self.coordinator._async_save = AsyncMock()
+
+        changed = asyncio.run(
+            self.coordinator.async_correct_session_location("domestic-latest", "domestic")
+        )
+
+        self.assertTrue(changed)
+        expected = record["categorized_energy_efficiency"]
+        self.assertEqual(self.coordinator.data["latest"]["categorized_energy_efficiency"], expected)
+        self.assertEqual(self.coordinator.data["categorized_energy_efficiency"], expected)
+
+if __name__ == "__main__":
+    unittest.main()
+
