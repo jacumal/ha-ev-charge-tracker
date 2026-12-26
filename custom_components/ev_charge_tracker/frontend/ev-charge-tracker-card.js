@@ -558,17 +558,17 @@ class EVChargeTrackerCard extends HTMLElement {
     // never to the historical latest-session record. Physical cable state
     // distinguishes a completed unplug from a stopped-but-still-connected EVSE.
     const sessionPending = Boolean(current && (current.status === "pending_finalization" || status === "pending_finalization"));
-    const visualState = status === "not_configured" ? "not_configured" :
-      status === "unavailable" ? "unavailable" :
-      (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
-      (statusWarning || inconsistentConnection ? "error" :
-      (currentStopped ? "stop-connected" :
-      (currentPaused ? "pause" :
-      (charging ? "charging" :
-      (sessionPending ? (hasPluggedReading && cableDisconnected ? "completed" : "stop-connected") :
-      (hasPluggedReading && cableDisconnected ? "disconnected" :
-      (hasPluggedReading && cableConnected ? "connected" :
-      (status === "idle" || status === "completed" ? "idle" : "unavailable"))))))));
+    let visualState;
+    if (status === "not_configured") visualState = "not_configured";
+    else if (status === "unavailable" || (hasPluggedSensor && !hasPluggedReading)) visualState = "unavailable";
+    else if (statusWarning || inconsistentConnection) visualState = "error";
+    else if (currentStopped) visualState = "stop-connected";
+    else if (currentPaused) visualState = "pause";
+    else if (charging) visualState = "charging";
+    else if (sessionPending) visualState = hasPluggedReading && cableDisconnected ? "completed" : "stop-connected";
+    else if (hasPluggedReading && cableDisconnected) visualState = "disconnected";
+    else if (hasPluggedReading && cableConnected) visualState = "connected";
+    else visualState = (status === "idle" || status === "completed") ? "idle" : "unavailable";
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado", idle:"En espera",
       charging:"Cargando · Flujo de energía activo", pause:"Sesión pausada",
