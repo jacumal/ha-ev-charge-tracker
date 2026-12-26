@@ -161,6 +161,39 @@ class PriceSensorFreshnessTests(unittest.TestCase):
             coordinator._capture_initial_tariff_prices(session, self.now.isoformat())
         self.assertEqual(session["price_samples"][0]["price"], 0.22)
 
+    def test_unavailable_price_event_keeps_existing_last_valid_sample(self):
+        coordinator = self._coordinator(self._state(7200), {
+            "tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}],
+        })
+        coordinator.data = {"session": {"price_samples": [
+            {"at": self.now.isoformat(), "period": "Único", "price": 0.22},
+        ]}}
+        unavailable = self.SimpleNamespace(
+            state="unavailable", attributes={"unit_of_measurement": "€/kWh"}
+        )
+        coordinator.hass = self.SimpleNamespace(
+            states=self.SimpleNamespace(get=lambda entity_id: unavailable)
+        )
+
+        coordinator._append_tariff_price_sample("sensor.price")
+
+        self.assertEqual(len(coordinator.data["session"]["price_samples"]), 1)
+        self.assertEqual(coordinator.data["session"]["price_samples"][0]["price"], 0.22)
+
+    def test_valid_price_change_is_recorded_even_when_previous_state_is_old(self):
+        coordinator = self._coordinator(self._state(7200), {
+            "tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}],
+        })
+        coordinator.data = {"session": {"price_samples": [
+            {"at": self.now.isoformat(), "period": "Único", "price": 0.22},
+        ]}}
+        with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
+            coordinator._append_tariff_price_sample("sensor.price")
+
+        samples = coordinator.data["session"]["price_samples"]
+        self.assertEqual(len(samples), 2)
+        self.assertEqual(samples[-1]["price"], 0.22)
+
     def test_fixed_sensor_price_accepts_stable_retained_value_at_session_start(self):
         coordinator = self._coordinator(
             self._state(7200),
