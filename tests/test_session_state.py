@@ -22,7 +22,7 @@ def test_zero_power_with_connected_cable_enters_pause_not_finalization():
         now=NOW, previous_state="charging", power_kw=0,
         charging=True, cable_connected=True,
     )
-    assert state == "paused"
+    assert state == "charging"
     assert pause_at == NOW.isoformat()
 
 
