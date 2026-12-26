@@ -301,7 +301,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const energy = this._number(e.energy);
     const chargingPower = this._number(e.power);
     const chargingPowerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
-    const chargingPowerKw = ["paused", "stop"].includes(status)
+    const chargingPowerKw = ["paused", "stop", "pending_finalization"].includes(status)
       ? 0
       : (chargingPower !== null && chargingPower > 0
         ? (["w", "watt", "watts"].includes(chargingPowerUnit) ? chargingPower / 1000
