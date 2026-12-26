@@ -521,6 +521,13 @@ test("clamps the history display to at most 50 records", () => {
   assert.match(html, /50 registros/);
 });
 
+test("binds the sole profile for legacy cards without overwriting manual entity assignments", () => {
+  assert.match(source, /else if \(!selectedId && this\._profiles\.length === 1\)/);
+  assert.match(source, /profile_entry_id: this\._profiles\[0\]\.entry_id/);
+  assert.match(source, /Legacy cards may have manually assigned entities[\s\S]*without replacing those entity mappings/);
+  assert.match(source, /e\.profile_entry_id && sessionId \? `<label class="session-location-control">/);
+});
+
 test("preserves profile synchronization without the old visual editor or image upload", () => {
   assert.match(source, /_syncSelectedProfile/);
   assert.match(source, /profile_manual_override: false/);
