@@ -48,6 +48,7 @@ const CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES = Object.freeze({
   power: "non_negative",
   energy: "non_negative",
   dc_energy: "non_negative",
+  price: "non_negative",
 });
 function chargeTrackProfileEntityIsUsable(hass, key, entityId) {
   if (!entityId || typeof entityId !== "string") return false;
