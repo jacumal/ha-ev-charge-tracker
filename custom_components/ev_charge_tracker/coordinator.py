@@ -781,17 +781,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if is_public:
             # Older/restored public sessions may not have optional telemetry
             # mappings configured. Do not infer OFF/zero from missing mappings.
-            if not any(self.config.get(key) for key in (
+            # Missing optional public mappings must preserve the previous
+            # state, but must not disable accounting for an already-known
+            # state interval.
+            has_public_sources = any(self.config.get(key) for key in (
                 CONF_PUBLIC_POWER_ENTITY,
                 CONF_PUBLIC_CHARGING_ENTITY,
                 CONF_PUBLIC_AC_CABLE_ENTITY,
                 CONF_PUBLIC_DC_CABLE_ENTITY,
-            )):
-                return False
+            ))
             power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
-            charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY)
-            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
-            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
+            charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY) if has_public_sources else None
+            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY) if has_public_sources else None
+            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY) if has_public_sources else None
             cable_connected = True if ac is True or dc is True else (
                 False if ac is False and dc is False else None
             )
