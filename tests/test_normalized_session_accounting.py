@@ -212,3 +212,20 @@ def test_pause_that_recovers_before_confirmation_is_counted_as_charging(monkeypa
     assert session["pause_pending_seconds"] == 0.0
     assert session["state_durations_seconds"]["charging"] == 75.0
     assert session["state_durations_seconds"]["paused"] == 0.0
+
+def test_stop_flushes_unconfirmed_pause_into_paused_duration(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    coordinator = _coordinator(now)
+    session = coordinator.data["session"]
+    session["pause_started_at"] = (now - timedelta(seconds=15)).isoformat()
+    session["pause_pending_seconds"] = 15.0
+
+    coordinator._stop_session(reason="cable_disconnected")
+
+    assert session["state_durations_seconds"]["charging"] == 0.0
+    assert session["state_durations_seconds"]["paused"] == 75.0
+    assert session["pause_pending_seconds"] == 0.0
+    assert session["normalized_state"] == "pending_finalization"
