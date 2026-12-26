@@ -1203,17 +1203,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record["classification_source"] = "manual"
         record["location_manually_corrected"] = True
         record["location_corrected_at"] = corrected_at
-        # Domestic charging is AC by definition. Public AC/DC remains unknown
-        # unless the historical record contains explicit connector evidence.
-        if location_type == "domestic":
-            record["charging_type"] = "ac"
-            if (
-                record.get("energy_measurement_point") == "domestic_ac_meter"
-                and record.get("energy_measurement_point_verified") is True
-            ):
-                record["energy_input_valid"] = bool(
-                    record.get("energy_input_valid", record.get("energy_valid", False))
-                )
+        # Location correction must not rewrite the independently observed
+        # connector type (AC/DC). Missing category evidence stays unknown.
         # Recalculate from the session's own persisted measurements only. The
         # calculator rejects missing/invalid charger-side energy and unknown
         # measurement boundaries; public OTA energy is never promoted.
