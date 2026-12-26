@@ -1003,6 +1003,19 @@ test("keeps all ten approved pixel-art GIFs in the configuration legend", () => 
   assert.equal(legend.includes("/ev_charge_tracker/charger-images/"), false);
 });
 
+test("a paused public session remains visibly paused while its cable is connected", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
+    "sensor.status": { state: "paused", attributes: {} },
+    "binary_sensor.plugged": { state: "on", attributes: {} },
+    "sensor.history": { state: "paused", attributes: {
+      current_session: { status: "paused", location_type: "public", charging_type: "ac" },
+    } },
+  });
+  assert.match(html, /Sesión pausada/);
+  assert.match(html, /status pause/);
+  assert.doesNotMatch(html, /Listo para cargar · Cable conectado/);
+});
+
 test("waiting with a connected cable uses a blue neutral indicator and ready caption", () => {
   const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged" } }, {
     "sensor.status": { state: "idle", attributes: {} },
@@ -2779,7 +2792,7 @@ test("Big Expansion panels render from validated history attributes and configur
   });
   assert.match(html, /Curva de carga/);
   assert.match(html, /Consumo de batería en reposo/);
-  assert.match(html, /Eficiencia de carga AC\/DC/);
+  assert.match(html, /Eficiencia de carga/);
   assert.match(html, /Análisis de cargas/);
   assert.match(html, /SOC\/h/);
   assert.match(html, /km\/h de autonomía/);
@@ -2850,9 +2863,30 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
       latest_session: null,
       charging_analytics: {
         session_count: 3,
-        monthly: {},
-        yearly: {},
-        session_comparisons: [],
+        monthly: {
+          "2026-12": {
+            sessions: 3, energy_kwh: 70, cost_eur: 20,
+            efficiency_by_category: {
+              domestic_ac: { efficiency_pct: 82.5, sessions: 2 },
+              public_ac: { efficiency_pct: 90.0, sessions: 1 },
+              public_dc: { efficiency_pct: 75.0, sessions: 1 },
+            },
+          },
+        },
+        yearly: {
+          "2026": {
+            sessions: 3, energy_kwh: 70, cost_eur: 20,
+            efficiency_by_category: {
+              domestic_ac: { efficiency_pct: 82.5, sessions: 2 },
+              public_ac: { efficiency_pct: 90.0, sessions: 1 },
+              public_dc: { efficiency_pct: 75.0, sessions: 1 },
+            },
+          },
+        },
+        session_comparisons: [
+          { started_at: "2026-12-03T08:00:00+00:00", energy_kwh: 20, known_cost: 8, currency: "EUR", duration_seconds: 3600, soc_delta: 20, efficiency_pct: 90, efficiency_category: "public_ac" },
+          { started_at: "2026-12-04T08:00:00+00:00", energy_kwh: 40, known_cost: 20, currency: "EUR", duration_seconds: 1800, soc_delta: 30, efficiency_pct: 75, efficiency_category: "public_dc" },
+        ],
         charging_breakdown: {
           domestic: { sessions: 1, average_efficiency_pct: 91.2 },
           public: {
@@ -2867,13 +2901,21 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
     } },
   });
   assert.match(html, /Doméstica y pública/);
-  assert.match(html, /Eficiencia doméstica/);
+  assert.match(html, /Eficiencia doméstica AC/);
+  assert.match(html, /Eficiencia pública AC/);
+  assert.match(html, /Eficiencia pública DC/);
+  assert.match(html, /Eficiencia doméstica AC media · último mes/);
+  assert.match(html, /Eficiencia mensual por categoría/);
+  assert.match(html, /Eficiencia anual por categoría/);
   assert.match(html, /91,2%/);
   assert.match(html, /Pública AC/);
   assert.match(html, /Pública DC/);
+  assert.match(html, /90%<small>Pública AC<\/small>/);
+  assert.match(html, /75%<small>Pública DC<\/small>/);
   assert.ok(html.includes("0,4 €/kWh"));
   assert.ok(html.includes("0,5 €/kWh"));
-  assert.match(html, /no se estima sin una medición independiente de energía de red/);
+  assert.match(html, /medición válida e independiente de energía de entrada del cargador/);
+  assert.doesNotMatch(html, /la eficiencia pública no se estima/);
 });
 
 
@@ -2922,3 +2964,174 @@ test("public history labels partial OTA coverage and hides invalid energy values
   assert.match(html, /Medición no disponible/);
   assert.doesNotMatch(html, /0(?:,0+)? kWh/);
 });
+
+
+test("public or unclassified sessions never fall back to legacy AC/DC efficiency", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.history": { state: "charging", attributes: {
+      current_session: {
+        status: "charging",
+        location_type: "public",
+        charging_type: "unknown",
+        energy_efficiency: {
+          status: "available",
+          efficiency_pct: 95.0,
+          ac_energy_kwh: 20.0,
+          dc_energy_kwh: 19.0,
+        },
+        categorized_energy_efficiency: {
+          status: "unknown_category",
+          category: null,
+          efficiency_pct: null,
+        },
+      },
+      latest_session: null,
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /TIPO DE CARGA NO CLASIFICADO/);
+  assert.match(html, /SIN CLASIFICAR/);
+  assert.doesNotMatch(html, /95(?:,0)?%/);
+  assert.doesNotMatch(html, /Eficiencia de carga · AC\/DC/);
+});
+
+test("public efficiency without a validated charger meter shows the reason and never a legacy percentage", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.history": { state: "charging", attributes: {
+      current_session: {
+        status: "charging",
+        location_type: "public",
+        charging_type: "dc",
+        energy_efficiency: {
+          status: "available",
+          efficiency_pct: 95.0,
+          ac_energy_kwh: 40.0,
+          dc_energy_kwh: 38.0,
+        },
+        categorized_energy_efficiency: {
+          status: "missing_input_energy",
+          category: "public_dc",
+          efficiency_pct: null,
+          input_energy_kwh: null,
+          battery_energy_kwh: 20.0,
+          measurement_quality: "unavailable",
+        },
+      },
+      latest_session: null,
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · DC/);
+  assert.match(html, /ESPERANDO CONTADOR DEL CARGADOR/);
+  assert.match(html, /La potencia OTA del coche no sustituye esa medida/);
+  assert.doesNotMatch(html, /95(?:,0)?%/);
+});
+
+
+test("completed public session renders its own categorized efficiency result", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "idle", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      current_session: null,
+      latest_session: {
+        status: "completed",
+        location_type: "public",
+        charging_type: "ac",
+        categorized_energy_efficiency: {
+          status: "available",
+          category: "public_ac",
+          efficiency_pct: 88.6,
+          input_energy_kwh: 30.0,
+          battery_energy_kwh: 26.58,
+          losses_kwh: 3.42,
+          estimated: true,
+          measurement_quality: "validated",
+        },
+      },
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · AC/);
+  assert.match(html, /88,6%|88\.6%/);
+  assert.match(html, /ESTIMACIÓN COMPLETA/);
+});
+
+test("paused public AC session keeps its category and does not expose a legacy efficiency", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "paused", attributes: {} },
+    "sensor.history": { state: "paused", attributes: {
+      current_session: {
+        status: "paused",
+        location_type: "public",
+        charging_type: "ac",
+        energy_efficiency: { status: "available", efficiency_pct: 96.0 },
+        categorized_energy_efficiency: {
+          status: "missing_input_energy",
+          category: "public_ac",
+          efficiency_pct: null,
+          input_energy_kwh: null,
+          battery_energy_kwh: 8.0,
+          measurement_quality: "unavailable",
+        },
+      },
+      latest_session: null,
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · AC/);
+  assert.match(html, /ESPERANDO CONTADOR DEL CARGADOR/);
+  assert.doesNotMatch(html, /96(?:,0)?%/);
+});
+
+
+test("completed public DC session is labeled as DC and uses only its own result", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      current_session: null,
+      latest_session: {
+        status: "completed",
+        location_type: "public",
+        charging_type: "dc",
+        energy_efficiency: { status: "available", efficiency_pct: 96.0 },
+        categorized_energy_efficiency: {
+          status: "available",
+          category: "public_dc",
+          efficiency_pct: 74.2,
+          input_energy_kwh: 50.0,
+          battery_energy_kwh: 37.1,
+          losses_kwh: 12.9,
+          estimated: true,
+          measurement_quality: "validated",
+        },
+      },
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · DC/);
+  assert.match(html, /74,2%|74\.2%/);
+  assert.doesNotMatch(html, /96(?:,0)?%/);
+});
+

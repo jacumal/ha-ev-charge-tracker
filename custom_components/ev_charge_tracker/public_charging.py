@@ -74,9 +74,66 @@ def add_public_power_sample(
     session["public_last_power_at"] = at.isoformat()
     session["public_last_power_kw"] = power
     session["public_last_power_sample_at"] = at.isoformat()
+    # Keep durable evidence that at least one valid OTA sample was accepted.
+    # Pause/stop boundaries clear the integration baseline, but must not erase
+    # the fact that the session had samples when quality is consolidated.
+    sample_count = session.get("public_power_sample_count", 0)
+    if not isinstance(sample_count, int) or sample_count < 0:
+        sample_count = 0
+    session["public_power_sample_count"] = sample_count + 1
     session["public_energy_kwh"] = round(
         float(session.get("public_energy_kwh", 0.0)), 9
     )
+    return True
+
+
+def mark_public_power_discontinuity(
+    session: dict,
+    observed_at: str | datetime,
+    *,
+    reason: str,
+) -> bool:
+    """Break OTA power integration across pause/resume/stop boundaries.
+
+    Power samples on either side of a charging-state transition must never be
+    joined into a trapezoid: doing so would attribute energy to an interval in
+    which charging may have been paused or disconnected.
+    """
+    if reason not in ("pause", "resume", "stop"):
+        return False
+    at = _timestamp(observed_at)
+    if at is None:
+        return False
+
+    def add_gap(start: datetime | None, end: datetime) -> None:
+        if start is None:
+            return
+        elapsed = (end - start).total_seconds()
+        if elapsed <= 0:
+            return
+        gaps = session.setdefault("public_measurement_gaps", [])
+        gaps.append({
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "duration_seconds": round(elapsed, 3),
+        })
+        if len(gaps) > 200:
+            del gaps[:-200]
+
+    previous_at = _timestamp(session.get("public_last_power_at"))
+    add_gap(previous_at, at)
+    session.pop("public_last_power_at", None)
+    session.pop("public_last_power_kw", None)
+    session.pop("public_last_power_sample_at", None)
+
+    if reason == "pause":
+        session["public_power_pause_started_at"] = at.isoformat()
+    elif reason == "resume":
+        pause_at = _timestamp(session.pop("public_power_pause_started_at", None))
+        add_gap(pause_at, at)
+    else:
+        pause_at = _timestamp(session.pop("public_power_pause_started_at", None))
+        add_gap(pause_at, at)
     return True
 
 
@@ -90,7 +147,11 @@ def public_energy_quality(session: dict, *, ended_at: str | datetime | None = No
     covered = max(0.0, float(session.get("public_covered_seconds", 0.0)))
     coverage = min(100.0, covered / elapsed * 100.0) if elapsed > 0 else 0.0
     gaps = session.get("public_measurement_gaps") or []
-    has_samples = session.get("public_last_power_at") is not None
+    has_samples = (
+        session.get("public_last_power_at") is not None
+        or session.get("public_power_sample_count", 0) > 0
+        or covered > 0
+    )
     complete = bool(has_samples and not gaps and coverage >= 99.9)
     return {
         "energy_kwh": round(float(session.get("public_energy_kwh", 0.0)), 4),

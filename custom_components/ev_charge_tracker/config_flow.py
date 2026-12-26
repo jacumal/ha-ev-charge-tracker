@@ -42,6 +42,8 @@ from .const import (
     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
     CONF_PUBLIC_CHARGING_ENTITY,
     CONF_PUBLIC_POWER_ENTITY,
+    CONF_PUBLIC_ENERGY_ENTITY,
+    CONF_PUBLIC_ENERGY_MODE,
     CONF_PUBLIC_VOLTAGE_ENTITY,
     CONF_PUBLIC_CURRENT_ENTITY,
     CONF_PUBLIC_AC_CABLE_ENTITY,
@@ -504,6 +506,8 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         keys = (
             CONF_PUBLIC_CHARGING_ENTITY,
             CONF_PUBLIC_POWER_ENTITY,
+            CONF_PUBLIC_ENERGY_ENTITY,
+            CONF_PUBLIC_ENERGY_MODE,
             CONF_PUBLIC_VOLTAGE_ENTITY,
             CONF_PUBLIC_CURRENT_ENTITY,
             CONF_PUBLIC_AC_CABLE_ENTITY,
@@ -528,6 +532,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
 
         charging_key, charging_selector = optional_entity(CONF_PUBLIC_CHARGING_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_PUBLIC_POWER_ENTITY, "sensor")
+        energy_key, energy_selector = optional_entity(CONF_PUBLIC_ENERGY_ENTITY, "sensor")
         voltage_key, voltage_selector = optional_entity(CONF_PUBLIC_VOLTAGE_ENTITY, "sensor")
         current_key, current_selector = optional_entity(CONF_PUBLIC_CURRENT_ENTITY, "sensor")
         ac_key, ac_selector = optional_entity(CONF_PUBLIC_AC_CABLE_ENTITY, "binary_sensor")
@@ -538,6 +543,16 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         schema = vol.Schema({
             charging_key: charging_selector,
             power_key: power_selector,
+            energy_key: energy_selector,
+            vol.Optional(CONF_PUBLIC_ENERGY_MODE, default=current.get(CONF_PUBLIC_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        {"value": ENERGY_MODE_SESSION, "label": "Energía de sesión del cargador (se reinicia en cada carga)"},
+                        {"value": ENERGY_MODE_CUMULATIVE, "label": "Contador acumulativo del cargador"},
+                    ],
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            ),
             voltage_key: voltage_selector,
             current_key: current_selector,
             ac_key: ac_selector,

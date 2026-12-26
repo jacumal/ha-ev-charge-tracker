@@ -5,6 +5,7 @@ import pytest
 
 from custom_components.ev_charge_tracker.public_charging import (
     add_public_power_sample,
+    mark_public_power_discontinuity,
     public_energy_quality,
 )
 
@@ -67,3 +68,55 @@ def test_repeated_unchanged_power_reports_still_integrate_between_report_times()
     assert add_public_power_sample(session, 7.2, "2026-01-01T00:05:00+00:00")
     assert session["public_energy_kwh"] == pytest.approx(0.6)
     assert session["public_covered_seconds"] == 300
+
+
+def test_pause_and_resume_boundaries_never_integrate_across_unknown_power_interval():
+    session = {"started_at": "2026-01-01T00:00:00+00:00"}
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:00:00+00:00")
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:05:00+00:00")
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+
+    assert mark_public_power_discontinuity(
+        session, "2026-01-01T00:06:00+00:00", reason="pause"
+    )
+    # Resume three minutes later. The first subsequent report is a baseline,
+    # not a trapezoid spanning the paused interval.
+    assert mark_public_power_discontinuity(
+        session, "2026-01-01T00:09:00+00:00", reason="resume"
+    )
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:10:00+00:00")
+    assert session["public_energy_kwh"] == pytest.approx(0.6)
+    assert session["public_covered_seconds"] == 300
+    assert len(session["public_measurement_gaps"]) == 2
+
+
+def test_final_stop_closes_open_pause_gap_and_clears_pause_marker():
+    session = {
+        "started_at": "2026-01-01T00:00:00+00:00",
+        "public_power_pause_started_at": "2026-01-01T00:06:00+00:00",
+        "public_measurement_gaps": [],
+    }
+    assert mark_public_power_discontinuity(
+        session, "2026-01-01T00:10:00+00:00", reason="stop"
+    )
+    assert "public_power_pause_started_at" not in session
+    assert session["public_measurement_gaps"][0]["duration_seconds"] == 240
+
+
+def test_stop_boundary_preserves_evidence_of_valid_power_samples():
+    session = {"started_at": "2026-01-01T00:00:00+00:00"}
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:00:00+00:00")
+    assert add_public_power_sample(session, 7.2, "2026-01-01T00:10:00+00:00")
+
+    # Stopping exactly at the last observation clears the integration baseline
+    # without creating an unobserved interval. The accepted samples must still
+    # be reflected in the final quality assessment.
+    assert mark_public_power_discontinuity(
+        session, "2026-01-01T00:10:00+00:00", reason="stop"
+    )
+    result = public_energy_quality(
+        session, ended_at="2026-01-01T00:10:00+00:00"
+    )
+    assert session["public_power_sample_count"] == 2
+    assert result["energy_measurement_status"] == "complete"
+    assert result["energy_coverage_pct"] == 100.0

@@ -264,3 +264,250 @@ async def test_public_session_cost_rejects_invalid_values_and_non_public_or_acti
     assert not await coordinator.async_set_public_session_cost("active", 5)
     assert saved == []
     assert public["public_cost_eur"] is None
+
+
+def test_public_ac_metadata_does_not_claim_vehicle_ota_power_as_charger_meter():
+    session = public_session_metadata(
+        ac_cable_connected=True,
+        dc_cable_connected=False,
+        started_at="2026-12-24T08:00:00+00:00",
+    )
+    assert session["charging_type"] == "ac"
+    assert session["energy_measurement_point"] is None
+    assert session["energy_measurement_point_verified"] is False
+    assert session["energy_input_kwh"] is None
+    assert session["energy_input_valid"] is False
+    assert session["public_energy_valid"] is False
+    assert session["energy_input_method"] == "vehicle_side_power_telemetry"
+
+
+def test_public_ac_finalization_uses_verified_charger_meter_not_vehicle_ota_energy(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    from custom_components.ev_charge_tracker.const import (
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH,
+        CONF_PUBLIC_SOC_ENTITY,
+    )
+
+    now = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
+    fresh_soc_state = SimpleNamespace(
+        state="60",
+        last_reported=now.replace(hour=9, minute=59),
+        last_updated=now.replace(hour=9, minute=59),
+        attributes={"unit_of_measurement": "%"},
+    )
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0,
+        CONF_PUBLIC_SOC_ENTITY: "sensor.public_soc",
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: fresh_soc_state)
+    )
+    coordinator.data = {
+        "session": {
+            "started_at": "2026-12-25T09:00:00+00:00",
+            "ended_at": None,
+            "status": "charging",
+            "location_type": "public",
+            "charging_type": "ac",
+            "soc_start": 40.0,
+            "public_energy_kwh": 15.0,
+            "public_covered_seconds": 300.0,
+            "public_measurement_gaps": [],
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "public_energy_valid": True,
+            "energy_input_method": "public_charger_cumulative_counter",
+            "energy_measurement_point": "public_ac_output",
+            "energy_measurement_point_verified": True,
+            "public_meter_last_at": "2026-12-25T09:59:00+00:00",
+            "public_meter_reset_detected": False,
+        },
+        "history": [],
+        "latest": None,
+    }
+    coordinator._public_number = lambda key: 60.0
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: now,
+    )
+
+    coordinator._finalize_public_session()
+
+    record = coordinator.data["latest"]
+    result = record["categorized_energy_efficiency"]
+    assert record["energy_kwh"] == 15.0  # OTA analytics remain separate.
+    assert record["energy_input_kwh"] == 20.0
+    assert record["energy_measurement_point"] == "public_ac_output"
+    assert record["energy_input_valid"] is True
+    assert result["status"] == "available"
+    assert result["category"] == "public_ac"
+    assert result["input_energy_kwh"] == 20.0
+    assert result["battery_energy_kwh"] == 16.0
+    assert result["efficiency_pct"] == 80.0
+
+
+def test_public_ac_finalization_without_charger_meter_keeps_efficiency_unavailable(monkeypatch):
+    from datetime import datetime, timezone
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+    coordinator.data = {
+        "session": {
+            "started_at": "2026-12-25T09:00:00+00:00",
+            "ended_at": None,
+            "status": "charging",
+            "location_type": "public",
+            "charging_type": "ac",
+            "soc_start": 40.0,
+            "public_soc_end": None,
+            "public_energy_kwh": 15.0,
+            "public_covered_seconds": 300.0,
+            "public_measurement_gaps": [],
+            "energy_input_kwh": None,
+            "energy_input_valid": False,
+            "public_energy_valid": False,
+            "energy_measurement_point": None,
+            "energy_measurement_point_verified": False,
+        },
+        "history": [],
+        "latest": None,
+    }
+    coordinator._public_number = lambda key: 60.0
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc),
+    )
+
+    coordinator._finalize_public_session()
+
+    result = coordinator.data["latest"]["categorized_energy_efficiency"]
+    assert result["status"] == "unknown_measurement_point"
+    assert result["efficiency_pct"] is None
+
+
+
+def test_public_finalization_preserves_fresh_zero_percent_soc_endpoint(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    from custom_components.ev_charge_tracker.const import (
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH,
+        CONF_PUBLIC_SOC_ENTITY,
+    )
+
+    now = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
+    fresh_soc_state = SimpleNamespace(
+        state="0",
+        last_reported=now.replace(hour=9, minute=59),
+        last_updated=now.replace(hour=9, minute=59),
+        attributes={"unit_of_measurement": "%"},
+    )
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0,
+        CONF_PUBLIC_SOC_ENTITY: "sensor.public_soc",
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: fresh_soc_state)
+    )
+    coordinator.data = {
+        "session": {
+            "started_at": "2026-12-25T09:00:00+00:00",
+            "ended_at": None,
+            "status": "charging",
+            "location_type": "public",
+            "charging_type": "ac",
+            "soc_start": 0.0,
+            "public_energy_kwh": 1.0,
+            "public_covered_seconds": 60.0,
+            "public_measurement_gaps": [],
+            "energy_input_kwh": 1.0,
+            "energy_input_valid": True,
+            "energy_input_method": "public_charger_cumulative_counter",
+            "energy_measurement_point": "public_ac_output",
+            "energy_measurement_point_verified": True,
+            "public_meter_last_at": now.isoformat(),
+            "public_meter_reset_detected": False,
+        },
+        "history": [],
+        "latest": None,
+    }
+    coordinator._public_number = lambda key: 0.0
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: now,
+    )
+
+    coordinator._finalize_public_session()
+
+    record = coordinator.data["latest"]
+    assert record["public_soc_end"] == 0.0
+    assert record["soc_end"] == 0.0
+    assert record["categorized_energy_efficiency"]["status"] != "missing_soc"
+
+
+
+def test_public_finalization_rejects_stale_soc_endpoint(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    from custom_components.ev_charge_tracker.const import (
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH,
+        CONF_PUBLIC_SOC_ENTITY,
+    )
+
+    now = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+    stale_state = SimpleNamespace(
+        state="60",
+        last_reported=now - timedelta(minutes=15),
+        last_updated=now - timedelta(minutes=15),
+    )
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {
+        CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0,
+        CONF_PUBLIC_SOC_ENTITY: "sensor.public_soc",
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: stale_state)
+    )
+    coordinator.data = {
+        "session": {
+            "started_at": "2026-12-25T11:00:00+00:00",
+            "ended_at": None,
+            "status": "charging",
+            "location_type": "public",
+            "charging_type": "ac",
+            "soc_start": 40.0,
+            "public_energy_kwh": 15.0,
+            "public_covered_seconds": 300.0,
+            "public_measurement_gaps": [],
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "public_energy_valid": True,
+            "energy_input_method": "public_charger_cumulative_counter",
+            "energy_measurement_point": "public_ac_output",
+            "energy_measurement_point_verified": True,
+            "public_meter_last_at": now.isoformat(),
+            "public_meter_reset_detected": False,
+        },
+        "history": [],
+        "latest": None,
+    }
+    coordinator._public_number = lambda key: 60.0
+    monkeypatch.setattr(
+        "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
+        lambda: now,
+    )
+
+    coordinator._finalize_public_session()
+
+    record = coordinator.data["latest"]
+    assert record["public_soc_end"] is None
+    assert record["soc_end"] is None
+    assert record["categorized_energy_efficiency"]["status"] == "missing_soc"
+    assert record["categorized_energy_efficiency"]["efficiency_pct"] is None

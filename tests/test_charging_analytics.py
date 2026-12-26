@@ -185,6 +185,10 @@ def test_charging_breakdown_separates_domestic_public_ac_and_dc():
             charging_type="ac",
             energy_kwh=20.0,
             energy_measurement_status="complete",
+            energy_input_kwh=20.0,
+            energy_input_valid=True,
+            energy_measurement_point_verified=True,
+            measurement_quality="validated",
             public_cost_eur=8.0,
             odometer_start_km=1100.0,
             odometer_end_km=1200.0,
@@ -196,6 +200,10 @@ def test_charging_breakdown_separates_domestic_public_ac_and_dc():
             charging_type="dc",
             energy_kwh=40.0,
             energy_measurement_status="complete",
+            energy_input_kwh=40.0,
+            energy_input_valid=True,
+            energy_measurement_point_verified=True,
+            measurement_quality="validated",
             public_cost_eur=20.0,
             odometer_start_km=1200.0,
             odometer_end_km=1300.0,
@@ -223,7 +231,7 @@ def test_charging_breakdown_separates_domestic_public_ac_and_dc():
     assert breakdown["public"]["average_cost_per_kwh_eur"] == round(28 / 60, 4)
     assert "cost_per_100km_eur" not in breakdown["public"]
     assert breakdown["public"]["efficiency_pct"] is None
-    assert breakdown["public"]["efficiency_status"] == "not_measurable_without_grid_energy"
+    assert breakdown["public"]["efficiency_status"] == "separated_by_charging_type"
     assert breakdown["public_ac"]["sessions"] == 1
     assert breakdown["public_ac"]["known_cost_eur"] == 8.0
     assert breakdown["public_dc"]["sessions"] == 1
@@ -275,6 +283,8 @@ def test_public_average_cost_per_kwh_uses_only_costs_with_valid_energy():
             location_type="public", charging_type="ac",
             energy_valid=True, energy_kwh=10.0,
             energy_measurement_status="complete", public_cost_eur=5.0,
+            energy_input_kwh=10.0, energy_input_valid=True,
+            energy_measurement_point_verified=True, measurement_quality="validated",
         ),
         _session(
             "2026-12-23T08:00:00+00:00",
@@ -306,6 +316,8 @@ def test_public_partial_energy_is_not_used_for_full_session_cost_per_kwh():
             energy_valid=True, energy_kwh=20.0,
             energy_measurement_status="complete",
             public_cost_eur=10.0,
+            energy_input_kwh=20.0, energy_input_valid=True,
+            energy_measurement_point_verified=True, measurement_quality="validated",
         ),
     ])
     stats = result["charging_breakdown"]["public"]
@@ -317,3 +329,222 @@ def test_public_partial_energy_is_not_used_for_full_session_cost_per_kwh():
         if item["energy_measurement_status"] == "partial"
     )
     assert partial["public_cost_per_kwh"] is None
+
+
+def test_categorized_efficiency_is_energy_weighted_and_separated_by_charge_type():
+    records = [
+        _session(
+            "2026-12-01T08:00:00+00:00",
+            location_type="domestic", charging_type="ac",
+            energy_efficiency={"efficiency_pct": 90.0},
+            categorized_energy_efficiency={
+                "status": "available", "category": "domestic_ac",
+                "input_energy_kwh": 10.0, "battery_energy_kwh": 9.0,
+                "losses_kwh": 1.0, "efficiency_pct": 90.0,
+            },
+        ),
+        _session(
+            "2026-12-02T08:00:00+00:00",
+            location_type="domestic", charging_type="ac",
+            energy_efficiency={"efficiency_pct": 80.0},
+            categorized_energy_efficiency={
+                "status": "available", "category": "domestic_ac",
+                "input_energy_kwh": 30.0, "battery_energy_kwh": 24.0,
+                "losses_kwh": 6.0, "efficiency_pct": 80.0,
+            },
+        ),
+        _session(
+            "2026-12-03T08:00:00+00:00",
+            location_type="public", charging_type="ac",
+            energy_efficiency={"efficiency_pct": 99.0},
+            categorized_energy_efficiency={
+                "status": "available", "category": "public_ac",
+                "input_energy_kwh": 20.0, "battery_energy_kwh": 18.0,
+                "losses_kwh": 2.0, "efficiency_pct": 90.0,
+            },
+            energy_measurement_status="complete",
+        ),
+        _session(
+            "2026-12-04T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            categorized_energy_efficiency={
+                "status": "available", "category": "public_dc",
+                "input_energy_kwh": 40.0, "battery_energy_kwh": 30.0,
+                "losses_kwh": 10.0, "efficiency_pct": 75.0,
+            },
+            energy_measurement_status="complete",
+        ),
+    ]
+
+    result = build_charging_analytics(records)
+    breakdown = result["charging_breakdown"]
+
+    domestic = breakdown["domestic"]
+    assert domestic["efficiency_sessions"] == 2
+    assert domestic["efficiency_input_energy_kwh"] == 40.0
+    assert domestic["efficiency_battery_energy_kwh"] == 33.0
+    assert domestic["efficiency_losses_kwh"] == 7.0
+    assert domestic["average_efficiency_pct"] == 82.5
+
+    # The combined public bucket must not calculate a blended AC/DC
+    # efficiency; those results belong to the separate technology buckets.
+    public = breakdown["public"]
+    assert public["efficiency_pct"] is None
+    assert public["efficiency_status"] == "separated_by_charging_type"
+    assert public["efficiency_sessions"] == 2
+
+    public_ac = breakdown["public_ac"]
+    assert public_ac["efficiency_sessions"] == 1
+    assert public_ac["efficiency_pct"] == 90.0
+    assert public_ac["efficiency_losses_kwh"] == 2.0
+
+    public_dc = breakdown["public_dc"]
+    assert public_dc["efficiency_sessions"] == 1
+    assert public_dc["efficiency_pct"] == 75.0
+    assert public_dc["efficiency_losses_kwh"] == 10.0
+
+    # Monthly and yearly analytics retain all three categories independently.
+    month = result["monthly"]["2026-12"]
+    assert month["average_efficiency_pct"] == 82.5
+    assert month["efficiency_sessions"] == 2
+    assert month["efficiency_by_category"]["domestic_ac"]["efficiency_pct"] == 82.5
+    assert month["efficiency_by_category"]["public_ac"]["efficiency_pct"] == 90.0
+    assert month["efficiency_by_category"]["public_dc"]["efficiency_pct"] == 75.0
+    year = result["yearly"]["2026"]["efficiency_by_category"]
+    assert year["domestic_ac"]["efficiency_pct"] == 82.5
+    assert year["public_ac"]["efficiency_pct"] == 90.0
+    assert year["public_dc"]["efficiency_pct"] == 75.0
+
+
+def test_public_legacy_efficiency_is_not_misclassified_as_verified_grid_efficiency():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-10T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_efficiency={"efficiency_pct": 95.0},
+        ),
+    ])
+    stats = result["charging_breakdown"]["public_dc"]
+    assert stats["efficiency_pct"] is None
+    assert stats["efficiency_sessions"] == 0
+
+
+def test_monthly_and_yearly_public_manual_costs_are_separately_aggregated():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-10T08:00:00+00:00",
+            location_type="public", charging_type="ac",
+            energy_valid=True, energy_kwh=20.0, known_cost=None, priced_energy_kwh=None,
+            energy_measurement_status="complete", public_cost_eur=8.0,
+            energy_input_kwh=20.0, energy_input_valid=True,
+            energy_measurement_point_verified=True, measurement_quality="validated",
+        ),
+        _session(
+            "2026-12-11T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_valid=True, energy_kwh=30.0, known_cost=None, priced_energy_kwh=None,
+            energy_measurement_status="partial", public_cost_eur=12.0,
+        ),
+        _session(
+            "2026-12-12T08:00:00+00:00",
+            location_type="domestic", charging_type="ac",
+            energy_kwh=10.0, known_cost=1.5, priced_energy_kwh=10.0,
+            cost_status="complete",
+        ),
+    ])
+    month = result["monthly"]["2026-12"]
+    year = result["yearly"]["2026"]
+    assert month["known_cost"] == 1.5
+    assert month["public_cost_eur"] == 20.0
+    assert month["public_cost_sessions"] == 2
+    assert month["public_priced_energy_kwh"] == 20.0
+    assert month["public_average_cost_per_kwh_eur"] == 0.4
+    assert year["public_cost_eur"] == 20.0
+    assert year["public_cost_sessions"] == 2
+    assert year["public_priced_energy_kwh"] == 20.0
+    assert year["public_average_cost_per_kwh_eur"] == 0.4
+
+
+def test_complete_vehicle_ota_energy_is_not_used_as_public_cost_meter():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-24T08:00:00+00:00",
+            location_type="public", charging_type="dc",
+            energy_valid=True, energy_kwh=30.0,
+            energy_measurement_status="complete", public_cost_eur=15.0,
+            energy_source="leapmotor_ota_power_integration",
+            energy_input_valid=False,
+            energy_measurement_point_verified=False,
+        ),
+    ])
+    stats = result["charging_breakdown"]["public"]
+    assert stats["known_cost_eur"] == 15.0
+    assert stats["priced_energy_kwh"] is None
+    assert stats["average_cost_per_kwh_eur"] is None
+    comparison = result["session_comparisons"][0]
+    assert comparison["energy_kwh"] == 30.0  # OTA analytics remain visible.
+    assert comparison["public_meter_energy_kwh"] is None
+    assert comparison["public_cost_per_kwh"] is None
+
+
+def test_incomplete_legacy_efficiency_does_not_poison_valid_weighted_sessions():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-11T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            categorized_energy_efficiency={
+                "status": "available",
+                "category": "domestic_ac",
+                "input_energy_kwh": 10.0,
+                "battery_energy_kwh": 8.0,
+                "efficiency_pct": 80.0,
+            },
+        ),
+        _session(
+            "2026-12-12T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            categorized_energy_efficiency={
+                "status": "available",
+                "category": "domestic_ac",
+                "efficiency_pct": 90.0,
+            },
+        ),
+    ])
+
+    domestic = result["charging_breakdown"]["domestic"]
+    assert domestic["efficiency_sessions"] == 2
+    assert domestic["efficiency_weighted_sessions"] == 1
+    assert domestic["efficiency_sessions_without_energy_pair"] == 1
+    assert domestic["average_efficiency_pct"] == 80.0
+    assert domestic["efficiency_input_energy_kwh"] == 10.0
+
+    monthly = result["monthly"]["2026-12"]
+    assert monthly["efficiency_by_category"]["domestic_ac"]["sessions"] == 2
+    assert monthly["efficiency_by_category"]["domestic_ac"]["energy_weighted_sessions"] == 1
+    assert monthly["efficiency_by_category"]["domestic_ac"]["sessions_without_energy_pair"] == 1
+    assert monthly["efficiency_by_category"]["domestic_ac"]["efficiency_pct"] == 80.0
+
+
+def test_multiple_legacy_percentages_without_energy_pairs_are_not_averaged():
+    result = build_charging_analytics([
+        _session(
+            "2026-12-13T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            energy_efficiency={"efficiency_pct": 80.0},
+        ),
+        _session(
+            "2026-12-14T08:00:00+00:00",
+            location_type="domestic",
+            charging_type="ac",
+            energy_efficiency={"efficiency_pct": 90.0},
+        ),
+    ])
+
+    domestic = result["charging_breakdown"]["domestic"]
+    assert domestic["efficiency_sessions"] == 2
+    assert domestic["efficiency_weighted_sessions"] == 0
+    assert domestic["efficiency_sessions_without_energy_pair"] == 2
+    assert domestic["average_efficiency_pct"] is None

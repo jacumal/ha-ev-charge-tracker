@@ -73,6 +73,8 @@ CONF_CURRENCY = "currency"
 # Independent telemetry mappings for public charging sessions.
 CONF_PUBLIC_CHARGING_ENTITY = "public_charging_entity"
 CONF_PUBLIC_POWER_ENTITY = "public_power_entity"
+CONF_PUBLIC_ENERGY_ENTITY = "public_energy_entity"
+CONF_PUBLIC_ENERGY_MODE = "public_energy_mode"
 CONF_PUBLIC_VOLTAGE_ENTITY = "public_voltage_entity"
 CONF_PUBLIC_CURRENT_ENTITY = "public_current_entity"
 CONF_PUBLIC_AC_CABLE_ENTITY = "public_ac_cable_entity"

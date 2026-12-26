@@ -101,6 +101,11 @@ async def async_setup_entry(
         EVChargeDcEnergySensor(coordinator, entry),
         EVChargeEnergyLossSensor(coordinator, entry),
         EVChargeEfficiencySensor(coordinator, entry),
+        EVChargeCategorizedEfficiencySensor(coordinator, entry),
+        EVChargeCategorizedInputEnergySensor(coordinator, entry),
+        EVChargeCategoryEfficiencySensor(coordinator, entry, "domestic_ac"),
+        EVChargeCategoryEfficiencySensor(coordinator, entry, "public_ac"),
+        EVChargeCategoryEfficiencySensor(coordinator, entry, "public_dc"),
     ]
     if coordinator.config.get(CONF_RANGE_ENTITY):
         entities.append(EVChargeRangeRateSensor(coordinator, entry))
@@ -687,6 +692,176 @@ class EVChargeEfficiencySensor(EVChargeBaseSensor):
     @property
     def extra_state_attributes(self):
         return dict(self.coordinator.data.get("energy_efficiency") or {})
+
+
+class EVChargeCategorizedEfficiencySensor(EVChargeBaseSensor):
+    """Category-aware charger-to-battery efficiency."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator, entry):
+        super().__init__(
+            coordinator, entry, "categorized_energy_efficiency",
+            "Eficiencia de carga · Categoría", "mdi:chart-donut"
+        )
+
+    def _result(self):
+        # While a new session is active, never fall back to the previous
+        # completed session's result. The active session remains authoritative
+        # even before its first valid efficiency sample is available.
+        active = self.coordinator.data.get("session")
+        if isinstance(active, dict):
+            return active.get("categorized_energy_efficiency") or {}
+        return (
+            self.coordinator.data.get("categorized_energy_efficiency")
+            or (self.coordinator.data.get("latest") or {}).get("categorized_energy_efficiency")
+            or {}
+        )
+
+    @property
+    def native_value(self):
+        result = self._result()
+        return result.get("efficiency_pct") if result.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self._result())
+
+
+
+
+class EVChargeCategoryEfficiencySensor(EVChargeBaseSensor):
+    """Latest efficiency for one charging category, with aggregate quality metadata."""
+
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    _CATEGORY_NAMES = {
+        "domestic_ac": "Eficiencia de carga doméstica AC",
+        "public_ac": "Eficiencia de carga pública AC",
+        "public_dc": "Eficiencia de carga pública DC",
+    }
+    _ANALYTICS_KEYS = {
+        "domestic_ac": "domestic",
+        "public_ac": "public_ac",
+        "public_dc": "public_dc",
+    }
+
+    def __init__(self, coordinator, entry, category):
+        if category not in self._CATEGORY_NAMES:
+            raise ValueError(f"Unsupported efficiency category: {category}")
+        super().__init__(
+            coordinator,
+            entry,
+            f"categorized_efficiency_{category}",
+            self._CATEGORY_NAMES[category],
+            "mdi:percent-outline",
+        )
+        self._category = category
+
+    def _record(self):
+        candidates = []
+        active = self.coordinator.data.get("session")
+        if isinstance(active, dict):
+            active_category = {
+                ("domestic", "ac"): "domestic_ac",
+                ("public", "ac"): "public_ac",
+                ("public", "dc"): "public_dc",
+            }.get((active.get("location_type"), active.get("charging_type")))
+            if active_category == self._category:
+                return active
+        candidates.extend(
+            record for record in self.coordinator.data.get("history", [])
+            if isinstance(record, dict)
+        )
+        latest = self.coordinator.data.get("latest")
+        if isinstance(latest, dict):
+            candidates.append(latest)
+        for record in candidates:
+            result = record.get("categorized_energy_efficiency")
+            if isinstance(result, dict) and result.get("category") == self._category:
+                return record
+        return {}
+
+    def _result(self):
+        record = self._record()
+        result = record.get("categorized_energy_efficiency")
+        if isinstance(result, dict) and result.get("category") == self._category:
+            return result
+        return {}
+
+    def _category_stats(self):
+        history = self.coordinator.data.get("history", [])
+        analytics = build_charging_analytics(history)
+        breakdown = analytics.get("charging_breakdown", {})
+        return breakdown.get(self._ANALYTICS_KEYS[self._category], {})
+
+    @property
+    def native_value(self):
+        result = self._result()
+        return (
+            result.get("efficiency_pct")
+            if result.get("status") in ("available", "in_progress")
+            else None
+        )
+
+    @property
+    def extra_state_attributes(self):
+        record = self._record()
+        result = self._result()
+        stats = self._category_stats()
+        return {
+            **result,
+            "efficiency_pct": result.get("efficiency_pct"),
+            "input_energy_kwh": result.get("input_energy_kwh"),
+            "battery_energy_kwh": result.get("battery_energy_kwh"),
+            "losses_kwh": result.get("losses_kwh"),
+            "category": self._category,
+            "session_status": record.get("status"),
+            "session_id": record.get("session_id") or record.get("started_at"),
+            "started_at": record.get("started_at"),
+            "valid_session_count": stats.get("efficiency_weighted_sessions", 0),
+            "sessions_with_efficiency": stats.get("efficiency_sessions", 0),
+            "sessions_without_energy_pair": stats.get("efficiency_sessions_without_energy_pair", 0),
+        }
+
+
+class EVChargeCategorizedInputEnergySensor(EVChargeBaseSensor):
+    """Measured charger-side input energy used by categorized efficiency."""
+
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        super().__init__(
+            coordinator, entry, "categorized_input_energy",
+            "Energía de entrada medida · Categoría", "mdi:meter-electric"
+        )
+
+    def _result(self):
+        # While a new session is active, never fall back to the previous
+        # completed session's result. The active session remains authoritative
+        # even before its first valid efficiency sample is available.
+        active = self.coordinator.data.get("session")
+        if isinstance(active, dict):
+            return active.get("categorized_energy_efficiency") or {}
+        return (
+            self.coordinator.data.get("categorized_energy_efficiency")
+            or (self.coordinator.data.get("latest") or {}).get("categorized_energy_efficiency")
+            or {}
+        )
+
+    @property
+    def native_value(self):
+        result = self._result()
+        return result.get("input_energy_kwh") if result.get("status") in ("available", "in_progress") else None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self._result())
 
 
 class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):

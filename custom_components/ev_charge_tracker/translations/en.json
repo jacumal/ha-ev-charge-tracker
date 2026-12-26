@@ -223,6 +223,8 @@
         "description": "Assign vehicle entities used exclusively during public charging sessions. They do not replace or modify domestic-profile sensors. Leave a field empty if the vehicle does not provide that value.",
         "data": {
           "public_charging_entity": "Vehicle charging state (binary_sensor)",
+          "public_energy_entity": "Public charger energy meter",
+          "public_energy_mode": "Public energy meter type",
           "public_power_entity": "Vehicle charging power (kW)",
           "public_voltage_entity": "Vehicle charging voltage (V)",
           "public_current_entity": "Vehicle battery current (A)",
@@ -241,7 +243,9 @@
           "public_dc_cable_entity": "Binary sensor indicating whether the vehicle DC charging cable is connected. Unknown/unavailable states are not treated as disconnected.",
           "public_soc_entity": "SOC used for public sessions and to cross-check integrated energy.",
           "public_range_entity": "Vehicle-reported range for public sessions.",
-          "public_range_cltc_entity": "Vehicle-reported CLTC range for public sessions."
+          "public_range_cltc_entity": "Vehicle-reported CLTC range for public sessions.",
+          "public_energy_entity": "Public charger energy output meter, in kWh, Wh or MWh. It must measure the charger side, not vehicle-estimated energy or energy stored in the battery.",
+          "public_energy_mode": "Choose session energy if the meter resets for each charge, or cumulative meter if it retains a historical total."
         }
       }
     },

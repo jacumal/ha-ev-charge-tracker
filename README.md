@@ -9,11 +9,39 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 ## Features
 
 - Map your own Home Assistant sensors for vehicle, charger, energy, power, SOC, range and odometer.
-- Track charging sessions, energy, costs, tariff periods and historical records.\n- Analyze charging curves across state of charge (SOC), charging power and delivered energy.\n- Estimate charging speed in SOC percentage points per hour and added driving range per hour.\n- Monitor vampire drain during parked periods and distinguish standby consumption from charging activity.\n- Compare AC input energy with estimated or measured DC battery energy to assess charging efficiency.\n- Review monthly and yearly charging analytics, including energy, cost and session summaries.
+- Track charging sessions, energy, costs, tariff periods and historical records.
+- Analyze charging curves across state of charge (SOC), charging power and delivered energy.
+- Estimate charging speed in SOC percentage points per hour and added driving range per hour.
+- Monitor vampire drain during parked periods and distinguish standby consumption from charging activity.
+- Compare charging input energy with estimated or measured battery energy to assess charging efficiency.
+- Keep domestic AC, public AC and public DC efficiency separate, with energy-weighted historical analytics.
+- Review monthly and yearly charging analytics, including energy, cost and session summaries.
 - Recover active or pending sessions after a Home Assistant restart.
 - Configure manual, sensor-based and time-of-use electricity prices.
 - Use the bundled Lovelace card with responsive layouts and light/dark themes.
 - Keep data local to Home Assistant; no cloud account or external image service is required.
+
+## Charging efficiency
+
+ChargeTrack reports three independent efficiency categories:
+
+| Category | Input-energy source | Notes |
+|---|---|---|
+| Domestic AC | Configured V2C energy counter | Uses the confirmed wallbox-to-vehicle output boundary. |
+| Public AC | Configured public charger energy meter | Requires a valid charger-side AC energy reading. |
+| Public DC | Configured public charger energy meter | Requires a valid charger-side DC energy reading. |
+
+Battery-side energy is measured when a trustworthy battery-energy sensor is configured; otherwise it can be estimated from the SOC change and the configured reference battery capacity. The card identifies estimated battery energy as an estimate.
+
+**Vehicle OTA power is not a public charger energy meter.** It is retained for vehicle-side telemetry and power analysis, but it is not used as public input energy, public efficiency denominator or public charger cost-per-kWh. If a public charger meter is not configured or its reading is invalid, public efficiency remains unavailable rather than showing an inferred percentage.
+
+Public AC and public DC results are aggregated independently using energy-weighted efficiency. They are never combined into a single public AC/DC percentage. Sessions with unknown charging type or unverified measurement boundaries remain unclassified or unavailable.
+
+### Public charging sensor setup
+
+In the ChargeTrack profile options, open **Public charging sensors** and configure the vehicle's public charging state, SOC and any available AC/DC cable sensors. To calculate public efficiency and public cost per kWh, also select a charger-side energy meter and choose whether it reports session energy or a cumulative lifetime counter.
+
+At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic V2C cable sensors are not used as a substitute for the vehicle's public cable state.
 
 ## Installation
 
