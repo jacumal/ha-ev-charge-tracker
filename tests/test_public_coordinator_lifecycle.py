@@ -238,6 +238,19 @@ def test_stale_v2c_or_vehicle_cable_snapshot_never_starts_public_session(monkeyp
     assert coordinator.data["status"] == "idle"
 
 
+def test_zero_public_soc_is_captured_as_session_start(monkeypatch):
+    now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator._test_states["sensor.car_soc"] = _state("0", now[0], "%")
+
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    assert coordinator.data["session"]["soc_start"] == 0
+    assert coordinator.data["session"]["public_soc_start"] == 0
+
+
 def test_stale_public_soc_is_not_captured_as_session_start(monkeypatch):
     now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
