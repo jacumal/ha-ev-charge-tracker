@@ -611,8 +611,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         entity_id = event.data["entity_id"]
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable"):
-            if self.data.get("session") is not None and self._is_tariff_price_entity(entity_id):
-                self._append_tariff_price_sample(entity_id, None)
+            # A temporarily unavailable price sensor does not invalidate its
+            # last known valid tariff. Keep the last price sample for this period.
             if (
                 entity_id == self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
                 and self._public_session_active()
@@ -722,15 +722,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             elif (
                 entity_id == self.config.get(CONF_PRICE_ENTITY)
                 and self.config.get(CONF_PRICE_MODE) == PRICE_MODE_SENSOR
-                and session.get("price_per_kwh") is None
             ):
-                # A fixed-price sensor may become fresh after the session starts.
-                # Use its first valid post-start value for subsequent energy only;
-                # energy delivered before a known price remains unpriced.
+                # Keep the fixed-price sensor live during the session too.
+                # Each valid state change applies to subsequent energy deltas;
+                # unavailable/invalid readings never erase the last known price.
                 price = self._read_session_price()
                 if price is not None:
                     session["price_per_kwh"] = price
-                    session["cost_complete"] = False
             self._capture_measurements(entity_id, new_state.state)
             if self.config.get(CONF_DC_ENERGY_ENTITY) == entity_id:
                 self._capture_dc_energy_measurement()
@@ -1770,13 +1768,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
 
     def _read_tariff_price(self, entity_id: str) -> float | None:
-        """Read a fresh, non-negative price sensor with an explicit profile currency unit."""
+        """Read the last known valid tariff price, regardless of report age.
+
+        Price sensors are state sources, not heartbeat sensors: a fixed tariff
+        may legitimately remain unchanged for hours or days. Their last valid
+        numeric state remains authoritative until a newer valid value arrives.
+        """
         state = self.hass.states.get(entity_id)
-        # A stale retained value is not a valid price observation. This is
-        # especially important after HA restarts, when the current snapshot is
-        # timestamped for the new session but the underlying sensor may not
-        # have refreshed yet.
-        if not _state_is_fresh(state, dt_util.utcnow(), 600):
+        if state is None or state.state in ("unknown", "unavailable", "none", ""):
             return None
         unit = "".join(
             (state.attributes.get("unit_of_measurement") or "").lower().split()
@@ -1808,6 +1807,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session is None:
             return
         price = self._read_tariff_price(entity_id) if value is None else value
+        # Do not append null/invalid observations: a temporary unavailable
+        # state must not replace the last valid price for the active period.
+        price = _number(price)
+        if price is None or price < 0:
+            return
         timestamp = dt_util.utcnow().isoformat()
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity") == entity_id:
