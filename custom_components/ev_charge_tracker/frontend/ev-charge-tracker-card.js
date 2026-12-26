@@ -130,7 +130,28 @@ class EVChargeTrackerCard extends HTMLElement {
       if (!profile || !this.config || this.config.profile_entry_id !== entryId) return;
       const previous = this.config;
       const next = { ...previous, entities: { ...(previous.entities || {}) } };
-      if (!next.profile_manual_override) next.entities = { ...(profile.entities || {}) };
+      if (!next.profile_manual_override) {
+        next.entities = { ...(profile.entities || {}) };
+      } else {
+        // Preserve manual entity assignments, but do not let an unavailable
+        // manually selected SOC hide a valid SOC source from the linked profile.
+        // This is a runtime fallback only; other manual mappings remain intact.
+        const selectedSocEntity = next.entities.current_soc;
+        const profileSocEntity = profile.entities?.current_soc;
+        const selectedSocState = selectedSocEntity ? this._hass.states?.[selectedSocEntity] : null;
+        const selectedSocValue = Number(selectedSocState?.state);
+        const selectedSocUnavailable = !selectedSocState ||
+          ["unknown", "unavailable", "none"].includes(String(selectedSocState.state).toLowerCase()) ||
+          !Number.isFinite(selectedSocValue) || selectedSocValue < 0 || selectedSocValue > 100;
+        const profileSocState = profileSocEntity ? this._hass.states?.[profileSocEntity] : null;
+        const profileSocValue = Number(profileSocState?.state);
+        const profileSocAvailable = profileSocState &&
+          !["unknown", "unavailable", "none"].includes(String(profileSocState.state).toLowerCase()) &&
+          Number.isFinite(profileSocValue) && profileSocValue >= 0 && profileSocValue <= 100;
+        if (selectedSocUnavailable && profileSocEntity && profileSocEntity !== selectedSocEntity && profileSocAvailable) {
+          next.entities.current_soc = profileSocEntity;
+        }
+      }
       if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
       next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
       next.battery_charging_efficiency = profile.battery_charging_efficiency ?? 0.90;
