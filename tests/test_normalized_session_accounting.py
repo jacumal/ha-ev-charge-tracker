@@ -295,3 +295,46 @@ def test_restart_during_provisional_pause_preserves_and_flushes_pending_time_onc
     # Repeated coordinator refreshes cannot account the same pending interval twice.
     assert not coordinator._update_normalized_session_state()
     assert restored["state_durations_seconds"]["paused"] == 145.0
+
+
+
+def test_persisted_session_payload_keeps_provisional_pause_fields(monkeypatch):
+    """The Store writes the complete coordinator payload, including pause recovery anchors."""
+    import asyncio
+    import json
+    from unittest.mock import AsyncMock
+
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    session = {
+        "started_at": (now - timedelta(minutes=20)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "normalized_state": "charging",
+        "pause_started_at": (now - timedelta(seconds=15)).isoformat(),
+        "pause_pending_seconds": 15.0,
+        "state_last_accounted_at": (now - timedelta(seconds=5)).isoformat(),
+        "state_durations_seconds": {
+            "charging": 1200.0, "paused": 0.0, "stop": 0.0,
+        },
+        "state_transitions": [],
+    }
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.data = {"status": "charging", "session": session, "history": []}
+    coordinator.store = SimpleNamespace(async_save=AsyncMock())
+
+    asyncio.run(coordinator._async_save())
+
+    coordinator.store.async_save.assert_awaited_once()
+    saved_payload = coordinator.store.async_save.await_args.args[0]
+    # Home Assistant Store persists this whole dict as JSON. Round-tripping
+    # verifies that the provisional timer and accounting anchor survive.
+    restored_payload = json.loads(json.dumps(saved_payload))
+    restored = restored_payload["session"]
+    assert restored["pause_started_at"] == session["pause_started_at"]
+    assert restored["pause_pending_seconds"] == 15.0
+    assert restored["state_last_accounted_at"] == session["state_last_accounted_at"]
+    assert restored["state_durations_seconds"] == {
+        "charging": 1200.0, "paused": 0.0, "stop": 0.0,
+    }
+    assert restored["normalized_state"] == "charging"
+    assert restored["ended_at"] is None
