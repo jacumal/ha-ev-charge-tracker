@@ -55,13 +55,13 @@ class FixedPriceRecoveryTests(unittest.TestCase):
         self.assertEqual(session["priced_energy_kwh"], 0.0)
         coordinator._read_session_price.assert_called_once()
 
-    def test_recovered_price_does_not_overwrite_existing_session_price(self):
+    def test_changed_price_sensor_updates_existing_session_price(self):
         coordinator = self.make_coordinator(initial_price=0.15)
 
         coordinator._handle_state_change(self.event())
 
-        self.assertEqual(coordinator.data["session"]["price_per_kwh"], 0.15)
-        coordinator._read_session_price.assert_not_called()
+        self.assertEqual(coordinator.data["session"]["price_per_kwh"], 0.2008)
+        coordinator._read_session_price.assert_called_once()
 
 
 if __name__ == "__main__":
