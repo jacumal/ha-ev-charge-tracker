@@ -779,6 +779,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         now = dt_util.utcnow()
         is_public = session.get("location_type") == "public"
         if is_public:
+            # Older/restored public sessions may not have optional telemetry
+            # mappings configured. Do not infer OFF/zero from missing mappings.
+            if not any(self.config.get(key) for key in (
+                CONF_PUBLIC_POWER_ENTITY,
+                CONF_PUBLIC_CHARGING_ENTITY,
+                CONF_PUBLIC_AC_CABLE_ENTITY,
+                CONF_PUBLIC_DC_CABLE_ENTITY,
+            )):
+                return False
             power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
             charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY)
             ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
