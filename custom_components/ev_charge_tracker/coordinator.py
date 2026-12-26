@@ -564,7 +564,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._refresh_energy_efficiency()
         efficiency_changed = previous_efficiency != self.data.get("energy_efficiency")
         alert_changed = await self._async_check_vampire_drain_alert()
-        if diagnostics_changed or soc_updated or curve_updated or drain_updated or efficiency_changed or alert_changed or (previous_session is not None and self.data.get("session") is None):
+        if diagnostics_changed or normalized_changed or soc_updated or curve_updated or drain_updated or efficiency_changed or alert_changed or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -832,12 +832,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 last_at = datetime.fromisoformat(accounted_at)
                 if last_at.tzinfo is None:
                     last_at = last_at.replace(tzinfo=timezone.utc)
+                # The last accounted timestamp is persisted with the duration
+                # buckets on every coordinator refresh. A bounded catch-up avoids
+                # counting a long Home Assistant outage as active charging time.
                 elapsed = max(0.0, min(120.0, (now - last_at).total_seconds()))
                 buckets = session.setdefault("state_durations_seconds", {
                     "charging": 0.0, "paused": 0.0, "stop": 0.0,
                 })
                 bucket = previous if previous in buckets else None
-                if bucket:
+                if bucket and elapsed > 0:
                     buckets[bucket] = round(float(buckets.get(bucket, 0.0)) + elapsed, 3)
             except (TypeError, ValueError):
                 pass
@@ -854,8 +857,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         # A normalized STOP is deliberately not a finalization signal.
         # Only the existing, source-specific finalization rules may close a session.
-        changed = state != old_state
-        if changed:
+        # Persist elapsed time even when the normalized state is unchanged;
+        # otherwise a restart would restore an old accounting timestamp and
+        # silently discard the intervals accumulated since the last transition.
+        changed = state != old_state or bool(accounted_at and elapsed > 0)
+        if state != old_state:
             session.setdefault("state_transitions", []).append({
                 "at": now.isoformat(),
                 "from": old_state or previous,
@@ -1635,7 +1641,42 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # An explicit all-stopped transition is a hard boundary for power learning.
         # It prevents a short pause without a zero-W sensor report from being
         # counted as continuous charging.
-        observed_at = dt_util.utcnow().isoformat()
+        now = dt_util.utcnow()
+        observed_at = now.isoformat()
+
+        # Flush the final interval before closing the session timeline. The
+        # pending-finalization state is a lifecycle boundary, not a charging
+        # duration bucket.
+        previous_state = session.get("normalized_state") or session.get("status") or "charging"
+        accounted_at = session.get("state_last_accounted_at")
+        if accounted_at:
+            try:
+                last_at = datetime.fromisoformat(accounted_at)
+                if last_at.tzinfo is None:
+                    last_at = last_at.replace(tzinfo=timezone.utc)
+                elapsed = max(0.0, min(120.0, (now - last_at).total_seconds()))
+                buckets = session.setdefault("state_durations_seconds", {
+                    "charging": 0.0, "paused": 0.0, "stop": 0.0,
+                })
+                if previous_state in buckets and elapsed > 0:
+                    buckets[previous_state] = round(
+                        float(buckets.get(previous_state, 0.0)) + elapsed, 3
+                    )
+            except (TypeError, ValueError):
+                pass
+        session["state_last_accounted_at"] = observed_at
+        transitions = session.setdefault("state_transitions", [])
+        if previous_state != "pending_finalization":
+            transitions.append({
+                "at": observed_at,
+                "from": previous_state,
+                "to": "pending_finalization",
+                "reason": "cable_disconnected" if self.config.get(CONF_PLUGGED_ENTITY) else "charger_stopped",
+            })
+            session["state_transitions"] = transitions[-200:]
+        session["normalized_state"] = "pending_finalization"
+        session["pause_started_at"] = None
+
         learning_samples = session.get("learning_power_samples")
         if not isinstance(learning_samples, list) or not learning_samples:
             # Older persisted sessions may only have the tariff/allocation stream.
@@ -1649,7 +1690,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         learning_samples.append({"at": observed_at, "power_kw": 0.0})
         if len(learning_samples) > 4000:
             session["learning_power_samples"] = learning_samples[-4000:]
-        session["ended_at"] = datetime.now(timezone.utc).isoformat()
+        session["ended_at"] = observed_at
         session["status"] = "pending_finalization"
         self.data["status"] = "pending_finalization"
         self.data["diagnostic"] = "Carga terminada; pendiente de consolidación"
