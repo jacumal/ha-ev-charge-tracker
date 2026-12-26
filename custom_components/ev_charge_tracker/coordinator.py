@@ -1223,6 +1223,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "location_corrected_at": corrected_at,
                 "categorized_energy_efficiency": record["categorized_energy_efficiency"],
             })
+            # Keep the coordinator-level compatibility snapshot in sync.
+            # Generic efficiency sensors prefer this field over the latest record.
+            self.data["categorized_energy_efficiency"] = record["categorized_energy_efficiency"]
 
         self.async_set_updated_data(self.data)
         await self._async_save()
