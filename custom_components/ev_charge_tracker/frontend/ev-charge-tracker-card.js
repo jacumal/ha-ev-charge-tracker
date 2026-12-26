@@ -1859,6 +1859,30 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         this._fireConfigChanged();
       }
 
+      // Keep a manually selected SOC while it works, but repair a stale
+      // unavailable SOC mapping from the linked profile when its SOC is valid.
+      // This updates only current_soc and leaves all other manual mappings intact.
+      const effectiveProfile = selectedProfile || (this._profiles.length === 1 ? this._profiles[0] : null);
+      if (!shouldApplyProfile && effectiveProfile) {
+        const entities = this._config.entities || {};
+        const selectedSocEntity = entities.current_soc;
+        const profileSocEntity = effectiveProfile.entities?.current_soc;
+        const selectedSocState = selectedSocEntity ? this._hass.states?.[selectedSocEntity] : null;
+        const selectedSocValue = Number(selectedSocState?.state);
+        const selectedSocUnavailable = !selectedSocState ||
+          ["unknown", "unavailable", "none"].includes(String(selectedSocState.state).toLowerCase()) ||
+          !Number.isFinite(selectedSocValue) || selectedSocValue < 0 || selectedSocValue > 100;
+        const profileSocState = profileSocEntity ? this._hass.states?.[profileSocEntity] : null;
+        const profileSocValue = Number(profileSocState?.state);
+        const profileSocAvailable = profileSocState &&
+          !["unknown", "unavailable", "none"].includes(String(profileSocState.state).toLowerCase()) &&
+          Number.isFinite(profileSocValue) && profileSocValue >= 0 && profileSocValue <= 100;
+        if (selectedSocUnavailable && profileSocEntity && profileSocEntity !== selectedSocEntity && profileSocAvailable) {
+          this._config = { ...this._config, entities: { ...entities, current_soc: profileSocEntity } };
+          this._fireConfigChanged();
+        }
+      }
+
       this._profilesLoaded = true;
       this._syncControls();
     } catch (_) {
