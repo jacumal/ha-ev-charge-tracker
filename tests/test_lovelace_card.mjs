@@ -524,7 +524,7 @@ test("clamps the history display to at most 50 records", () => {
 test("binds the sole profile for legacy cards without overwriting manual entity assignments", () => {
   assert.match(source, /else if \(!selectedId && this\._profiles\.length === 1\)/);
   assert.match(source, /profile_entry_id: this\._profiles\[0\]\.entry_id/);
-  assert.match(source, /Legacy cards may have manually assigned entities[\s\S]*without replacing those entity mappings/);
+  assert.match(source, /Legacy cards may have manually assigned entities[\s\S]*without[\s\S]*replacing those entity mappings/);
   assert.match(source, /e\.profile_entry_id && sessionId \? `<label class="session-location-control">/);
 });
 
@@ -1598,7 +1598,7 @@ test("editor automatically applies the selected or sole profile unless entities 
   await editor._loadProfiles(true);
   assert.equal(editor._config.entities.soc, "sensor.legacy_soc", "legacy manual entity mappings must be preserved");
   assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_samples", "legacy battery-health mappings must be preserved");
-  assert.equal(editor._config.profile_entry_id, undefined, "a legacy card without a selected profile must remain unlinked");
+  assert.equal(editor._config.profile_entry_id, "profile-1", "a legacy card with one available profile should be linked for history actions");
 
   // A legacy card may already be linked to a profile and still contain
   // manually customized entity IDs, without the newer override flag.
