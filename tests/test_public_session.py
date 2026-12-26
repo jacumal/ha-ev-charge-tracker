@@ -295,6 +295,7 @@ def test_public_ac_finalization_uses_verified_charger_meter_not_vehicle_ota_ener
         state="60",
         last_reported=now.replace(hour=9, minute=59),
         last_updated=now.replace(hour=9, minute=59),
+        attributes={"unit_of_measurement": "%"},
     )
     coordinator = object.__new__(EVChargeCoordinator)
     coordinator.config = {
