@@ -262,6 +262,32 @@ def test_zero_public_soc_is_captured_as_session_start(monkeypatch):
     assert coordinator.data["session"]["public_soc_start"] == 0
 
 
+def test_public_soc_requires_percentage_unit_and_valid_range():
+    from custom_components.ev_charge_tracker.coordinator import _soc_from_state
+
+    now = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+    assert _soc_from_state(_state("0", now, "%")) == 0
+    assert _soc_from_state(_state("100", now, "%")) == 100
+    assert _soc_from_state(_state("101", now, "%")) is None
+    assert _soc_from_state(_state("-1", now, "%")) is None
+    assert _soc_from_state(_state("40", now, "kWh")) is None
+    assert _soc_from_state(_state("unknown", now, "%")) is None
+
+
+def test_public_soc_zero_is_retained_during_session(monkeypatch):
+    now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging",
+        coordinator._test_states["binary_sensor.car_charging"],
+    )
+    now[0] += timedelta(minutes=1)
+    soc = _state("0", now[0], "%")
+    coordinator._test_states["sensor.car_soc"] = soc
+    assert coordinator._handle_public_state_change("sensor.car_soc", soc)
+    assert coordinator.data["session"]["public_soc_last"] == 0
+
+
 def test_stale_public_soc_is_not_captured_as_session_start(monkeypatch):
     now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
