@@ -105,6 +105,16 @@ def _valid_soc(value: float | None) -> bool:
     return value is not None and 0 <= value <= 100
 
 
+def _soc_from_state(state) -> float | None:
+    """Parse a Home Assistant SOC state, requiring percentage units and 0–100."""
+    if state is None or state.state in ("unknown", "unavailable", "none"):
+        return None
+    if (state.attributes.get("unit_of_measurement") or "").strip() != "%":
+        return None
+    value = _number(state.state)
+    return value if _valid_soc(value) else None
+
+
 def _normalize_energy(value: str | float | None, unit: str) -> float | None:
     """Normalize a valid Wh/kWh sensor reading to kWh."""
     number = _number(str(value)) if value is not None else None
@@ -819,12 +829,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.config.get(CONF_PUBLIC_SOC_ENTITY)
             ) if self.config.get(CONF_PUBLIC_SOC_ENTITY) else None
             soc = (
-                self._public_number(CONF_PUBLIC_SOC_ENTITY)
+                _soc_from_state(soc_state)
                 if _state_is_fresh(soc_state, dt_util.utcnow(), 600)
                 else None
             )
-            if not _valid_soc(soc):
-                soc = None
             self.data["session"] = {
                 "started_at": now,
                 "ended_at": None,
@@ -878,8 +886,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if entity_id == self.config.get(CONF_PUBLIC_CURRENT_ENTITY):
                 session["public_current_a"] = self._public_number(CONF_PUBLIC_CURRENT_ENTITY)
             if entity_id == self.config.get(CONF_PUBLIC_SOC_ENTITY):
-                soc = self._public_number(CONF_PUBLIC_SOC_ENTITY)
-                if _valid_soc(soc):
+                soc = _soc_from_state(new_state)
+                if soc is not None:
                     session["public_soc_last"] = soc
                     session["public_soc_last_at"] = (
                         getattr(new_state, "last_reported", None)
@@ -1121,7 +1129,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if public_soc_entity else None
         )
         public_soc_end = (
-            self._public_number(CONF_PUBLIC_SOC_ENTITY)
+            _soc_from_state(public_soc_state)
             if _state_is_fresh(public_soc_state, dt_util.utcnow(), 600)
             else None
         )
@@ -2169,12 +2177,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """
         entity_id = self.config.get(CONF_SOC_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id else None
-        if state is None or state.state in ("unknown", "unavailable"):
-            return None
-        if (state.attributes.get("unit_of_measurement") or "").strip() != "%":
-            return None
-        value = _number(state.state)
-        if not _valid_soc(value):
+        value = _soc_from_state(state)
+        if value is None:
             return None
         if not require_fresh:
             return value
@@ -2195,7 +2199,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         state = self.hass.states.get(entity_id) if entity_id else None
         if session is None or state is None:
             return False
-        if (state.attributes.get("unit_of_measurement") or "").strip() != "%":
+        if _soc_from_state(state) is None:
             return False
         observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
         if observed_at is None:
@@ -2211,8 +2215,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         age = (dt_util.utcnow() - observed_at).total_seconds()
         if age < 0 or age > 600:
             return False
-        value = _number(state.state)
-        if not _valid_soc(value):
+        value = _soc_from_state(state)
+        if value is None:
             return False
         previous_at = session.get("soc_last_at")
         if previous_at:
@@ -2801,9 +2805,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         observed_at >= start_at
                         and abs((end_at - observed_at).total_seconds()) <= 600
                         and 0 <= age <= 600
-                        and value is not None
-                        and _valid_soc(value)
+                        and _soc_from_state(state) is not None
                     ):
+                        value = _soc_from_state(state)
                         session["soc_last"] = value
                         session["soc_last_at"] = observed_at.isoformat()
                         if session.get("soc_max") is None or value >= session["soc_max"]:
