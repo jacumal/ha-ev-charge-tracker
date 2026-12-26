@@ -1767,6 +1767,120 @@ test("manual unavailable SOC is not replaced when the linked profile SOC is also
   assert.equal(card.config.entities.current_soc, "sensor.leapmotor_precise_battery");
 });
 
+test("manual profile-backed telemetry mappings repair only invalid sources across supported roles", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({
+    profile_entry_id: "profile-1",
+    profile_manual_override: true,
+    entities: {
+      current_soc: "sensor.old_soc",
+      soc_target: "sensor.old_target",
+      range: "sensor.old_range",
+      range_cltc: "sensor.old_cltc",
+      consumption_total_energy: "sensor.old_energy_total",
+      consumption_total_mileage: "sensor.working_odometer",
+      consumption_six_week_average: "sensor.old_average",
+      odometer: "sensor.old_odometer",
+      plugged: "binary_sensor.old_plugged",
+      power: "sensor.old_power",
+      cost: "sensor.manual_cost",
+    },
+  });
+  card._hass = {
+    states: {
+      "sensor.old_soc": { state: "unavailable" },
+      "sensor.valid_soc": { state: "0" },
+      "sensor.old_target": { state: "unknown" },
+      "sensor.valid_target": { state: "80" },
+      "sensor.old_range": { state: "unavailable" },
+      "sensor.valid_range": { state: "312" },
+      "sensor.old_cltc": { state: "unavailable" },
+      "sensor.valid_cltc": { state: "420" },
+      "sensor.old_energy_total": { state: "unavailable" },
+      "sensor.valid_energy_total": { state: "1234" },
+      "sensor.working_odometer": { state: "10500" },
+      "sensor.valid_mileage": { state: "10500" },
+      "sensor.old_average": { state: "unavailable" },
+      "sensor.valid_average": { state: "18.4" },
+      "sensor.old_odometer": { state: "unknown" },
+      "sensor.valid_odometer": { state: "10500" },
+      "binary_sensor.old_plugged": { state: "unavailable" },
+      "binary_sensor.valid_plugged": { state: "off" },
+      "sensor.old_power": { state: "unavailable" },
+      "sensor.valid_power": { state: "0" },
+      "sensor.manual_cost": { state: "2.5" },
+    },
+    callWS: async () => ({ profiles: [{
+      entry_id: "profile-1",
+      entities: {
+        current_soc: "sensor.valid_soc",
+        soc_target: "sensor.valid_target",
+        range: "sensor.valid_range",
+        range_cltc: "sensor.valid_cltc",
+        consumption_total_energy: "sensor.valid_energy_total",
+        consumption_total_mileage: "sensor.valid_mileage",
+        consumption_six_week_average: "sensor.valid_average",
+        odometer: "sensor.valid_odometer",
+        plugged: "binary_sensor.valid_plugged",
+        power: "sensor.valid_power",
+      },
+    }] }),
+  };
+  await card._syncSelectedProfile(true);
+  for (const key of ["current_soc","soc_target","range","range_cltc","consumption_total_energy","consumption_six_week_average","odometer","plugged","power"]) {
+    assert.equal(card.config.entities[key], ({
+      current_soc:"sensor.valid_soc", soc_target:"sensor.valid_target", range:"sensor.valid_range",
+      range_cltc:"sensor.valid_cltc", consumption_total_energy:"sensor.valid_energy_total",
+      consumption_six_week_average:"sensor.valid_average", odometer:"sensor.valid_odometer",
+      plugged:"binary_sensor.valid_plugged", power:"sensor.valid_power",
+    })[key], key + " should fall back to the valid integration profile source");
+  }
+  assert.equal(card.config.entities.consumption_total_mileage, "sensor.working_odometer", "a valid manual mileage source must be preserved");
+  assert.equal(card.config.entities.cost, "sensor.manual_cost", "non-profile manual mappings must be untouched");
+});
+
+test("profile telemetry fallback rejects invalid types and values", async () => {
+  const registry = new Map();
+  class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({
+    profile_entry_id: "profile-1",
+    profile_manual_override: true,
+    entities: { current_soc: "sensor.bad_soc", plugged: "binary_sensor.bad_plugged" },
+  });
+  card._hass = {
+    states: {
+      "sensor.bad_soc": { state: "101" },
+      "sensor.profile_soc": { state: "unavailable" },
+      "binary_sensor.bad_plugged": { state: "maybe" },
+      "binary_sensor.profile_plugged": { state: "unknown" },
+    },
+    callWS: async () => ({ profiles: [{
+      entry_id: "profile-1",
+      entities: { current_soc: "sensor.profile_soc", plugged: "binary_sensor.profile_plugged" },
+    }] }),
+  };
+  await card._syncSelectedProfile(true);
+  assert.equal(card.config.entities.current_soc, "sensor.bad_soc", "do not replace SOC if profile SOC is unusable");
+  assert.equal(card.config.entities.plugged, "binary_sensor.bad_plugged", "do not replace cable state if profile state is invalid");
+});
+
 test("creates the minute freshness timer only when time-dependent telemetry is configured", () => {
   const registry = new Map();
   const timers = new Map();
