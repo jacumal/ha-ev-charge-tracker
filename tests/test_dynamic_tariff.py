@@ -46,7 +46,7 @@ class DynamicTariffPriceTests(unittest.TestCase):
         self.assertAlmostEqual(result["unpriced_energy_kwh"], 0.0)
         self.assertEqual(result["method"], "time_fallback")
 
-    def test_unavailable_price_does_not_reuse_previous_price(self):
+    def test_unavailable_price_keeps_last_valid_price_until_next_valid_change(self):
         samples = [
             {"at": self.start.isoformat(), "period": "Valle", "price": 0.10},
             {
@@ -59,12 +59,12 @@ class DynamicTariffPriceTests(unittest.TestCase):
             self.start, self.end, 4.0, self.periods, [], samples
         )
         by_period = {item["period"]: item for item in result["breakdown"]}
-        self.assertAlmostEqual(by_period["Valle"]["priced_energy_kwh"], 1.0)
-        self.assertAlmostEqual(by_period["Valle"]["unpriced_energy_kwh"], 1.0)
-        self.assertAlmostEqual(by_period["Valle"]["cost"], 0.10)
-        self.assertAlmostEqual(result["priced_energy_kwh"], 3.0)
-        self.assertAlmostEqual(result["unpriced_energy_kwh"], 1.0)
-        self.assertAlmostEqual(result["cost"], 0.70)
+        self.assertAlmostEqual(by_period["Valle"]["priced_energy_kwh"], 2.0)
+        self.assertAlmostEqual(by_period["Valle"]["unpriced_energy_kwh"], 0.0)
+        self.assertAlmostEqual(by_period["Valle"]["cost"], 0.20)
+        self.assertAlmostEqual(result["priced_energy_kwh"], 4.0)
+        self.assertAlmostEqual(result["unpriced_energy_kwh"], 0.0)
+        self.assertAlmostEqual(result["cost"], 0.80)
 
     def test_missing_initial_dynamic_price_leaves_energy_unpriced(self):
         samples = [
@@ -141,17 +141,17 @@ class PriceSensorFreshnessTests(unittest.TestCase):
             last_updated=self.now - self.timedelta(seconds=age_seconds),
         )
 
-    def test_dynamic_tariff_price_rejects_stale_retained_sensor_value(self):
-        coordinator = self._coordinator(self._state(601))
+    def test_dynamic_tariff_price_accepts_stable_retained_sensor_value(self):
+        coordinator = self._coordinator(self._state(7200))
         with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
-            self.assertIsNone(coordinator._read_tariff_price("sensor.price"))
+            self.assertEqual(coordinator._read_tariff_price("sensor.price"), 0.22)
 
     def test_dynamic_tariff_price_accepts_recent_sensor_report(self):
         coordinator = self._coordinator(self._state(30))
         with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.assertEqual(coordinator._read_tariff_price("sensor.price"), 0.22)
 
-    def test_initial_dynamic_price_snapshot_does_not_refresh_stale_value(self):
+    def test_initial_tariff_price_snapshot_accepts_stable_retained_value(self):
         coordinator = self._coordinator(
             self._state(601),
             {"tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}]},
@@ -159,7 +159,7 @@ class PriceSensorFreshnessTests(unittest.TestCase):
         session = {}
         with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
             coordinator._capture_initial_tariff_prices(session, self.now.isoformat())
-        self.assertIsNone(session["price_samples"][0]["price"])
+        self.assertEqual(session["price_samples"][0]["price"], 0.22)
 
     def test_fixed_sensor_price_accepts_stable_retained_value_at_session_start(self):
         coordinator = self._coordinator(
