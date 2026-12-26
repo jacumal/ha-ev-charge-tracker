@@ -1,0 +1,186 @@
+"""Regression coverage for persisted normalized session timelines."""
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+from custom_components.ev_charge_tracker.const import (
+    CONF_CHARGING_ENTITY,
+    CONF_PLUGGED_ENTITY,
+    CONF_POWER_ENTITY,
+)
+
+
+def _coordinator(now, *, power="6.6", charging="on", cable="on", session=None):
+    states = {
+        "sensor.power": SimpleNamespace(
+            state=power,
+            last_reported=now,
+            last_updated=now,
+            attributes={"unit_of_measurement": "kW"},
+        ),
+        "binary_sensor.charging": SimpleNamespace(
+            state=charging,
+            last_reported=now,
+            last_updated=now,
+            attributes={},
+        ),
+        "binary_sensor.cable": SimpleNamespace(
+            state=cable,
+            last_reported=now,
+            last_updated=now,
+            attributes={},
+        ),
+    }
+    coordinator = object.__new__(EVChargeCoordinator)
+    coordinator.config = {
+        CONF_POWER_ENTITY: "sensor.power",
+        CONF_CHARGING_ENTITY: "binary_sensor.charging",
+        CONF_PLUGGED_ENTITY: "binary_sensor.cable",
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+    coordinator.data = {
+        "status": "charging",
+        "session": session or {
+            "started_at": (now - timedelta(minutes=20)).isoformat(),
+            "ended_at": None,
+            "status": "charging",
+            "normalized_state": "charging",
+            "state_last_accounted_at": (now - timedelta(seconds=60)).isoformat(),
+            "state_durations_seconds": {
+                "charging": 0.0, "paused": 0.0, "stop": 0.0,
+            },
+            "state_transitions": [],
+        },
+    }
+    return coordinator
+
+
+def test_normalized_timeline_accounts_each_state_before_transition(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    start = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    now = start + timedelta(seconds=60)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    coordinator = _coordinator(now, power="0", charging="on")
+
+    assert coordinator._update_normalized_session_state()
+    session = coordinator.data["session"]
+    assert session["normalized_state"] == "charging"
+    assert session["pause_started_at"] == now.isoformat()
+    assert session["state_durations_seconds"]["charging"] == 60.0
+
+    now = start + timedelta(seconds=90)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    for state in coordinator.hass.states.__dict__.values():
+        pass
+    # Refresh the observation timestamps without changing the zero-power signal.
+    states = {
+        "sensor.power": SimpleNamespace(state="0", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "kW"}),
+        "binary_sensor.charging": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+        "binary_sensor.cable": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+    }
+    coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "paused"
+    assert session["state_durations_seconds"]["charging"] == 90.0
+
+    now = start + timedelta(seconds=690)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    states = {
+        "sensor.power": SimpleNamespace(state="0", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "kW"}),
+        "binary_sensor.charging": SimpleNamespace(state="off", last_reported=now, last_updated=now, attributes={}),
+        "binary_sensor.cable": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+    }
+    coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "stop"
+    assert session["state_durations_seconds"]["paused"] == 600.0
+    assert session["ended_at"] is None
+    assert coordinator.data["status"] == "stop"
+
+    now = start + timedelta(seconds=750)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    states["sensor.power"] = SimpleNamespace(state="2.4", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "kW"})
+    states["binary_sensor.charging"] = SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={})
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "charging"
+    assert session["pause_started_at"] is None
+    assert session["state_durations_seconds"]["stop"] == 60.0
+    assert session["ended_at"] is None
+    assert [item["to"] for item in session["state_transitions"]] == ["paused", "stop", "charging"]
+
+
+def test_restart_recovery_preserves_accounting_anchor_and_bounds_outage_catchup(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    before_restart = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    session = {
+        "started_at": (before_restart - timedelta(hours=1)).isoformat(),
+        "ended_at": None,
+        "status": "paused",
+        "normalized_state": "paused",
+        "pause_started_at": (before_restart - timedelta(minutes=2)).isoformat(),
+        "state_last_accounted_at": (before_restart - timedelta(seconds=30)).isoformat(),
+        "state_durations_seconds": {
+            "charging": 1800.0, "paused": 90.0, "stop": 0.0,
+        },
+        "state_transitions": [{"at": before_restart.isoformat(), "from": "charging", "to": "paused", "reason": "zero_power_or_charging_off"}],
+    }
+    after_restart = before_restart + timedelta(hours=2)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: after_restart)
+    coordinator = _coordinator(
+        after_restart, power="unavailable", charging="unavailable",
+        cable="on", session=session,
+    )
+
+    assert coordinator._update_normalized_session_state()
+    restored = coordinator.data["session"]
+    assert restored["normalized_state"] == "paused"
+    assert restored["state_durations_seconds"]["paused"] == 210.0
+    assert restored["state_durations_seconds"]["charging"] == 1800.0
+    assert restored["state_last_accounted_at"] == after_restart.isoformat()
+    assert restored["ended_at"] is None
+    assert len(restored["state_transitions"]) == 1
+
+
+def test_unavailable_power_and_charging_never_create_zero_power_pause(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    coordinator = _coordinator(now, power="unavailable", charging="unavailable", cable="on")
+    session = coordinator.data["session"]
+    session["state_last_accounted_at"] = (now - timedelta(seconds=45)).isoformat()
+
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "charging"
+    assert session.get("pause_started_at") is None
+    assert session["state_durations_seconds"]["charging"] == 45.0
+    assert session["ended_at"] is None
+
+
+def test_stop_session_flushes_last_interval_and_records_reason(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    coordinator = _coordinator(now)
+    session = coordinator.data["session"]
+
+    coordinator._stop_session(reason="cable_disconnected")
+
+    assert session["status"] == "pending_finalization"
+    assert session["normalized_state"] == "pending_finalization"
+    assert session["ended_at"] == now.isoformat()
+    assert session["state_durations_seconds"]["charging"] == 60.0
+    assert session["state_last_accounted_at"] == now.isoformat()
+    assert session["state_transitions"][-1] == {
+        "at": now.isoformat(),
+        "from": "charging",
+        "to": "pending_finalization",
+        "reason": "cable_disconnected",
+    }
+    assert coordinator.data["status"] == "pending_finalization"
