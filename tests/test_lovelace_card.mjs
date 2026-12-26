@@ -3070,3 +3070,68 @@ test("completed public session renders its own categorized efficiency result", (
   assert.match(html, /ESTIMACIÓN COMPLETA/);
 });
 
+test("paused public AC session keeps its category and does not expose a legacy efficiency", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "paused", attributes: {} },
+    "sensor.history": { state: "paused", attributes: {
+      current_session: {
+        status: "paused",
+        location_type: "public",
+        charging_type: "ac",
+        energy_efficiency: { status: "available", efficiency_pct: 96.0 },
+        categorized_energy_efficiency: {
+          status: "missing_input_energy",
+          category: "public_ac",
+          efficiency_pct: null,
+          input_energy_kwh: null,
+          battery_energy_kwh: 8.0,
+          measurement_quality: "unavailable",
+        },
+      },
+      latest_session: null,
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · AC/);
+  assert.match(html, /ESPERANDO CONTADOR DEL CARGADOR/);
+  assert.doesNotMatch(html, /96(?:,0)?%/);
+});
+
+
+test("completed public DC session is labeled as DC and uses only its own result", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      current_session: null,
+      latest_session: {
+        status: "completed",
+        location_type: "public",
+        charging_type: "dc",
+        energy_efficiency: { status: "available", efficiency_pct: 96.0 },
+        categorized_energy_efficiency: {
+          status: "available",
+          category: "public_dc",
+          efficiency_pct: 74.2,
+          input_energy_kwh: 50.0,
+          battery_energy_kwh: 37.1,
+          losses_kwh: 12.9,
+          estimated: true,
+          measurement_quality: "validated",
+        },
+      },
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · DC/);
+  assert.match(html, /74,2%|74\.2%/);
+  assert.doesNotMatch(html, /96(?:,0)?%/);
+});
+
