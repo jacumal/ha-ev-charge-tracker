@@ -891,6 +891,38 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertEqual(self.coordinator.data["latest"]["categorized_energy_efficiency"], expected)
         self.assertEqual(self.coordinator.data["categorized_energy_efficiency"], expected)
 
+    def test_startup_migration_syncs_latest_and_generic_efficiency_snapshots(self):
+        history_record = {
+            "session_id": "latest-migration",
+            "started_at": "2026-12-20T08:00:00+00:00",
+            "location_type": "domestic",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "energy_input_method": "v2c_cumulative_counter",
+            "status": "completed",
+            "soc_start": 40.0,
+            "soc_end": 60.0,
+        }
+        latest_record = dict(history_record)
+        latest_record.pop("categorized_energy_efficiency", None)
+        stale_result = {"status": "available", "category": "public_dc", "efficiency_pct": 55.0}
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {
+            "history": [history_record],
+            "latest": latest_record,
+            "categorized_energy_efficiency": stale_result,
+        }
+
+        changed = self.coordinator._migrate_historical_efficiency_metadata()
+
+        self.assertTrue(changed)
+        expected = history_record["categorized_energy_efficiency"]
+        self.assertEqual(latest_record["categorized_energy_efficiency"], expected)
+        self.assertEqual(self.coordinator.data["categorized_energy_efficiency"], expected)
+
 if __name__ == "__main__":
     unittest.main()
 
