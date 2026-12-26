@@ -1876,6 +1876,37 @@ test("manual profile-backed telemetry mappings repair only invalid sources acros
   assert.equal(card.config.entities.cost, "sensor.manual_cost", "non-profile manual mappings must be untouched");
 });
 
+test("profile telemetry fallback repairs unavailable cumulative mileage source", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({
+    profile_entry_id: "profile-1",
+    profile_manual_override: true,
+    entities: { consumption_total_mileage: "sensor.manual_mileage" },
+  });
+  card._hass = {
+    states: {
+      "sensor.manual_mileage": { state: "unavailable", attributes: { unit_of_measurement: "km" } },
+      "sensor.profile_mileage": { state: "12345", attributes: { unit_of_measurement: "km" } },
+    },
+    callWS: async () => ({ profiles: [{
+      entry_id: "profile-1",
+      entities: { consumption_total_mileage: "sensor.profile_mileage" },
+    }] }),
+  };
+  await card._syncSelectedProfile(true);
+  assert.equal(card.config.entities.consumption_total_mileage, "sensor.profile_mileage");
+});
+
 test("profile telemetry fallback rejects invalid types and values", async () => {
   const registry = new Map();
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
