@@ -290,3 +290,32 @@ def test_public_stop_is_vetoed_by_fresh_positive_power(monkeypatch):
     assert not coordinator._check_public_stop_timeout()
     assert "public_stop_candidate_at" not in coordinator.data["session"]
     assert finalized == []
+
+def test_public_session_without_cable_mappings_never_infers_unplugged(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    from custom_components.ev_charge_tracker.const import CONF_PUBLIC_CHARGING_ENTITY
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+    coordinator = _public_coordinator()
+    coordinator.config[CONF_PUBLIC_CHARGING_ENTITY] = "binary_sensor.car_charging"
+    coordinator.data["session"]["normalized_state"] = "charging"
+    coordinator.data["session"]["state_last_accounted_at"] = (
+        now - timedelta(seconds=10)
+    ).isoformat()
+    states = {
+        "binary_sensor.car_charging": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+
+    assert coordinator._update_normalized_session_state()
+    assert coordinator.data["session"]["normalized_state"] == "charging"
+    assert coordinator.data["session"]["ended_at"] is None
+    assert coordinator.data["session"]["pause_started_at"] == now.isoformat()
