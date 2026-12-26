@@ -150,11 +150,11 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
       states:{
         "sensor.ct_status":{state:"charging",attributes:{}},
         "sensor.ct_history":{state:"2.2",attributes:{
-          current_session:{status:"charging",started_at:iso(10),soc_start:40,soc_last:42,energy_kwh:2.2,energy_valid:true,curve_samples:samples},
+          current_session:{status:"charging",location_type:"domestic",charging_type:"ac",started_at:iso(10),session_id:"visual-domestic-ac",soc_start:40,soc_last:42,energy_kwh:2.2,energy_valid:true,curve_samples:samples,categorized_energy_efficiency:{status:"in_progress",category:"domestic_ac",estimated:true,input_energy_kwh:2.4,battery_energy_kwh:2.1,losses_kwh:0.3,efficiency_pct:87.5,measurement_quality:"validated"}},
           sessions:[],latest_session:null,
           vampire_drain:{status:"available",energy_kwh_per_day:1.2,soc_percent_per_day:1.5,average_power_w:50,window_hours:24,sample_count:24,windows:{"24h":{status:"available",energy_kwh_per_day:1.2,soc_percent_per_day:1.5},"7d":{status:"collecting"}}},
-          energy_efficiency:{status:"in_progress",estimated:false,ac_energy_kwh:2.4,dc_energy_kwh:2.1,losses_kwh:0.3,efficiency_pct:87.5},
-          charging_analytics:{session_count:3,monthly:{"2026-12":{sessions:3,energy_kwh:60,known_cost:6.6,average_energy_per_session_kwh:20,average_duration_minutes:60,average_efficiency_pct:90,currency:"EUR"}},yearly:{"2026":{sessions:3,energy_kwh:60,known_cost:6.6,currency:"EUR"}},session_comparisons:[]}
+          categorized_energy_efficiency:{status:"in_progress",category:"domestic_ac",estimated:true,input_energy_kwh:2.4,battery_energy_kwh:2.1,losses_kwh:0.3,efficiency_pct:87.5,measurement_quality:"validated"},
+          charging_analytics:{session_count:4,monthly:{"2026-12":{sessions:4,energy_kwh:90,known_cost:26.6,average_energy_per_session_kwh:22.5,average_duration_minutes:60,average_efficiency_pct:90,currency:"EUR",efficiency_by_category:{domestic_ac:{efficiency_pct:87.5},public_ac:{efficiency_pct:90.0},public_dc:{efficiency_pct:75.0}}}},yearly:{"2026":{sessions:4,energy_kwh:90,known_cost:26.6,currency:"EUR",efficiency_by_category:{domestic_ac:{efficiency_pct:87.5},public_ac:{efficiency_pct:90.0},public_dc:{efficiency_pct:75.0}}}},session_comparisons:[],charging_breakdown:{domestic:{sessions:2,average_efficiency_pct:87.5},public:{sessions:2,sessions_with_cost_pct:100,known_cost_eur:18.0},public_ac:{sessions:1,efficiency_pct:90.0,average_cost_per_kwh_eur:0.4},public_dc:{sessions:1,efficiency_pct:75.0,average_cost_per_kwh_eur:0.5},public_unknown:{sessions:0}}}
         }},
         "sensor.ct_soc":{state:"42",attributes:{unit_of_measurement:"%"}},
         "sensor.ct_soc_start":{state:"40",attributes:{unit_of_measurement:"%"}},
@@ -182,7 +182,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     const result = await page.evaluate(() => {
       const root = document.querySelector("ev-charge-tracker-card").shadowRoot;
       const wrap = root.querySelector(".wrap");
-      const selectors = [".charging-curve-chart",".vampire-drain",".energy-efficiency",".history-summary",".charge-rate-strip"];
+      const selectors = [".charging-curve-chart",".vampire-drain",".energy-efficiency",'[aria-label="Comparativa doméstica y pública"]',".history-summary",".charge-rate-strip"];
       const panels = selectors.map(selector => {
         const element = root.querySelector(selector);
         return element ? {selector,width:element.clientWidth,scrollWidth:element.scrollWidth,height:element.getBoundingClientRect().height} : {selector,missing:true};
@@ -194,6 +194,9 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         hasAnalytics:root.querySelector('[aria-label="Estadísticas mensuales y anuales"]') !== null,
         hasVampire:root.querySelector('[aria-label="Consumo de batería en reposo"]') !== null,
         hasEfficiency:root.querySelector('[aria-label="Eficiencia energética por categoría"]') !== null,
+        hasSegmentedAnalytics:root.querySelector('[aria-label="Comparativa doméstica y pública"]') !== null,
+        efficiencyHeading:root.querySelector(".energy-efficiency-head strong")?.textContent || "",
+        segmentedText:root.querySelector('[aria-label="Comparativa doméstica y pública"]')?.textContent || "",
         vampirePadding:getComputedStyle(root.querySelector(".vampire-drain")).padding,
         vampireBorderRadius:getComputedStyle(root.querySelector(".vampire-drain")).borderRadius,
         vampireFontSize:getComputedStyle(root.querySelector(".vampire-drain-head strong")).fontSize,
@@ -209,7 +212,15 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     assert.equal(result.curveSeries,3,`card ${width}px: all three charging-curve series must render`);
     assert.equal(result.hasAnalytics,true,`card ${width}px: monthly/yearly analytics must render`);
     assert.equal(result.hasVampire,true,`card ${width}px: Vampire Drain panel must render`);
-    assert.equal(result.hasEfficiency,true,`card ${width}px: AC/DC efficiency panel must render`);
+    assert.equal(result.hasEfficiency,true,`card ${width}px: categorized efficiency panel must render`);
+    assert.match(result.efficiencyHeading,/DOMÉSTICA · AC/, `card ${width}px: active session must show its category`);
+    assert.equal(result.hasSegmentedAnalytics,true,`card ${width}px: domestic/public comparison must render`);
+    assert.match(result.segmentedText,/Doméstica AC/);
+    assert.match(result.segmentedText,/Pública AC/);
+    assert.match(result.segmentedText,/Pública DC/);
+    assert.match(result.segmentedText,/87,5%|87\.5%/);
+    assert.match(result.segmentedText,/90,0%|90\.0%/);
+    assert.match(result.segmentedText,/75,0%|75\.0%/);
     assert.notEqual(result.vampirePadding,"0px",`card ${width}px: Vampire Drain panel must have visual padding`);
     assert.notEqual(result.vampireBorderRadius,"0px",`card ${width}px: Vampire Drain panel must have rounded corners`);
     assert.notEqual(result.vampireFontSize,"16px",`card ${width}px: Vampire Drain title must use component typography`);
