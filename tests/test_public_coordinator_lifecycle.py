@@ -240,13 +240,23 @@ def test_stale_v2c_or_vehicle_cable_snapshot_never_starts_public_session(monkeyp
     assert coordinator.data["status"] == "idle"
 
 
-def test_domestic_soc_reader_accepts_zero_percent(monkeypatch):
+def test_domestic_soc_reader_and_session_capture_accept_zero_percent(monkeypatch):
     now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
     coordinator._test_states["sensor.car_soc"] = _state("0", now[0], "%")
+    coordinator.data["session"] = {
+        "started_at": (now[0] - timedelta(minutes=1)).isoformat(),
+        "soc_start": 0,
+        "soc_max": 0,
+        "soc_last": None,
+        "soc_last_at": None,
+    }
 
     assert coordinator._read_soc(require_fresh=False) == 0
     assert coordinator._read_soc() == 0
+    assert coordinator._capture_soc_observation() is True
+    assert coordinator.data["session"]["soc_last"] == 0
+    assert coordinator.data["session"]["soc_max"] == 0
 
 
 def test_zero_public_soc_is_captured_as_session_start(monkeypatch):
