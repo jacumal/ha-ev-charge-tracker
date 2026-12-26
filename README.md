@@ -9,7 +9,11 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 ## Features
 
 - Map your own Home Assistant sensors for vehicle, charger, energy, power, SOC, range and odometer.
-- Track charging sessions, energy, costs, tariff periods and historical records.\n- Analyze charging curves across state of charge (SOC), charging power and delivered energy.\n- Estimate charging speed in SOC percentage points per hour and added driving range per hour.\n- Monitor vampire drain during parked periods and distinguish standby consumption from charging activity.\n- Compare charging input energy with estimated or measured battery energy to assess charging efficiency.
+- Track charging sessions, energy, costs, tariff periods and historical records.
+- Analyze charging curves across state of charge (SOC), charging power and delivered energy.
+- Estimate charging speed in SOC percentage points per hour and added driving range per hour.
+- Monitor vampire drain during parked periods and distinguish standby consumption from charging activity.
+- Compare charging input energy with estimated or measured battery energy to assess charging efficiency.
 - Keep domestic AC, public AC and public DC efficiency separate, with energy-weighted historical analytics.\n- Review monthly and yearly charging analytics, including energy, cost and session summaries.
 - Recover active or pending sessions after a Home Assistant restart.
 - Configure manual, sensor-based and time-of-use electricity prices.
