@@ -827,6 +827,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         previous = session.get("normalized_state") or session.get("status") or "charging"
         old_state = session.get("normalized_state")
         accounted_at = session.get("state_last_accounted_at")
+        elapsed = 0.0
         if accounted_at:
             try:
                 last_at = datetime.fromisoformat(accounted_at)
