@@ -288,7 +288,5 @@ def test_public_stop_is_vetoed_by_fresh_positive_power(monkeypatch):
     coordinator._finalize_public_session = lambda: finalized.append(True)
 
     assert not coordinator._check_public_stop_timeout()
-    assert coordinator.data["session"]["public_stop_candidate_at"] == (
-        now - timedelta(seconds=31)
-    ).isoformat()
+    assert "public_stop_candidate_at" not in coordinator.data["session"]
     assert finalized == []
