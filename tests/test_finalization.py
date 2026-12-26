@@ -548,7 +548,7 @@ class FinalizationStrategyTests(unittest.TestCase):
         self.coordinator._try_finalize()
         self.coordinator._finalize.assert_called_once()
 
-    def test_odometer_strategy_does_not_finalize_without_valid_soc(self):
+    def test_odometer_strategy_accepts_zero_percent_soc(self):
         from datetime import timedelta
         from custom_components.ev_charge_tracker.const import CONF_FINALIZATION, FINALIZE_ODOMETER
         self.coordinator.config[CONF_FINALIZATION] = FINALIZE_ODOMETER
@@ -560,8 +560,7 @@ class FinalizationStrategyTests(unittest.TestCase):
             else fresh_state
         )
         self.coordinator._try_finalize()
-        self.coordinator._finalize.assert_not_called()
-        self.assertIn("SOC válido", self.coordinator.data["diagnostic"])
+        self.coordinator._finalize.assert_called_once()
 
 
 if __name__ == "__main__":
