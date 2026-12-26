@@ -2999,3 +2999,74 @@ test("public or unclassified sessions never fall back to legacy AC/DC efficiency
   assert.doesNotMatch(html, /95(?:,0)?%/);
   assert.doesNotMatch(html, /Eficiencia de carga · AC\/DC/);
 });
+
+test("public efficiency without a validated charger meter shows the reason and never a legacy percentage", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.history": { state: "charging", attributes: {
+      current_session: {
+        status: "charging",
+        location_type: "public",
+        charging_type: "dc",
+        energy_efficiency: {
+          status: "available",
+          efficiency_pct: 95.0,
+          ac_energy_kwh: 40.0,
+          dc_energy_kwh: 38.0,
+        },
+        categorized_energy_efficiency: {
+          status: "missing_input_energy",
+          category: "public_dc",
+          efficiency_pct: null,
+          input_energy_kwh: null,
+          battery_energy_kwh: 20.0,
+          measurement_quality: "unavailable",
+        },
+      },
+      latest_session: null,
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · DC/);
+  assert.match(html, /ESPERANDO CONTADOR DEL CARGADOR/);
+  assert.match(html, /La potencia OTA del coche no sustituye esa medida/);
+  assert.doesNotMatch(html, /95(?:,0)?%/);
+});
+
+
+test("completed public session renders its own categorized efficiency result", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "idle", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      current_session: null,
+      latest_session: {
+        status: "completed",
+        location_type: "public",
+        charging_type: "ac",
+        categorized_energy_efficiency: {
+          status: "available",
+          category: "public_ac",
+          efficiency_pct: 88.6,
+          input_energy_kwh: 30.0,
+          battery_energy_kwh: 26.58,
+          losses_kwh: 3.42,
+          estimated: true,
+          measurement_quality: "validated",
+        },
+      },
+      sessions: [],
+    } },
+  });
+
+  assert.match(html, /PÚBLICA · AC/);
+  assert.match(html, /88,6%|88\.6%/);
+  assert.match(html, /MEDICIÓN/);
+});
+
