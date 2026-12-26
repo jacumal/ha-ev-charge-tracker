@@ -291,7 +291,7 @@ class EVChargeTrackerCard extends HTMLElement {
         ? "unavailable"
         : statusState.state);
     const statusLabels = {
-      idle: "En espera", charging: "Cargando", paused: "Sesión pausada",
+      idle: "En espera", charging: "Cargando", paused: "Sesión pausada", stop: "Carga detenida",
       pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
@@ -301,10 +301,12 @@ class EVChargeTrackerCard extends HTMLElement {
     const energy = this._number(e.energy);
     const chargingPower = this._number(e.power);
     const chargingPowerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
-    const chargingPowerKw = chargingPower !== null && chargingPower > 0
-      ? (["w", "watt", "watts"].includes(chargingPowerUnit) ? chargingPower / 1000
-        : ["kw", "kilowatt", "kilowatts"].includes(chargingPowerUnit) ? chargingPower : null)
-      : null;
+    const chargingPowerKw = ["paused", "stop"].includes(status)
+      ? 0
+      : (chargingPower !== null && chargingPower > 0
+        ? (["w", "watt", "watts"].includes(chargingPowerUnit) ? chargingPower / 1000
+          : ["kw", "kilowatt", "kilowatts"].includes(chargingPowerUnit) ? chargingPower : null)
+        : null);
     const cost = this._number(e.cost);
     const rawKnownCost = this._attr(e.cost, "known_cost", null);
     const knownCost = rawKnownCost === null || rawKnownCost === undefined ? null : Number(rawKnownCost);
