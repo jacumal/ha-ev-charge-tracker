@@ -85,6 +85,74 @@ def test_active_category_sensor_does_not_show_a_previous_session_as_current():
 
 
 
+
+def test_each_category_sensor_uses_only_its_matching_active_session():
+    category_pairs = (
+        ("domestic_ac", "domestic", "ac"),
+        ("public_ac", "public", "ac"),
+        ("public_dc", "public", "dc"),
+    )
+    for category, location, charging_type in category_pairs:
+        active = {
+            "status": "charging",
+            "location_type": location,
+            "charging_type": charging_type,
+            "started_at": "2026-12-26T08:00:00+00:00",
+            "session_id": f"active-{category}",
+            "categorized_energy_efficiency": {
+                "status": "in_progress",
+                "category": category,
+                "efficiency_pct": 87.5,
+                "input_energy_kwh": 12.0,
+                "battery_energy_kwh": 10.5,
+                "losses_kwh": 1.5,
+                "measurement_quality": "validated",
+            },
+        }
+        sensor = _sensor(category, {
+            "session": active,
+            "latest": _record(
+                "domestic_ac", "domestic", "ac",
+                "2026-12-20T08:00:00+00:00", 91.0, 20.0, 18.2,
+            ),
+            "history": [],
+        })
+
+        assert sensor.native_value == 87.5
+        attributes = sensor.extra_state_attributes
+        assert attributes["category"] == category
+        assert attributes["session_status"] == "charging"
+        assert attributes["session_id"] == f"active-{category}"
+        assert attributes["measurement_quality"] == "validated"
+        assert attributes["input_energy_kwh"] == 12.0
+        assert attributes["battery_energy_kwh"] == 10.5
+
+
+def test_category_sensor_keeps_last_matching_completed_record_when_other_category_is_active():
+    previous = _record(
+        "domestic_ac", "domestic", "ac", "2026-12-20T08:00:00+00:00",
+        91.0, 20.0, 18.2,
+    )
+    active_public_dc = {
+        "status": "charging",
+        "location_type": "public",
+        "charging_type": "dc",
+        "started_at": "2026-12-26T08:00:00+00:00",
+        "session_id": "active-public-dc",
+    }
+    sensor = _sensor("domestic_ac", {
+        "session": active_public_dc,
+        "latest": active_public_dc,
+        "history": [previous],
+    })
+
+    assert sensor.native_value == 91.0
+    attributes = sensor.extra_state_attributes
+    assert attributes["category"] == "domestic_ac"
+    assert attributes["session_status"] == "completed"
+    assert attributes["session_id"] == previous["started_at"]
+
+
 def test_generic_efficiency_sensor_does_not_fall_back_to_previous_session():
     previous = _record(
         "domestic_ac", "domestic", "ac", "2026-12-23T10:00:00+00:00",
