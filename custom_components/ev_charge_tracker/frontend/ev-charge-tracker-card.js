@@ -1825,7 +1825,18 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       const canInitializeSoleProfile = !selectedId && this._profiles.length === 1 && !hasLegacyEntityAssignments;
       const shouldApplyProfile = !this._config.profile_manual_override && !hasLegacyEntityOverrides &&
         (Boolean(selectedProfile) || canInitializeSoleProfile);
-      if (shouldApplyProfile) this._applyProfile(selectedProfile || this._profiles[0]);
+      if (shouldApplyProfile) {
+        this._applyProfile(selectedProfile || this._profiles[0]);
+      } else if (!selectedId && this._profiles.length === 1) {
+        // Legacy cards may have manually assigned entities. Bind the only
+        // available profile for profile-scoped history actions without
+        // replacing those entity mappings or visual overrides.
+        this._config = {
+          ...this._config,
+          profile_entry_id: this._profiles[0].entry_id,
+        };
+        this._fireConfigChanged();
+      }
 
       this._profilesLoaded = true;
       this._syncControls();
