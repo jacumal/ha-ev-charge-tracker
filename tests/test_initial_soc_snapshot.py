@@ -58,8 +58,17 @@ class InitialSocSnapshotTests(unittest.TestCase):
                 coordinator = self.make_coordinator(state)
                 self.assertIsNone(coordinator._read_soc(require_fresh=False))
 
+    def test_zero_percent_soc_is_used_as_initial_snapshot(self):
+        state = SimpleNamespace(
+            state="0",
+            last_reported=coordinator_module.dt_util.utcnow(),
+            attributes={"unit_of_measurement": "%"},
+        )
+        coordinator = self.make_coordinator(state)
+        self.assertEqual(coordinator._read_soc(require_fresh=False), 0.0)
+
     def test_invalid_soc_or_non_percent_unit_is_not_used_as_initial_snapshot(self):
-        for value, unit in (("0", "%"), ("101", "%"), ("18.1", "kWh"), ("not-a-number", "%")):
+        for value, unit in (("101", "%"), ("-1", "%"), ("18.1", "kWh"), ("not-a-number", "%")):
             with self.subTest(value=value, unit=unit):
                 state = SimpleNamespace(
                     state=value,
