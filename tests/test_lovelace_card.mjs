@@ -1010,6 +1010,19 @@ test("keeps all ten approved pixel-art GIFs in the configuration legend", () => 
   assert.equal(legend.includes("/ev_charge_tracker/charger-images/"), false);
 });
 
+test("pending finalization suppresses stale positive charger power", () => {
+  const html = createCard({
+    entities: { status: "sensor.status", power: "sensor.power", history: "sensor.history" },
+  }, {
+    "sensor.status": { state: "pending_finalization", attributes: {} },
+    "sensor.power": { state: "2.4", attributes: { unit_of_measurement: "kW" } },
+    "sensor.history": { state: "1", attributes: {
+      current_session: { status: "pending_finalization", ended_at: new Date().toISOString() },
+    } },
+  });
+  assert.match(html, /session-power-reading"><strong>0,00 <small>kW<\/small>/);
+});
+
 test("a paused public session remains visibly paused while its cable is connected", () => {
   const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
     "sensor.status": { state: "paused", attributes: {} },
