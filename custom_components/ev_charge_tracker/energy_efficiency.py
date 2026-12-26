@@ -150,6 +150,11 @@ def calculate_categorized_session_efficiency(
     if point != expected_point:
         result["status"] = "unknown_measurement_point"
         return result
+    # A matching label alone is not proof that the configured sensor measures
+    # at this physical boundary. Require the persisted verification flag.
+    if record.get("energy_measurement_point_verified") is not True:
+        result["status"] = "unverified_measurement_point"
+        return result
 
     if category == "domestic_ac":
         input_energy = _finite(record.get("energy_input_kwh"))
