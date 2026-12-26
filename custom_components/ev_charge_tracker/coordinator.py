@@ -1101,6 +1101,23 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             CONF_PUBLIC_DC_CABLE_ENTITY,
         )):
             return False
+
+        # A fresh positive vehicle-side power reading vetoes an OFF/unplug
+        # snapshot: the session must not consolidate while transfer is proven.
+        power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
+        power_state = self.hass.states.get(power_entity) if power_entity else None
+        now = dt_util.utcnow()
+        if _state_is_fresh(power_state, now, 180):
+            raw_power = _number(power_state.state)
+            unit = (power_state.attributes.get("unit_of_measurement") or "").strip()
+            if raw_power is not None and raw_power >= 0:
+                try:
+                    power_kw = convert_unit(raw_power, "power", unit, "kW")
+                except ValueError:
+                    power_kw = None
+                if power_kw is not None and power_kw > 0.05:
+                    return False
+
         return public_stop_is_confirmed(
             vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
             ac_cable_connected=self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY),
