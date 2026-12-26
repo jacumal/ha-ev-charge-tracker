@@ -3067,6 +3067,6 @@ test("completed public session renders its own categorized efficiency result", (
 
   assert.match(html, /PÚBLICA · AC/);
   assert.match(html, /88,6%|88\.6%/);
-  assert.match(html, /MEDICIÓN/);
+  assert.match(html, /ESTIMACIÓN COMPLETA/);
 });
 
