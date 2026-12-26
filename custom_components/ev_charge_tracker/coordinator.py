@@ -790,10 +790,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             ))
             power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
             charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY) if has_public_sources else None
+            has_public_cable_sources = any(self.config.get(key) for key in (
+                CONF_PUBLIC_AC_CABLE_ENTITY,
+                CONF_PUBLIC_DC_CABLE_ENTITY,
+            ))
             ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY) if has_public_sources else None
             dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY) if has_public_sources else None
-            cable_connected = True if ac is True or dc is True else (
-                False if ac is False and dc is False else None
+            cable_connected = (
+                True if ac is True or dc is True else
+                False if has_public_cable_sources and ac is False and dc is False else
+                None
             )
         else:
             power_entity = self.config.get(CONF_POWER_ENTITY)
