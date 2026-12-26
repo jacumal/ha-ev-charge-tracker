@@ -817,6 +817,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         previous = session.get("normalized_state") or session.get("status") or "charging"
         old_state = session.get("normalized_state")
+        accounted_at = session.get("state_last_accounted_at")
+        if accounted_at:
+            try:
+                last_at = datetime.fromisoformat(accounted_at)
+                if last_at.tzinfo is None:
+                    last_at = last_at.replace(tzinfo=timezone.utc)
+                elapsed = max(0.0, min(120.0, (now - last_at).total_seconds()))
+                buckets = session.setdefault("state_durations_seconds", {
+                    "charging": 0.0, "paused": 0.0, "stop": 0.0,
+                })
+                bucket = previous if previous in buckets else None
+                if bucket:
+                    buckets[bucket] = round(float(buckets.get(bucket, 0.0)) + elapsed, 3)
+            except (TypeError, ValueError):
+                pass
+        session["state_last_accounted_at"] = now.isoformat()
         state, pause_at = normalize_session_state(
             now=now,
             previous_state=previous,
