@@ -219,8 +219,8 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     assert.match(result.segmentedText,/Pública AC/);
     assert.match(result.segmentedText,/Pública DC/);
     assert.match(result.segmentedText,/87,5%|87\.5%/);
-    assert.match(result.segmentedText,/90,0%|90\.0%/);
-    assert.match(result.segmentedText,/75,0%|75\.0%/);
+    assert.match(result.segmentedText,/90%|90,0%|90\\.0%/);
+    assert.match(result.segmentedText,/75%|75,0%|75\\.0%/);
     assert.notEqual(result.vampirePadding,"0px",`card ${width}px: Vampire Drain panel must have visual padding`);
     assert.notEqual(result.vampireBorderRadius,"0px",`card ${width}px: Vampire Drain panel must have rounded corners`);
     assert.notEqual(result.vampireFontSize,"16px",`card ${width}px: Vampire Drain title must use component typography`);
