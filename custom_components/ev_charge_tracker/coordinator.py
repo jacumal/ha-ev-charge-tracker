@@ -1259,6 +1259,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             }
             if record.get("energy_measurement_point") != expected_points[(location, charging_type)]:
                 continue
+            # Migration is a metadata backfill, not a way to rewrite an
+            # unverified historical measurement as a categorized result.
+            # Leave records with absent/false verification untouched.
+            if record.get("energy_measurement_point_verified") is not True:
+                continue
             result = calculate_categorized_session_efficiency(
                 record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
             )
