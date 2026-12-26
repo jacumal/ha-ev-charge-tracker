@@ -69,5 +69,16 @@ def test_power_zero_starts_pause_even_if_evse_still_reports_charging():
         now=NOW, previous_state="charging", power_kw=0,
         charging=True, cable_connected=True,
     )
+    assert state == "charging"
+    assert pause_at == NOW.isoformat()
+
+
+
+def test_zero_power_pause_is_confirmed_after_thirty_seconds():
+    state, pause_at = normalize_session_state(
+        now=NOW + timedelta(seconds=30), previous_state="charging",
+        power_kw=0, charging=True, cable_connected=True,
+        pause_started_at=NOW,
+    )
     assert state == "paused"
     assert pause_at == NOW.isoformat()
