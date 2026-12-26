@@ -403,8 +403,8 @@ def test_public_finalization_preserves_fresh_zero_percent_soc_endpoint(monkeypat
     now = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
     fresh_soc_state = SimpleNamespace(
         state="0",
-        last_reported=now.replace(minute=59),
-        last_updated=now.replace(minute=59),
+        last_reported=now.replace(hour=9, minute=59),
+        last_updated=now.replace(hour=9, minute=59),
         attributes={"unit_of_measurement": "%"},
     )
     coordinator = object.__new__(EVChargeCoordinator)
