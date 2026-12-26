@@ -672,7 +672,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         if (
             is_v2c
-            and (unplugged_edge or primary_stopped_edge)
+            and unplugged_edge
             and session is not None
             and session.get("ended_at") is None
         ):
@@ -693,6 +693,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and new_state.state == "off"
             and self.data.get("session") is not None
             and self.data["session"].get("ended_at") is None
+            and (
+                not self.config.get(CONF_PLUGGED_ENTITY)
+                or self._public_entity_value_from_id(self.config.get(CONF_PLUGGED_ENTITY)) is False
+            )
         ):
             self._stop_session()
             self.data["session"]["finalization_reason"] = "charger_stopped"
