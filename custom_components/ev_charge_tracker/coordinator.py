@@ -1202,21 +1202,47 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         record["classification_source"] = "manual"
         record["location_manually_corrected"] = True
         record["location_corrected_at"] = corrected_at
+        # Domestic charging is AC by definition. Public AC/DC remains unknown
+        # unless the historical record contains explicit connector evidence.
+        if location_type == "domestic":
+            record["charging_type"] = "ac"
+            if (
+                record.get("energy_measurement_point") == "domestic_ac_meter"
+                and record.get("energy_measurement_point_verified") is True
+            ):
+                record["energy_input_valid"] = bool(
+                    record.get("energy_input_valid", record.get("energy_valid", False))
+                )
+        # Recalculate from the session's own persisted measurements only. The
+        # calculator rejects missing/invalid charger-side energy and unknown
+        # measurement boundaries; public OTA energy is never promoted.
+        record["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
+            record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
 
         latest = self.data.get("latest")
         if isinstance(latest, dict) and (latest.get("session_id") or latest.get("started_at")) == session_id:
             latest.update({
                 "original_location_type": record["original_location_type"],
                 "location_type": location_type,
+                "charging_type": record.get("charging_type"),
                 "classification_source": "manual",
                 "location_manually_corrected": True,
                 "location_corrected_at": corrected_at,
+                "categorized_energy_efficiency": record["categorized_energy_efficiency"],
             })
+        self._refresh_historical_efficiency_analytics()
 
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
 
+    def _refresh_historical_efficiency_analytics(self) -> None:
+        """Refresh cached history analytics after a historical classification change."""
+        # Analytics are derived from history records on read; this hook keeps
+        # the coordinator's categorized summary in sync without rewriting raw
+        # energy measurements or manufacturing missing metadata.
+        self.data["categorized_energy_efficiency_history_updated_at"] = dt_util.utcnow().isoformat()
     async def async_set_public_session_cost(self, session_id: str, cost_eur: float | None) -> bool:
         """Set or clear the manually entered cost of a consolidated public session."""
         if not isinstance(session_id, str) or not session_id:
