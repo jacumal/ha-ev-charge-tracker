@@ -887,16 +887,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         session["pause_pending_seconds"] = round(pending_pause, 3)
         session["state_last_accounted_at"] = now.isoformat()
-        state, pause_at = normalize_session_state(
-            now=now,
-            previous_state=previous,
-            power_kw=power_kw,
-            charging=charging,
-            cable_connected=cable_connected,
-            pause_started_at=session.get("pause_started_at"),
-            power_available=power_available,
-        )
-
         # A normalized STOP is deliberately not a finalization signal.
         # Only the existing, source-specific finalization rules may close a session.
         # Persist elapsed time even when the normalized state is unchanged;
