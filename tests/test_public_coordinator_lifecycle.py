@@ -660,7 +660,7 @@ def test_public_finalization_commits_partial_measurement_and_is_idempotent(monke
     coordinator.data["session"] = session
     coordinator.data["status"] = "charging"
 
-    monkeypatch.setattr(coordinator, "_public_number", lambda _key: 65.0)
+    coordinator._test_states["sensor.car_soc"] = _state("65", now[0], "%")
     monkeypatch.setattr(
         "custom_components.ev_charge_tracker.coordinator.dt_util.utcnow",
         lambda: now[0],
