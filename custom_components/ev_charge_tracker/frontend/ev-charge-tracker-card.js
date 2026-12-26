@@ -32,6 +32,42 @@ const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 207, stageZoom: 86 }),
 });
 if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
+const CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES = Object.freeze({
+  current_soc: "percentage",
+  soc_target: "percentage",
+  range: "non_negative",
+  range_cltc: "non_negative",
+  consumption_total_energy: "non_negative",
+  consumption_total_mileage: "non_negative",
+  consumption_six_week_average: "non_negative",
+  odometer: "non_negative",
+  plugged: "binary",
+  power: "non_negative",
+});
+function chargeTrackProfileEntityIsUsable(hass, key, entityId) {
+  if (!entityId || typeof entityId !== "string") return false;
+  const state = hass?.states?.[entityId];
+  if (!state || ["unknown", "unavailable", "none", ""].includes(String(state.state).trim().toLowerCase())) return false;
+  const rule = CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES[key];
+  if (rule === "binary") return ["on", "off", "true", "false"].includes(String(state.state).trim().toLowerCase());
+  const value = Number(state.state);
+  if (!Number.isFinite(value) || value < 0) return false;
+  return rule !== "percentage" || value <= 100;
+}
+function chargeTrackRepairProfileEntityMappings(entities, profileEntities, hass) {
+  const repaired = { ...(entities || {}) };
+  let changed = false;
+  for (const key of Object.keys(CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES)) {
+    const selected = repaired[key];
+    const profileEntity = profileEntities?.[key];
+    if (selected === profileEntity) continue;
+    if (chargeTrackProfileEntityIsUsable(hass, key, selected)) continue;
+    if (!chargeTrackProfileEntityIsUsable(hass, key, profileEntity)) continue;
+    repaired[key] = profileEntity;
+    changed = true;
+  }
+  return { entities: repaired, changed };
+}
 const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
@@ -133,24 +169,10 @@ class EVChargeTrackerCard extends HTMLElement {
       if (!next.profile_manual_override) {
         next.entities = { ...(profile.entities || {}) };
       } else {
-        // Preserve manual entity assignments, but do not let an unavailable
-        // manually selected SOC hide a valid SOC source from the linked profile.
-        // This is a runtime fallback only; other manual mappings remain intact.
-        const selectedSocEntity = next.entities.current_soc;
-        const profileSocEntity = profile.entities?.current_soc;
-        const selectedSocState = selectedSocEntity ? this._hass.states?.[selectedSocEntity] : null;
-        const selectedSocValue = Number(selectedSocState?.state);
-        const selectedSocUnavailable = !selectedSocState ||
-          ["unknown", "unavailable", "none"].includes(String(selectedSocState.state).toLowerCase()) ||
-          !Number.isFinite(selectedSocValue) || selectedSocValue < 0 || selectedSocValue > 100;
-        const profileSocState = profileSocEntity ? this._hass.states?.[profileSocEntity] : null;
-        const profileSocValue = Number(profileSocState?.state);
-        const profileSocAvailable = profileSocState &&
-          !["unknown", "unavailable", "none"].includes(String(profileSocState.state).toLowerCase()) &&
-          Number.isFinite(profileSocValue) && profileSocValue >= 0 && profileSocValue <= 100;
-        if (selectedSocUnavailable && profileSocEntity && profileSocEntity !== selectedSocEntity && profileSocAvailable) {
-          next.entities.current_soc = profileSocEntity;
-        }
+        // Keep working manual overrides, but repair missing or unusable
+        // profile-backed sources from the integration's current configuration.
+        const repaired = chargeTrackRepairProfileEntityMappings(next.entities, profile.entities, this._hass);
+        next.entities = repaired.entities;
       }
       if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
       next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
@@ -1859,26 +1881,15 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         this._fireConfigChanged();
       }
 
-      // Keep a manually selected SOC while it works, but repair a stale
-      // unavailable SOC mapping from the linked profile when its SOC is valid.
-      // This updates only current_soc and leaves all other manual mappings intact.
+      // Repair every integration-backed telemetry mapping that is missing
+      // or unusable, while preserving all working manual overrides.
       const effectiveProfile = selectedProfile || (this._profiles.length === 1 ? this._profiles[0] : null);
       if (!shouldApplyProfile && effectiveProfile) {
-        const entities = this._config.entities || {};
-        const selectedSocEntity = entities.current_soc;
-        const profileSocEntity = effectiveProfile.entities?.current_soc;
-        const selectedSocState = selectedSocEntity ? this._hass.states?.[selectedSocEntity] : null;
-        const selectedSocValue = Number(selectedSocState?.state);
-        const selectedSocUnavailable = !selectedSocState ||
-          ["unknown", "unavailable", "none"].includes(String(selectedSocState.state).toLowerCase()) ||
-          !Number.isFinite(selectedSocValue) || selectedSocValue < 0 || selectedSocValue > 100;
-        const profileSocState = profileSocEntity ? this._hass.states?.[profileSocEntity] : null;
-        const profileSocValue = Number(profileSocState?.state);
-        const profileSocAvailable = profileSocState &&
-          !["unknown", "unavailable", "none"].includes(String(profileSocState.state).toLowerCase()) &&
-          Number.isFinite(profileSocValue) && profileSocValue >= 0 && profileSocValue <= 100;
-        if (selectedSocUnavailable && profileSocEntity && profileSocEntity !== selectedSocEntity && profileSocAvailable) {
-          this._config = { ...this._config, entities: { ...entities, current_soc: profileSocEntity } };
+        const repaired = chargeTrackRepairProfileEntityMappings(
+          this._config.entities || {}, effectiveProfile.entities, this._hass
+        );
+        if (repaired.changed) {
+          this._config = { ...this._config, entities: repaired.entities };
           this._fireConfigChanged();
         }
       }
