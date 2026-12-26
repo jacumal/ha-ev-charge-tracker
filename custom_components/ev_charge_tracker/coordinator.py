@@ -676,10 +676,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and session is not None
             and session.get("ended_at") is None
         ):
-            self._stop_session()
-            session["finalization_reason"] = (
-                "cable_disconnected" if unplugged_edge else "v2c_automation"
-            )
+            self._stop_session(reason="cable_disconnected")
+            session["finalization_reason"] = "cable_disconnected"
             session["finalization_detected_at"] = dt_util.utcnow().isoformat()
 
         # Por cargador uses the charger's own OFF transition as its sole
@@ -698,7 +696,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 or self._public_entity_value_from_id(self.config.get(CONF_PLUGGED_ENTITY)) is False
             )
         ):
-            self._stop_session()
+            self._stop_session(reason="charger_stopped")
             self.data["session"]["finalization_reason"] = "charger_stopped"
             self.data["session"]["finalization_detected_at"] = dt_util.utcnow().isoformat()
 
@@ -1638,7 +1636,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and (state.attributes.get("unit_of_measurement") or "").strip().lower() == "wh"
         )
 
-    def _stop_session(self) -> None:
+    def _stop_session(self, *, reason: str = "charger_stopped") -> None:
         """Mark session ended; do not finalize until configured criteria pass."""
         session = self.data["session"]
         # An explicit all-stopped transition is a hard boundary for power learning.
@@ -1674,7 +1672,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "at": observed_at,
                 "from": previous_state,
                 "to": "pending_finalization",
-                "reason": "cable_disconnected" if self.config.get(CONF_PLUGGED_ENTITY) else "charger_stopped",
+                "reason": reason,
             })
             session["state_transitions"] = transitions[-200:]
         session["normalized_state"] = "pending_finalization"
@@ -2715,7 +2713,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) not in (FINALIZE_ODOMETER, FINALIZE_IMMEDIATE)
             and session.get("ended_at") is None
         ):
-            self._stop_session()
+            self._stop_session(reason="all_charging_sources_off")
 
     def _read_target_soc(self) -> float | None:
         """Read target SOC sensor first, falling back to the configured manual target."""
@@ -2833,7 +2831,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 )
                 return
             else:
-                self._stop_session()
+                self._stop_session(reason="v2c_automation")
                 session["finalization_reason"] = "v2c_automation"
                 session["finalization_detected_at"] = now.isoformat()
 
@@ -2863,7 +2861,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 and cable_disconnected_after_start
             )
             if cable_is_disconnected:
-                self._stop_session()
+                self._stop_session(reason="cable_disconnected")
                 session["finalization_reason"] = "cable_disconnected"
                 session["finalization_detected_at"] = now.isoformat()
             elif (
