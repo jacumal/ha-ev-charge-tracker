@@ -1657,6 +1657,78 @@ test("profile synchronization rerenders only when the effective profile configur
   assert.equal(card.config.entities.current_soc, "sensor.soc");
 });
 
+test("manual unavailable SOC falls back to the linked profile SOC without replacing other manual entities", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({
+    profile_entry_id: "profile-1",
+    profile_manual_override: true,
+    entities: { current_soc: "sensor.leapmotor_precise_battery", odometer: "sensor.custom_odometer" },
+  });
+  card._hass = {
+    states: {
+      "sensor.leapmotor_precise_battery": { state: "unavailable" },
+      "sensor.leapmotor_battery": { state: "53", attributes: { unit_of_measurement: "%" } },
+    },
+    callWS: async () => ({
+      profiles: [{
+        entry_id: "profile-1",
+        entities: { current_soc: "sensor.leapmotor_battery", odometer: "sensor.profile_odometer" },
+      }],
+    }),
+  };
+  let renders = 0;
+  card._render = () => { renders += 1; };
+
+  await card._syncSelectedProfile(true);
+
+  assert.equal(card.config.entities.current_soc, "sensor.leapmotor_battery");
+  assert.equal(card.config.entities.odometer, "sensor.custom_odometer", "other manual entity mappings must remain untouched");
+  assert.equal(card.config.profile_manual_override, true, "the manual override mode must remain enabled");
+  assert.equal(renders, 1, "the card must rerender after switching to the valid profile SOC");
+});
+
+test("manual unavailable SOC is not replaced when the linked profile SOC is also unavailable", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig({
+    profile_entry_id: "profile-1",
+    profile_manual_override: true,
+    entities: { current_soc: "sensor.leapmotor_precise_battery" },
+  });
+  card._hass = {
+    states: {
+      "sensor.leapmotor_precise_battery": { state: "unavailable" },
+      "sensor.leapmotor_battery": { state: "unavailable" },
+    },
+    callWS: async () => ({
+      profiles: [{ entry_id: "profile-1", entities: { current_soc: "sensor.leapmotor_battery" } }],
+    }),
+  };
+
+  await card._syncSelectedProfile(true);
+
+  assert.equal(card.config.entities.current_soc, "sensor.leapmotor_precise_battery");
+});
+
 test("creates the minute freshness timer only when time-dependent telemetry is configured", () => {
   const registry = new Map();
   const timers = new Map();
