@@ -2835,6 +2835,28 @@ test("completed history rows expose an explicit domestic/public correction contr
 });
 
 
+test("domestic history rows keep the editable type selector but hide public cost input", () => {
+  const html = createCard({
+    display_mode: "complete",
+    entities: { status: "sensor.status", history: "sensor.history", profile_entry_id: "entry-1" },
+  }, {
+    "sensor.status": { state: "idle", attributes: {} },
+    "sensor.history": { state: "idle", attributes: {
+      sessions: [{
+        session_id: "domestic-session-1",
+        started_at: "2026-12-24T08:00:00+00:00",
+        ended_at: "2026-12-24T09:00:00+00:00",
+        location_type: "domestic",
+        charging_type: "ac",
+        energy_kwh: 18.5,
+      }],
+      latest_session: null,
+    } },
+  });
+  assert.match(html, /session-location-select/);
+  assert.doesNotMatch(html, /public-cost-input/);
+});
+
 test("completed public history rows expose an optional editable euro cost", () => {
   const html = createCard({
     display_mode: "complete",
