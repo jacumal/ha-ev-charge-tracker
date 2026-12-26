@@ -286,7 +286,7 @@ class EVChargeVampireDrainSensor(EVChargeBaseSensor):
     @property
     def native_value(self):
         result = self.coordinator.data.get("vampire_drain") or {}
-        return result.get("energy_kwh_per_day") if result.get("status") == "available" else None
+        return result.get("energy_kwh_per_day") if result.get("status") in ("available", "no_detectable_drain") else None
 
     @property
     def extra_state_attributes(self):
