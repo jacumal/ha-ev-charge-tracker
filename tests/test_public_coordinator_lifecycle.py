@@ -16,6 +16,7 @@ from custom_components.ev_charge_tracker.const import (
     CONF_PUBLIC_AC_CABLE_ENTITY,
     CONF_PUBLIC_DC_CABLE_ENTITY,
     CONF_PUBLIC_SOC_ENTITY,
+    CONF_SOC_ENTITY,
     CONF_PUBLIC_ENERGY_ENTITY,
     CONF_PUBLIC_ENERGY_MODE,
     CONF_BATTERY_REFERENCE_CAPACITY_KWH,
@@ -51,6 +52,7 @@ def _coordinator(monkeypatch, now):
         CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.car_ac_cable",
         CONF_PUBLIC_DC_CABLE_ENTITY: "sensor.car_dc_cable",
         CONF_PUBLIC_SOC_ENTITY: "sensor.car_soc",
+        CONF_SOC_ENTITY: "sensor.car_soc",
         CONF_PUBLIC_RANGE_ENTITY: "sensor.car_range",
         CONF_PUBLIC_RANGE_CLTC_ENTITY: "sensor.car_cltc",
     }
@@ -236,6 +238,15 @@ def test_stale_v2c_or_vehicle_cable_snapshot_never_starts_public_session(monkeyp
     )
     assert coordinator.data["session"] is None
     assert coordinator.data["status"] == "idle"
+
+
+def test_domestic_soc_reader_accepts_zero_percent(monkeypatch):
+    now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator._test_states["sensor.car_soc"] = _state("0", now[0], "%")
+
+    assert coordinator._read_soc(require_fresh=False) == 0
+    assert coordinator._read_soc() == 0
 
 
 def test_zero_public_soc_is_captured_as_session_start(monkeypatch):
