@@ -265,6 +265,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if isinstance(saved, dict):
             self.data.update(saved)
         persisted_state_changed = self._bound_persisted_data()
+        history_reclassified = self._migrate_historical_efficiency_metadata()
         self._refresh_battery_health()
         self._refresh_vampire_drain()
         self.data.setdefault("source_diagnostics", {})
@@ -1231,18 +1232,45 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "location_corrected_at": corrected_at,
                 "categorized_energy_efficiency": record["categorized_energy_efficiency"],
             })
-        self._refresh_historical_efficiency_analytics()
 
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
 
-    def _refresh_historical_efficiency_analytics(self) -> None:
-        """Refresh cached history analytics after a historical classification change."""
-        # Analytics are derived from history records on read; this hook keeps
-        # the coordinator's categorized summary in sync without rewriting raw
-        # energy measurements or manufacturing missing metadata.
-        self.data["categorized_energy_efficiency_history_updated_at"] = dt_util.utcnow().isoformat()
+    def _migrate_historical_efficiency_metadata(self) -> bool:
+        """Backfill only category metadata proven by persisted session evidence."""
+        changed = False
+        records = list(self.data.get("history", []))
+        latest = self.data.get("latest")
+        if isinstance(latest, dict):
+            records.append(latest)
+        seen = set()
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            session_id = record.get("session_id") or record.get("started_at")
+            if session_id in seen:
+                continue
+            seen.add(session_id)
+            location = record.get("location_type")
+            charging_type = record.get("charging_type")
+            # A domestic wallbox is AC. Never infer public AC/DC from power,
+            # duration, cost, or OTA vehicle telemetry.
+            if location == "domestic" and charging_type not in ("ac", "dc"):
+                record["charging_type"] = "ac"
+                changed = True
+            # Recalculate only where the historical charger-side boundary is
+            # explicit. Legacy energy_kwh alone is not proof of a meter point.
+            result = calculate_categorized_session_efficiency(
+                record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            )
+            if result != record.get("categorized_energy_efficiency"):
+                record["categorized_energy_efficiency"] = result
+                changed = True
+        if changed:
+            self.data["historical_efficiency_migration_version"] = 1
+        return changed
+
     async def async_set_public_session_cost(self, session_id: str, cost_eur: float | None) -> bool:
         """Set or clear the manually entered cost of a consolidated public session."""
         if not isinstance(session_id, str) or not session_id:
