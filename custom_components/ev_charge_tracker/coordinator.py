@@ -1192,6 +1192,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if record.get("ended_at") is None:
             return False
         previous = record.get("location_type")
+        if previous == location_type and record.get("classification_source") == "manual":
+            return True
+
         if previous not in ("domestic", "public"):
             previous = "unknown"
         corrected_at = dt_util.utcnow().isoformat()
@@ -1248,10 +1251,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             charging_type = record.get("charging_type")
             # A domestic wallbox is AC. Never infer public AC/DC from power,
             # duration, cost, or OTA vehicle telemetry.
-            if location == "domestic" and charging_type not in ("ac", "dc"):
-                record["charging_type"] = "ac"
-                charging_type = "ac"
-                changed = True
             # Leave genuinely legacy/unclassified records byte-for-byte intact.
             # Backfill only when category and physical charger-side boundary
             # are both explicit in the persisted session.
