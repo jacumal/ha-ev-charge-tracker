@@ -100,6 +100,11 @@ def _number(value: str | None) -> float | None:
     return result if result == result and abs(result) != float("inf") else None
 
 
+def _valid_soc(value: float | None) -> bool:
+    """Return whether a parsed SOC is a valid percentage, including 0%."""
+    return value is not None and 0 <= value <= 100
+
+
 def _normalize_energy(value: str | float | None, unit: str) -> float | None:
     """Normalize a valid Wh/kWh sensor reading to kWh."""
     number = _number(str(value)) if value is not None else None
@@ -818,13 +823,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if _state_is_fresh(soc_state, dt_util.utcnow(), 600)
                 else None
             )
-            if soc is not None and not 0 < soc <= 100:
+            if not _valid_soc(soc):
                 soc = None
             self.data["session"] = {
                 "started_at": now,
                 "ended_at": None,
                 "status": "charging",
-                "soc_start": soc if soc is not None and 0 < soc <= 100 else None,
+                "soc_start": soc if _valid_soc(soc) else None,
                 "soc_end": None,
                 "energy_kwh": 0.0,
                 "energy_valid": False,
@@ -874,7 +879,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 session["public_current_a"] = self._public_number(CONF_PUBLIC_CURRENT_ENTITY)
             if entity_id == self.config.get(CONF_PUBLIC_SOC_ENTITY):
                 soc = self._public_number(CONF_PUBLIC_SOC_ENTITY)
-                if soc is not None and 0 < soc <= 100:
+                if _valid_soc(soc):
                     session["public_soc_last"] = soc
                     session["public_soc_last_at"] = (
                         getattr(new_state, "last_reported", None)
@@ -1328,8 +1333,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "started_at": now,
             "ended_at": None,
             **self._domestic_efficiency_metadata(),
-            "soc_start": soc if soc is not None and 0 < soc <= 100 else None,
-            "soc_max": soc if soc is not None and 0 < soc <= 100 else None,
+            "soc_start": soc if _valid_soc(soc) else None,
+            "soc_max": soc if _valid_soc(soc) else None,
             "soc_last": None,
             "soc_last_at": None,
             "soc_end": None,
@@ -1525,7 +1530,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 state = self.hass.states.get(entity_id)
                 unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
                 value = _number(raw_value)
-                if unit == "%" and value is not None and 0 < value <= 100:
+                if unit == "%" and _valid_soc(value):
                     observed_at = (
                         getattr(state, "last_reported", None)
                         or getattr(state, "last_updated", None)
@@ -1833,7 +1838,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if (soc_state.attributes.get("unit_of_measurement") or "").strip() != "%":
             return reset_window()
         value = _number(soc_state.state)
-        if value is None or not 0 < value <= 100:
+        if not _valid_soc(value):
             return reset_window()
         observed_at = getattr(soc_state, "last_reported", None) or getattr(soc_state, "last_updated", None)
         if observed_at is None:
@@ -2169,7 +2174,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if (state.attributes.get("unit_of_measurement") or "").strip() != "%":
             return None
         value = _number(state.state)
-        if value is None or not 0 < value <= 100:
+        if not _valid_soc(value):
             return None
         if not require_fresh:
             return value
@@ -2651,7 +2656,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and odometer_changed_after_start
         )
         soc_max = _number(str(session.get("soc_max")))
-        soc_valid = soc_max is not None and 0 < soc_max <= 100
+        soc_valid = _valid_soc(soc_max)
         if not odometer_advanced or not soc_valid:
             waiting = []
             if not odometer_advanced:
@@ -2797,7 +2802,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         and abs((end_at - observed_at).total_seconds()) <= 600
                         and 0 <= age <= 600
                         and value is not None
-                        and 0 < value <= 100
+                        and _valid_soc(value)
                     ):
                         session["soc_last"] = value
                         session["soc_last_at"] = observed_at.isoformat()
@@ -2835,7 +2840,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             soc_end = candidate
             break
         session["soc_end"] = (
-            soc_end if soc_end is not None and 0 < soc_end <= 100 else None
+            soc_end if _valid_soc(soc_end) else None
         )
         price = session.get("price_per_kwh")
         energy = session.get("energy_kwh")
