@@ -59,8 +59,14 @@ def test_periodic_update_uses_public_stop_gate_without_domestic_measurements():
 
     assert result is coordinator.data
     assert calls == ["public_stop"]
-    coordinator._async_save.assert_not_awaited()
+    # The normalized timeline is initialized and persisted even when this
+    # restored public session has no optional vehicle telemetry mappings.
+    # This preserves the accounting anchor across restart without invoking
+    # any domestic measurement/finalization path.
+    coordinator._async_save.assert_awaited_once()
     assert coordinator.data["session"]["location_type"] == "public"
+    assert coordinator.data["session"]["normalized_state"] == "charging"
+    assert coordinator.data["session"]["state_last_accounted_at"]
 
 
 def test_public_stop_rearms_after_restart_from_fresh_off_snapshot(monkeypatch):
