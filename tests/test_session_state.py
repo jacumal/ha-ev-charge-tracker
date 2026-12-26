@@ -82,3 +82,11 @@ def test_zero_power_pause_is_confirmed_after_thirty_seconds():
     )
     assert state == "paused"
     assert pause_at == NOW.isoformat()
+
+def test_fresh_positive_power_vetoes_contradictory_unplugged_and_off_flags():
+    state, pause_at = normalize_session_state(
+        now=NOW, previous_state="charging", power_kw=1.2,
+        charging=False, cable_connected=False,
+    )
+    assert state == "charging"
+    assert pause_at is None
