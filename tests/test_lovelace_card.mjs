@@ -1613,6 +1613,44 @@ test("editor automatically applies the selected or sole profile unless entities 
   assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_custom_samples", "legacy custom mappings on linked profiles must be preserved");
 });
 
+test("editor replaces an unavailable manual SOC mapping with the valid linked profile SOC", async () => {
+  const registry = new Map();
+  class HTMLElement {}
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+  const Editor = registry.get("ev-charge-tracker-card-editor");
+  const editor = new Editor();
+  editor._config = {
+    profile_entry_id: "profile-1",
+    profile_manual_override: true,
+    entities: { current_soc: "sensor.leapmotor_precise_battery", odometer: "sensor.custom_odometer" },
+  };
+  editor.shadowRoot = { getElementById: () => null };
+  editor._hass = {
+    states: {
+      "sensor.leapmotor_precise_battery": { state: "unavailable" },
+      "sensor.leapmotor_battery": { state: "53", attributes: { unit_of_measurement: "%" } },
+    },
+    callWS: async () => ({ profiles: [{
+      entry_id: "profile-1",
+      entities: { current_soc: "sensor.leapmotor_battery", odometer: "sensor.profile_odometer" },
+    }] }),
+  };
+  let configChanges = 0;
+  editor._syncControls = () => {};
+  editor._fireConfigChanged = () => { configChanges += 1; };
+
+  await editor._loadProfiles(true);
+
+  assert.equal(editor._config.entities.current_soc, "sensor.leapmotor_battery");
+  assert.equal(editor._config.entities.odometer, "sensor.custom_odometer");
+  assert.equal(editor._config.profile_manual_override, true);
+  assert.equal(configChanges, 1, "the repaired SOC mapping must be saved by the Lovelace editor");
+});
+
 test("profile synchronization rerenders only when the effective profile configuration changes", async () => {
   const registry = new Map();
   class HTMLElement {
