@@ -94,7 +94,7 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
     def test_odometer_increase_without_valid_soc_remains_pending(self):
         from custom_components.ev_charge_tracker import coordinator as module
         now = module.dt_util.utcnow()
-        coordinator = self.make_coordinator(now, soc_max=0)
+        coordinator = self.make_coordinator(now, soc_max=None)
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
         coordinator._finalize.assert_not_called()
