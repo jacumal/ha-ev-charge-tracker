@@ -860,7 +860,7 @@ class CoordinatorMemoryTests(unittest.TestCase):
         record = {
             "session_id": "domestic-latest",
             "ended_at": "2026-12-20T10:00:00+00:00",
-            "location_type": "domestic",
+            "location_type": "public",
             "charging_type": "ac",
             "energy_measurement_point": "domestic_ac_meter",
             "energy_measurement_point_verified": True,
@@ -869,7 +869,6 @@ class CoordinatorMemoryTests(unittest.TestCase):
             "status": "completed",
             "soc_start": 40.0,
             "soc_end": 60.0,
-            "classification_source": "manual",
         }
         old_result = {"status": "available", "category": "public_dc", "efficiency_pct": 55.0}
         self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
