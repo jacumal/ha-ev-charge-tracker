@@ -2794,7 +2794,7 @@ test("Big Expansion panels render from validated history attributes and configur
   assert.match(html, /Consumo de batería en reposo/);
   assert.match(html, /TODO OK · SIN CONSUMO DETECTABLE/);
   assert.match(html, /vampire-drain is-ok/);
-  assert.match(html, /0,000 kWh/);
+  assert.match(html, /0 kWh/);
   assert.match(html, /Eficiencia de carga/);
   assert.match(html, /Análisis de cargas/);
   assert.match(html, /SOC\/h/);
