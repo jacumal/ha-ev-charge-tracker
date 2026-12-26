@@ -266,8 +266,8 @@ def test_restart_during_provisional_pause_preserves_and_flushes_pending_time_onc
     }
     assert restored["ended_at"] is None
 
-    # A subsequent valid zero-power/off observation confirms the pause and
-    # transfers the provisional duration exactly once.
+    # A subsequent valid zero-power/off observation confirms the long pause as STOP
+    # and transfers the provisional duration into the paused bucket exactly once.
     confirmation_at = after_restart + timedelta(seconds=10)
     monkeypatch.setattr(module.dt_util, "utcnow", lambda: confirmation_at)
     states = {
@@ -287,7 +287,7 @@ def test_restart_during_provisional_pause_preserves_and_flushes_pending_time_onc
     coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
 
     assert coordinator._update_normalized_session_state()
-    assert restored["normalized_state"] == "paused"
+    assert restored["normalized_state"] == "stop"
     assert restored["pause_pending_seconds"] == 0.0
     assert restored["state_durations_seconds"]["paused"] == 145.0
     assert restored["state_durations_seconds"]["charging"] == 1200.0
