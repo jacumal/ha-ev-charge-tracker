@@ -379,6 +379,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const vampireDrain = this._attr(e.history, "vampire_drain", {}) || {};
     const vampireDrainValue = this._number(e.vampire_drain);
     const vampireDrainStatus = vampireDrain.status || "not_configured";
+    const vampireDrainNoDetectable = vampireDrainStatus === "no_detectable_drain";
 
     const batteryHealthCapacity = this._number(e.battery_health_capacity);
     const batteryHealthDegradation = this._number(e.battery_health_degradation);
