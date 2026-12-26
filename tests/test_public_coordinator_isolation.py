@@ -241,3 +241,54 @@ def test_public_stop_candidate_is_cancelled_when_connector_reappears(monkeypatch
     assert not coordinator._check_public_stop_timeout()
     assert "public_stop_candidate_at" not in coordinator.data["session"]
     assert finalized == []
+
+def test_public_stop_is_vetoed_by_fresh_positive_power(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    from custom_components.ev_charge_tracker.const import (
+        CONF_PUBLIC_CHARGING_ENTITY,
+        CONF_PUBLIC_AC_CABLE_ENTITY,
+        CONF_PUBLIC_DC_CABLE_ENTITY,
+        CONF_PUBLIC_POWER_ENTITY,
+    )
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+    coordinator = _public_coordinator()
+    coordinator.config.update({
+        CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.car_charging",
+        CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.ac_cable",
+        CONF_PUBLIC_DC_CABLE_ENTITY: "sensor.dc_cable",
+        CONF_PUBLIC_POWER_ENTITY: "sensor.car_power",
+    })
+    coordinator.data["session"]["public_stop_candidate_at"] = (
+        now - timedelta(seconds=31)
+    ).isoformat()
+    states = {
+        "binary_sensor.car_charging": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+        "sensor.ac_cable": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+        "sensor.dc_cable": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+        "sensor.car_power": SimpleNamespace(
+            state="1.2", last_reported=now, last_updated=now,
+            attributes={"unit_of_measurement": "kW"}
+        ),
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+    finalized = []
+    coordinator._finalize_public_session = lambda: finalized.append(True)
+
+    assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"]["public_stop_candidate_at"] == (
+        now - timedelta(seconds=31)
+    ).isoformat()
+    assert finalized == []
