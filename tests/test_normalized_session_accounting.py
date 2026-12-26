@@ -229,3 +229,69 @@ def test_stop_flushes_unconfirmed_pause_into_paused_duration(monkeypatch):
     assert session["state_durations_seconds"]["paused"] == 75.0
     assert session["pause_pending_seconds"] == 0.0
     assert session["normalized_state"] == "pending_finalization"
+
+
+def test_restart_during_provisional_pause_preserves_and_flushes_pending_time_once(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    before_restart = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    session = {
+        "started_at": (before_restart - timedelta(minutes=20)).isoformat(),
+        "ended_at": None,
+        "status": "charging",
+        "normalized_state": "charging",
+        "pause_started_at": (before_restart - timedelta(seconds=15)).isoformat(),
+        "pause_pending_seconds": 15.0,
+        "state_last_accounted_at": (before_restart - timedelta(seconds=5)).isoformat(),
+        "state_durations_seconds": {
+            "charging": 1200.0, "paused": 0.0, "stop": 0.0,
+        },
+        "state_transitions": [],
+    }
+    after_restart = before_restart + timedelta(hours=2)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: after_restart)
+    coordinator = _coordinator(
+        after_restart, power="unavailable", charging="unavailable",
+        cable="on", session=session,
+    )
+
+    # Missing telemetry after restart must preserve the provisional pause
+    # rather than converting unknown values into a confirmed pause or charging.
+    assert coordinator._update_normalized_session_state()
+    restored = coordinator.data["session"]
+    assert restored["normalized_state"] == "charging"
+    assert restored["pause_pending_seconds"] == 135.0  # 15s saved + 120s bounded catch-up.
+    assert restored["state_durations_seconds"] == {
+        "charging": 1200.0, "paused": 0.0, "stop": 0.0,
+    }
+    assert restored["ended_at"] is None
+
+    # A subsequent valid zero-power/off observation confirms the pause and
+    # transfers the provisional duration exactly once.
+    confirmation_at = after_restart + timedelta(seconds=10)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: confirmation_at)
+    states = {
+        "sensor.power": SimpleNamespace(
+            state="0", last_reported=confirmation_at, last_updated=confirmation_at,
+            attributes={"unit_of_measurement": "kW"},
+        ),
+        "binary_sensor.charging": SimpleNamespace(
+            state="off", last_reported=confirmation_at, last_updated=confirmation_at,
+            attributes={},
+        ),
+        "binary_sensor.cable": SimpleNamespace(
+            state="on", last_reported=confirmation_at, last_updated=confirmation_at,
+            attributes={},
+        ),
+    }
+    coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
+
+    assert coordinator._update_normalized_session_state()
+    assert restored["normalized_state"] == "paused"
+    assert restored["pause_pending_seconds"] == 0.0
+    assert restored["state_durations_seconds"]["paused"] == 145.0
+    assert restored["state_durations_seconds"]["charging"] == 1200.0
+
+    # Repeated coordinator refreshes cannot account the same pending interval twice.
+    assert not coordinator._update_normalized_session_state()
+    assert restored["state_durations_seconds"]["paused"] == 145.0
