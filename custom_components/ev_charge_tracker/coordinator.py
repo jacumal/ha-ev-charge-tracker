@@ -1250,6 +1250,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # duration, cost, or OTA vehicle telemetry.
             if location == "domestic" and charging_type not in ("ac", "dc"):
                 record["charging_type"] = "ac"
+                charging_type = "ac"
                 changed = True
             # Leave genuinely legacy/unclassified records byte-for-byte intact.
             # Backfill only when category and physical charger-side boundary
