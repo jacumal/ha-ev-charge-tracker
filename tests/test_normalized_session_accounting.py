@@ -83,7 +83,8 @@ def test_normalized_timeline_accounts_each_state_before_transition(monkeypatch):
     coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
     assert coordinator._update_normalized_session_state()
     assert session["normalized_state"] == "paused"
-    assert session["state_durations_seconds"]["charging"] == 90.0
+    assert session["state_durations_seconds"]["charging"] == 60.0
+    assert session["state_durations_seconds"]["paused"] == 30.0
 
     now = start + timedelta(seconds=690)
     monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
@@ -95,7 +96,7 @@ def test_normalized_timeline_accounts_each_state_before_transition(monkeypatch):
     coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
     assert coordinator._update_normalized_session_state()
     assert session["normalized_state"] == "stop"
-    assert session["state_durations_seconds"]["paused"] == 120.0  # Recovery is capped at 120 seconds.
+    assert session["state_durations_seconds"]["paused"] == 150.0  # 30s confirmed pause + 120s bounded catch-up.
     assert session["ended_at"] is None
     assert coordinator.data["status"] == "stop"
 
@@ -182,3 +183,32 @@ def test_stop_session_flushes_last_interval_and_records_reason(monkeypatch):
         "reason": "cable_disconnected",
     }
     assert coordinator.data["status"] == "pending_finalization"
+
+def test_pause_that_recovers_before_confirmation_is_counted_as_charging(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    start = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    now = start + timedelta(seconds=60)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    coordinator = _coordinator(now, power="0", charging="on")
+    session = coordinator.data["session"]
+
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "charging"
+    assert session["pause_started_at"] == now.isoformat()
+
+    now = start + timedelta(seconds=75)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    states = {
+        "sensor.power": SimpleNamespace(state="2.4", last_reported=now, last_updated=now, attributes={"unit_of_measurement": "kW"}),
+        "binary_sensor.charging": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+        "binary_sensor.cable": SimpleNamespace(state="on", last_reported=now, last_updated=now, attributes={}),
+    }
+    coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
+
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "charging"
+    assert session["pause_started_at"] is None
+    assert session["pause_pending_seconds"] == 0.0
+    assert session["state_durations_seconds"]["charging"] == 75.0
+    assert session["state_durations_seconds"]["paused"] == 0.0
