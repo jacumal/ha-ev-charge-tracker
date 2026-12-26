@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
 from custom_components.ev_charge_tracker.const import (
     CONF_CHARGING_ENTITY,
@@ -341,6 +343,7 @@ def test_persisted_session_payload_keeps_provisional_pause_fields(monkeypatch):
     assert restored["ended_at"] is None
 
 
+@pytest.mark.asyncio
 async def test_async_setup_restores_provisional_pause_from_store_without_losing_fields(monkeypatch):
     """A real coordinator startup must load and retain the provisional pause payload."""
     import custom_components.ev_charge_tracker.coordinator as module
