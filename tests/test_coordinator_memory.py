@@ -799,3 +799,62 @@ if __name__ == "__main__":
 
         self.assertFalse(changed)
         self.assertNotIn("categorized_energy_efficiency", record)
+
+    def test_manual_location_correction_preserves_connector_and_rejects_wrong_meter_boundary(self):
+        record = {
+            "session_id": "public-dc-1",
+            "ended_at": "2026-12-20T10:00:00+00:00",
+            "location_type": "public",
+            "charging_type": "dc",
+            "energy_measurement_point": "public_dc_output",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 30.0,
+            "energy_input_valid": True,
+            "measurement_quality": "validated",
+            "status": "completed",
+            "soc_start": 20.0,
+            "soc_end": 50.0,
+        }
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {"history": [record], "latest": None}
+        self.coordinator.async_set_updated_data = lambda data: None
+        self.coordinator._async_save = AsyncMock()
+
+        changed = asyncio.run(
+            self.coordinator.async_correct_session_location("public-dc-1", "domestic")
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(record["location_type"], "domestic")
+        self.assertEqual(record["charging_type"], "dc")
+        self.assertEqual(
+            record["categorized_energy_efficiency"]["status"],
+            "unknown_measurement_point",
+        )
+        self.coordinator._async_save.assert_awaited_once()
+
+    def test_manual_location_correction_repeat_is_idempotent(self):
+        record = {
+            "session_id": "domestic-1",
+            "ended_at": "2026-12-20T10:00:00+00:00",
+            "location_type": "domestic",
+            "charging_type": "ac",
+            "energy_measurement_point": "domestic_ac_meter",
+            "energy_measurement_point_verified": True,
+            "energy_input_kwh": 20.0,
+            "energy_input_valid": True,
+            "status": "completed",
+            "soc_start": 40.0,
+            "soc_end": 60.0,
+            "classification_source": "manual",
+        }
+        self.coordinator.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80.0}
+        self.coordinator.data = {"history": [record], "latest": None}
+        self.coordinator._async_save = AsyncMock()
+
+        changed = asyncio.run(
+            self.coordinator.async_correct_session_location("domestic-1", "domestic")
+        )
+
+        self.assertTrue(changed)
+        self.coordinator._async_save.assert_not_awaited()
