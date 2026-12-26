@@ -1149,7 +1149,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["energy_measurement_point"] = None
         session["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
             session,
-            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+            getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
         record = dict(session)
@@ -1215,7 +1215,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # calculator rejects missing/invalid charger-side energy and unknown
         # measurement boundaries; public OTA energy is never promoted.
         record["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
-            record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
 
         latest = self.data.get("latest")
@@ -1251,10 +1251,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if location == "domestic" and charging_type not in ("ac", "dc"):
                 record["charging_type"] = "ac"
                 changed = True
-            # Recalculate only where the historical charger-side boundary is
-            # explicit. Legacy energy_kwh alone is not proof of a meter point.
+            # Leave genuinely legacy/unclassified records byte-for-byte intact.
+            # Backfill only when category and physical charger-side boundary
+            # are both explicit in the persisted session.
+            if (location, charging_type) not in (
+                ("domestic", "ac"), ("public", "ac"), ("public", "dc")
+            ):
+                continue
+            expected_points = {
+                ("domestic", "ac"): "domestic_ac_meter",
+                ("public", "ac"): "public_ac_output",
+                ("public", "dc"): "public_dc_output",
+            }
+            if record.get("energy_measurement_point") != expected_points[(location, charging_type)]:
+                continue
             result = calculate_categorized_session_efficiency(
-                record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+                record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
             )
             if result != record.get("categorized_energy_efficiency"):
                 record["categorized_energy_efficiency"] = result
@@ -2176,7 +2188,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 calculation_record["soc_last"] = None
                 calculation_record["soc_max"] = None
         result = calculate_session_efficiency(
-            calculation_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            calculation_record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = result
         if isinstance(record, dict):
@@ -2222,7 +2234,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         result = calculate_categorized_session_efficiency(
             calculation_record,
-            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+            getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         session["categorized_energy_efficiency"] = result
         self.data["categorized_energy_efficiency"] = result
@@ -2823,7 +2835,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _refresh_battery_health(self) -> None:
         """Recalculate the cached estimate only at restore/finalization boundaries."""
         try:
-            reference = self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            reference = getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
             efficiency = self.config.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)
             self.data["battery_health"] = estimate_battery_health(
                 self.data.get("history", []), reference, efficiency
@@ -2961,7 +2973,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             **session, "energy_valid": False, "energy_input_valid": False
         }
         session["energy_efficiency"] = calculate_session_efficiency(
-            efficiency_record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            efficiency_record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
         )
         self.data["energy_efficiency"] = session["energy_efficiency"]
         # The categorized result is stored independently. An unverified meter
@@ -2970,7 +2982,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         from .energy_efficiency import calculate_categorized_session_efficiency
         session["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(
             efficiency_record,
-            self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
+            getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
         # Learn effective charging power using a time-weighted trapezoidal
