@@ -429,7 +429,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # explicit charging observation. Unknown/unavailable telemetry alone
         # must not rewrite a restored active session on every HA restart.
         session_changed = self.data.get("session") != restored_session_before
-        if observations or session_changed or diagnostics_changed or persisted_state_changed:
+        if observations or session_changed or diagnostics_changed or persisted_state_changed or history_reclassified:
             await self._async_save()
 
     def _bound_persisted_data(self) -> bool:
@@ -1194,9 +1194,6 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         previous = record.get("location_type")
         if previous not in ("domestic", "public"):
             previous = "unknown"
-        if previous == location_type and record.get("classification_source") == "manual":
-            return True
-
         corrected_at = dt_util.utcnow().isoformat()
         record.setdefault("original_location_type", previous)
         record["location_type"] = location_type
@@ -1244,14 +1241,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         latest = self.data.get("latest")
         if isinstance(latest, dict):
             records.append(latest)
-        seen = set()
         for record in records:
             if not isinstance(record, dict):
                 continue
-            session_id = record.get("session_id") or record.get("started_at")
-            if session_id in seen:
-                continue
-            seen.add(session_id)
             location = record.get("location_type")
             charging_type = record.get("charging_type")
             # A domestic wallbox is AC. Never infer public AC/DC from power,
