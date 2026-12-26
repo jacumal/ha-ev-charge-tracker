@@ -65,8 +65,9 @@ Expose category-specific efficiency, input energy, battery energy, losses, valid
 - V2C counter reset / session counter behavior and cumulative counter deltas.
 - Public AC and DC with complete, partial and discontinuous telemetry.
 - Unknown AC/DC classification and unknown measurement point.
-- Missing/stale SOC endpoints and capacity.
+- Missing/stale SOC endpoints and capacity, including explicit acceptance of fresh 0% SOC as a valid endpoint.
 - SOC resolution and physically inconsistent energy.
-- HA restart during active public and domestic sessions.
+- HA restart during active public and domestic sessions, including paused-session restoration.
+- Public cable disconnect confirmation with optional AC/DC cable sensors; unknown, unavailable and stale values must fail safe.
 - Idempotent finalization and no duplicate energy in history.
 - Legacy history compatibility and unchanged charging cost/session lifecycle.
