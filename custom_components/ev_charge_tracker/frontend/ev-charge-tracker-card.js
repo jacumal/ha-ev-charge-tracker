@@ -42,7 +42,12 @@ const CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES = Object.freeze({
   consumption_six_week_average: "non_negative",
   odometer: "non_negative",
   plugged: "binary",
+  parked: "binary",
+  charging: "binary",
+  charging_confirm: "binary",
   power: "non_negative",
+  energy: "non_negative",
+  dc_energy: "non_negative",
 });
 function chargeTrackProfileEntityIsUsable(hass, key, entityId) {
   if (!entityId || typeof entityId !== "string") return false;
