@@ -42,11 +42,13 @@ def normalize_session_state(
     now_utc = _as_utc(now) or datetime.now(timezone.utc)
     pause_at = _as_utc(pause_started_at)
 
-    if cable_connected is False and charging is False:
-        return "pending_finalization", None
-
+    # Fresh positive power is the strongest evidence that energy transfer is
+    # still active, even if connector/charging flags briefly disagree.
     if power_available and power_kw is not None and power_kw > power_active_kw:
         return "charging", None
+
+    if cable_connected is False and charging is False:
+        return "pending_finalization", None
 
     pause_signal = (
         (power_available and power_kw is not None and power_kw <= power_active_kw)
