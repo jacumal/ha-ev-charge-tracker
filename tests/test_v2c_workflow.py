@@ -295,15 +295,16 @@ class V2CWorkflowTests(unittest.TestCase):
             "binary_sensor.v2c_cable": SimpleNamespace(
                 state="off", last_changed=disconnected, last_updated=disconnected,
             ),
+            # At cable disconnect the odometer has not advanced yet.
             "sensor.odometer": SimpleNamespace(
-                state="45001",
-                last_changed=odometer_changed,
-                last_updated=odometer_changed,
+                state="45000",
+                last_changed=disconnected,
+                last_updated=disconnected,
                 attributes={"unit_of_measurement": "km"},
             ),
         }
         coordinator = self.make_coordinator(session, config, states)
-        coordinator._read_odometer = Mock(return_value=45001.0)
+        coordinator._read_odometer = Mock(side_effect=[45000.0, 45001.0])
         coordinator._finalize = Mock()
 
         def stop_session(reason):
@@ -325,6 +326,14 @@ class V2CWorkflowTests(unittest.TestCase):
         self.assertEqual(session["status"], "pending_finalization")
         self.assertEqual(session["finalization_reason"], "cable_disconnected")
         coordinator._finalize.assert_not_called()
+
+        # The vehicle reports the odometer increment after the cable event.
+        states["sensor.odometer"] = SimpleNamespace(
+            state="45001",
+            last_changed=odometer_changed,
+            last_updated=odometer_changed,
+            attributes={"unit_of_measurement": "km"},
+        )
 
         # Phase 2: the odometer increment and captured maximum SOC are both
         # valid, so the session is consolidated without requiring fresh energy.
