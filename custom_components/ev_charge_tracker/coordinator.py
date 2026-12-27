@@ -1097,7 +1097,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _public_cable_state(self, key: str) -> bool | None:
         """Return a configured cable state; an unconfigured cable type is absent."""
         if not self.config.get(key):
-            return False
+            return None
         return self._public_entity_value(key)
 
     def _public_stop_is_confirmed(self) -> bool:
