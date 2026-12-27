@@ -465,14 +465,11 @@ async def test_async_setup_restores_provisional_pause_from_store_without_losing_
 
 
 @pytest.mark.parametrize(
-    ("stale_entity", "fresh_charging", "fresh_cable"),
-    [
-        ("binary_sensor.charging", "on", "on"),
-        ("binary_sensor.cable", "on", "on"),
-    ],
+    "stale_entity",
+    ["binary_sensor.charging", "binary_sensor.cable"],
 )
 def test_stale_domestic_off_flags_are_unknown_not_pause_or_stop(
-    monkeypatch, stale_entity, fresh_charging, fresh_cable
+    monkeypatch, stale_entity
 ):
     """An old OFF report must not create a false pause or STOP transition."""
     import custom_components.ev_charge_tracker.coordinator as module
