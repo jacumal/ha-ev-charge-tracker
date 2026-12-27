@@ -273,10 +273,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             for key in ("vampire_drain_samples", "vampire_drain_last_valid", "vampire_drain")
         })
         self._refresh_vampire_drain()
-        vampire_drain_changed = vampire_drain_before != {
-            key: self.data.get(key)
+        # Do not persist a newly materialized default state when no Vampire
+        # Drain data existed before startup. A real cleanup/update of persisted
+        # keys must still be saved so removed sources cannot resurrect stale data.
+        vampire_drain_changed = any(
+            key in vampire_drain_before and vampire_drain_before[key] != self.data.get(key)
             for key in ("vampire_drain_samples", "vampire_drain_last_valid", "vampire_drain")
-        }
+        )
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
