@@ -974,12 +974,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             CONF_PUBLIC_RANGE_CLTC_ENTITY,
         )
         public_entities = {self.config.get(key) for key in public_keys if self.config.get(key)}
+        domestic_cable_entity = self.config.get(CONF_PLUGGED_ENTITY)
         session = self.data.get("session")
         if session is not None and session.get("location_type") != "public":
             return False
 
         if session is None:
-            if entity_id not in public_entities:
+            if entity_id not in public_entities and entity_id != domestic_cable_entity:
                 return False
             # A positive/negative start signature is only meaningful when all
             # participating entities have reported recently. Old OFF values
@@ -996,6 +997,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if not public_start_is_confirmed(
                 vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
                 vehicle_cable_connected=vehicle_cable,
+                domestic_cable_connected=self._public_entity_value_from_id(domestic_cable_entity),
             ):
                 return False
             now = dt_util.utcnow().isoformat()
@@ -1177,9 +1179,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _public_start_snapshot_is_fresh(self, now=None) -> bool:
         """Require fresh primary signals and at least one fresh cable report."""
         now = now or dt_util.utcnow()
-        # Public charging is detected exclusively from fresh vehicle-side
-        # telemetry. Domestic V2C entities must never gate a public session.
-        primary_keys = (CONF_PUBLIC_CHARGING_ENTITY,)
+        # Vehicle telemetry must be fresh, and the domestic V2C cable must
+        # explicitly report disconnected to distinguish a public session.
+        # V2C charging/power/energy telemetry is never part of this gate.
+        primary_keys = (CONF_PUBLIC_CHARGING_ENTITY, CONF_PLUGGED_ENTITY)
         for key in primary_keys:
             entity_id = self.config.get(key)
             state = self.hass.states.get(entity_id) if entity_id else None
