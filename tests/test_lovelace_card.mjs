@@ -3541,5 +3541,5 @@ test("reached battery target is presented as no charging required", () => {
 test("last valid parked-drain estimate stays visible while a new sample window is collected", () => {
   assert.match(source, /ÚLTIMA ESTIMACIÓN · ACTUALIZANDO/);
   assert.match(source, /Último valor válido conservado desde/);
-  assert.match(source, /vampireDrain\\.observation_status === "collecting"/);
+  assert.match(source, /vampireDrain\.observation_status === "collecting"/);
 });
