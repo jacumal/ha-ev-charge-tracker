@@ -274,8 +274,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         with patch.object(module.dt_util, "utcnow", return_value=now):
             coordinator._try_finalize()
         coordinator._finalize.assert_not_called()
-        self.assertIsNotNone(coordinator.data["session"]["ended_at"])
-        self.assertEqual(coordinator.data["session"]["finalization_reason"], "v2c_automation")
+        self.assertIsNone(coordinator.data["session"]["ended_at"])
+        self.assertIsNone(coordinator.data["session"].get("finalization_reason"))
+        self.assertIn("desconexión física", coordinator.data["diagnostic"])
 
 
     def test_v2c_restart_fluctuations_restart_full_stability_window(self):
@@ -326,8 +327,9 @@ class V2CAutomationFinalizationTests(unittest.TestCase):
         primary.last_reported = at_51
         with patch.object(module.dt_util, "utcnow", return_value=at_51):
             coordinator._try_finalize()
-        self.assertIsNotNone(session["ended_at"])
-        self.assertEqual(session["finalization_reason"], "v2c_automation")
+        self.assertIsNone(session["ended_at"])
+        self.assertIsNone(session.get("finalization_reason"))
+        self.assertIn("desconexión física", coordinator.data["diagnostic"])
         self.assertFalse(coordinator._startup_v2c_recovery_pending)
 
 
