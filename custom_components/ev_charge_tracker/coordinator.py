@@ -32,6 +32,7 @@ from .public_session import (
     public_stop_is_confirmed,
     public_stop_is_stable,
 )
+from .session_state import normalize_session_state
 from .public_charging import (
     add_public_power_sample,
     mark_public_power_discontinuity,
@@ -541,12 +542,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Expose current state and retry eligible session finalization."""
         previous_session = self.data.get("session")
         diagnostics_changed = self._reconcile_source_diagnostics()
+        normalized_changed = self._update_normalized_session_state()
 
         # A public session has its own OTA lifecycle and must never pass through
         # domestic SOC, curve, vampire-drain or V2C finalization routines.
         if previous_session and previous_session.get("location_type") == "public":
             self._check_public_stop_timeout()
-            if diagnostics_changed or self.data.get("session") is None:
+            normalized_changed = self._update_normalized_session_state() or normalized_changed
+            if diagnostics_changed or normalized_changed or self.data.get("session") is None:
                 await self._async_save()
             self._refresh_source_diagnostic()
             return self.data
@@ -556,11 +559,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         drain_updated = self._capture_vampire_drain_observation()
         self._try_finalize()
         self._check_public_stop_timeout()
+        normalized_changed = self._update_normalized_session_state() or normalized_changed
         previous_efficiency = self.data.get("energy_efficiency")
         self._refresh_energy_efficiency()
         efficiency_changed = previous_efficiency != self.data.get("energy_efficiency")
         alert_changed = await self._async_check_vampire_drain_alert()
-        if diagnostics_changed or soc_updated or curve_updated or drain_updated or efficiency_changed or alert_changed or (previous_session is not None and self.data.get("session") is None):
+        if diagnostics_changed or normalized_changed or soc_updated or curve_updated or drain_updated or efficiency_changed or alert_changed or (previous_session is not None and self.data.get("session") is None):
             await self._async_save()
         self._refresh_source_diagnostic()
         return self.data
@@ -611,8 +615,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         entity_id = event.data["entity_id"]
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable"):
-            if self.data.get("session") is not None and self._is_tariff_price_entity(entity_id):
-                self._append_tariff_price_sample(entity_id, None)
+            # A temporarily unavailable price sensor does not invalidate its
+            # last known valid tariff. Keep the last price sample for this period.
             if (
                 entity_id == self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
                 and self._public_session_active()
@@ -630,6 +634,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         # Public sessions are isolated from the domestic V2C lifecycle.
         if self._handle_public_state_change(entity_id, new_state):
+            self._update_normalized_session_state()
             self.async_set_updated_data(self.data)
             self._schedule_save()
             return
@@ -667,14 +672,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         if (
             is_v2c
-            and (unplugged_edge or primary_stopped_edge)
+            and unplugged_edge
             and session is not None
             and session.get("ended_at") is None
         ):
-            self._stop_session()
-            session["finalization_reason"] = (
-                "cable_disconnected" if unplugged_edge else "v2c_automation"
-            )
+            self._stop_session(reason="cable_disconnected")
+            session["finalization_reason"] = "cable_disconnected"
             session["finalization_detected_at"] = dt_util.utcnow().isoformat()
 
         # Por cargador uses the charger's own OFF transition as its sole
@@ -688,8 +691,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and new_state.state == "off"
             and self.data.get("session") is not None
             and self.data["session"].get("ended_at") is None
+            and (
+                not self.config.get(CONF_PLUGGED_ENTITY)
+                or self._public_entity_value_from_id(self.config.get(CONF_PLUGGED_ENTITY)) is False
+            )
         ):
-            self._stop_session()
+            self._stop_session(reason="charger_stopped")
             self.data["session"]["finalization_reason"] = "charger_stopped"
             self.data["session"]["finalization_detected_at"] = dt_util.utcnow().isoformat()
 
@@ -722,15 +729,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             elif (
                 entity_id == self.config.get(CONF_PRICE_ENTITY)
                 and self.config.get(CONF_PRICE_MODE) == PRICE_MODE_SENSOR
-                and session.get("price_per_kwh") is None
             ):
-                # A fixed-price sensor may become fresh after the session starts.
-                # Use its first valid post-start value for subsequent energy only;
-                # energy delivered before a known price remains unpriced.
+                # Keep the fixed-price sensor live during the session too.
+                # Each valid state change applies to subsequent energy deltas;
+                # unavailable/invalid readings never erase the last known price.
                 price = self._read_session_price()
                 if price is not None:
                     session["price_per_kwh"] = price
-                    session["cost_complete"] = False
             self._capture_measurements(entity_id, new_state.state)
             if self.config.get(CONF_DC_ENERGY_ENTITY) == entity_id:
                 self._capture_dc_energy_measurement()
@@ -739,6 +744,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._capture_curve_sample(force=bool(session and session.get("ended_at")))
         self._try_finalize()
         self._refresh_energy_efficiency()
+        self._update_normalized_session_state()
         self._refresh_source_diagnostic()
         self.async_set_updated_data(self.data)
         self._schedule_save()
@@ -762,11 +768,178 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.async_set_updated_data(self.data)
             self._schedule_save()
 
-    def _public_entity_value(self, config_key: str) -> bool | None:
-        """Read a configured public sensor as a tri-state connection/charging value."""
+    def _update_normalized_session_state(self) -> bool:
+        """Normalize domestic and public telemetry into one persistent state timeline."""
+        session = self.data.get("session")
+        if not isinstance(session, dict) or session.get("ended_at") is not None:
+            return False
+
+        now = dt_util.utcnow()
+        is_public = session.get("location_type") == "public"
+        if is_public:
+            # Older/restored public sessions may not have optional telemetry
+            # mappings configured. Do not infer OFF/zero from missing mappings.
+            # Missing optional public mappings must preserve the previous
+            # state, but must not disable accounting for an already-known
+            # state interval.
+            has_public_sources = any(self.config.get(key) for key in (
+                CONF_PUBLIC_POWER_ENTITY,
+                CONF_PUBLIC_CHARGING_ENTITY,
+                CONF_PUBLIC_AC_CABLE_ENTITY,
+                CONF_PUBLIC_DC_CABLE_ENTITY,
+            ))
+            power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
+            charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY, now) if has_public_sources else None
+            has_public_cable_sources = any(self.config.get(key) for key in (
+                CONF_PUBLIC_AC_CABLE_ENTITY,
+                CONF_PUBLIC_DC_CABLE_ENTITY,
+            ))
+            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY, now) if has_public_sources else None
+            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY, now) if has_public_sources else None
+            cable_connected = (
+                True if ac is True or dc is True else
+                False if has_public_cable_sources and ac is False and dc is False else
+                None
+            )
+        else:
+            power_entity = self.config.get(CONF_POWER_ENTITY)
+            charging_entity = self.config.get(CONF_CHARGING_ENTITY)
+            charging_state = self.hass.states.get(charging_entity) if charging_entity else None
+            charging = (
+                True if _state_is_fresh(charging_state, now, 180) and charging_state.state == "on"
+                else False if _state_is_fresh(charging_state, now, 180) and charging_state.state == "off"
+                else None
+            )
+            cable_entity = self.config.get(CONF_PLUGGED_ENTITY)
+            cable_state = self.hass.states.get(cable_entity) if cable_entity else None
+            cable_connected = (
+                True if _state_is_fresh(cable_state, now, 180) and cable_state.state == "on"
+                else False if _state_is_fresh(cable_state, now, 180) and cable_state.state == "off"
+                else None
+            )
+
+        power_state = self.hass.states.get(power_entity) if power_entity else None
+        power_available = _state_is_fresh(power_state, now, 180)
+        power_kw = None
+        if power_available and power_state is not None:
+            raw_power = _number(power_state.state)
+            unit = power_state.attributes.get("unit_of_measurement") or ""
+            if raw_power is not None and raw_power >= 0:
+                try:
+                    power_kw = convert_unit(raw_power, "power", unit, "kW")
+                except ValueError:
+                    power_available = False
+
+        previous = session.get("normalized_state") or session.get("status") or "charging"
+        old_state = session.get("normalized_state")
+        accounted_at = session.get("state_last_accounted_at")
+        elapsed = 0.0
+        accounting_anchor_valid = False
+        if accounted_at:
+            try:
+                last_at = datetime.fromisoformat(accounted_at)
+                if last_at.tzinfo is None:
+                    last_at = last_at.replace(tzinfo=timezone.utc)
+                # The last accounted timestamp is persisted with the duration
+                # buckets on every coordinator refresh. A bounded catch-up avoids
+                # counting a long Home Assistant outage as active charging time.
+                raw_elapsed = (now - last_at).total_seconds()
+                accounting_anchor_valid = raw_elapsed >= 0
+                elapsed = max(0.0, min(120.0, raw_elapsed))
+            except (TypeError, ValueError):
+                elapsed = 0.0
+
+        pause_at_before = session.get("pause_started_at")
+        state, pause_at = normalize_session_state(
+            now=now,
+            previous_state=previous,
+            power_kw=power_kw,
+            charging=charging,
+            cable_connected=cable_connected,
+            pause_started_at=pause_at_before,
+            power_available=power_available,
+        )
+
+        buckets = session.setdefault("state_durations_seconds", {
+            "charging": 0.0, "paused": 0.0, "stop": 0.0,
+        })
+        pending_pause = max(0.0, _number(session.get("pause_pending_seconds")) or 0.0)
+        if elapsed > 0:
+            if previous == "charging" and pause_at_before:
+                # The 30-second pause confirmation window is provisional. Hold
+                # its duration aside until the signal either confirms a pause
+                # or clears, instead of incorrectly counting it as charging.
+                pending_pause += elapsed
+            elif previous in buckets:
+                buckets[previous] = round(
+                    float(buckets.get(previous, 0.0)) + elapsed, 3
+                )
+
+        if previous == "charging" and pause_at_before:
+            if state in ("paused", "stop"):
+                buckets["paused"] = round(
+                    float(buckets.get("paused", 0.0)) + pending_pause, 3
+                )
+                pending_pause = 0.0
+            elif state == "charging" and pause_at is None:
+                # Power resumed before the pause was confirmed: the provisional
+                # interval was still part of the charging session.
+                buckets["charging"] = round(
+                    float(buckets.get("charging", 0.0)) + pending_pause, 3
+                )
+                pending_pause = 0.0
+        elif state in ("paused", "stop") and pending_pause > 0:
+            buckets["paused"] = round(
+                float(buckets.get("paused", 0.0)) + pending_pause, 3
+            )
+            pending_pause = 0.0
+
+        session["pause_pending_seconds"] = round(pending_pause, 3)
+        session["state_last_accounted_at"] = now.isoformat()
+        # A normalized STOP is deliberately not a finalization signal.
+        # Only the existing, source-specific finalization rules may close a session.
+        # Persist elapsed time even when the normalized state is unchanged;
+        # otherwise a restart would restore an old accounting timestamp and
+        # silently discard the intervals accumulated since the last transition.
+        # Persist the first or a repaired accounting anchor even when the
+        # normalized state itself did not change.
+        changed = state != old_state or not accounting_anchor_valid or bool(accounted_at and elapsed > 0)
+        if state != old_state:
+            session.setdefault("state_transitions", []).append({
+                "at": now.isoformat(),
+                "from": old_state or previous,
+                "to": state,
+                "reason": (
+                    "positive_power" if state == "charging" and power_kw is not None and power_kw > 0.05
+                    else "cable_disconnected" if state == "pending_finalization"
+                    else "zero_power_or_charging_off"
+                ),
+            })
+            session["state_transitions"] = session["state_transitions"][-200:]
+        session["normalized_state"] = state
+        session["pause_started_at"] = pause_at
+        session["status"] = state
+        self.data["status"] = state
+        if state in ("paused", "stop"):
+            session["charging_power_kw"] = 0.0 if power_available and power_kw is not None else None
+        elif power_kw is not None:
+            session["charging_power_kw"] = power_kw
+        return changed
+
+    def _public_entity_value(
+        self, config_key: str, now: datetime | None = None
+    ) -> bool | None:
+        """Read a configured public sensor as a tri-state connection/charging value.
+
+        The shared session timeline passes now so stale observations are
+        treated as unknown, never as evidence of OFF. Other lifecycle paths
+        retain their dedicated freshness checks.
+        """
         entity_id = self.config.get(config_key)
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        if now is not None and not _state_is_fresh(state, now, 180):
             return None
         return normalize_connection_state(state.state)
 
@@ -935,11 +1108,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return True
         return session is not None and session.get("location_type") == "public"
 
-    def _public_cable_state(self, key: str) -> bool | None:
+    def _public_cable_state(
+        self, key: str, now: datetime | None = None
+    ) -> bool | None:
         """Return a configured cable state; an unconfigured cable type is absent."""
         if not self.config.get(key):
-            return False
-        return self._public_entity_value(key)
+            return None
+        return self._public_entity_value(key, now)
 
     def _public_stop_is_confirmed(self) -> bool:
         """Confirm unplug using every configured cable signal, never missing telemetry."""
@@ -948,10 +1123,39 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             CONF_PUBLIC_DC_CABLE_ENTITY,
         )):
             return False
+
+        # A fresh positive vehicle-side power reading vetoes an OFF/unplug
+        # snapshot: the session must not consolidate while transfer is proven.
+        power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
+        power_state = self.hass.states.get(power_entity) if power_entity else None
+        now = dt_util.utcnow()
+        if _state_is_fresh(power_state, now, 180):
+            raw_power = _number(power_state.state)
+            unit = (power_state.attributes.get("unit_of_measurement") or "").strip()
+            if raw_power is not None and raw_power >= 0:
+                try:
+                    power_kw = convert_unit(raw_power, "power", unit, "kW")
+                except ValueError:
+                    power_kw = None
+                if power_kw is not None and power_kw > 0.05:
+                    return False
+
+        # An unconfigured connector type is not missing telemetry: it is
+        # outside this installation's signal set. Treat it as absent for the
+        # stop signature, while preserving None for configured-but-unavailable
+        # sensors so they can never confirm an unplug.
+        ac_configured = bool(self.config.get(CONF_PUBLIC_AC_CABLE_ENTITY))
+        dc_configured = bool(self.config.get(CONF_PUBLIC_DC_CABLE_ENTITY))
         return public_stop_is_confirmed(
             vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
-            ac_cable_connected=self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY),
-            dc_cable_connected=self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY),
+            ac_cable_connected=(
+                self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
+                if ac_configured else False
+            ),
+            dc_cable_connected=(
+                self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
+                if dc_configured else False
+            ),
         )
 
     def _public_start_cable_state(self, key: str, now=None) -> bool | None:
@@ -1494,6 +1698,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         ):
             self._capture_dc_energy_measurement(dc_energy_reading)
         self._capture_curve_sample(force=True)
+        # If the trigger-time snapshot was unavailable but the forced first
+        # curve sample contains a fresh SOC observation, use that same
+        # session-start observation as the immutable initial battery value.
+        if self.data["session"].get("soc_start") is None:
+            initial_curve = self.data["session"].get("curve_samples") or []
+            if initial_curve and _valid_soc(initial_curve[0].get("soc_pct")):
+                initial_soc = initial_curve[0]["soc_pct"]
+                self.data["session"]["soc_start"] = initial_soc
+                self.data["session"]["soc_max"] = initial_soc
         self._refresh_energy_efficiency()
 
     def _energy_unit_is_wh(self) -> bool:
@@ -1505,13 +1718,61 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and (state.attributes.get("unit_of_measurement") or "").strip().lower() == "wh"
         )
 
-    def _stop_session(self) -> None:
+    def _stop_session(self, *, reason: str = "charger_stopped") -> None:
         """Mark session ended; do not finalize until configured criteria pass."""
         session = self.data["session"]
         # An explicit all-stopped transition is a hard boundary for power learning.
         # It prevents a short pause without a zero-W sensor report from being
         # counted as continuous charging.
-        observed_at = dt_util.utcnow().isoformat()
+        now = dt_util.utcnow()
+        observed_at = now.isoformat()
+
+        # Flush the final interval before closing the session timeline. The
+        # pending-finalization state is a lifecycle boundary, not a charging
+        # duration bucket.
+        previous_state = session.get("normalized_state") or session.get("status") or "charging"
+        accounted_at = session.get("state_last_accounted_at")
+        if accounted_at:
+            try:
+                last_at = datetime.fromisoformat(accounted_at)
+                if last_at.tzinfo is None:
+                    last_at = last_at.replace(tzinfo=timezone.utc)
+                elapsed = max(0.0, min(120.0, (now - last_at).total_seconds()))
+                buckets = session.setdefault("state_durations_seconds", {
+                    "charging": 0.0, "paused": 0.0, "stop": 0.0,
+                })
+                pending_pause = max(
+                    0.0, _number(session.get("pause_pending_seconds")) or 0.0
+                )
+                if previous_state == "charging" and session.get("pause_started_at"):
+                    buckets["paused"] = round(
+                        float(buckets.get("paused", 0.0)) + pending_pause + elapsed, 3
+                    )
+                else:
+                    if previous_state in buckets and elapsed > 0:
+                        buckets[previous_state] = round(
+                            float(buckets.get(previous_state, 0.0)) + elapsed, 3
+                        )
+                    if pending_pause > 0:
+                        buckets["paused"] = round(
+                            float(buckets.get("paused", 0.0)) + pending_pause, 3
+                        )
+                session["pause_pending_seconds"] = 0.0
+            except (TypeError, ValueError):
+                pass
+        session["state_last_accounted_at"] = observed_at
+        transitions = session.setdefault("state_transitions", [])
+        if previous_state != "pending_finalization":
+            transitions.append({
+                "at": observed_at,
+                "from": previous_state,
+                "to": "pending_finalization",
+                "reason": reason,
+            })
+            session["state_transitions"] = transitions[-200:]
+        session["normalized_state"] = "pending_finalization"
+        session["pause_started_at"] = None
+
         learning_samples = session.get("learning_power_samples")
         if not isinstance(learning_samples, list) or not learning_samples:
             # Older persisted sessions may only have the tariff/allocation stream.
@@ -1525,7 +1786,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         learning_samples.append({"at": observed_at, "power_kw": 0.0})
         if len(learning_samples) > 4000:
             session["learning_power_samples"] = learning_samples[-4000:]
-        session["ended_at"] = datetime.now(timezone.utc).isoformat()
+        session["ended_at"] = observed_at
         session["status"] = "pending_finalization"
         self.data["status"] = "pending_finalization"
         self.data["diagnostic"] = "Carga terminada; pendiente de consolidación"
@@ -1619,8 +1880,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     )
                     session["soc_last"] = value
                     session["soc_last_at"] = observed_at.isoformat()
-                    if session.get("soc_start") is None:
-                        session["soc_start"] = value
+                    # soc_start is an immutable trigger-time snapshot. Later
+                    # vehicle refreshes update soc_last/soc_max only.
                     previous = session.get("soc_max")
                     # Preserve a timestamp for the maximum so it can be used as a
                     # final SOC fallback only when it was observed near session end.
@@ -1770,13 +2031,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
 
     def _read_tariff_price(self, entity_id: str) -> float | None:
-        """Read a fresh, non-negative price sensor with an explicit profile currency unit."""
+        """Read the last known valid tariff price, regardless of report age.
+
+        Price sensors are state sources, not heartbeat sensors: a fixed tariff
+        may legitimately remain unchanged for hours or days. Their last valid
+        numeric state remains authoritative until a newer valid value arrives.
+        """
         state = self.hass.states.get(entity_id)
-        # A stale retained value is not a valid price observation. This is
-        # especially important after HA restarts, when the current snapshot is
-        # timestamped for the new session but the underlying sensor may not
-        # have refreshed yet.
-        if not _state_is_fresh(state, dt_util.utcnow(), 600):
+        if state is None or state.state in ("unknown", "unavailable", "none", ""):
             return None
         unit = "".join(
             (state.attributes.get("unit_of_measurement") or "").lower().split()
@@ -1808,6 +2070,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session is None:
             return
         price = self._read_tariff_price(entity_id) if value is None else value
+        # Do not append null/invalid observations: a temporary unavailable
+        # state must not replace the last valid price for the active period.
+        price = _number(price)
+        if price is None or price < 0:
+            return
         timestamp = dt_util.utcnow().isoformat()
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity") == entity_id:
@@ -2541,7 +2808,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) not in (FINALIZE_ODOMETER, FINALIZE_IMMEDIATE)
             and session.get("ended_at") is None
         ):
-            self._stop_session()
+            self._stop_session(reason="all_charging_sources_off")
 
     def _read_target_soc(self) -> float | None:
         """Read target SOC sensor first, falling back to the configured manual target."""
@@ -2659,7 +2926,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 )
                 return
             else:
-                self._stop_session()
+                self._stop_session(reason="v2c_automation")
                 session["finalization_reason"] = "v2c_automation"
                 session["finalization_detected_at"] = now.isoformat()
 
@@ -2689,7 +2956,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 and cable_disconnected_after_start
             )
             if cable_is_disconnected:
-                self._stop_session()
+                self._stop_session(reason="cable_disconnected")
                 session["finalization_reason"] = "cable_disconnected"
                 session["finalization_detected_at"] = now.isoformat()
             elif (

@@ -142,9 +142,10 @@ def allocate_energy_by_dynamic_price(
 ) -> dict[str, Any]:
     """Allocate meter-confirmed energy and apply the price valid in each interval.
 
-    Dynamic price samples are timestamped per tariff-period name. A missing or
-    invalid sample for a dynamic period leaves that segment unpriced; it never
-    silently reuses a stale price. Manual period prices remain supported.
+    Price samples are timestamped per tariff-period name. The last valid
+    observation remains in force until a newer valid value arrives, including
+    across long unchanged periods and temporary unavailable states. Manual
+    period prices remain supported.
     """
     start_utc, end_utc = _utc(start), _utc(end)
     if end_utc <= start_utc or not math.isfinite(energy_kwh) or energy_kwh < 0:
@@ -175,8 +176,10 @@ def allocate_energy_by_dynamic_price(
             price = float(raw_price) if raw_price is not None else None
         except (TypeError, ValueError):
             price = None
-        if price is not None and (not math.isfinite(price) or price < 0):
-            price = None
+        # Ignore invalid/unavailable observations instead of letting them
+        # erase the last valid price retained for this tariff period.
+        if price is None or not math.isfinite(price) or price < 0:
+            continue
         parsed_prices.setdefault(period_name, []).append((stamp, price))
     for values in parsed_prices.values():
         values.sort(key=lambda item: item[0])

@@ -32,6 +32,48 @@ const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 207, stageZoom: 86 }),
 });
 if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
+const CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES = Object.freeze({
+  current_soc: "percentage",
+  soc_target: "percentage",
+  range: "non_negative",
+  range_cltc: "non_negative",
+  consumption_total_energy: "non_negative",
+  consumption_total_mileage: "non_negative",
+  consumption_six_week_average: "non_negative",
+  odometer: "non_negative",
+  plugged: "binary",
+  parked: "binary",
+  charging: "binary",
+  charging_confirm: "binary",
+  power: "non_negative",
+  energy_source: "non_negative",
+  dc_energy: "non_negative",
+  price: "non_negative",
+});
+function chargeTrackProfileEntityIsUsable(hass, key, entityId) {
+  if (!entityId || typeof entityId !== "string") return false;
+  const state = hass?.states?.[entityId];
+  if (!state || ["unknown", "unavailable", "none", ""].includes(String(state.state).trim().toLowerCase())) return false;
+  const rule = CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES[key];
+  if (rule === "binary") return ["on", "off", "true", "false"].includes(String(state.state).trim().toLowerCase());
+  const value = Number(state.state);
+  if (!Number.isFinite(value) || value < 0) return false;
+  return rule !== "percentage" || value <= 100;
+}
+function chargeTrackRepairProfileEntityMappings(entities, profileEntities, hass) {
+  const repaired = { ...(entities || {}) };
+  let changed = false;
+  for (const key of Object.keys(CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES)) {
+    const selected = repaired[key];
+    const profileEntity = profileEntities?.[key];
+    if (selected === profileEntity) continue;
+    if (chargeTrackProfileEntityIsUsable(hass, key, selected)) continue;
+    if (!chargeTrackProfileEntityIsUsable(hass, key, profileEntity)) continue;
+    repaired[key] = profileEntity;
+    changed = true;
+  }
+  return { entities: repaired, changed };
+}
 const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
@@ -130,7 +172,15 @@ class EVChargeTrackerCard extends HTMLElement {
       if (!profile || !this.config || this.config.profile_entry_id !== entryId) return;
       const previous = this.config;
       const next = { ...previous, entities: { ...(previous.entities || {}) } };
-      if (!next.profile_manual_override) next.entities = { ...(profile.entities || {}) };
+      if (!next.profile_manual_override) {
+        // Refresh profile-owned mappings while retaining independent card mappings.
+        next.entities = { ...(next.entities || {}), ...(profile.entities || {}) };
+      } else {
+        // Keep working manual overrides, but repair missing or unusable
+        // profile-backed sources from the integration's current configuration.
+        const repaired = chargeTrackRepairProfileEntityMappings(next.entities, profile.entities, this._hass);
+        next.entities = repaired.entities;
+      }
       if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
       next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
       next.battery_charging_efficiency = profile.battery_charging_efficiency ?? 0.90;
@@ -242,7 +292,7 @@ class EVChargeTrackerCard extends HTMLElement {
         ? "unavailable"
         : statusState.state);
     const statusLabels = {
-      idle: "En espera", charging: "Cargando", paused: "Sesión pausada",
+      idle: "En espera", charging: "Cargando", paused: "Sesión pausada", stop: "Carga detenida",
       pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
       needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
       unavailable: "Estado no disponible",
@@ -252,10 +302,12 @@ class EVChargeTrackerCard extends HTMLElement {
     const energy = this._number(e.energy);
     const chargingPower = this._number(e.power);
     const chargingPowerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
-    const chargingPowerKw = chargingPower !== null && chargingPower > 0
-      ? (["w", "watt", "watts"].includes(chargingPowerUnit) ? chargingPower / 1000
-        : ["kw", "kilowatt", "kilowatts"].includes(chargingPowerUnit) ? chargingPower : null)
-      : null;
+    const chargingPowerKw = ["paused", "stop", "pending_finalization"].includes(status)
+      ? 0
+      : (chargingPower !== null && chargingPower > 0
+        ? (["w", "watt", "watts"].includes(chargingPowerUnit) ? chargingPower / 1000
+          : ["kw", "kilowatt", "kilowatts"].includes(chargingPowerUnit) ? chargingPower : null)
+        : null);
     const cost = this._number(e.cost);
     const rawKnownCost = this._attr(e.cost, "known_cost", null);
     const knownCost = rawKnownCost === null || rawKnownCost === undefined ? null : Number(rawKnownCost);
@@ -406,7 +458,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const latestCurrencyLabel = currency === "EUR" ? "€" : String(currency || "EUR");
 
     const record = current || latest || {};
-    const currentPaused = current?.status === "paused";
+    const currentPaused = current?.status === "paused" || current?.status === "stop";
+    const currentStopped = current?.status === "stop";
     const manualFinalizeState = this._state(e.manual_finalize);
     const manualFinalizeMode = this._attr(e.history, "finalization_mode", null) === "manual";
     const showManualFinalize = Boolean(
@@ -498,7 +551,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = currentPaused ? "Sesión pausada" : (inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status))));
+    const statusLabel = currentStopped ? "Carga detenida" : (currentPaused ? "Sesión pausada" : (inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)))));
     const vehicleIdentityText = [vehicle.visual_brand, vehicle.visual_model, this.config.vehicle_name, this.config.vehicle, this.config.name].filter(Boolean).join(" ");
     const isLeapmotorC10 = /c10/i.test(vehicle.visual_model || vehicleIdentityText) &&
       (!vehicle.visual_brand || /leapmotor/i.test(vehicle.visual_brand));
@@ -506,16 +559,17 @@ class EVChargeTrackerCard extends HTMLElement {
     // never to the historical latest-session record. Physical cable state
     // distinguishes a completed unplug from a stopped-but-still-connected EVSE.
     const sessionPending = Boolean(current && (current.status === "pending_finalization" || status === "pending_finalization"));
-    const visualState = status === "not_configured" ? "not_configured" :
-      status === "unavailable" ? "unavailable" :
-      (hasPluggedSensor && !hasPluggedReading ? "unavailable" :
-      (statusWarning || inconsistentConnection ? "error" :
-      (currentPaused ? "pause" :
-      (charging ? "charging" :
-      (sessionPending ? (hasPluggedReading && cableDisconnected ? "completed" : "stop-connected") :
-      (hasPluggedReading && cableDisconnected ? "disconnected" :
-      (hasPluggedReading && cableConnected ? "connected" :
-      (status === "idle" || status === "completed" ? "idle" : "unavailable"))))))));
+    let visualState;
+    if (status === "not_configured") visualState = "not_configured";
+    else if (status === "unavailable" || (hasPluggedSensor && !hasPluggedReading)) visualState = "unavailable";
+    else if (statusWarning || inconsistentConnection) visualState = "error";
+    else if (currentStopped) visualState = "stop-connected";
+    else if (currentPaused) visualState = "pause";
+    else if (charging) visualState = "charging";
+    else if (sessionPending) visualState = hasPluggedReading && cableDisconnected ? "completed" : "stop-connected";
+    else if (hasPluggedReading && cableDisconnected) visualState = "disconnected";
+    else if (hasPluggedReading && cableConnected) visualState = "connected";
+    else visualState = (status === "idle" || status === "completed") ? "idle" : "unavailable";
     const visualStateLabels = {
       disconnected:"Cable desconectado", connected:"Listo para cargar · Cable conectado", idle:"En espera",
       charging:"Cargando · Flujo de energía activo", pause:"Sesión pausada",
@@ -957,7 +1011,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div><div class="section-title">${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}</div>${current && !currentPaused ? '<div class="chart-subtitle">Datos en actualización</div>' : currentPaused ? '<div class="chart-subtitle">La carga está temporalmente detenida</div>' : ""}</div>
               <span class="session-state ${currentPaused ? "paused" : ""}">${currentPaused ? "EN PAUSA" : current ? "EN CURSO" : (costStatus === "partial" ? "COSTE PARCIAL" : "RESUMEN")}</span>
             </div>
-            <div class="session-energy"><div class="session-energy-reading"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA ENTREGADA</span></div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
+            <div class="session-energy"><div class="session-energy-reading"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>ENERGÍA ENTREGADA</span></div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
             ${current && !currentPaused && (socRate !== null || rangeRate !== null) ? `<div class="charge-rate-strip" aria-label="Velocidad real de carga">${socRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(socRate,1)}</strong><span>SOC/h</span></div>` : ""}${rangeRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(rangeRate,1)}</strong><span>km/h de autonomía</span></div>` : ""}</div>` : ""}
             <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? progressSoc : displaySocEnd, current ? "Batería actual" : "Batería final")}</div>
             ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
@@ -1827,6 +1881,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         (Boolean(selectedProfile) || canInitializeSoleProfile);
       if (shouldApplyProfile) {
         this._applyProfile(selectedProfile || this._profiles[0]);
+      } else if (hasLegacyEntityOverrides) {
+        // Legacy cards already linked to a profile can also contain explicit
+        // manual mappings. Persist the override flag so the live card does not
+        // replace those mappings on its next websocket synchronization.
+        this._config = { ...this._config, profile_manual_override: true };
+        this._fireConfigChanged();
       } else if (!selectedId && this._profiles.length === 1) {
         // Legacy cards may have manually assigned entities. Bind the only
         // available profile for profile-scoped history actions without
@@ -1834,8 +1894,25 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         this._config = {
           ...this._config,
           profile_entry_id: this._profiles[0].entry_id,
+          // These legacy mappings were explicitly retained instead of applying
+          // the profile. Mark them as manual so runtime synchronization cannot
+          // overwrite them on the card's first profile refresh.
+          profile_manual_override: true,
         };
         this._fireConfigChanged();
+      }
+
+      // Repair every integration-backed telemetry mapping that is missing
+      // or unusable, while preserving all working manual overrides.
+      const effectiveProfile = selectedProfile || (this._profiles.length === 1 ? this._profiles[0] : null);
+      if (!shouldApplyProfile && effectiveProfile) {
+        const repaired = chargeTrackRepairProfileEntityMappings(
+          this._config.entities || {}, effectiveProfile.entities, this._hass
+        );
+        if (repaired.changed) {
+          this._config = { ...this._config, entities: repaired.entities };
+          this._fireConfigChanged();
+        }
       }
 
       this._profilesLoaded = true;
@@ -1854,7 +1931,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       profile_entry_id: profile.entry_id,
       profile_manual_override: false,
       vehicle_visual_override: false,
-      entities: { ...(profile.entities || {}) },
+      entities: { ...(this._config.entities || {}), ...(profile.entities || {}) },
       vehicle_visual: { ...(profile.vehicle_visual || {}) },
       battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
       battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,

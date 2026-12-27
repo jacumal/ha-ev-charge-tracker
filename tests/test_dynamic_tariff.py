@@ -46,7 +46,7 @@ class DynamicTariffPriceTests(unittest.TestCase):
         self.assertAlmostEqual(result["unpriced_energy_kwh"], 0.0)
         self.assertEqual(result["method"], "time_fallback")
 
-    def test_unavailable_price_does_not_reuse_previous_price(self):
+    def test_unavailable_price_keeps_last_valid_price_until_next_valid_change(self):
         samples = [
             {"at": self.start.isoformat(), "period": "Valle", "price": 0.10},
             {
@@ -59,12 +59,12 @@ class DynamicTariffPriceTests(unittest.TestCase):
             self.start, self.end, 4.0, self.periods, [], samples
         )
         by_period = {item["period"]: item for item in result["breakdown"]}
-        self.assertAlmostEqual(by_period["Valle"]["priced_energy_kwh"], 1.0)
-        self.assertAlmostEqual(by_period["Valle"]["unpriced_energy_kwh"], 1.0)
-        self.assertAlmostEqual(by_period["Valle"]["cost"], 0.10)
-        self.assertAlmostEqual(result["priced_energy_kwh"], 3.0)
-        self.assertAlmostEqual(result["unpriced_energy_kwh"], 1.0)
-        self.assertAlmostEqual(result["cost"], 0.70)
+        self.assertAlmostEqual(by_period["Valle"]["priced_energy_kwh"], 2.0)
+        self.assertAlmostEqual(by_period["Valle"]["unpriced_energy_kwh"], 0.0)
+        self.assertAlmostEqual(by_period["Valle"]["cost"], 0.20)
+        self.assertAlmostEqual(result["priced_energy_kwh"], 4.0)
+        self.assertAlmostEqual(result["unpriced_energy_kwh"], 0.0)
+        self.assertAlmostEqual(result["cost"], 0.80)
 
     def test_missing_initial_dynamic_price_leaves_energy_unpriced(self):
         samples = [
@@ -76,6 +76,60 @@ class DynamicTariffPriceTests(unittest.TestCase):
         by_period = {item["period"]: item for item in result["breakdown"]}
         self.assertAlmostEqual(by_period["Valle"]["unpriced_energy_kwh"], 2.0)
         self.assertAlmostEqual(by_period["Punta"]["priced_energy_kwh"], 2.0)
+
+    def test_state_change_event_records_new_price_and_changes_session_cost(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+        from custom_components.ev_charge_tracker import coordinator as coordinator_module
+
+        changed_at = datetime(2026, 11, 19, 7, 30, tzinfo=self.zone)
+        coordinator = object.__new__(EVChargeCoordinator)
+        coordinator.config = {
+            "currency": "EUR",
+            "tariff_periods": [{
+                "name": "Valle", "start": "00:00", "end": "08:00",
+                "price": 0.10, "price_entity": "sensor.price_valle",
+            }],
+        }
+        coordinator.data = {"session": {"price_samples": [
+            {"at": self.start.isoformat(), "period": "Valle", "price": 0.10},
+        ]}}
+        coordinator.hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity_id:
+            SimpleNamespace(state="0.20", attributes={"unit_of_measurement": "€/kWh"})
+        ))
+        coordinator._clear_source_diagnostic = Mock()
+        coordinator._handle_public_state_change = Mock(return_value=False)
+        coordinator._charging_entity_ids = Mock(return_value=set())
+        coordinator._capture_measurements = Mock()
+        coordinator._capture_curve_sample = Mock()
+        coordinator._try_finalize = Mock()
+        coordinator._refresh_energy_efficiency = Mock()
+        coordinator._refresh_source_diagnostic = Mock()
+        coordinator.async_set_updated_data = Mock()
+        coordinator._schedule_save = Mock()
+        event = SimpleNamespace(data={
+            "entity_id": "sensor.price_valle",
+            "old_state": SimpleNamespace(state="0.10"),
+            "new_state": SimpleNamespace(state="0.20"),
+        })
+
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=changed_at):
+            coordinator._handle_state_change(event)
+
+        samples = coordinator.data["session"]["price_samples"]
+        self.assertEqual(samples[-1]["price"], 0.20)
+        self.assertEqual(samples[-1]["at"], changed_at.isoformat())
+        result = allocate_energy_by_dynamic_price(
+            self.start,
+            datetime(2026, 11, 19, 8, 0, tzinfo=self.zone),
+            2.0,
+            coordinator.config["tariff_periods"],
+            [],
+            samples,
+        )
+        self.assertAlmostEqual(result["cost"], 0.30)
+        self.assertAlmostEqual(result["priced_energy_kwh"], 2.0)
 
     def test_manual_period_price_still_works_without_sensor(self):
         periods = [
@@ -141,17 +195,17 @@ class PriceSensorFreshnessTests(unittest.TestCase):
             last_updated=self.now - self.timedelta(seconds=age_seconds),
         )
 
-    def test_dynamic_tariff_price_rejects_stale_retained_sensor_value(self):
-        coordinator = self._coordinator(self._state(601))
+    def test_dynamic_tariff_price_accepts_stable_retained_sensor_value(self):
+        coordinator = self._coordinator(self._state(7200))
         with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
-            self.assertIsNone(coordinator._read_tariff_price("sensor.price"))
+            self.assertEqual(coordinator._read_tariff_price("sensor.price"), 0.22)
 
     def test_dynamic_tariff_price_accepts_recent_sensor_report(self):
         coordinator = self._coordinator(self._state(30))
         with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.assertEqual(coordinator._read_tariff_price("sensor.price"), 0.22)
 
-    def test_initial_dynamic_price_snapshot_does_not_refresh_stale_value(self):
+    def test_initial_tariff_price_snapshot_accepts_stable_retained_value(self):
         coordinator = self._coordinator(
             self._state(601),
             {"tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}]},
@@ -159,7 +213,40 @@ class PriceSensorFreshnessTests(unittest.TestCase):
         session = {}
         with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
             coordinator._capture_initial_tariff_prices(session, self.now.isoformat())
-        self.assertIsNone(session["price_samples"][0]["price"])
+        self.assertEqual(session["price_samples"][0]["price"], 0.22)
+
+    def test_unavailable_price_event_keeps_existing_last_valid_sample(self):
+        coordinator = self._coordinator(self._state(7200), {
+            "tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}],
+        })
+        coordinator.data = {"session": {"price_samples": [
+            {"at": self.now.isoformat(), "period": "Único", "price": 0.22},
+        ]}}
+        unavailable = self.SimpleNamespace(
+            state="unavailable", attributes={"unit_of_measurement": "€/kWh"}
+        )
+        coordinator.hass = self.SimpleNamespace(
+            states=self.SimpleNamespace(get=lambda entity_id: unavailable)
+        )
+
+        coordinator._append_tariff_price_sample("sensor.price")
+
+        self.assertEqual(len(coordinator.data["session"]["price_samples"]), 1)
+        self.assertEqual(coordinator.data["session"]["price_samples"][0]["price"], 0.22)
+
+    def test_valid_price_change_is_recorded_even_when_previous_state_is_old(self):
+        coordinator = self._coordinator(self._state(7200), {
+            "tariff_periods": [{"name": "Único", "price_entity": "sensor.price"}],
+        })
+        coordinator.data = {"session": {"price_samples": [
+            {"at": self.now.isoformat(), "period": "Único", "price": 0.22},
+        ]}}
+        with self.patch.object(self.coordinator_module.dt_util, "utcnow", return_value=self.now):
+            coordinator._append_tariff_price_sample("sensor.price")
+
+        samples = coordinator.data["session"]["price_samples"]
+        self.assertEqual(len(samples), 2)
+        self.assertEqual(samples[-1]["price"], 0.22)
 
     def test_fixed_sensor_price_accepts_stable_retained_value_at_session_start(self):
         coordinator = self._coordinator(

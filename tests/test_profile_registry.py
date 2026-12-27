@@ -80,6 +80,36 @@ class ProfileRegistryTests(unittest.TestCase):
         self.assertEqual(registry["vehicles"]["leapmotor_c10"]["visual"]["visual_brand"], "Leapmotor")
 
 
+    def test_core_vehicle_and_charger_sources_are_preserved_for_lovelace_profile_sync(self):
+        from types import SimpleNamespace
+
+        entry = SimpleNamespace(
+            entry_id="entry_core_sources",
+            data={"vehicle_id": "c10", "charger_id": "garage", "vehicle_name": "C10", "charger_name": "Garaje"},
+            options={
+                "parked_entity": "binary_sensor.c10_parked",
+                "charging_entity": "binary_sensor.c10_charging",
+                "charging_confirm_entity": "binary_sensor.c10_charging_confirm",
+                "plugged_entity": "binary_sensor.c10_plugged",
+                "energy_entity": "sensor.v2c_energy",
+                "dc_energy_entity": "sensor.v2c_dc_energy",
+                "power_entity": "sensor.v2c_power",
+                "price_entity": "sensor.energy_price",
+            },
+        )
+        profile = build_profile_registry([entry])["profiles"]["entry_core_sources"]
+        for key, entity_id in {
+            "parked_entity": "binary_sensor.c10_parked",
+            "charging_entity": "binary_sensor.c10_charging",
+            "charging_confirm_entity": "binary_sensor.c10_charging_confirm",
+            "plugged_entity": "binary_sensor.c10_plugged",
+            "energy_entity": "sensor.v2c_energy",
+            "dc_energy_entity": "sensor.v2c_dc_energy",
+            "power_entity": "sensor.v2c_power",
+            "price_entity": "sensor.energy_price",
+        }.items():
+            self.assertEqual(profile[key], entity_id)
+
     def test_optional_range_entity_is_preserved_in_profile_registry(self):
         from types import SimpleNamespace
 

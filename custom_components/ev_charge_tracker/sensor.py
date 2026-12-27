@@ -415,6 +415,18 @@ class EVChargeDurationSensor(EVChargeBaseSensor):
         record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
         return _duration_minutes(record)
 
+    @property
+    def extra_state_attributes(self):
+        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest") or {}
+        durations = record.get("state_durations_seconds") or {}
+        return {
+            "tiempo_efectivo_min": round(float(durations.get("charging", 0.0)) / 60, 1),
+            "tiempo_pausa_min": round(float(durations.get("paused", 0.0)) / 60, 1),
+            "tiempo_stop_min": round(float(durations.get("stop", 0.0)) / 60, 1),
+            "estado_normalizado": record.get("normalized_state", record.get("status")),
+            "transiciones": record.get("state_transitions", [])[-20:],
+        }
+
 
 class EVChargeHistorySensor(EVChargeBaseSensor):
     """Persistent history as attributes."""
