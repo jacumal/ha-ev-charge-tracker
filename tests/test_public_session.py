@@ -11,14 +11,25 @@ def test_public_start_requires_fresh_positive_vehicle_signals():
     assert public_start_is_confirmed(
         vehicle_charging=True,
         vehicle_cable_connected=True,
+        domestic_cable_connected=False,
     )
 
 
-def test_public_start_is_independent_of_domestic_v2c_availability():
-    # The public start contract has no V2C inputs at all.
+def test_public_start_requires_domestic_cable_to_be_disconnected():
     assert public_start_is_confirmed(
         vehicle_charging=True,
         vehicle_cable_connected=True,
+        domestic_cable_connected=False,
+    )
+    assert not public_start_is_confirmed(
+        vehicle_charging=True,
+        vehicle_cable_connected=True,
+        domestic_cable_connected=True,
+    )
+    assert not public_start_is_confirmed(
+        vehicle_charging=True,
+        vehicle_cable_connected=True,
+        domestic_cable_connected=None,
     )
 
 
@@ -26,14 +37,17 @@ def test_public_start_rejects_missing_or_negative_vehicle_signals():
     assert not public_start_is_confirmed(
         vehicle_charging=None,
         vehicle_cable_connected=True,
+        domestic_cable_connected=False,
     )
     assert not public_start_is_confirmed(
         vehicle_charging=True,
         vehicle_cable_connected=None,
+        domestic_cable_connected=False,
     )
     assert not public_start_is_confirmed(
         vehicle_charging=False,
         vehicle_cable_connected=True,
+        domestic_cable_connected=False,
     )
 
 
