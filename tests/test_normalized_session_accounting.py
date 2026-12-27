@@ -462,3 +462,95 @@ async def test_async_setup_restores_provisional_pause_from_store_without_losing_
         "stop": 0.0,
     }
     assert restored["ended_at"] is None
+
+
+@pytest.mark.parametrize(
+    ("stale_entity", "fresh_charging", "fresh_cable"),
+    [
+        ("binary_sensor.charging", "on", "on"),
+        ("binary_sensor.cable", "on", "on"),
+    ],
+)
+def test_stale_domestic_off_flags_are_unknown_not_pause_or_stop(
+    monkeypatch, stale_entity, fresh_charging, fresh_cable
+):
+    """An old OFF report must not create a false pause or STOP transition."""
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    coordinator = _coordinator(now, power="unavailable")
+    session = coordinator.data["session"]
+    session["state_last_accounted_at"] = (now - timedelta(seconds=10)).isoformat()
+
+    stale = SimpleNamespace(
+        state="off",
+        last_reported=now - timedelta(seconds=181),
+        last_updated=now - timedelta(seconds=181),
+        attributes={},
+    )
+    fresh = SimpleNamespace(
+        state="on", last_reported=now, last_updated=now, attributes={}
+    )
+    states = {
+        "sensor.power": SimpleNamespace(
+            state="unavailable", last_reported=now, last_updated=now,
+            attributes={"unit_of_measurement": "kW"},
+        ),
+        "binary_sensor.charging": fresh if stale_entity != "binary_sensor.charging" else stale,
+        "binary_sensor.cable": fresh if stale_entity != "binary_sensor.cable" else stale,
+    }
+    coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
+
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "charging"
+    assert session.get("pause_started_at") is None
+    assert session["ended_at"] is None
+    assert not session["state_transitions"]
+
+
+def test_stale_public_off_flags_are_unknown_in_normalized_timeline(monkeypatch):
+    """Public charging and cable OFF reports older than 180s cannot alter state."""
+    import custom_components.ev_charge_tracker.coordinator as module
+    from custom_components.ev_charge_tracker.const import (
+        CONF_PUBLIC_CHARGING_ENTITY,
+        CONF_PUBLIC_AC_CABLE_ENTITY,
+        CONF_PUBLIC_DC_CABLE_ENTITY,
+        CONF_PUBLIC_POWER_ENTITY,
+    )
+
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+    coordinator = _coordinator(now, power="unavailable")
+    coordinator.config.update({
+        CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.public_charging",
+        CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.public_ac_cable",
+        CONF_PUBLIC_DC_CABLE_ENTITY: "sensor.public_dc_cable",
+        CONF_PUBLIC_POWER_ENTITY: "sensor.public_power",
+    })
+    session = coordinator.data["session"]
+    session["location_type"] = "public"
+    session["state_last_accounted_at"] = (now - timedelta(seconds=10)).isoformat()
+
+    stale_off = lambda: SimpleNamespace(
+        state="off",
+        last_reported=now - timedelta(seconds=181),
+        last_updated=now - timedelta(seconds=181),
+        attributes={},
+    )
+    states = {
+        "sensor.public_power": SimpleNamespace(
+            state="unavailable", last_reported=now, last_updated=now,
+            attributes={"unit_of_measurement": "kW"},
+        ),
+        "binary_sensor.public_charging": stale_off(),
+        "sensor.public_ac_cable": stale_off(),
+        "sensor.public_dc_cable": stale_off(),
+    }
+    coordinator.hass.states.get = lambda entity_id: states.get(entity_id)
+
+    assert coordinator._update_normalized_session_state()
+    assert session["normalized_state"] == "charging"
+    assert session.get("pause_started_at") is None
+    assert session["ended_at"] is None
+    assert not session["state_transitions"]
