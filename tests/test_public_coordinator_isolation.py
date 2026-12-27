@@ -329,6 +329,7 @@ def test_unconfigured_public_connector_is_unknown_not_disconnected(monkeypatch):
     from custom_components.ev_charge_tracker.const import (
         CONF_PUBLIC_CHARGING_ENTITY,
         CONF_PUBLIC_AC_CABLE_ENTITY,
+        CONF_PUBLIC_DC_CABLE_ENTITY,
     )
 
     now = datetime.now(timezone.utc)
@@ -351,7 +352,7 @@ def test_unconfigured_public_connector_is_unknown_not_disconnected(monkeypatch):
     )
 
     assert coordinator._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY) is False
-    assert coordinator._public_cable_state("public_dc_cable_entity") is None
+    assert coordinator._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY) is None
     assert not coordinator._public_stop_is_confirmed()
     assert not coordinator._check_public_stop_timeout()
     assert coordinator.data["session"]["ended_at"] is None
