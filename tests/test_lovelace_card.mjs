@@ -3512,4 +3512,22 @@ test("legacy single-profile mappings remain manual after runtime profile synchro
     "the first runtime profile refresh must not overwrite a working legacy SOC mapping");
   assert.equal(card.config.entities.battery_health_samples, "sensor.legacy_samples",
     "other legacy custom mappings must also survive runtime synchronization");
+
+  // The same protection is required when the legacy card already has a
+  // profile_entry_id but predates profile_manual_override.
+  editor._profilesLoaded = false;
+  editor._config = {
+    profile_entry_id: "profile-1",
+    entities: { current_soc: "sensor.legacy_soc", battery_health_samples: "sensor.legacy_samples" },
+  };
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.profile_manual_override, true,
+    "legacy overrides on an already-linked profile must be marked as manual");
+
+  const linkedCard = new Card();
+  linkedCard.setConfig(editor._config);
+  linkedCard._hass = editor._hass;
+  await linkedCard._syncSelectedProfile(true);
+  assert.equal(linkedCard.config.entities.current_soc, "sensor.legacy_soc",
+    "runtime synchronization must preserve legacy SOC mappings on already-linked cards");
 });
