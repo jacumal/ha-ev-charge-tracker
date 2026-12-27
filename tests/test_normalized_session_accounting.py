@@ -148,6 +148,30 @@ def test_restart_recovery_preserves_accounting_anchor_and_bounds_outage_catchup(
     assert len(restored["state_transitions"]) == 1
 
 
+def test_missing_or_invalid_accounting_anchor_is_repaired_and_persisted(monkeypatch):
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
+
+    for invalid_anchor in (None, "not-a-timestamp"):
+        session = {
+            "started_at": (now - timedelta(minutes=5)).isoformat(),
+            "ended_at": None,
+            "status": "charging",
+            "normalized_state": "charging",
+            "state_last_accounted_at": invalid_anchor,
+            "state_durations_seconds": {
+                "charging": 0.0, "paused": 0.0, "stop": 0.0,
+            },
+            "state_transitions": [],
+        }
+        coordinator = _coordinator(now, session=session)
+
+        assert coordinator._update_normalized_session_state()
+        assert session["state_last_accounted_at"] == now.isoformat()
+
+
 def test_unavailable_power_and_charging_never_create_zero_power_pause(monkeypatch):
     import custom_components.ev_charge_tracker.coordinator as module
 
