@@ -319,3 +319,78 @@ def test_public_session_without_cable_mappings_never_infers_unplugged(monkeypatc
     assert coordinator.data["session"]["normalized_state"] == "charging"
     assert coordinator.data["session"]["ended_at"] is None
     assert coordinator.data["session"]["pause_started_at"] == now.isoformat()
+
+
+def test_unconfigured_public_connector_is_unknown_not_disconnected(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    from custom_components.ev_charge_tracker.const import (
+        CONF_PUBLIC_CHARGING_ENTITY,
+        CONF_PUBLIC_AC_CABLE_ENTITY,
+    )
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+    coordinator = _public_coordinator()
+    coordinator.config.update({
+        CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.car_charging",
+        CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.ac_cable",
+    })
+    states = {
+        "binary_sensor.car_charging": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+        "sensor.ac_cable": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+
+    assert coordinator._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY) is False
+    assert coordinator._public_cable_state("public_dc_cable_entity") is None
+    assert not coordinator._public_stop_is_confirmed()
+    assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"]["ended_at"] is None
+
+
+def test_public_normalized_state_does_not_infer_unplugged_from_single_connector(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    from custom_components.ev_charge_tracker.const import (
+        CONF_PUBLIC_CHARGING_ENTITY,
+        CONF_PUBLIC_AC_CABLE_ENTITY,
+    )
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(coordinator_module.dt_util, "utcnow", lambda: now)
+    coordinator = _public_coordinator()
+    coordinator.config.update({
+        CONF_PUBLIC_CHARGING_ENTITY: "binary_sensor.car_charging",
+        CONF_PUBLIC_AC_CABLE_ENTITY: "sensor.ac_cable",
+    })
+    coordinator.data["session"]["normalized_state"] = "charging"
+    coordinator.data["session"]["state_last_accounted_at"] = (
+        now - timedelta(seconds=10)
+    ).isoformat()
+    states = {
+        "binary_sensor.car_charging": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+        "sensor.ac_cable": SimpleNamespace(
+            state="off", last_reported=now, last_updated=now, attributes={}
+        ),
+    }
+    coordinator.hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+
+    coordinator._update_normalized_session_state()
+
+    assert coordinator.data["session"]["normalized_state"] == "charging"
+    assert coordinator.data["session"]["ended_at"] is None
