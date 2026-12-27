@@ -77,3 +77,19 @@ def test_removing_required_sources_clears_retained_estimate_and_observation_wind
     assert "vampire_drain_last_valid" not in coordinator.data
     assert coordinator.data["vampire_drain_samples"] == []
     assert coordinator.data["vampire_drain"]["status"] == "not_configured"
+
+
+def test_last_valid_timestamp_uses_latest_soc_sample_time():
+    coordinator = _coordinator()
+    coordinator.data["vampire_drain_samples"] = [
+        {"at": "2026-12-27T07:55:00+00:00", "soc_pct": 90.1},
+        {"at": "2026-12-27T08:00:00+00:00", "soc_pct": 90.0},
+    ]
+
+    coordinator._publish_vampire_drain_result({
+        "status": "available",
+        "soc_percent_per_day": 1.2,
+        "energy_kwh_per_day": 0.98,
+    })
+
+    assert coordinator.data["vampire_drain_last_valid"]["last_valid_at"] == "2026-12-27T08:00:00+00:00"
