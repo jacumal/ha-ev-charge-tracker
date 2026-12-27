@@ -2221,6 +2221,30 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._refresh_vampire_drain()
         return True
 
+    def _publish_vampire_drain_result(self, result: dict) -> None:
+        """Keep the latest trustworthy estimate visible while a new window is collected."""
+        valid_statuses = ("available", "no_detectable_drain")
+        if result.get("status") in valid_statuses:
+            snapshot = deepcopy(result)
+            snapshot["last_valid_at"] = result.get("end_at") or dt_util.utcnow().isoformat()
+            self.data["vampire_drain_last_valid"] = snapshot
+            self.data["vampire_drain"] = result
+            return
+
+        previous = self.data.get("vampire_drain_last_valid")
+        if not isinstance(previous, dict) or previous.get("status") not in valid_statuses:
+            previous = self.data.get("vampire_drain")
+        if isinstance(previous, dict) and previous.get("status") in valid_statuses:
+            retained = deepcopy(previous)
+            retained["observation_status"] = result.get("status", "collecting")
+            retained["current_sample_count"] = result.get("sample_count", 0)
+            retained["last_valid_at"] = previous.get("last_valid_at") or previous.get("end_at")
+            retained["estimated"] = True
+            self.data["vampire_drain"] = retained
+            self.data["vampire_drain_last_valid"] = deepcopy(retained)
+            return
+        self.data["vampire_drain"] = result
+
     def _refresh_vampire_drain(self) -> None:
         """Calculate conservative rolling 24-hour and 7-day parked drain windows."""
         samples = self.data.get("vampire_drain_samples", [])
@@ -2239,7 +2263,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "estimated": True,
         }
         if not (config.get(CONF_PARKED_ENTITY) and config.get(CONF_PLUGGED_ENTITY) and config.get(CONF_SOC_ENTITY)):
-            self.data["vampire_drain"] = result
+            self._publish_vampire_drain_result(result)
             return
         if not isinstance(samples, list) or len(samples) < 3:
             result["status"] = "collecting"
