@@ -3531,3 +3531,15 @@ test("legacy single-profile mappings remain manual after runtime profile synchro
   assert.equal(linkedCard.config.entities.current_soc, "sensor.legacy_soc",
     "runtime synchronization must preserve legacy SOC mappings on already-linked cards");
 });
+
+
+test("reached battery target is presented as no charging required", () => {
+  assert.match(source, /No es necesario cargar: ya has alcanzado o superado tu objetivo/);
+  assert.match(source, /NO NECESITA CARGA/);
+});
+
+test("last valid parked-drain estimate stays visible while a new sample window is collected", () => {
+  assert.match(source, /ÚLTIMA ESTIMACIÓN · ACTUALIZANDO/);
+  assert.match(source, /Último valor válido conservado desde/);
+  assert.match(source, /Boolean\(vampireDrain\.observation_status\)/);
+});

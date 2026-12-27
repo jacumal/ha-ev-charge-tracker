@@ -348,5 +348,59 @@ class V2CWorkflowTests(unittest.TestCase):
         self.assertEqual(session["energy_kwh"], 18.4)
         self.assertEqual(session["finalization_reason"], "cable_disconnected")
 
+
+    def test_startup_off_does_not_finalize_while_cable_remains_connected(self):
+        from custom_components.ev_charge_tracker.const import (
+            CONF_CHARGING_ENTITY,
+            CONF_FINALIZATION,
+            CONF_ODOMETER_ENTITY,
+            CONF_PLUGGED_ENTITY,
+            FINALIZE_ODOMETER,
+        )
+
+        now = datetime(2026, 12, 27, 8, 0, tzinfo=timezone.utc)
+        primary = SimpleNamespace(
+            state="off",
+            last_changed=now - timedelta(seconds=45),
+            last_updated=now - timedelta(seconds=45),
+        )
+        cable = SimpleNamespace(
+            state="on",
+            last_changed=now - timedelta(hours=8),
+            last_updated=now - timedelta(seconds=10),
+        )
+        session = {
+            "status": "charging",
+            "started_at": (now - timedelta(hours=10)).isoformat(),
+            "ended_at": None,
+            "odometer_start_km": 45000.0,
+            "soc_max": 95.0,
+        }
+        config = {
+            CONF_CHARGING_ENTITY: "binary_sensor.v2c_charging",
+            CONF_PLUGGED_ENTITY: "binary_sensor.v2c_cable",
+            CONF_ODOMETER_ENTITY: "sensor.odometer",
+            CONF_FINALIZATION: FINALIZE_ODOMETER,
+        }
+        coordinator = self.make_coordinator(
+            session,
+            config,
+            {
+                "binary_sensor.v2c_charging": primary,
+                "binary_sensor.v2c_cable": cable,
+            },
+        )
+        coordinator._startup_v2c_recovery_pending = True
+        coordinator._startup_v2c_recovery_started_at = now - timedelta(minutes=2)
+        coordinator._stop_session = Mock()
+
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=now):
+            coordinator._try_finalize_v2c_automation(session, now)
+
+        coordinator._stop_session.assert_not_called()
+        self.assertIsNone(session["ended_at"])
+        self.assertEqual(coordinator.data["status"], "charging")
+        self.assertIn("desconexión física", coordinator.data["diagnostic"])
+
 if __name__ == "__main__":
     unittest.main()

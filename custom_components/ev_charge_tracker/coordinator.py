@@ -268,7 +268,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         persisted_state_changed = self._bound_persisted_data()
         history_reclassified = self._migrate_historical_efficiency_metadata()
         self._refresh_battery_health()
+        vampire_drain_before = {
+            key: deepcopy(self.data[key])
+            for key in ("vampire_drain_samples", "vampire_drain_last_valid", "vampire_drain")
+            if key in self.data
+        }
         self._refresh_vampire_drain()
+        # Do not persist a newly materialized default state when no Vampire
+        # Drain data existed before startup. A real cleanup/update of persisted
+        # keys must still be saved so removed sources cannot resurrect stale data.
+        vampire_drain_changed = any(
+            key in vampire_drain_before and vampire_drain_before[key] != self.data.get(key)
+            for key in ("vampire_drain_samples", "vampire_drain_last_valid", "vampire_drain")
+        )
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
@@ -430,7 +442,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # explicit charging observation. Unknown/unavailable telemetry alone
         # must not rewrite a restored active session on every HA restart.
         session_changed = self.data.get("session") != restored_session_before
-        if observations or session_changed or diagnostics_changed or persisted_state_changed or history_reclassified:
+        if observations or session_changed or diagnostics_changed or persisted_state_changed or history_reclassified or vampire_drain_changed:
             await self._async_save()
 
     def _bound_persisted_data(self) -> bool:
@@ -2221,6 +2233,54 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._refresh_vampire_drain()
         return True
 
+    def _publish_vampire_drain_result(self, result: dict) -> None:
+        """Keep the latest trustworthy estimate visible while a new window is collected."""
+        valid_statuses = ("available", "no_detectable_drain")
+        if result.get("status") == "not_configured":
+            # Removing any required source invalidates both the retained
+            # estimate and its raw observation window. Never reuse samples
+            # from an old entity mapping if the feature is configured again.
+            self.data.pop("vampire_drain_last_valid", None)
+            self.data["vampire_drain_samples"] = []
+            self.data["vampire_drain"] = result
+            return
+        if result.get("status") in valid_statuses:
+            snapshot = deepcopy(result)
+            samples = self.data.get("vampire_drain_samples") or []
+            latest_sample_at = (
+                samples[-1].get("at")
+                if samples and isinstance(samples[-1], dict)
+                else None
+            )
+            latest_window_at = next((
+                window.get("end_at")
+                for window in (result.get("windows") or {}).values()
+                if isinstance(window, dict) and window.get("end_at")
+            ), None)
+            snapshot["last_valid_at"] = (
+                result.get("end_at")
+                or latest_sample_at
+                or latest_window_at
+                or dt_util.utcnow().isoformat()
+            )
+            self.data["vampire_drain_last_valid"] = snapshot
+            self.data["vampire_drain"] = result
+            return
+
+        previous = self.data.get("vampire_drain_last_valid")
+        if not isinstance(previous, dict) or previous.get("status") not in valid_statuses:
+            previous = self.data.get("vampire_drain")
+        if isinstance(previous, dict) and previous.get("status") in valid_statuses:
+            retained = deepcopy(previous)
+            retained["observation_status"] = result.get("status", "collecting")
+            retained["current_sample_count"] = result.get("sample_count", 0)
+            retained["last_valid_at"] = previous.get("last_valid_at") or previous.get("end_at")
+            retained["estimated"] = True
+            self.data["vampire_drain"] = retained
+            self.data["vampire_drain_last_valid"] = deepcopy(retained)
+            return
+        self.data["vampire_drain"] = result
+
     def _refresh_vampire_drain(self) -> None:
         """Calculate conservative rolling 24-hour and 7-day parked drain windows."""
         samples = self.data.get("vampire_drain_samples", [])
@@ -2239,11 +2299,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "estimated": True,
         }
         if not (config.get(CONF_PARKED_ENTITY) and config.get(CONF_PLUGGED_ENTITY) and config.get(CONF_SOC_ENTITY)):
-            self.data["vampire_drain"] = result
+            self._publish_vampire_drain_result(result)
             return
         if not isinstance(samples, list) or len(samples) < 3:
             result["status"] = "collecting"
-            self.data["vampire_drain"] = result
+            self._publish_vampire_drain_result(result)
             return
 
         capacity = _number(config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
@@ -2259,14 +2319,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             parsed.sort(key=lambda item: item[0])
             if len(parsed) < 3:
                 result["status"] = "collecting"
-                self.data["vampire_drain"] = result
+                self._publish_vampire_drain_result(result)
                 return
 
             end, end_soc = parsed[-1]
             latest_age = (dt_util.utcnow() - end).total_seconds()
             if latest_age < -60 or latest_age > 7200:
                 result["status"] = "collecting"
-                self.data["vampire_drain"] = result
+                self._publish_vampire_drain_result(result)
                 return
 
             def calculate_window(target_hours: float, minimum_hours: float) -> dict:
@@ -2346,7 +2406,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 })
         except (KeyError, TypeError, ValueError, OverflowError):
             result["status"] = "collecting"
-        self.data["vampire_drain"] = result
+        self._publish_vampire_drain_result(result)
 
     async def _async_check_vampire_drain_alert(self) -> bool:
         """Create a rate-limited persistent notification when parked drain exceeds its threshold."""
@@ -2926,9 +2986,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 )
                 return
             else:
-                self._stop_session(reason="v2c_automation")
-                session["finalization_reason"] = "v2c_automation"
-                session["finalization_detected_at"] = now.isoformat()
+                # A restored OFF charging flag is not proof that the cable was
+                # unplugged. Do not stop here: the normal phase-1 gate below
+                # verifies that a configured cable sensor changed to OFF after
+                # this session started before it can end the active window.
+                self.data["diagnostic"] = (
+                    "Recuperación tras reinicio; comprobando desconexión física del cable"
+                )
 
         # Phase 1 is entered by a primary V2C OFF edge or a physical cable
         # disconnect edge. A fresh cable-disconnect reason remains authoritative
