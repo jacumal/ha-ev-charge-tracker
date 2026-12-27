@@ -994,7 +994,7 @@ class EVChargeTrackerCard extends HTMLElement {
           ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
-              <span class="session-state">EN ESPERA</span>
+              <span class="session-state">${validSocValue && validTargetSoc && targetSoc <= currentSoc ? "NO NECESITA CARGA" : "EN ESPERA"}</span>
             </div>
             <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, "Objetivo")}</div>
             ${targetSocConfigured ? `<div class="forecast-target">
