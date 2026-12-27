@@ -353,8 +353,11 @@ def test_unconfigured_public_connector_is_unknown_not_disconnected(monkeypatch):
 
     assert coordinator._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY) is False
     assert coordinator._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY) is None
-    assert not coordinator._public_stop_is_confirmed()
+    # The unconfigured DC signal is excluded; the configured AC sensor
+    # and charging sensor are both explicitly OFF, so stop can be armed.
+    assert coordinator._public_stop_is_confirmed()
     assert not coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"]["public_stop_candidate_at"] == now.isoformat()
     assert coordinator.data["session"]["ended_at"] is None
 
 
