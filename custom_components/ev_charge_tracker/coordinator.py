@@ -2225,7 +2225,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Keep the latest trustworthy estimate visible while a new window is collected."""
         valid_statuses = ("available", "no_detectable_drain")
         if result.get("status") == "not_configured":
+            # Removing any required source invalidates both the retained
+            # estimate and its raw observation window. Never reuse samples
+            # from an old entity mapping if the feature is configured again.
             self.data.pop("vampire_drain_last_valid", None)
+            self.data["vampire_drain_samples"] = []
             self.data["vampire_drain"] = result
             return
         if result.get("status") in valid_statuses:
