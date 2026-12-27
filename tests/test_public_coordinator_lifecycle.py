@@ -88,7 +88,7 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     now = [datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
 
-    # The explicit vehicle + V2C OFF signature starts a public AC session.
+    # The explicit vehicle + domestic charger OFF signature starts a public AC session.
     assert coordinator._handle_public_state_change(
         "binary_sensor.car_charging",
         coordinator._test_states["binary_sensor.car_charging"],
@@ -213,17 +213,19 @@ def test_public_dc_classification_does_not_depend_on_v2c_power(monkeypatch):
     assert coordinator.data["session"]["public_energy_kwh"] == 0.0
 
 
-def test_missing_v2c_off_telemetry_never_starts_public_session(monkeypatch):
+def test_public_session_does_not_require_v2c_charging_telemetry(monkeypatch):
     now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
+    # A public session needs fresh vehicle telemetry and an explicitly
+    # disconnected domestic cable; domestic charger charging telemetry is irrelevant.
     coordinator._test_states["binary_sensor.v2c_charging"] = _state("unavailable", now[0])
 
-    assert not coordinator._handle_public_state_change(
+    assert coordinator._handle_public_state_change(
         "binary_sensor.car_charging",
         coordinator._test_states["binary_sensor.car_charging"],
     )
-    assert coordinator.data["session"] is None
-    assert coordinator.data["status"] == "idle"
+    assert coordinator.data["session"]["location_type"] == "public"
+    assert coordinator.data["status"] == "charging"
 
 
 def test_stale_v2c_or_vehicle_cable_snapshot_never_starts_public_session(monkeypatch):

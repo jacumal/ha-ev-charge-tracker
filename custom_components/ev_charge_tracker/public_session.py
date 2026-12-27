@@ -1,4 +1,4 @@
-"""Public session lifecycle gates, independent from the domestic V2C workflow."""
+"""Public session lifecycle gates, independent from the domestic domestic charger workflow."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -8,17 +8,19 @@ from .charging_classification import classify_charging_type
 
 def public_start_is_confirmed(
     *,
-    v2c_charging: bool | None,
     vehicle_charging: bool | None,
-    v2c_cable_connected: bool | None,
     vehicle_cable_connected: bool | None,
+    domestic_cable_connected: bool | None,
 ) -> bool:
-    """Require the complete positive public signature; missing data is not OFF."""
+    """Confirm vehicle charging with its cable connected and the domestic cable absent.
+
+    Only the domestic charger cable-presence signal is used to distinguish public from
+    domestic charging; domestic charger charging, power and energy signals are irrelevant.
+    """
     return (
-        v2c_charging is False
-        and vehicle_charging is True
-        and v2c_cable_connected is False
+        vehicle_charging is True
         and vehicle_cable_connected is True
+        and domestic_cable_connected is False
     )
 
 
@@ -54,7 +56,7 @@ def public_session_metadata(
         "location_manually_corrected": False,
         "public_cost_eur": None,
         "public_energy_kwh": 0.0,
-        # Leapmotor OTA power is vehicle-side telemetry, not a charger-output meter.
+        # vehicle OTA power is vehicle-side telemetry, not a charger-output meter.
         # Keep it for session analytics, but never treat it as public AC input energy.
         "energy_measurement_point": None,
         "energy_measurement_point_verified": False,
