@@ -3535,6 +3535,7 @@ test("legacy single-profile mappings remain manual after runtime profile synchro
 
 test("reached battery target is presented as no charging required", () => {
   assert.match(source, /No es necesario cargar: ya has alcanzado o superado tu objetivo/);
+  assert.match(source, /NO NECESITA CARGA/);
 });
 
 test("last valid parked-drain estimate stays visible while a new sample window is collected", () => {
