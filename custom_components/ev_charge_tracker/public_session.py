@@ -10,13 +10,18 @@ def public_start_is_confirmed(
     *,
     vehicle_charging: bool | None,
     vehicle_cable_connected: bool | None,
+    domestic_cable_connected: bool | None,
 ) -> bool:
-    """Confirm public charging only from fresh vehicle-side charging and cable signals.
+    """Confirm vehicle charging with its cable connected and the domestic cable absent.
 
-    Domestic V2C telemetry is deliberately excluded: a public charge must work
-    independently of whether a home wallbox is installed, online, or configured.
+    Only the V2C cable-presence signal is used to distinguish public from
+    domestic charging; V2C charging, power and energy signals are irrelevant.
     """
-    return vehicle_charging is True and vehicle_cable_connected is True
+    return (
+        vehicle_charging is True
+        and vehicle_cable_connected is True
+        and domestic_cable_connected is False
+    )
 
 
 def public_stop_is_confirmed(
