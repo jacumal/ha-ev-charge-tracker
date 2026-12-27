@@ -152,7 +152,7 @@ def _state_updated_at_or_after(state, moment: datetime) -> bool:
 
     Home Assistant's last_reported also advances for repeated reports of an
     unchanged value. That is useful for freshness checks, but it must not be
-    mistaken for the odometer state-change trigger used by the V2C workflow.
+    mistaken for the odometer state-change trigger used by the domestic charger workflow.
     Prefer last_changed; last_updated is retained only for lightweight test
     doubles and older state-like objects that do not expose last_changed.
     """
@@ -367,7 +367,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and restored_session_before.get("location_type") == "public"
         ):
             if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
-                # V2C recovery owns its full 5-minute availability window and
+                # domestic charger recovery owns its full 5-minute availability window and
                 # subsequent 30-second stabilization period. Do not layer the
                 # generic startup grace on top of it.
                 self._startup_v2c_recovery_started_at = dt_util.utcnow()
@@ -383,7 +383,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["session"].pop("public_stop_candidate_at", None)
         self._reconcile_charging_state()
         # Recover an already-active public charge after HA restart when all
-        # required V2C and vehicle signals are explicitly available.
+        # required domestic charger and vehicle signals are explicitly available.
         public_charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
         public_charging_state = (
             self.hass.states.get(public_charging_entity)
@@ -557,7 +557,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         normalized_changed = self._update_normalized_session_state()
 
         # A public session has its own OTA lifecycle and must never pass through
-        # domestic SOC, curve, vampire-drain or V2C finalization routines.
+        # domestic SOC, curve, vampire-drain or domestic charger finalization routines.
         if previous_session and previous_session.get("location_type") == "public":
             self._check_public_stop_timeout()
             normalized_changed = self._update_normalized_session_state() or normalized_changed
@@ -644,14 +644,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         self._clear_source_diagnostic(entity_id)
 
-        # Public sessions are isolated from the domestic V2C lifecycle.
+        # Public sessions are isolated from the domestic domestic charger lifecycle.
         if self._handle_public_state_change(entity_id, new_state):
             self._update_normalized_session_state()
             self.async_set_updated_data(self.data)
             self._schedule_save()
             return
 
-        # V2C strategy mirrors the two HA automations: only the primary
+        # domestic charger strategy mirrors the two HA automations: only the primary
         # binary sensor's OFF -> ON transition may start a session.
         old_state = event.data.get("old_state")
         is_v2c = self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER
@@ -665,7 +665,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             and self.data.get("session") is None
         ):
             self._start_session()
-        # Por odómetro: either the original V2C OFF edge or a physical
+        # Por odómetro: either the original domestic charger OFF edge or a physical
         # cable-disconnect edge may mark the session pending. The cable signal
         # wins when the vehicle's charging sensor is delayed or remains ON.
         session = self.data.get("session")
@@ -960,7 +960,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return bool(session and session.get("location_type") == "public")
 
     def _handle_public_state_change(self, entity_id, new_state) -> bool:
-        """Own public-session start, telemetry and stop without V2C measurements."""
+        """Own public-session start, telemetry and stop without domestic charger measurements."""
         public_keys = (
             CONF_PUBLIC_CHARGING_ENTITY,
             CONF_PUBLIC_POWER_ENTITY,
@@ -1179,9 +1179,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _public_start_snapshot_is_fresh(self, now=None) -> bool:
         """Require fresh primary signals and at least one fresh cable report."""
         now = now or dt_util.utcnow()
-        # Vehicle telemetry must be fresh, and the domestic V2C cable must
+        # Vehicle telemetry must be fresh, and the domestic domestic charger cable must
         # explicitly report disconnected to distinguish a public session.
-        # V2C charging/power/energy telemetry is never part of this gate.
+        # domestic charger charging/power/energy telemetry is never part of this gate.
         primary_keys = (CONF_PUBLIC_CHARGING_ENTITY, CONF_PLUGGED_ENTITY)
         for key in primary_keys:
             entity_id = self.config.get(key)
@@ -1320,7 +1320,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return _number(state.state)
 
     def _finalize_public_session(self) -> None:
-        """Commit a public session without invoking domestic V2C finalization."""
+        """Commit a public session without invoking domestic domestic charger finalization."""
         session = self.data.get("session")
         if session is None or session.get("location_type") != "public":
             return
@@ -1555,7 +1555,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _domestic_efficiency_metadata(self) -> dict:
         """Capture domestic environment and connector classification without guessing.
 
-        A confirmed V2C home-wallbox session is AC by construction. Public
+        A confirmed domestic charger home-wallbox session is AC by construction. Public
         sessions still require the vehicle's dedicated AC/DC cable signals;
         unknown public connector telemetry is never inferred.
         """
@@ -1595,7 +1595,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
                 else "v2c_session_counter"
             ),
-            # The user confirmed this configured V2C entity measures energy
+            # The user confirmed this configured domestic charger entity measures energy
             # delivered by the wallbox to the vehicle (charger-side AC boundary).
             "energy_measurement_point": "domestic_ac_meter",
             "energy_measurement_point_verified": True,
@@ -2800,9 +2800,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
     def _reconcile_charging_state(self) -> None:
         """Start/resume only on explicit activity; stop only when no source says on."""
-        # V2C session lifecycle is driven only by primary sensor transitions
+        # domestic charger session lifecycle is driven only by primary sensor transitions
         # handled in _handle_state_change. Other sensors and power must never
-        # create, end, or restart a V2C session.
+        # create, end, or restart a domestic charger session.
         if self.config.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER:
             return
 
@@ -2918,7 +2918,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return True
 
     def _try_finalize_v2c_automation(self, session, now) -> None:
-        """Implement the user's two-phase V2C Home Assistant automation."""
+        """Implement the user's two-phase domestic charger Home Assistant automation."""
         primary_entity = self.config.get(CONF_CHARGING_ENTITY)
         primary_state = self.hass.states.get(primary_entity) if primary_entity else None
 
@@ -2988,7 +2988,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     "Recuperación tras reinicio; comprobando desconexión física del cable"
                 )
 
-        # Phase 1 is entered by a primary V2C OFF edge or a physical cable
+        # Phase 1 is entered by a primary domestic charger OFF edge or a physical cable
         # disconnect edge. A fresh cable-disconnect reason remains authoritative
         # even while the vehicle charging sensor is delayed or still reports ON.
         if session.get("ended_at") is None:
@@ -3123,7 +3123,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         now = dt_util.utcnow()
         if strategy == FINALIZE_ODOMETER:
-            # V2C recovery has its own availability timeout and stabilization
+            # domestic charger recovery has its own availability timeout and stabilization
             # window; it must not be delayed by the generic startup grace.
             self._try_finalize_v2c_automation(session, now)
             return
@@ -3232,7 +3232,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             except (TypeError, ValueError):
                 pass
 
-        # The V2C automation stores the maximum valid SOC observed during
+        # The domestic charger automation stores the maximum valid SOC observed during
         # the session and does not impose a ten-minute freshness window.
         soc_end = (
             session.get("soc_max")
@@ -3412,7 +3412,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if isinstance(old_record, dict):
                 old_record.pop("curve_samples", None)
         # Battery Health is derived after a session is committed; failures here
-        # must never interfere with V2C completion events or session finalization.
+        # must never interfere with domestic charger completion events or session finalization.
         self._refresh_battery_health()
 
         # Keep compatibility with the original two-phase C10 automation:
