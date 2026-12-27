@@ -61,7 +61,7 @@ async def websocket_get_profiles(hass, connection, msg):
         entities["parked"] = profile.get("parked_entity")
         entities["charging"] = profile.get("charging_entity")
         entities["charging_confirm"] = profile.get("charging_confirm_entity")
-        entities["energy"] = profile.get("energy_entity")
+        entities["energy_source"] = profile.get("energy_entity")
         entities["dc_energy"] = profile.get("dc_energy_entity")
         entities["price"] = profile.get("price_entity")
         entities["power"] = profile.get("power_entity")
