@@ -843,8 +843,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 # The last accounted timestamp is persisted with the duration
                 # buckets on every coordinator refresh. A bounded catch-up avoids
                 # counting a long Home Assistant outage as active charging time.
-                elapsed = max(0.0, min(120.0, (now - last_at).total_seconds()))
-                accounting_anchor_valid = True
+                raw_elapsed = (now - last_at).total_seconds()
+                accounting_anchor_valid = raw_elapsed >= 0
+                elapsed = max(0.0, min(120.0, raw_elapsed))
             except (TypeError, ValueError):
                 elapsed = 0.0
 
