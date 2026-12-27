@@ -154,7 +154,11 @@ def test_missing_or_invalid_accounting_anchor_is_repaired_and_persisted(monkeypa
     now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(module.dt_util, "utcnow", lambda: now)
 
-    for invalid_anchor in (None, "not-a-timestamp"):
+    for invalid_anchor in (
+        None,
+        "not-a-timestamp",
+        (now + timedelta(seconds=30)).isoformat(),
+    ):
         session = {
             "started_at": (now - timedelta(minutes=5)).isoformat(),
             "ended_at": None,
