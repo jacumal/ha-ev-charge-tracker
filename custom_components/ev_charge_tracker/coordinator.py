@@ -644,7 +644,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         self._clear_source_diagnostic(entity_id)
 
-        # Public sessions are isolated from the domestic domestic charger lifecycle.
+        # Public sessions are isolated from the domestic charger lifecycle.
         if self._handle_public_state_change(entity_id, new_state):
             self._update_normalized_session_state()
             self.async_set_updated_data(self.data)
@@ -1179,7 +1179,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _public_start_snapshot_is_fresh(self, now=None) -> bool:
         """Require fresh primary signals and at least one fresh cable report."""
         now = now or dt_util.utcnow()
-        # Vehicle telemetry must be fresh, and the domestic domestic charger cable must
+        # Vehicle telemetry must be fresh, and the domestic charger cable must
         # explicitly report disconnected to distinguish a public session.
         # domestic charger charging/power/energy telemetry is never part of this gate.
         primary_keys = (CONF_PUBLIC_CHARGING_ENTITY, CONF_PLUGGED_ENTITY)
@@ -1320,7 +1320,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return _number(state.state)
 
     def _finalize_public_session(self) -> None:
-        """Commit a public session without invoking domestic domestic charger finalization."""
+        """Commit a public session without invoking domestic charger finalization."""
         session = self.data.get("session")
         if session is None or session.get("location_type") != "public":
             return
