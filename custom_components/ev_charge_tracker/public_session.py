@@ -8,18 +8,15 @@ from .charging_classification import classify_charging_type
 
 def public_start_is_confirmed(
     *,
-    v2c_charging: bool | None,
     vehicle_charging: bool | None,
-    v2c_cable_connected: bool | None,
     vehicle_cable_connected: bool | None,
 ) -> bool:
-    """Require the complete positive public signature; missing data is not OFF."""
-    return (
-        v2c_charging is False
-        and vehicle_charging is True
-        and v2c_cable_connected is False
-        and vehicle_cable_connected is True
-    )
+    """Confirm public charging only from fresh vehicle-side charging and cable signals.
+
+    Domestic V2C telemetry is deliberately excluded: a public charge must work
+    independently of whether a home wallbox is installed, online, or configured.
+    """
+    return vehicle_charging is True and vehicle_cable_connected is True
 
 
 def public_stop_is_confirmed(
