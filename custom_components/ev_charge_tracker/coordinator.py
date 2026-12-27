@@ -268,7 +268,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         persisted_state_changed = self._bound_persisted_data()
         history_reclassified = self._migrate_historical_efficiency_metadata()
         self._refresh_battery_health()
+        vampire_drain_before = deepcopy({
+            key: self.data.get(key)
+            for key in ("vampire_drain_samples", "vampire_drain_last_valid", "vampire_drain")
+        })
         self._refresh_vampire_drain()
+        vampire_drain_changed = vampire_drain_before != {
+            key: self.data.get(key)
+            for key in ("vampire_drain_samples", "vampire_drain_last_valid", "vampire_drain")
+        }
         self.data.setdefault("source_diagnostics", {})
         # Migrate the single-string diagnostic used by Beta 11. Keep it only
         # while the referenced source is still genuinely unavailable.
@@ -430,7 +438,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # explicit charging observation. Unknown/unavailable telemetry alone
         # must not rewrite a restored active session on every HA restart.
         session_changed = self.data.get("session") != restored_session_before
-        if observations or session_changed or diagnostics_changed or persisted_state_changed or history_reclassified:
+        if observations or session_changed or diagnostics_changed or persisted_state_changed or history_reclassified or vampire_drain_changed:
             await self._async_save()
 
     def _bound_persisted_data(self) -> bool:
