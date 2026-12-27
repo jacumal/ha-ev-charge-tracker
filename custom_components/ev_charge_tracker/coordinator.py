@@ -2271,7 +2271,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
         if not isinstance(samples, list) or len(samples) < 3:
             result["status"] = "collecting"
-            self.data["vampire_drain"] = result
+            self._publish_vampire_drain_result(result)
             return
 
         capacity = _number(config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
@@ -2287,14 +2287,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             parsed.sort(key=lambda item: item[0])
             if len(parsed) < 3:
                 result["status"] = "collecting"
-                self.data["vampire_drain"] = result
+                self._publish_vampire_drain_result(result)
                 return
 
             end, end_soc = parsed[-1]
             latest_age = (dt_util.utcnow() - end).total_seconds()
             if latest_age < -60 or latest_age > 7200:
                 result["status"] = "collecting"
-                self.data["vampire_drain"] = result
+                self._publish_vampire_drain_result(result)
                 return
 
             def calculate_window(target_hours: float, minimum_hours: float) -> dict:
@@ -2374,7 +2374,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 })
         except (KeyError, TypeError, ValueError, OverflowError):
             result["status"] = "collecting"
-        self.data["vampire_drain"] = result
+        self._publish_vampire_drain_result(result)
 
     async def _async_check_vampire_drain_alert(self) -> bool:
         """Create a rate-limited persistent notification when parked drain exceeds its threshold."""
