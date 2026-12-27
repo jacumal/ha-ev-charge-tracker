@@ -1124,10 +1124,22 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if power_kw is not None and power_kw > 0.05:
                     return False
 
+        # An unconfigured connector type is not missing telemetry: it is
+        # outside this installation's signal set. Treat it as absent for the
+        # stop signature, while preserving None for configured-but-unavailable
+        # sensors so they can never confirm an unplug.
+        ac_configured = bool(self.config.get(CONF_PUBLIC_AC_CABLE_ENTITY))
+        dc_configured = bool(self.config.get(CONF_PUBLIC_DC_CABLE_ENTITY))
         return public_stop_is_confirmed(
             vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
-            ac_cable_connected=self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY),
-            dc_cable_connected=self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY),
+            ac_cable_connected=(
+                self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
+                if ac_configured else False
+            ),
+            dc_cable_connected=(
+                self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
+                if dc_configured else False
+            ),
         )
 
     def _public_start_cable_state(self, key: str, now=None) -> bool | None:
