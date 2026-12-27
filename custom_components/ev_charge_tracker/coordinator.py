@@ -2224,6 +2224,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _publish_vampire_drain_result(self, result: dict) -> None:
         """Keep the latest trustworthy estimate visible while a new window is collected."""
         valid_statuses = ("available", "no_detectable_drain")
+        if result.get("status") == "not_configured":
+            self.data.pop("vampire_drain_last_valid", None)
+            self.data["vampire_drain"] = result
+            return
         if result.get("status") in valid_statuses:
             snapshot = deepcopy(result)
             snapshot["last_valid_at"] = result.get("end_at") or dt_util.utcnow().isoformat()
