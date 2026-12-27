@@ -56,3 +56,24 @@ def test_new_valid_estimate_replaces_the_retained_snapshot():
     assert coordinator.data["vampire_drain"]["status"] == "no_detectable_drain"
     assert coordinator.data["vampire_drain"]["soc_percent_per_day"] == 0.0
     assert coordinator.data["vampire_drain_last_valid"]["end_at"] == "2026-12-27T08:00:00+00:00"
+
+
+
+def test_removing_required_sources_clears_retained_estimate_and_observation_window():
+    coordinator = _coordinator()
+    coordinator.data["vampire_drain_samples"] = [
+        {"at": "2026-12-27T07:00:00+00:00", "soc_pct": 90.0},
+        {"at": "2026-12-27T08:00:00+00:00", "soc_pct": 89.9},
+    ]
+    coordinator._publish_vampire_drain_result({
+        "status": "available",
+        "soc_percent_per_day": 1.2,
+        "energy_kwh_per_day": 0.98,
+        "end_at": "2026-12-27T08:00:00+00:00",
+    })
+
+    coordinator._publish_vampire_drain_result({"status": "not_configured"})
+
+    assert "vampire_drain_last_valid" not in coordinator.data
+    assert coordinator.data["vampire_drain_samples"] == []
+    assert coordinator.data["vampire_drain"]["status"] == "not_configured"
