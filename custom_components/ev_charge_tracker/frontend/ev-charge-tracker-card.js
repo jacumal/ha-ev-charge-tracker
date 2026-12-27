@@ -1888,6 +1888,10 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         this._config = {
           ...this._config,
           profile_entry_id: this._profiles[0].entry_id,
+          // These legacy mappings were explicitly retained instead of applying
+          // the profile. Mark them as manual so runtime synchronization cannot
+          // overwrite them on the card's first profile refresh.
+          profile_manual_override: true,
         };
         this._fireConfigChanged();
       }
