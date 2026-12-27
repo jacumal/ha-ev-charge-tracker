@@ -88,7 +88,7 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     now = [datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
 
-    # The explicit vehicle + V2C OFF signature starts a public AC session.
+    # The explicit vehicle + domestic charger OFF signature starts a public AC session.
     assert coordinator._handle_public_state_change(
         "binary_sensor.car_charging",
         coordinator._test_states["binary_sensor.car_charging"],
@@ -217,7 +217,7 @@ def test_public_session_does_not_require_v2c_charging_telemetry(monkeypatch):
     now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
     # A public session needs fresh vehicle telemetry and an explicitly
-    # disconnected domestic cable; V2C charging telemetry is irrelevant.
+    # disconnected domestic cable; domestic charger charging telemetry is irrelevant.
     coordinator._test_states["binary_sensor.v2c_charging"] = _state("unavailable", now[0])
 
     assert coordinator._handle_public_state_change(
