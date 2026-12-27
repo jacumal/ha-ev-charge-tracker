@@ -2246,7 +2246,23 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
         if result.get("status") in valid_statuses:
             snapshot = deepcopy(result)
-            snapshot["last_valid_at"] = result.get("end_at") or dt_util.utcnow().isoformat()
+            samples = self.data.get("vampire_drain_samples") or []
+            latest_sample_at = (
+                samples[-1].get("at")
+                if samples and isinstance(samples[-1], dict)
+                else None
+            )
+            latest_window_at = next((
+                window.get("end_at")
+                for window in (result.get("windows") or {}).values()
+                if isinstance(window, dict) and window.get("end_at")
+            ), None)
+            snapshot["last_valid_at"] = (
+                result.get("end_at")
+                or latest_sample_at
+                or latest_window_at
+                or dt_util.utcnow().isoformat()
+            )
             self.data["vampire_drain_last_valid"] = snapshot
             self.data["vampire_drain"] = result
             return
