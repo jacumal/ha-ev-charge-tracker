@@ -1808,7 +1808,7 @@ test("manual profile-backed telemetry mappings repair only invalid sources acros
       parked: "binary_sensor.old_parked",
       charging: "binary_sensor.old_charging",
       charging_confirm: "binary_sensor.old_confirm",
-      energy: "sensor.old_energy",
+      energy_source: "sensor.old_energy",
       dc_energy: "sensor.old_dc_energy",
       price: "sensor.old_price",
       power: "sensor.old_power",
@@ -1866,7 +1866,7 @@ test("manual profile-backed telemetry mappings repair only invalid sources acros
         parked: "binary_sensor.valid_parked",
         charging: "binary_sensor.valid_charging",
         charging_confirm: "binary_sensor.valid_confirm",
-        energy: "sensor.valid_energy",
+        energy_source: "sensor.valid_energy",
         dc_energy: "sensor.valid_dc_energy",
         price: "sensor.valid_price",
         power: "sensor.valid_power",
@@ -1874,14 +1874,14 @@ test("manual profile-backed telemetry mappings repair only invalid sources acros
     }] }),
   };
   await card._syncSelectedProfile(true);
-  for (const key of ["current_soc","soc_target","range","range_cltc","consumption_total_energy","consumption_six_week_average","odometer","plugged","parked","charging","charging_confirm","energy","dc_energy","price","power"]) {
+  for (const key of ["current_soc","soc_target","range","range_cltc","consumption_total_energy","consumption_six_week_average","odometer","plugged","parked","charging","charging_confirm","energy_source","dc_energy","price","power"]) {
     assert.equal(card.config.entities[key], ({
       current_soc:"sensor.valid_soc", soc_target:"sensor.valid_target", range:"sensor.valid_range",
       range_cltc:"sensor.valid_cltc", consumption_total_energy:"sensor.valid_energy_total",
       consumption_six_week_average:"sensor.valid_average", odometer:"sensor.valid_odometer",
       plugged:"binary_sensor.valid_plugged", parked:"binary_sensor.valid_parked",
       charging:"binary_sensor.valid_charging", charging_confirm:"binary_sensor.valid_confirm",
-      energy:"sensor.valid_energy", dc_energy:"sensor.valid_dc_energy", price:"sensor.valid_price",
+      energy_source:"sensor.valid_energy", dc_energy:"sensor.valid_dc_energy", price:"sensor.valid_price",
       power:"sensor.valid_power",
     })[key], key + " should fall back to the valid integration profile source");
   }
@@ -2961,7 +2961,7 @@ test("consumption history sensor selection is removed from the card editor and s
     assert.doesNotMatch(source, new RegExp("data-key='" + key + "'"));
   }
   assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
-  assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
+  assert.match(source, /next\.entities = \{ \.\.\.\(next\.entities \|\| \{\}\), \.\.\.\(profile\.entities \|\| \{\}\) \}/);
 });
 
 
