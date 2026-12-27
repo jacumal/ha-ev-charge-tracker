@@ -1881,6 +1881,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         (Boolean(selectedProfile) || canInitializeSoleProfile);
       if (shouldApplyProfile) {
         this._applyProfile(selectedProfile || this._profiles[0]);
+      } else if (hasLegacyEntityOverrides) {
+        // Legacy cards already linked to a profile can also contain explicit
+        // manual mappings. Persist the override flag so the live card does not
+        // replace those mappings on its next websocket synchronization.
+        this._config = { ...this._config, profile_manual_override: true };
+        this._fireConfigChanged();
       } else if (!selectedId && this._profiles.length === 1) {
         // Legacy cards may have manually assigned entities. Bind the only
         // available profile for profile-scoped history actions without
