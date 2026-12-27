@@ -400,7 +400,7 @@ class V2CWorkflowTests(unittest.TestCase):
         coordinator._stop_session.assert_not_called()
         self.assertIsNone(session["ended_at"])
         self.assertEqual(coordinator.data["status"], "charging")
-        self.assertIn("cable sigue conectado", coordinator.data["diagnostic"])
+        self.assertIn("desconexión física", coordinator.data["diagnostic"])
 
 if __name__ == "__main__":
     unittest.main()
