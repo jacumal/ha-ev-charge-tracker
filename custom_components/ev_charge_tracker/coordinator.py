@@ -834,6 +834,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         old_state = session.get("normalized_state")
         accounted_at = session.get("state_last_accounted_at")
         elapsed = 0.0
+        accounting_anchor_valid = False
         if accounted_at:
             try:
                 last_at = datetime.fromisoformat(accounted_at)
@@ -843,6 +844,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 # buckets on every coordinator refresh. A bounded catch-up avoids
                 # counting a long Home Assistant outage as active charging time.
                 elapsed = max(0.0, min(120.0, (now - last_at).total_seconds()))
+                accounting_anchor_valid = True
             except (TypeError, ValueError):
                 elapsed = 0.0
 
@@ -898,7 +900,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Persist elapsed time even when the normalized state is unchanged;
         # otherwise a restart would restore an old accounting timestamp and
         # silently discard the intervals accumulated since the last transition.
-        changed = state != old_state or bool(accounted_at and elapsed > 0)
+        # Persist the first or a repaired accounting anchor even when the
+        # normalized state itself did not change.
+        changed = state != old_state or not accounting_anchor_valid or bool(accounted_at and elapsed > 0)
         if state != old_state:
             session.setdefault("state_transitions", []).append({
                 "at": now.isoformat(),
