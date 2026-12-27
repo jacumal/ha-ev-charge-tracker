@@ -2955,21 +2955,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 return
             else:
                 # A restored OFF charging flag is not proof that the cable was
-                # unplugged. Keep sampling SOC while the connector remains in
-                # place; phase 1 may only close the active window on a physical
-                # disconnect observed after this session started.
-                plugged_entity = self.config.get(CONF_PLUGGED_ENTITY)
-                plugged_state = self.hass.states.get(plugged_entity) if plugged_entity else None
-                if plugged_state is None or plugged_state.state != "off":
-                    self.data["diagnostic"] = (
-                        "Recuperación tras reinicio; V2C está apagado pero el cable sigue conectado"
-                        if plugged_state is not None and plugged_state.state == "on"
-                        else "Recuperación tras reinicio; esperando confirmación física de desconexión"
-                    )
-                    return
-                self._stop_session(reason="cable_disconnected")
-                session["finalization_reason"] = "cable_disconnected"
-                session["finalization_detected_at"] = now.isoformat()
+                # unplugged. Do not stop here: the normal phase-1 gate below
+                # verifies that a configured cable sensor changed to OFF after
+                # this session started before it can end the active window.
+                self.data["diagnostic"] = (
+                    "Recuperación tras reinicio; comprobando desconexión física del cable"
+                )
 
         # Phase 1 is entered by a primary V2C OFF edge or a physical cable
         # disconnect edge. A fresh cable-disconnect reason remains authoritative
