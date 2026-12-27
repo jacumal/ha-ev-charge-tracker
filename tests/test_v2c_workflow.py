@@ -257,7 +257,6 @@ class V2CWorkflowTests(unittest.TestCase):
         self.assertEqual(session["soc_end"], 88.0)
         self.assertEqual(session["energy_kwh"], 4.2)
 
-
 if __name__ == "__main__":
     unittest.main()
 
