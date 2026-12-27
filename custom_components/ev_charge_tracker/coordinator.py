@@ -268,10 +268,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         persisted_state_changed = self._bound_persisted_data()
         history_reclassified = self._migrate_historical_efficiency_metadata()
         self._refresh_battery_health()
-        vampire_drain_before = deepcopy({
-            key: self.data.get(key)
+        vampire_drain_before = {
+            key: deepcopy(self.data[key])
             for key in ("vampire_drain_samples", "vampire_drain_last_valid", "vampire_drain")
-        })
+            if key in self.data
+        }
         self._refresh_vampire_drain()
         # Do not persist a newly materialized default state when no Vampire
         # Drain data existed before startup. A real cleanup/update of persisted
