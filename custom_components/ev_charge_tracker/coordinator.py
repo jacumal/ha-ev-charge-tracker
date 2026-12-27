@@ -789,13 +789,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 CONF_PUBLIC_DC_CABLE_ENTITY,
             ))
             power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
-            charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY) if has_public_sources else None
+            charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY, now) if has_public_sources else None
             has_public_cable_sources = any(self.config.get(key) for key in (
                 CONF_PUBLIC_AC_CABLE_ENTITY,
                 CONF_PUBLIC_DC_CABLE_ENTITY,
             ))
-            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY) if has_public_sources else None
-            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY) if has_public_sources else None
+            ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY, now) if has_public_sources else None
+            dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY, now) if has_public_sources else None
             cable_connected = (
                 True if ac is True or dc is True else
                 False if has_public_cable_sources and ac is False and dc is False else
@@ -806,15 +806,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             charging_entity = self.config.get(CONF_CHARGING_ENTITY)
             charging_state = self.hass.states.get(charging_entity) if charging_entity else None
             charging = (
-                True if charging_state is not None and charging_state.state == "on"
-                else False if charging_state is not None and charging_state.state == "off"
+                True if _state_is_fresh(charging_state, now, 180) and charging_state.state == "on"
+                else False if _state_is_fresh(charging_state, now, 180) and charging_state.state == "off"
                 else None
             )
             cable_entity = self.config.get(CONF_PLUGGED_ENTITY)
             cable_state = self.hass.states.get(cable_entity) if cable_entity else None
             cable_connected = (
-                True if cable_state is not None and cable_state.state == "on"
-                else False if cable_state is not None and cable_state.state == "off"
+                True if _state_is_fresh(cable_state, now, 180) and cable_state.state == "on"
+                else False if _state_is_fresh(cable_state, now, 180) and cable_state.state == "off"
                 else None
             )
 
@@ -926,11 +926,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["charging_power_kw"] = power_kw
         return changed
 
-    def _public_entity_value(self, config_key: str) -> bool | None:
-        """Read a configured public sensor as a tri-state connection/charging value."""
+    def _public_entity_value(
+        self, config_key: str, now: datetime | None = None
+    ) -> bool | None:
+        """Read a configured public sensor as a tri-state connection/charging value.
+
+        The shared session timeline passes now so stale observations are
+        treated as unknown, never as evidence of OFF. Other lifecycle paths
+        retain their dedicated freshness checks.
+        """
         entity_id = self.config.get(config_key)
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        if now is not None and not _state_is_fresh(state, now, 180):
             return None
         return normalize_connection_state(state.state)
 
@@ -1099,11 +1108,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return True
         return session is not None and session.get("location_type") == "public"
 
-    def _public_cable_state(self, key: str) -> bool | None:
+    def _public_cable_state(
+        self, key: str, now: datetime | None = None
+    ) -> bool | None:
         """Return a configured cable state; an unconfigured cable type is absent."""
         if not self.config.get(key):
             return None
-        return self._public_entity_value(key)
+        return self._public_entity_value(key, now)
 
     def _public_stop_is_confirmed(self) -> bool:
         """Confirm unplug using every configured cable signal, never missing telemetry."""
