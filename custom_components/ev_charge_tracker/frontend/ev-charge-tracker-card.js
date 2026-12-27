@@ -46,7 +46,7 @@ const CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES = Object.freeze({
   charging: "binary",
   charging_confirm: "binary",
   power: "non_negative",
-  energy: "non_negative",
+  energy_source: "non_negative",
   dc_energy: "non_negative",
   price: "non_negative",
 });
@@ -173,7 +173,8 @@ class EVChargeTrackerCard extends HTMLElement {
       const previous = this.config;
       const next = { ...previous, entities: { ...(previous.entities || {}) } };
       if (!next.profile_manual_override) {
-        next.entities = { ...(profile.entities || {}) };
+        // Refresh profile-owned mappings while retaining independent card mappings.
+        next.entities = { ...(next.entities || {}), ...(profile.entities || {}) };
       } else {
         // Keep working manual overrides, but repair missing or unusable
         // profile-backed sources from the integration's current configuration.
@@ -1920,7 +1921,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       profile_entry_id: profile.entry_id,
       profile_manual_override: false,
       vehicle_visual_override: false,
-      entities: { ...(profile.entities || {}) },
+      entities: { ...(this._config.entities || {}), ...(profile.entities || {}) },
       vehicle_visual: { ...(profile.vehicle_visual || {}) },
       battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
       battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
