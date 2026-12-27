@@ -7,26 +7,32 @@ from custom_components.ev_charge_tracker.public_session import (
 )
 
 
-def test_public_start_requires_all_four_explicit_signals():
+def test_public_start_requires_fresh_positive_vehicle_signals():
     assert public_start_is_confirmed(
-        v2c_charging=False,
         vehicle_charging=True,
-        v2c_cable_connected=False,
         vehicle_cable_connected=True,
     )
 
 
-def test_public_start_does_not_infer_v2c_off_from_missing_telemetry():
-    assert not public_start_is_confirmed(
-        v2c_charging=None,
+def test_public_start_is_independent_of_domestic_v2c_availability():
+    # The public start contract has no V2C inputs at all.
+    assert public_start_is_confirmed(
         vehicle_charging=True,
-        v2c_cable_connected=False,
+        vehicle_cable_connected=True,
+    )
+
+
+def test_public_start_rejects_missing_or_negative_vehicle_signals():
+    assert not public_start_is_confirmed(
+        vehicle_charging=None,
         vehicle_cable_connected=True,
     )
     assert not public_start_is_confirmed(
-        v2c_charging=False,
         vehicle_charging=True,
-        v2c_cable_connected=None,
+        vehicle_cable_connected=None,
+    )
+    assert not public_start_is_confirmed(
+        vehicle_charging=False,
         vehicle_cable_connected=True,
     )
 
