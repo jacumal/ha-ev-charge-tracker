@@ -3462,3 +3462,54 @@ test("completed public DC session is labeled as DC and uses only its own result"
   assert.doesNotMatch(html, /96(?:,0)?%/);
 });
 
+
+
+test("legacy single-profile mappings remain manual after runtime profile synchronization", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
+  }
+  runInNewContext(source, {
+    HTMLElement,
+    customElements: { define: (name, constructor) => registry.set(name, constructor) },
+    window: {},
+  });
+
+  const Editor = registry.get("ev-charge-tracker-card-editor");
+  const editor = new Editor();
+  editor._config = {
+    entities: { current_soc: "sensor.legacy_soc", battery_health_samples: "sensor.legacy_samples" },
+  };
+  editor.shadowRoot = { getElementById: id => id === "profileSelect" ? { value: "", innerHTML: "" } : null };
+  editor._hass = {
+    states: {
+      "sensor.legacy_soc": { state: "51", attributes: { unit_of_measurement: "%" } },
+      "sensor.profile_soc": { state: "53", attributes: { unit_of_measurement: "%" } },
+    },
+    callWS: async () => ({ profiles: [{
+      entry_id: "profile-1",
+      entities: {
+        current_soc: "sensor.profile_soc",
+        battery_health_samples: "sensor.profile_samples",
+      },
+    }] }),
+  };
+  editor._syncControls = () => {};
+  editor._fireConfigChanged = () => {};
+
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.profile_entry_id, "profile-1");
+  assert.equal(editor._config.profile_manual_override, true,
+    "legacy mappings retained by the editor must be marked as manual");
+
+  const Card = registry.get("ev-charge-tracker-card");
+  const card = new Card();
+  card.setConfig(editor._config);
+  card._hass = editor._hass;
+  await card._syncSelectedProfile(true);
+
+  assert.equal(card.config.entities.current_soc, "sensor.legacy_soc",
+    "the first runtime profile refresh must not overwrite a working legacy SOC mapping");
+  assert.equal(card.config.entities.battery_health_samples, "sensor.legacy_samples",
+    "other legacy custom mappings must also survive runtime synchronization");
+});
