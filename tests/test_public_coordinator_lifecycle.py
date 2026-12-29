@@ -249,6 +249,37 @@ def test_real_public_charge_starts_with_stable_disconnected_domestic_cable(monke
     assert session["public_vehicle_cable_connected"] is True
     assert session["public_live_power_kw"] == (128.4 if dc_state == "on" else 9.6)
 
+    # Reproduce the rest of the real session: repeated OTA power, a physical
+    # unplug, then a confirmed history record. The wallbox never reports again.
+    power_kw = 128.4 if dc_state == "on" else 9.6
+    power_state = coordinator._test_states["sensor.car_power"]
+    assert coordinator._handle_public_state_change("sensor.car_power", power_state)
+    now[0] += timedelta(minutes=5)
+    power_state = _state(str(power_kw), now[0], "kW")
+    coordinator._test_states["sensor.car_power"] = power_state
+    assert coordinator._handle_public_state_change("sensor.car_power", power_state)
+    assert session["energy_kwh"] == pytest.approx(power_kw / 12)
+    assert session["energy_valid"] is True
+    now[0] += timedelta(minutes=1)
+    for entity_id in ("binary_sensor.car_charging", "sensor.car_ac_cable", "sensor.car_dc_cable"):
+        coordinator._test_states[entity_id] = _state("off", now[0])
+    coordinator._test_states["sensor.car_power"] = _state("0", now[0], "kW")
+    coordinator._test_states["sensor.car_soc"] = _state("50", now[0], "%")
+    assert coordinator._handle_public_state_change("binary_sensor.car_charging", coordinator._test_states["binary_sensor.car_charging"])
+    assert session["public_vehicle_cable_connected"] is False
+    assert coordinator.data["status"] == "pending_finalization"
+    now[0] += timedelta(seconds=31)
+    assert coordinator._check_public_stop_timeout()
+    assert coordinator.data["session"] is None
+    assert len(coordinator.data["history"]) == 1
+    latest = coordinator.data["latest"]
+    assert latest["location_type"] == "public"
+    assert latest["charging_type"] == expected_type
+    assert latest["soc_start"] == 40
+    assert latest["soc_end"] == 50
+    assert latest["energy_kwh"] == pytest.approx(power_kw / 12, abs=1e-4)
+    assert latest["energy_valid"] is True
+
 
 @pytest.mark.parametrize("domestic_state", ["on", "unknown", "unavailable", "invalid", None, "restored"])
 def test_public_start_requires_explicit_non_restored_domestic_off(monkeypatch, domestic_state):

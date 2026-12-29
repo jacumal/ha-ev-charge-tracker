@@ -1026,7 +1026,7 @@ test("pending finalization suppresses stale positive charger power", () => {
 test("a paused public session remains visibly paused while its cable is connected", () => {
   const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.plugged", history: "sensor.history" } }, {
     "sensor.status": { state: "paused", attributes: {} },
-    "binary_sensor.plugged": { state: "on", attributes: {} },
+    "binary_sensor.plugged": { state: "off", attributes: {} },
     "sensor.history": { state: "paused", attributes: {
       current_session: { status: "paused", location_type: "public", charging_type: "ac", public_vehicle_cable_connected: true, public_live_power_kw: 0 },
     } },
