@@ -492,6 +492,13 @@ class EVChargeDurationSensor(EVChargeBaseSensor):
             "tiempo_stop_min": round(float(durations.get("stop", 0.0)) / 60, 1),
             "estado_normalizado": record.get("normalized_state", record.get("status")),
             "transiciones": record.get("state_transitions", [])[-20:],
+            **({
+                "fin_observado": record.get("public_end_observed_at"),
+                "desconexion_observada": record.get("public_disconnect_observed_at"),
+                "consolidado_en": record.get("completed_at"),
+                "demora_consolidacion_min": round(record["public_consolidation_delay_seconds"] / 60, 1)
+                if record.get("public_consolidation_delay_seconds") is not None else None,
+            } if record.get("location_type") == "public" else {}),
         }
 
 

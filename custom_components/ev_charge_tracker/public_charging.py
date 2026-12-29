@@ -183,3 +183,82 @@ def public_energy_quality(session: dict, *, ended_at: str | datetime | None = No
         "energy_elapsed_seconds": round(elapsed, 1),
         "measurement_gaps": len(gaps),
     }
+
+
+def observed_public_end(session: dict, now: datetime) -> datetime | None:
+    """A provisional, real stop observation, not proof of disconnection."""
+    end = _timestamp(session.get("public_end_observed_at"))
+    start = _timestamp(session.get("started_at"))
+    return end if end is not None and start is not None and start <= end <= now else None
+
+
+def update_public_end_observation(
+    session: dict, *, now: datetime, power, power_at, charging, charging_at, soc, soc_at
+) -> bool:
+    """Remember the first observed cessation, without closing on a pause.
+
+    Repeated zeros or OFF reports cannot move the endpoint forward. A newer
+    positive transfer (or a new ON report after OFF when power is unavailable)
+    clears it. Retain the SOC observed near the cessation, not later driving SOC.
+    """
+    before = {key: session.get(key) for key in (
+        "public_end_observed_at", "public_end_source", "public_end_soc",
+        "public_end_soc_at", "public_had_positive_power", "public_finish_refresh_attempts",
+        "public_end_charging_off_at", "public_end_resume_at", "public_end_zero_at",
+    )}
+    start = _timestamp(session.get("started_at"))
+    p_at, c_at, s_at = map(_timestamp, (power_at, charging_at, soc_at))
+    if start is None:
+        return False
+    if p_at is not None and power is not None and power > 0.05 and p_at >= start:
+        session["public_had_positive_power"] = True
+    end = observed_public_end(session, now)
+    if end is not None:
+        resumed = (power is not None and power > 0.05 and p_at is not None and p_at > end)
+        off_at = _timestamp(session.get("public_end_charging_off_at"))
+        if charging is False and c_at is not None and c_at >= end:
+            off_at = c_at
+            session["public_end_charging_off_at"] = c_at.isoformat()
+        # A newer confirmed OFF->ON observation can also re-open the active
+        # phase when the power sensor is absent or has not yet caught up.
+        resumed = resumed or (
+            charging is True and c_at is not None and off_at is not None and c_at > off_at
+            and (power is None or p_at is None or p_at < c_at)
+        ) or (
+            charging is True and c_at is not None and c_at > end
+            and power is None and session.get("public_end_source") == "charging_off"
+        )
+        if resumed:
+            resume_at = max(t for t in (p_at, c_at) if t is not None)
+            for key in ("public_end_observed_at", "public_end_source", "public_end_soc",
+                        "public_end_soc_at", "public_finish_refresh_attempts", "public_end_charging_off_at", "public_end_zero_at"):
+                session.pop(key, None)
+            session["public_end_resume_at"] = resume_at.isoformat()
+            end = None
+    if end is None:
+        candidates = []
+        resume_at = _timestamp(session.get("public_end_resume_at"))
+        if (power is not None and 0 <= power <= 0.05 and p_at is not None
+                and start <= p_at <= now and (resume_at is None or p_at > resume_at)
+                and session.get("public_had_positive_power")):
+            candidates.append((p_at, "zero_power"))
+        if charging is False and c_at is not None and start <= c_at <= now and (resume_at is None or c_at > resume_at):
+            # Positive power at or after OFF contradicts cessation.
+            if not (power is not None and power > 0.05 and p_at is not None and p_at >= c_at):
+                candidates.append((c_at, "charging_off"))
+        if candidates:
+            end, source = min(candidates)
+            session.update(public_end_observed_at=end.isoformat(), public_end_source=source,
+                           public_finish_refresh_attempts=0)
+            if charging is False and c_at is not None and c_at >= end:
+                session["public_end_charging_off_at"] = c_at.isoformat()
+    if (end is not None and power is not None and 0 <= power <= 0.05
+            and p_at is not None and 0 <= (p_at - end).total_seconds() <= 60
+            and session.get("public_end_zero_at") is None):
+        session["public_end_zero_at"] = p_at.isoformat()
+    if end is not None and soc is not None and s_at is not None:
+        old_soc_at = _timestamp(session.get("public_end_soc_at"))
+        if (-600 <= (s_at - end).total_seconds() <= 60
+                and (old_soc_at is None or s_at >= old_soc_at)):
+            session.update(public_end_soc=soc, public_end_soc_at=s_at.isoformat())
+    return any(session.get(key) != value for key, value in before.items())

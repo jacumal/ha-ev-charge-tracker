@@ -259,7 +259,7 @@
           "public_soc_entity": "SOC utilizado para las sesiones públicas y para contrastar la energía integrada.",
           "public_range_entity": "Autonomía indicada por el vehículo para sesiones públicas.",
           "public_range_cltc_entity": "Autonomía CLTC indicada por el vehículo para sesiones públicas.",
-          "public_refresh_enabled": "Desactivado por defecto. Solo durante una carga pública solicita a Home Assistant refrescar un sensor del vehículo con datos antiguos. No envía comandos al coche. Se detiene automáticamente y limita reintentos ante errores; el proveedor puede no actualizar a petición.",
+          "public_refresh_enabled": "Desactivado por defecto. Durante una carga pública, solicita a Home Assistant refrescar un sensor del vehículo con datos antiguos. Al detectar el fin provisional, permite hasta tres consultas de señales de carga y cable durante un máximo de 20 minutos, sin cerrar si sigue conectado. No envía comandos al coche. Se detiene automáticamente y limita reintentos ante errores; el proveedor puede no actualizar a petición.",
           "public_refresh_interval_min": "Minutos entre peticiones (3–15). Una petición simultánea; no consulta si los datos son recientes. El proveedor puede imponer tiempos superiores."
         }
       },

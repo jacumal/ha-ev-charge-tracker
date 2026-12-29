@@ -40,6 +40,8 @@ from .public_charging import (
     estimate_public_battery_gain_kwh,
     mark_public_power_discontinuity,
     public_energy_quality,
+    observed_public_end,
+    update_public_end_observation,
 )
 
 from .const import (
@@ -675,7 +677,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             ):
                 session = self.data["session"]
                 mark_public_power_discontinuity(
-                    session, dt_util.utcnow(), reason="unavailable"
+                    session, observed_public_end(session, dt_util.utcnow()) or dt_util.utcnow(), reason="unavailable"
                 )
                 self._advance_public_curve_segment(session)
                 self._refresh_public_live_telemetry(session)
@@ -1014,17 +1016,31 @@ class EVChargeCoordinator(DataUpdateCoordinator):
     def _report_time(state):
         return (getattr(state, "last_reported", None) or getattr(state, "last_updated", None)) if state is not None else None
 
+    def _public_finishing_refresh(self, session, now) -> bool:
+        """Bounded lifecycle refresh after an observed cessation, never a new poller."""
+        end = observed_public_end(session, now)
+        return bool(end is not None and (now - end).total_seconds() <= 1200
+                    and (session.get("public_finish_refresh_attempts") or 0) < 3
+                    and not (self._public_stop_snapshot_is_fresh(now)
+                             and self._public_stop_is_confirmed()))
+
     @callback
     def _maybe_request_public_refresh(self) -> None:
         """Optionally ask HA for one stale vehicle sensor, using the existing tick.
 
-        No new timer or polling when disabled, idle, domestic, paused, or closing.
-        Throttle across profiles sharing the same provider config entry.
+        No new timer or polling when disabled, idle or domestic. A short
+        observed finishing window permits up to three lifecycle refreshes;
+        an extended pause does not continue polling. Share provider cooldown.
         """
         if self.config.get(CONF_PUBLIC_REFRESH_ENABLED) is not True or getattr(self, "_charge_tracker_shutdown", False):
             return
         session = self.data.get("session")
-        if not session or session.get("location_type") != "public" or session.get("status") != "charging" or session.get("ended_at"):
+        if not session or session.get("location_type") != "public" or session.get("ended_at"):
+            return
+        now = dt_util.utcnow()
+        end = observed_public_end(session, now)
+        finishing = self._public_finishing_refresh(session, now)
+        if (end is not None and not finishing) or (end is None and session.get("status") != "charging"):
             return
         task = getattr(self, "_public_refresh_task", None)
         if task is not None and not task.done():
@@ -1036,7 +1052,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # hour, suspend extra cloud requests rather than keep polling a lost session.
         lifecycle_states = [self.hass.states.get(self.config[key]) for key in
             (CONF_PUBLIC_CHARGING_ENTITY,CONF_PUBLIC_AC_CABLE_ENTITY,CONF_PUBLIC_DC_CABLE_ENTITY) if self.config.get(key)]
-        if not any(_state_is_fresh(state,now,3600) for state in lifecycle_states):
+        if not finishing and not any(_state_is_fresh(state,now,3600) for state in lifecycle_states):
             return
         session_id = session.get("started_at")
         if getattr(self,"_public_refresh_session_id",None) != session_id:
@@ -1046,13 +1062,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._public_refresh_last_target = None
             # Keep the existing per-profile cooldown across session boundaries.
         interval = int(max(3,min(15,_number(self.config.get(CONF_PUBLIC_REFRESH_INTERVAL_MIN)) or DEFAULT_PUBLIC_REFRESH_INTERVAL_MIN))) * 60
+        refresh_keys = ((CONF_PUBLIC_CHARGING_ENTITY, CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY)
+                        if finishing else (CONF_PUBLIC_POWER_ENTITY, CONF_PUBLIC_SOC_ENTITY))
+        domains = ("sensor.", "binary_sensor.") if finishing else ("sensor.",)
         entity_ids = list(dict.fromkeys(
-            self.config[key] for key in (CONF_PUBLIC_POWER_ENTITY,CONF_PUBLIC_SOC_ENTITY)
-            if isinstance(self.config.get(key),str) and self.config[key].startswith("sensor.")
+            self.config[key] for key in refresh_keys
+            if isinstance(self.config.get(key), str) and self.config[key].startswith(domains)
         ))
         states = [(entity,self.hass.states.get(entity)) for entity in entity_ids]
         failed_at = getattr(self,"_public_refresh_last_failed_at",None)
-        if failed_at and any(_state_is_fresh(state,now,interval) and self._report_time(state) > failed_at for _,state in states):
+        evidence_states = [state for _, state in states]
+        if finishing:
+            evidence_states.extend(self.hass.states.get(self.config[key]) for key in
+                (CONF_PUBLIC_POWER_ENTITY, CONF_PUBLIC_SOC_ENTITY) if self.config.get(key))
+        if failed_at and any(_state_is_fresh(state,now,interval) and self._report_time(state) > failed_at for state in evidence_states):
             self._public_refresh_failures = 0
             self._public_refresh_last_failed_at = None
         if getattr(self,"_public_refresh_failures",0) >= 3:
@@ -1087,22 +1110,31 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._public_refresh_next_at = now + timedelta(seconds=interval)
         limits[scope] = self._public_refresh_next_at
         self._public_refresh_task = self.entry.async_create_background_task(
-            self.hass,self._async_request_public_refresh(target,reported,scope,session_id,interval),
+            self.hass,self._async_request_public_refresh(target,reported,scope,session_id,interval,finishing),
             "chargetrack public vehicle refresh",eager_start=False
         )
 
-    async def _async_request_public_refresh(self, target, previous_report, scope, session_id, interval):
+    async def _async_request_public_refresh(self, target, previous_report, scope, session_id, interval, finishing=False):
         """One bounded read-refresh; never invent observations or vehicle controls."""
         session = self.data.get("session")
         if (getattr(self,"_charge_tracker_shutdown",False) or not session
-                or session.get("location_type")!="public" or session.get("status")!="charging"
+                or session.get("location_type")!="public"
                 or session.get("started_at")!=session_id or session.get("ended_at")):
+            return
+        now = dt_util.utcnow()
+        if finishing:
+            if not self._public_finishing_refresh(session, now):
+                return
+        elif observed_public_end(session, now) is not None or session.get("status") != "charging":
             return
         # A normal OTA batch may have arrived after we queued the task.
         # Recheck just before I/O, avoiding a redundant request.
         current_report = self._report_time(self.hass.states.get(target))
         if current_report is None or current_report > previous_report or (dt_util.utcnow()-current_report).total_seconds()<interval:
             return
+        if finishing:
+            session["public_finish_refresh_attempts"] = (session.get("public_finish_refresh_attempts") or 0) + 1
+            self._schedule_save()
         success = False
         try:
             async with asyncio.timeout(30):
@@ -1263,6 +1295,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     or getattr(new_state, "last_updated", None)
                 )
                 if power is not None and observed_at is not None:
+                    if (_number(session.get("public_last_power_kw")) or 0) > 0.05:
+                        session["public_had_positive_power"] = True
+                    observed_end = observed_public_end(session, dt_util.utcnow())
+                    if observed_end and observed_at > observed_end:
+                        if power > 0.05:
+                            # Keep genuine bracketing zero/positive observations
+                            # under the existing bounded integration rule. Any
+                            # explicit OFF/restart already broke the baseline.
+                            self._advance_public_curve_segment(session)
+                        else:
+                            # Repeated zero reports during closure are not charging intervals.
+                            power = None
+                if power is not None and observed_at is not None:
                     covered_before = session.get("public_covered_seconds", 0) or 0
                     if add_public_power_sample(session, power, observed_at):
                         session["energy_kwh"] = session["public_energy_kwh"]
@@ -1297,7 +1342,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # that reports charging OFF while either connector remains present
             # keeps the same session open and exposes its paused state to UI.
             if charging is True:
-                if session.get("public_power_pause_started_at"):
+                if session.get("public_power_pause_started_at") and observed_public_end(session, dt_util.utcnow()) is None:
                     mark_public_power_discontinuity(
                         session, dt_util.utcnow(), reason="resume"
                     )
@@ -1309,7 +1354,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 # The next fresh power report becomes a new baseline.
                 if not session.get("public_power_pause_started_at"):
                     mark_public_power_discontinuity(
-                        session, dt_util.utcnow(), reason="pause"
+                        session, observed_public_end(session, dt_util.utcnow()) or dt_util.utcnow(), reason="pause"
                     )
                 if ac is True or dc is True:
                     session["status"] = "paused"
@@ -1352,6 +1397,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         except ValueError:
             return
         if power_kw > 0.05:
+            session["public_had_positive_power"] = True
             add_public_power_sample(session, power_kw, started_at)
 
     def _public_curve_observation(self, key: str, dimension: str, now: datetime, *, require_fresh: bool = True):
@@ -1393,6 +1439,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session.get("location_type") != "public" or (session.get("ended_at") and not force):
             return False
         now = dt_util.utcnow()
+        observed_end = observed_public_end(session, now)
+        if observed_end is not None and (now - observed_end).total_seconds() > 60:
+            # Never append a gap or later driving observations just because
+            # the cloud confirmed unplug long after charging ended.
+            return False
         samples = session.get("curve_samples")
         samples = samples if isinstance(samples, list) else []
         sample = {"at": now.isoformat(), "public_curve_segment": session.get("public_curve_segment", 0), "status": session.get("status")}
@@ -1431,7 +1482,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             ("range_cltc_km", "range_cltc_at", "public_live_range_cltc_km", "public_live_range_cltc_at", 2),
         ):
             value, observed_at = _number(session.get(live_key)), session.get(live_at)
-            if value is not None and value >= 0 and observed_in_segment(observed_at):
+            if (value is not None and value >= 0 and observed_in_segment(observed_at)
+                    and (observed_end is None or value_key == "soc_pct"
+                         or observed_at <= observed_end.isoformat()
+                         or (value_key == "power_kw" and value <= 0.05
+                             and observed_at == session.get("public_end_zero_at")))):
                 sample[value_key] = round(value, digits)
                 sample[time_key] = observed_at
         # A separate SOC-derived series: never merge it into the integrated
@@ -1450,7 +1505,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             sample["energy_kwh"] = round(energy, 4)
             sample["energy_at"] = energy_at
         if not any(key in sample for key in ("soc_pct", "power_kw", "range_km", "range_cltc_km", "energy_kwh")):
-            if not samples:
+            if not samples or observed_end is not None:
                 return False
             sample["gap"] = True
         # Do not generate repeated samples when the provider has not reported
@@ -1488,6 +1543,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # power. Invalid/old data must never be treated as flowing energy.
         if display_power is None:
             display_power, display_power_at = session.get("public_display_power_kw"), session.get("public_display_power_at")
+        charging_state = self.hass.states.get(self.config.get(CONF_PUBLIC_CHARGING_ENTITY)) if self.config.get(CONF_PUBLIC_CHARGING_ENTITY) else None
+        charging_at = self._report_time(charging_state) if _state_is_fresh(charging_state, now, 600) else None
+        charging = normalize_connection_state(charging_state.state) if charging_at is not None else None
+        end_changed = update_public_end_observation(
+            session, now=now, power=power_kw, power_at=power_at,
+            charging=charging, charging_at=charging_at, soc=soc, soc_at=soc_at,
+        )
+        observed_end = observed_public_end(session, now)
         values = {
             "public_display_power_kw": display_power, "public_display_power_at": display_power_at,
             "public_display_soc_pct": display_soc, "public_display_soc_at": display_soc_at,
@@ -1540,7 +1603,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         capacity = values.get("public_estimate_capacity_kwh", session.get("public_estimate_capacity_kwh"))
         initial = values.get("soc_start", session.get("soc_start"))
         previous_estimate_at = session.get("public_estimated_battery_energy_at")
-        if soc is not None and soc_at and (not previous_estimate_at or soc_at >= previous_estimate_at):
+        if (soc is not None and soc_at and (not previous_estimate_at or soc_at >= previous_estimate_at)
+                and (observed_end is None or soc_at <= (observed_end + timedelta(seconds=60)).isoformat())):
             estimate = estimate_public_battery_gain_kwh(capacity, initial, soc)
             values.update(
                 public_estimated_battery_energy_kwh=estimate,
@@ -1549,7 +1613,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )
         changed = any(key not in session or session[key] != value for key, value in values.items())
         session.update(values)
-        return changed
+        return changed or end_changed
 
     def _public_cable_state(
         self, key: str, now: datetime | None = None
@@ -1774,15 +1838,21 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         if session is None or session.get("location_type") != "public":
             return
-        ended_at = dt_util.utcnow().isoformat()
+        now = dt_util.utcnow()
+        completed_at = now.isoformat()
         self._refresh_public_live_telemetry(session)
+        observed_end = observed_public_end(session, now)
+        ended_at = observed_end.isoformat() if observed_end is not None else completed_at
         # Force the final observed snapshot before clearing the OTA baseline.
         self._capture_public_curve_sample(session, force=True)
         # Close the final OTA interval at the lifecycle boundary and clear any
         # persisted pause marker; never leave an open interval in session data.
         mark_public_power_discontinuity(session, ended_at, reason="stop")
         session["ended_at"] = ended_at
-        session["completed_at"] = ended_at
+        session["completed_at"] = completed_at
+        if observed_end is not None:
+            session["public_consolidation_delay_seconds"] = round((now - observed_end).total_seconds(), 1)
+            session["public_disconnect_observed_at"] = session.get("public_stop_candidate_at")
         session["status"] = "completed"
         # A retained numeric SOC is not necessarily a current endpoint.
         # Only accept a final vehicle SOC observation when its own report
@@ -1797,6 +1867,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if _state_is_fresh(public_soc_state, dt_util.utcnow(), 600)
             else None
         )
+        if observed_end is not None:
+            # Do not replace endpoint SOC with a later report after unplug/driving.
+            public_soc_end = session.get("public_end_soc")
         session["public_soc_end"] = public_soc_end
         session["soc_end"] = public_soc_end
         # Only label this as a final estimate when the final SOC itself is

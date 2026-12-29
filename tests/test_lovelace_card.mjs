@@ -36,7 +36,7 @@ function createCard(config = {}, states = {}) {
 
 test("shows the latest charge date only in the session details", () => {
   assert.ok(source.includes('${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}'));
-  assert.ok(source.includes('class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">Fin<b>'));
+  assert.ok(source.includes('class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">${record.public_end_observed_at && !current ? "Fin observado" : "Fin"}<b>'));
   assert.doesNotMatch(source, /Última carga[^\n]*record\.started_at/);
 });
 
@@ -2360,7 +2360,7 @@ test("does not draw historical consumption across cumulative counter resets", ()
 
 
 test("shows the final timestamp for every completed historical session", () => {
-  assert.match(source, /Fin: \$\{this\._date\(item\.ended_at \|\| item\.completed_at\)\}/);
+  assert.match(source, /\$\{item\.public_end_observed_at \? "Fin observado" : "Fin"\}: \$\{this\._date\(item\.ended_at \|\| item\.completed_at\)\}/);
 });
 
 test("consumption chart exposes a separate period selector and uses it for history", () => {
@@ -3925,4 +3925,21 @@ test("ticket replaces partial or absent public energy in history, latest and cha
   const cleared=make({...base,public_receipt_energy_kwh:null});
   assert.match(cleared,/12 <small>kWh<\/small><\/strong><span>ENERGÍA REGISTRADA · VEHÍCULO/);
   assert.match(cleared,/Energía total registrada<\/span><strong>36 kWh/);
+});
+
+test("public closure distinguishes observed end from later consolidation in the card", () => {
+  const end="2026-12-29T18:13:00Z";
+  const record={status:"completed",location_type:"public",charging_type:"dc",session_id:"late-close",
+    started_at:"2026-12-29T18:00:00Z",ended_at:end,completed_at:"2026-12-29T18:34:00Z",
+    public_end_observed_at:end,public_consolidation_delay_seconds:1260,soc_start:54,soc_end:80,
+    energy_valid:true,energy_kwh:17,energy_measurement_status:"partial"};
+  const config={display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",duration:"sensor.duration"}};
+  const html=createCard(config,{"sensor.status":{state:"idle",attributes:{}},"sensor.duration":{state:"13",attributes:{}},
+    "sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}}});
+  assert.match(html,/Fin observado/);
+  assert.match(html,/Consolidada:/);
+  assert.match(html,/13 min/);
+  const paused=createCard(config,{"sensor.status":{state:"paused",attributes:{}},"sensor.history":{state:"0",attributes:{current_session:{...record,status:"paused",ended_at:null,completed_at:null,soc_end:null},sessions:[]}}});
+  assert.match(paused,/Transferencia detenida · esperando desconexión o reanudación/);
+  assert.doesNotMatch(paused,/Consolidada:/);
 });
