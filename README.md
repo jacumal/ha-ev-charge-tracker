@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.31.
+**Current release:** 0.2.32.
 
 ## Features
 
@@ -27,7 +27,7 @@ ChargeTrack reports three independent efficiency categories:
 
 | Category | Input-energy source | Notes |
 |---|---|---|
-| Domestic AC | Configured V2C energy counter | Uses the confirmed wallbox-to-vehicle output boundary. |
+| Domestic AC | Configured domestic charger energy counter | Uses the confirmed wallbox-to-vehicle output boundary. |
 | Public AC | Configured public charger energy meter | Requires a valid charger-side AC energy reading. |
 | Public DC | Configured public charger energy meter | Requires a valid charger-side DC energy reading. |
 
@@ -41,7 +41,11 @@ Public AC and public DC results are aggregated independently using energy-weight
 
 In the ChargeTrack profile options, open **Public charging sensors** and configure the vehicle's public charging state, SOC and any available AC/DC cable sensors. To calculate public efficiency and public cost per kWh, also select a charger-side energy meter and choose whether it reports session energy or a cumulative lifetime counter.
 
-At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic V2C cable sensors are not used as a substitute for the vehicle's public cable state.
+A general vehicle cable signal may remain ON when the dedicated DC signal is ON. A fresh positive DC signal takes precedence; AC requires a positive general/AC signal and a negative DC signal (if configured). A known disconnected domestic charger cable need not repeatedly report OFF. Missing or unavailable domestic cable states still block automatic public detection.
+
+During public AC and DC sessions, ChargeTrack also records the vehicle's configured SOC, power, and optional indicated/CLTC range. The public session curve uses actual source report timestamps and accumulated OTA energy only after measured intervals; missing readings and long gaps are not replaced with domestic telemetry or estimated zeros. Public SOC/range rate sensors use a fresh, uninterrupted observation window and support rapid DC charging. Curves are retained for the active and latest session and bounded in recent history.
+
+At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic charger cable sensors are not used as a substitute for the vehicle's public cable state.
 
 ## Installation
 

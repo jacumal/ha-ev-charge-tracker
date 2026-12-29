@@ -161,7 +161,7 @@ def calculate_categorized_session_efficiency(
         if input_energy is None:
             input_energy = _finite(record.get("energy_kwh"))
         input_valid = record.get("energy_input_valid", record.get("energy_valid", False))
-        input_method = record.get("energy_input_method", "v2c_energy_counter")
+        input_method = record.get("energy_input_method", "domestic_charger_energy_counter")
     else:
         # Public OTA power integration is vehicle-side telemetry, not energy
         # delivered by the charger. Public efficiency requires an explicit,

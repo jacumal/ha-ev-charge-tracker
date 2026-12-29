@@ -30,7 +30,7 @@
           "dc_energy_mode": "DC energy counter mode"
         },
         "data_description": {
-          "vehicle_name": "Vehicle identifier, e.g. Leapmotor C10. Used for the integration device and generated entity names.",
+          "vehicle_name": "Vehicle identifier, e.g. My electric vehicle. Used for the integration device and generated entity names.",
           "charger_name": "Charging point identifier, e.g. Garage wallbox. Each vehicle + charger combination is an independent profile.",
           "charging_entity": "REQUIRED · Binary sensor that is ON while energy is flowing into the vehicle and OFF when charging stops. Do not select connectivity, availability or vehicle ignition. unknown/unavailable are ignored and never end a session. If the source logic is inverted, use a template binary sensor first.",
           "energy_entity": "REQUIRED · Delivered ENERGY sensor, not power. It must report kWh or Wh. It can be a session counter that accumulates from zero during a charge or a cumulative meter that retains its lifetime total; select the matching mode below.",
@@ -228,18 +228,18 @@
           "public_power_entity": "Vehicle charging power (kW)",
           "public_voltage_entity": "Vehicle charging voltage (V)",
           "public_current_entity": "Vehicle battery current (A)",
-          "public_ac_cable_entity": "Vehicle AC cable connected (binary_sensor)",
+          "public_ac_cable_entity": "Vehicle general or AC cable connected (binary_sensor)",
           "public_dc_cable_entity": "Vehicle DC cable connected (binary_sensor)",
           "public_soc_entity": "Vehicle SOC",
           "public_range_entity": "Vehicle range",
           "public_range_cltc_entity": "Vehicle CLTC range"
         },
         "data_description": {
-          "public_charging_entity": "Vehicle binary charging state used to detect public charging lifecycle; it does not replace the domestic V2C charging state.",
+          "public_charging_entity": "Vehicle binary charging state used to detect public charging lifecycle; it does not replace the domestic charger charging state.",
           "public_power_entity": "Instantaneous vehicle charging power in kW. Integrate using actual OTA observation timestamps; do not accumulate energy across intervals without valid samples.",
-          "public_voltage_entity": "Charging voltage in volts. Used to cross-check telemetry, not as a substitute for the primary power signal.",
-          "public_current_entity": "Battery current in amperes. Used to cross-check telemetry; do not assume it represents the same electrical point as charging power.",
-          "public_ac_cable_entity": "Binary sensor indicating whether the vehicle AC charging cable is connected. Unknown/unavailable states are not treated as disconnected.",
+          "public_voltage_entity": "Charging voltage in V, mV or kV, normalized to volts. Used to cross-check telemetry, not as a substitute for the primary power signal.",
+          "public_current_entity": "Battery current in A, mA or kA, normalized to amperes. Used to cross-check telemetry; do not assume it represents the same electrical point as charging power.",
+          "public_ac_cable_entity": "Binary sensor for general or AC vehicle cable connection. It may remain ON during DC charging; the dedicated DC sensor takes priority. Unknown/unavailable states are not treated as disconnected.",
           "public_dc_cable_entity": "Binary sensor indicating whether the vehicle DC charging cable is connected. Unknown/unavailable states are not treated as disconnected.",
           "public_soc_entity": "SOC used for public sessions and to cross-check integrated energy.",
           "public_range_entity": "Vehicle-reported range for public sessions.",

@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { mkdir } from "node:fs/promises";
 import { join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -236,5 +238,73 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
       assert.ok(panel.scrollWidth <= panel.width + 1,`card ${width}px: ${panel.selector} must not overflow (${panel.scrollWidth}/${panel.width})`);
     }
     await page.screenshot({path:join(artifacts,`beta-0.2.23-big-expansion-${width}.png`),fullPage:true});
+  }
+});
+
+test("real HA charge-cycle snapshots render the public AC/DC and home AC card without layout or accounting divergence", async t => {
+  const snapshotDir = await mkdtemp(join(tmpdir(), "ct-visual-charge-"));
+  t.after(() => rm(snapshotDir, {recursive:true,force:true}));
+  // Use the integration's actual sensor payloads instead of hand-authored
+  // frontend records. The workflow has already installed Home Assistant Core.
+  execFileSync(process.env.CHARGETRACK_PYTHON || "python", ["-m","pytest","-q","tests/test_functional_charge_matrix.py","-k","real_ha_events_charge_matrix"], {
+    cwd:root,env:{...process.env,CHARGETRACK_CARD_SNAPSHOTS:snapshotDir},stdio:"inherit",timeout:120000,
+  });
+  const files=(await readdir(snapshotDir)).filter(name=>name.includes("-False-"));
+  assert.equal(files.length,13,"five public DC, five public AC, three domestic AC checkpoints");
+  await mkdir(artifacts,{recursive:true});
+  const page=await startBrowser(t,390);
+  for (const width of [390,1024]) {
+    await page.setViewportSize({width,height:1000});
+    await page.evaluate(()=>document.getElementById("host").style.setProperty("--fixture-card-width","100%"));
+    for (const file of files.sort()) {
+      const fixture=JSON.parse(await readFile(join(snapshotDir,file),"utf8"));
+      const result=await page.evaluate(x=>{
+        Date.now=()=>Date.parse(x.now);
+        const card=document.querySelector("ev-charge-tracker-card");
+        card.setConfig({name:"Functional simulation",display_mode:"complete",theme_mode:"light",show_range_history:false,battery_reference_capacity_kwh:81.9,entities:x.entities});
+        card.hass={states:x.states,locale:{language:"es-ES"}};
+        const root=card.shadowRoot;
+        const text=sel=>root.querySelector(sel)?.textContent?.trim().replace(/\s+/g," ")||"";
+        const panels=[".latest",".charging-curve-chart",".energy-efficiency",".history-summary"].map(selector=>{
+          const el=root.querySelector(selector);
+          return el?{selector,width:el.clientWidth,scrollWidth:el.scrollWidth}:null;
+        }).filter(Boolean);
+        return {
+          scene:root.querySelector(".vehicle-stage").className,
+          power:text(".session-power-reading strong"),
+          energy:text(".session-energy-reading strong"),
+          category:text(".energy-efficiency-head strong"),
+          rings:[...root.querySelectorAll(x.phase==="completed"?".last-session-panel .ring span":".rings-live .ring span")].map(el=>el.textContent),
+          cost:text(".last-session-metrics .session-energy-reading:nth-child(2) strong"),
+          curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
+          panels,invalid:root.textContent.includes("Carga activa con cable desconectado"),
+        };
+      },fixture);
+      const pub=fixture.kind.startsWith("public"), dc=fixture.kind==="public_dc", phase=fixture.phase;
+      const expectedScene=phase==="completed"?"disconnected":phase==="pause"?"pause":"charging";
+      assert.ok(result.scene.includes("state-"+expectedScene),file);
+      assert.equal(result.invalid,false,file);
+      assert.match(result.category,dc?/PÚBLICA · DC/:pub?/PÚBLICA · AC/:/DOMÉSTICA · AC/,file);
+      assert.equal(result.rings.length,2,file);
+      assert.equal(result.rings[0],"20,0%",file);
+      if (phase==="completed") {
+        assert.equal(result.cost,pub?"4,25 €":"0,08 €",file);
+        assert.equal(result.rings[1],dc?"45,0%":pub?"21,8%":"20,8%",file);
+      } else {
+        const power=phase==="pause"?"0,00":dc?"128,40":pub?"9,60":"4,50";
+        assert.equal(result.power,power+" kW",file);
+      }
+      const energy=dc?"21,4":pub?"1,6":"0,75";
+      if (phase!=="start") {
+        assert.equal(result.energy,energy+" kWh",file);
+        assert.equal(result.curveSeries,pub?5:3,file);
+      }
+      for (const panel of result.panels) {
+        assert.ok(panel.width>0 && panel.scrollWidth<=panel.width+1, width+"px "+file+" "+panel.selector+" "+panel.scrollWidth+"/"+panel.width);
+      }
+      if (phase==="active" || phase==="completed") {
+        await page.screenshot({path:join(artifacts,`functional-${fixture.kind}-${phase}-${width}.png`),fullPage:true});
+      }
+    }
   }
 });

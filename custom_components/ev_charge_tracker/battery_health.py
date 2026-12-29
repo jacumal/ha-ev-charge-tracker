@@ -1,8 +1,8 @@
 """Lightweight, conservative battery-health estimation helpers.
 
 Only completed sessions with plausible SOC and AC-energy deltas are considered.
-The V2C energy meter measures energy drawn from the grid, so an explicit
-charging-efficiency factor is required before deriving stored battery capacity.
+A charger-side energy meter does not directly measure energy stored in the
+battery, so an explicit charging-efficiency factor is required before deriving stored battery capacity.
 """
 
 from __future__ import annotations

@@ -331,15 +331,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self._unsub.append(
             async_track_state_change_event(self.hass, entities, self._handle_state_change)
         )
-        # Public OTA power sensors often re-report the same kW value. Those
-        # observations still carry a new last_reported timestamp and are
-        # essential for time-based energy integration.
-        public_report_entities = [
-            entity_id for entity_id in (
-                self.config.get(CONF_PUBLIC_POWER_ENTITY),
-                self.config.get(CONF_PUBLIC_ENERGY_ENTITY),
-            ) if entity_id
-        ]
+        # Repeated reports matter for both OTA integration and public start
+        # detection: charging/cable snapshots can become fresh without changing
+        # state, especially when updates arrive separately from the other sensors.
+        public_report_entities = self._public_report_entity_ids()
         if public_report_entities:
             self._unsub.append(
                 async_track_state_report_event(
@@ -381,7 +376,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # time spent offline is not proof that the unplug state was stable.
             if self.data["session"].get("location_type") == "public":
                 self.data["session"].pop("public_stop_candidate_at", None)
-        self._reconcile_charging_state()
+                self._advance_public_curve_segment(self.data["session"])
+        # Give an explicitly confirmed public snapshot the first chance to
+        # resume/start; generic domestic strategies may also see the vehicle's
+        # charging flag as a secondary source.
         # Recover an already-active public charge after HA restart when all
         # required domestic charger and vehicle signals are explicitly available.
         public_charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
@@ -403,6 +401,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._handle_public_state_change(
                 public_charging_entity, public_charging_state
             )
+        if not self._public_session_active():
+            self._reconcile_charging_state()
         # Reconcile a restored public meter immediately. State-change listeners
         # do not fire when an integration republishes the same numeric value;
         # capture the current fresh reading so a restart cannot leave the last
@@ -554,14 +554,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Expose current state and retry eligible session finalization."""
         previous_session = self.data.get("session")
         diagnostics_changed = self._reconcile_source_diagnostics()
+        started_public = previous_session is None and self._reconcile_public_start()
+        if started_public:
+            previous_session = self.data.get("session")
         normalized_changed = self._update_normalized_session_state()
 
         # A public session has its own OTA lifecycle and must never pass through
         # domestic SOC, curve, vampire-drain or domestic charger finalization routines.
         if previous_session and previous_session.get("location_type") == "public":
+            live_changed = self._refresh_public_live_telemetry(previous_session)
+            curve_changed = self._capture_public_curve_sample(previous_session)
             self._check_public_stop_timeout()
             normalized_changed = self._update_normalized_session_state() or normalized_changed
-            if diagnostics_changed or normalized_changed or self.data.get("session") is None:
+            if started_public or diagnostics_changed or normalized_changed or live_changed or curve_changed or self.data.get("session") is None:
                 await self._async_save()
             self._refresh_source_diagnostic()
             return self.data
@@ -570,6 +575,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         curve_updated = self._capture_curve_sample()
         drain_updated = self._capture_vampire_drain_observation()
         self._try_finalize()
+        # A previous domestic charge may have occupied the session slot when
+        # the vehicle first reported a public charge. Once safely consolidated,
+        # recheck the fresh vehicle snapshot even if no state changes again.
+        if previous_session is not None and self.data.get("session") is None and self._reconcile_public_start():
+            self._update_normalized_session_state()
+            self._refresh_source_diagnostic()
+            await self._async_save()
+            return self.data
         self._check_public_stop_timeout()
         normalized_changed = self._update_normalized_session_state() or normalized_changed
         previous_efficiency = self.data.get("energy_efficiency")
@@ -761,22 +774,31 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.async_set_updated_data(self.data)
         self._schedule_save()
 
+    def _public_report_entity_ids(self) -> list[str]:
+        """Subscribe to unchanged observations needed by the public lifecycle."""
+        return list(dict.fromkeys(
+            self.config[key] for key in (
+                CONF_PUBLIC_POWER_ENTITY, CONF_PUBLIC_ENERGY_ENTITY,
+                CONF_PUBLIC_CHARGING_ENTITY, CONF_PUBLIC_AC_CABLE_ENTITY,
+                CONF_PUBLIC_DC_CABLE_ENTITY, CONF_PUBLIC_SOC_ENTITY,
+                CONF_PUBLIC_RANGE_ENTITY, CONF_PUBLIC_RANGE_CLTC_ENTITY,
+                CONF_PUBLIC_VOLTAGE_ENTITY, CONF_PUBLIC_CURRENT_ENTITY,
+            ) if self.config.get(key)
+        ))
+
     @callback
     def _handle_state_report(self, event) -> None:
-        """Capture repeated OTA reports even when the numeric power is unchanged."""
+        """Capture repeated public reports, including unchanged cable states."""
         if getattr(self, "_charge_tracker_shutdown", False):
             return
         entity_id = event.data.get("entity_id")
-        report_entities = {
-            self.config.get(CONF_PUBLIC_POWER_ENTITY),
-            self.config.get(CONF_PUBLIC_ENERGY_ENTITY),
-        }
-        if entity_id not in report_entities:
+        if entity_id not in self._public_report_entity_ids():
             return
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable"):
             return
         if self._handle_public_state_change(entity_id, new_state):
+            self._update_normalized_session_state()
             self.async_set_updated_data(self.data)
             self._schedule_save()
 
@@ -959,6 +981,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         return bool(session and session.get("location_type") == "public")
 
+    def _reconcile_public_start(self) -> bool:
+        """Retry a confirmed public start after a missed event or session handoff."""
+        if self.data.get("session") is not None:
+            return False
+        entity_id = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None or normalize_connection_state(state.state) is not True:
+            return False
+        return self._handle_public_state_change(entity_id, state)
+
     def _handle_public_state_change(self, entity_id, new_state) -> bool:
         """Own public-session start, telemetry and stop without domestic charger measurements."""
         public_keys = (
@@ -982,9 +1014,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session is None:
             if entity_id not in public_entities and entity_id != domestic_cable_entity:
                 return False
-            # A positive/negative start signature is only meaningful when all
-            # participating entities have reported recently. Old OFF values
-            # must not be combined with a fresh vehicle ON event.
+            # Require recent positive vehicle observations; the domestic cable
+            # must be explicitly disconnected, but a stable OFF is sufficient.
             if not self._public_start_snapshot_is_fresh():
                 return False
             # Only fresh vehicle connector reports may establish the
@@ -1000,7 +1031,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 domestic_cable_connected=self._public_entity_value_from_id(domestic_cable_entity),
             ):
                 return False
-            now = dt_util.utcnow().isoformat()
+            started_at = dt_util.utcnow()
+            now = started_at.isoformat()
             metadata = public_session_metadata(
                 ac_cable_connected=ac,
                 dc_cable_connected=dc,
@@ -1025,8 +1057,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "cost": None,
                 "cost_complete": False,
                 "currency": self._currency_code(),
-                "public_voltage_v": self._public_number(CONF_PUBLIC_VOLTAGE_ENTITY),
-                "public_current_a": self._public_number(CONF_PUBLIC_CURRENT_ENTITY),
+                "public_voltage_v": self._public_number(CONF_PUBLIC_VOLTAGE_ENTITY, "voltage", "V"),
+                "public_current_a": self._public_number(CONF_PUBLIC_CURRENT_ENTITY, "current", "A"),
                 "public_soc_start": soc,
                 "public_soc_end": None,
                 **metadata,
@@ -1034,6 +1066,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["status"] = "charging"
             self.data["diagnostic"] = "Carga pública detectada"
             session = self.data["session"]
+            # Providers may publish power before the charging flag in the same
+            # OTA batch. Keep that fresh positive observation as the session's
+            # first baseline, without attributing energy before confirmation.
+            self._seed_public_power_baseline(session, started_at)
             # Capture a charger-side baseline at the confirmed session start.
             # The first reading is never counted as delivered session energy.
             meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
@@ -1061,22 +1097,36 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     or getattr(new_state, "last_updated", None)
                 )
                 if power is not None and observed_at is not None:
-                    add_public_power_sample(session, power, observed_at)
+                    covered_before = session.get("public_covered_seconds", 0) or 0
+                    if add_public_power_sample(session, power, observed_at):
+                        session["energy_kwh"] = session["public_energy_kwh"]
+                        covered_after = session.get("public_covered_seconds", 0) or 0
+                        session["energy_valid"] = covered_after > 0
+                        if covered_after > covered_before:
+                            session["public_energy_observed_at"] = observed_at.isoformat()
             if entity_id == self.config.get(CONF_PUBLIC_VOLTAGE_ENTITY):
-                session["public_voltage_v"] = self._public_number(CONF_PUBLIC_VOLTAGE_ENTITY)
+                session["public_voltage_v"] = self._public_number(CONF_PUBLIC_VOLTAGE_ENTITY, "voltage", "V")
             if entity_id == self.config.get(CONF_PUBLIC_CURRENT_ENTITY):
-                session["public_current_a"] = self._public_number(CONF_PUBLIC_CURRENT_ENTITY)
-            if entity_id == self.config.get(CONF_PUBLIC_SOC_ENTITY):
-                soc = _soc_from_state(new_state)
-                if soc is not None:
-                    session["public_soc_last"] = soc
-                    session["public_soc_last_at"] = (
-                        getattr(new_state, "last_reported", None)
-                        or getattr(new_state, "last_updated", None)
-                    ).isoformat()
+                session["public_current_a"] = self._public_number(CONF_PUBLIC_CURRENT_ENTITY, "current", "A")
             ac = self._public_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY)
             dc = self._public_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY)
             charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY)
+            self._refresh_public_live_telemetry(session)
+            # OTA reports may arrive in different callbacks. Resolve an unknown
+            # type, or upgrade a provisional AC classification if fresh DC
+            # evidence arrives. Never downgrade a confirmed DC session.
+            if charging is True and _state_is_fresh(
+                self.hass.states.get(self.config.get(CONF_PUBLIC_CHARGING_ENTITY)),
+                dt_util.utcnow(), 600,
+            ):
+                observed_type = classify_charging_type(
+                    ac_cable_connected=self._public_start_cable_state(CONF_PUBLIC_AC_CABLE_ENTITY),
+                    dc_cable_connected=self._public_start_cable_state(CONF_PUBLIC_DC_CABLE_ENTITY),
+                )
+                if observed_type == "dc" or (
+                    session.get("charging_type") in (None, "unknown") and observed_type == "ac"
+                ):
+                    session["charging_type"] = observed_type
             # Distinguish a genuine pause from a completed unplug. A vehicle
             # that reports charging OFF while either connector remains present
             # keeps the same session open and exposes its paused state to UI.
@@ -1085,6 +1135,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     mark_public_power_discontinuity(
                         session, dt_util.utcnow(), reason="resume"
                     )
+                    self._advance_public_curve_segment(session)
                 session["status"] = "charging"
                 self.data["status"] = "charging"
             elif charging is False:
@@ -1110,10 +1161,194 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["status"] = "pending_finalization"
             else:
                 session.pop("public_stop_candidate_at", None)
+            self._capture_public_curve_sample(session)
             self._check_public_stop_timeout()
             self._refresh_categorized_energy_efficiency()
             return True
         return session is not None and session.get("location_type") == "public"
+
+    def _seed_public_power_baseline(self, session: dict, started_at: datetime) -> None:
+        """Keep a positive power observation from the start's same OTA batch.
+
+        A cached reading older than five seconds cannot establish a first
+        baseline. Clip the integration anchor to the confirmed start boundary
+        so no energy from before the public session is counted.
+        """
+        entity_id = self.config.get(CONF_PUBLIC_POWER_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if not _state_is_fresh(state, started_at, 5):
+            return
+        raw_power = _number(state.state)
+        if raw_power is None or raw_power <= 0.05:
+            return
+        try:
+            power_kw = convert_unit(raw_power, "power", state.attributes.get("unit_of_measurement") or "", "kW")
+        except ValueError:
+            return
+        if power_kw > 0.05:
+            add_public_power_sample(session, power_kw, started_at)
+
+    def _public_curve_observation(self, key: str, dimension: str, now: datetime):
+        """Return a fresh public-source value and its real report time."""
+        entity_id = self.config.get(key)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if not _state_is_fresh(state, now, 600):
+            return None, None
+        at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+        if dimension == "soc":
+            value = _soc_from_state(state)
+        else:
+            value = _number(state.state)
+            if value is not None and value >= 0:
+                try:
+                    value = convert_unit(value, dimension, state.attributes.get("unit_of_measurement") or "", "km" if dimension == "distance" else "kW")
+                except ValueError:
+                    value = None
+            else:
+                value = None
+        return (value, at.isoformat()) if value is not None and at is not None else (None, None)
+
+    @staticmethod
+    def _advance_public_curve_segment(session: dict) -> None:
+        """Keep observations across pause/restart, but never join separate rate windows."""
+        segment = session.get("public_curve_segment", 0)
+        session["public_curve_segment"] = (segment if isinstance(segment, int) and segment >= 0 else 0) + 1
+        session["public_curve_segment_started_at"] = dt_util.utcnow().isoformat()
+
+    def _capture_public_curve_sample(self, session: dict, force: bool = False) -> bool:
+        """Capture bounded public SOC/power/energy/range with actual report times.
+
+        The live snapshots are independent of domestic mappings and only
+        measured OTA intervals contribute to the energy series. Every source
+        carries its own timestamp; the chart/rate sensors deduplicate reports.
+        """
+        if session.get("location_type") != "public" or (session.get("ended_at") and not force):
+            return False
+        now = dt_util.utcnow()
+        samples = session.get("curve_samples")
+        samples = samples if isinstance(samples, list) else []
+        sample = {"at": now.isoformat(), "public_curve_segment": session.get("public_curve_segment", 0), "status": session.get("status")}
+        if samples and not force:
+            try:
+                previous_at = datetime.fromisoformat(samples[-1].get("at") or "")
+                if previous_at.tzinfo is None:
+                    previous_at = previous_at.replace(tzinfo=timezone.utc)
+                if ((now - previous_at).total_seconds() < POWER_SAMPLE_INTERVAL_SECONDS
+                        and samples[-1].get("status") == sample["status"]
+                        and samples[-1].get("public_curve_segment", 0) == sample["public_curve_segment"]):
+                    return False
+            except (TypeError, ValueError):
+                pass
+        segment_started_at = session.get("public_curve_segment_started_at")
+        def observed_in_segment(observed_at):
+            if not isinstance(observed_at, str):
+                return False
+            try:
+                observed = datetime.fromisoformat(observed_at)
+                if observed.tzinfo is None:
+                    observed = observed.replace(tzinfo=timezone.utc)
+                if not segment_started_at:
+                    return True
+                segment_start = datetime.fromisoformat(segment_started_at)
+                if segment_start.tzinfo is None:
+                    segment_start = segment_start.replace(tzinfo=timezone.utc)
+                return observed >= segment_start
+            except (TypeError, ValueError):
+                return False
+
+        for value_key, time_key, live_key, live_at, digits in (
+            ("soc_pct", "soc_at", "public_live_soc_pct", "public_live_soc_at", 2),
+            ("power_kw", "power_at", "public_live_power_kw", "public_live_power_at", 3),
+            ("range_km", "range_at", "public_live_range_km", "public_live_range_at", 2),
+            ("range_cltc_km", "range_cltc_at", "public_live_range_cltc_km", "public_live_range_cltc_at", 2),
+        ):
+            value, observed_at = _number(session.get(live_key)), session.get(live_at)
+            if value is not None and value >= 0 and observed_in_segment(observed_at):
+                sample[value_key] = round(value, digits)
+                sample[time_key] = observed_at
+        energy = _number(session.get("public_energy_kwh"))
+        covered = _number(session.get("public_covered_seconds"))
+        # The cumulative OTA observation remains known across a pause; anchor
+        # it to the last actual integrated observation, never to the poll time.
+        energy_at = session.get("public_energy_observed_at") or session.get("public_last_power_sample_at")
+        if energy is not None and energy >= 0 and covered is not None and covered > 0 and observed_in_segment(energy_at):
+            sample["energy_kwh"] = round(energy, 4)
+            sample["energy_at"] = energy_at
+        if not any(key in sample for key in ("soc_pct", "power_kw", "range_km", "range_cltc_km", "energy_kwh")):
+            if not samples:
+                return False
+            sample["gap"] = True
+        # Do not generate repeated samples when the provider has not reported
+        # new data, even if the Home Assistant coordinator polls every 15 s.
+        if samples:
+            previous = samples[-1]
+            if {k: v for k, v in previous.items() if k != "at"} == {k: v for k, v in sample.items() if k != "at"}:
+                return False
+        samples.append(sample)
+        session["curve_samples"] = samples[-1500:]
+        return True
+
+    def _refresh_public_live_telemetry(self, session: dict) -> bool:
+        """Expose vehicle cable and power for the public session card.
+
+        Never substitute domestic charger readings. Use the same freshness
+        window as public start; unknown is distinct from disconnected/zero.
+        """
+        now = dt_util.utcnow()
+        cable_keys = (CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY)
+        configured = [key for key in cable_keys if self.config.get(key)]
+        cables = [self._public_start_cable_state(key, now) for key in configured]
+        connected = (True if True in cables else
+                     False if cables and all(value is False for value in cables) else None)
+        power_kw, power_at = self._public_curve_observation(CONF_PUBLIC_POWER_ENTITY, "power", now)
+        soc, soc_at = self._public_curve_observation(CONF_PUBLIC_SOC_ENTITY, "soc", now)
+        indicated_range, range_at = self._public_curve_observation(CONF_PUBLIC_RANGE_ENTITY, "distance", now)
+        cltc_range, cltc_at = self._public_curve_observation(CONF_PUBLIC_RANGE_CLTC_ENTITY, "distance", now)
+        values = {
+            "public_vehicle_cable_connected": connected,
+            "public_live_power_kw": power_kw, "public_live_power_at": power_at,
+            "public_live_soc_pct": soc, "public_live_soc_at": soc_at,
+            "public_live_range_km": indicated_range, "public_live_range_at": range_at,
+            "public_live_range_cltc_km": cltc_range, "public_live_range_cltc_at": cltc_at,
+            "public_range_configured": bool(self.config.get(CONF_PUBLIC_RANGE_ENTITY)),
+        }
+        if soc is not None and soc_at:
+            # Keep the generic live SOC sensor in sync, without changing the
+            # fixed initial or unset final SOC. Retain the latest observation
+            # separately from the nullable live reading when OTA becomes stale.
+            previous_at = session.get("public_soc_last_at")
+            if not previous_at or soc_at >= previous_at:
+                values.update(public_soc_last=soc, public_soc_last_at=soc_at, soc_last=soc, soc_last_at=soc_at)
+            # OTA batches are not atomic: the connector/start flags may arrive
+            # before an unchanged SOC report refreshes its timestamp. Accept the
+            # missing initial SOC only within the confirmed start batch, never
+            # rewrite a known start or retrospectively use later charging SOC.
+            if session.get("soc_start") is None:
+                try:
+                    started = datetime.fromisoformat(session.get("started_at") or "")
+                    observed = datetime.fromisoformat(soc_at)
+                    if started.tzinfo is None:
+                        started = started.replace(tzinfo=timezone.utc)
+                    if observed.tzinfo is None:
+                        observed = observed.replace(tzinfo=timezone.utc)
+                    same_batch = 0 <= (observed - started).total_seconds() <= 10 and 0 <= (now - started).total_seconds() <= 10
+                except (TypeError, ValueError):
+                    same_batch = False
+                if same_batch:
+                    values.update(soc_start=soc, public_soc_start=soc)
+                    samples = session.get("curve_samples")
+                    if isinstance(samples, list) and samples and "soc_pct" not in samples[0]:
+                        samples[0].update(soc_pct=round(soc, 2), soc_at=soc_at)
+        # A session restored from an earlier version can have a valid OTA
+        # accumulator but a stale generic energy value. Reuse its proven
+        # coverage; do not manufacture a reading from an empty accumulator.
+        covered = _number(str(session.get("public_covered_seconds")))
+        integrated = _number(str(session.get("public_energy_kwh")))
+        if covered is not None and covered > 0 and integrated is not None and integrated >= 0:
+            values.update(energy_kwh=integrated, energy_valid=True)
+        changed = any(key not in session or session[key] != value for key, value in values.items())
+        session.update(values)
+        return changed
 
     def _public_cable_state(
         self, key: str, now: datetime | None = None
@@ -1182,12 +1417,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Vehicle telemetry must be fresh, and the domestic charger cable must
         # explicitly report disconnected to distinguish a public session.
         # domestic charger charging/power/energy telemetry is never part of this gate.
-        primary_keys = (CONF_PUBLIC_CHARGING_ENTITY, CONF_PLUGGED_ENTITY)
-        for key in primary_keys:
-            entity_id = self.config.get(key)
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if not _state_is_fresh(state, now, 600):
-                return False
+        charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
+        charging_state = self.hass.states.get(charging_entity) if charging_entity else None
+        if not _state_is_fresh(charging_state, now, 600):
+            return False
+        domestic_entity = self.config.get(CONF_PLUGGED_ENTITY)
+        domestic_state = self.hass.states.get(domestic_entity) if domestic_entity else None
+        # A stable disconnected wallbox may publish only when its state changes.
+        # Do not require repeated OFF reports, or depend on unrelated charger
+        # telemetry. Still reject missing, invalid, connected or restored states.
+        if (domestic_state is None
+                or normalize_connection_state(domestic_state.state) is not False
+                or getattr(domestic_state, "attributes", {}).get("restored")):
+            return False
 
         cable_keys = [
             key for key in (CONF_PUBLIC_AC_CABLE_ENTITY, CONF_PUBLIC_DC_CABLE_ENTITY)
@@ -1312,12 +1554,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return None
         return normalize_connection_state(state.state)
 
-    def _public_number(self, config_key: str) -> float | None:
+    def _public_number(self, config_key: str, dimension: str, target_unit: str) -> float | None:
+        """Normalize fresh public electrical telemetry independently of brand and units."""
         entity_id = self.config.get(config_key)
         state = self.hass.states.get(entity_id) if entity_id else None
-        if state is None or state.state in ("unknown", "unavailable"):
+        if not _state_is_fresh(state, dt_util.utcnow(), 600):
             return None
-        return _number(state.state)
+        value = _number(state.state)
+        if value is None or (dimension == "voltage" and value < 0):
+            return None
+        try:
+            return convert_unit(value, dimension, getattr(state, "attributes", {}).get("unit_of_measurement") or "", target_unit)
+        except ValueError:
+            return None
 
     def _finalize_public_session(self) -> None:
         """Commit a public session without invoking domestic charger finalization."""
@@ -1325,6 +1574,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if session is None or session.get("location_type") != "public":
             return
         ended_at = dt_util.utcnow().isoformat()
+        self._refresh_public_live_telemetry(session)
+        # Force the final observed snapshot before clearing the OTA baseline.
+        self._capture_public_curve_sample(session, force=True)
         # Close the final OTA interval at the lifecycle boundary and clear any
         # persisted pause marker; never leave an open interval in session data.
         mark_public_power_discontinuity(session, ended_at, reason="stop")
@@ -1350,7 +1602,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["energy_kwh"] = session["energy_kwh"]
         # A first OTA sample is only an integration baseline, not measured energy.
         session["energy_valid"] = float(session.get("public_covered_seconds", 0.0) or 0.0) > 0
-        session["energy_source"] = "leapmotor_ota_power_integration"
+        session["energy_source"] = "vehicle_ota_power_integration"
         # Vehicle-side OTA power remains separate from the charger-side meter.
         # A configured public meter is the only accepted denominator for
         # public efficiency. OTA power remains a separate vehicle-side metric.
@@ -1379,6 +1631,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             or old_record.get("session_id") != session_id
         ]
         self.data["history"] = ([record] + history)[:MAX_HISTORY]
+        for old_record in self.data["history"][20:]:
+            if isinstance(old_record, dict):
+                old_record.pop("curve_samples", None)
         self.data["session"] = None
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Carga pública consolidada"
@@ -1560,11 +1815,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         unknown public connector telemetry is never inferred.
         """
         location = classify_environment(
-            v2c_charging=self._public_entity_value_from_id(
+            domestic_charging=self._public_entity_value_from_id(
                 self.config.get(CONF_CHARGING_ENTITY)
             ),
             vehicle_charging=self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY),
-            v2c_cable_connected=self._public_entity_value_from_id(
+            domestic_cable_connected=self._public_entity_value_from_id(
                 self.config.get(CONF_PLUGGED_ENTITY)
             ),
             vehicle_cable_connected=(
@@ -1591,9 +1846,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "energy_source": "configured_energy_entity",
             "energy_source_entity": self.config.get(CONF_ENERGY_ENTITY),
             "energy_input_method": (
-                "v2c_cumulative_counter"
+                "domestic_charger_cumulative_counter"
                 if self.config.get(CONF_ENERGY_MODE) == ENERGY_MODE_CUMULATIVE
-                else "v2c_session_counter"
+                else "domestic_charger_session_counter"
             ),
             # The user confirmed this configured domestic charger entity measures energy
             # delivered by the wallbox to the vehicle (charger-side AC boundary).
@@ -1603,7 +1858,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
     def _start_session(self) -> None:
         """Start a session with only valid available baselines."""
-        now = datetime.now(timezone.utc).isoformat()
+        now = dt_util.utcnow().isoformat()
         # Session baseline uses the latest valid SOC retained by Home Assistant,
         # even if the vehicle has not refreshed it recently. Freshness remains
         # relevant for live/final observations, but must not erase a known start.
@@ -2937,11 +3192,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if elapsed >= 300:
                     self._startup_v2c_recovery_pending = False
                     self.data["diagnostic"] = (
-                        "Recuperación tras reinicio: V2C no ofreció un estado válido en 5 minutos"
+                        "Recuperación tras reinicio: el cargador doméstico no ofreció un estado válido en 5 minutos"
                     )
                 else:
                     self.data["diagnostic"] = (
-                        "Recuperación tras reinicio; esperando un estado V2C válido"
+                        "Recuperación tras reinicio; esperando un estado válido del cargador doméstico"
                     )
                 return
             # Stability is measured from the entity's actual last state
@@ -2957,7 +3212,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if changed_at is None:
                 self._startup_v2c_recovery_valid_since = None
                 self.data["diagnostic"] = (
-                    "Recuperación tras reinicio; esperando una marca temporal V2C válida"
+                    "Recuperación tras reinicio; esperando una marca temporal válida del cargador doméstico"
                 )
                 return
             if changed_at.tzinfo is None and now.tzinfo is not None:
@@ -2967,7 +3222,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._startup_v2c_recovery_valid_since = changed_at
             if (now - changed_at).total_seconds() < 30:
                 self.data["diagnostic"] = (
-                    "Recuperación tras reinicio; esperando 30 s de estado V2C sin cambios"
+                    "Recuperación tras reinicio; esperando 30 s de estado del cargador doméstico sin cambios"
                 )
                 return
             self._startup_v2c_recovery_pending = False
@@ -2976,7 +3231,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 pass
             elif primary_state.state == "on":
                 self.data["diagnostic"] = (
-                    "Sesión recuperada; V2C continúa indicando carga activa"
+                    "Sesión recuperada; el cargador doméstico continúa indicando carga activa"
                 )
                 return
             else:
@@ -3024,7 +3279,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             ):
                 self.data["status"] = "charging"
                 session["status"] = "charging"
-                self.data["diagnostic"] = "Carga activa según V2C"
+                self.data["diagnostic"] = "Carga activa según el cargador doméstico"
                 return
             else:
                 self.data["diagnostic"] = (
@@ -3086,7 +3341,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["status"] = "pending_finalization"
             session["status"] = "pending_finalization"
             self.data["diagnostic"] = (
-                "Fin V2C detectado; sesión pendiente de consolidación: esperando "
+                "Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando "
                 + " y ".join(waiting)
             )
             return
@@ -3300,7 +3555,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # calculator uses the finalized SOC endpoint (soc_end), not the
         # in-progress fallback (soc_last/soc_max), and returns status=available.
         session["status"] = "completed"
-        session["completed_at"] = datetime.now(timezone.utc).isoformat()
+        session["completed_at"] = dt_util.utcnow().isoformat()
         session["energy_efficiency_ac_valid"] = self._read_energy_kwh() is not None
         # Freeze the confirmed wallbox-output energy boundary into explicit
         # category fields. A stale/missing live counter cannot validate the
