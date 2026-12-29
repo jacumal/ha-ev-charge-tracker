@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.36.
+**Current release:** 0.2.37.
 
 ## Features
 
@@ -110,3 +110,7 @@ MIT.
 ### Public charging completion
 
 ChargeTrack records the first observed cessation (zero power or charging OFF) as provisional. A renewed charging observation clears it; a connected or unknown cable never proves completion. If optional vehicle refresh is enabled, the existing interval may request stale charging/cable signals for at most three attempts within 20 minutes of that observation, with the same provider cooldown and backoff. No new polling timer or vehicle control is used. On confirmed disconnection, the session end uses the observed cessation, while consolidation and detection of disconnection are recorded separately. Delayed reports do not extend the charging curve or replace the endpoint SOC with a later driving observation.
+
+### Responsive session review
+
+The card adapts to the width of its dashboard column, not just the browser window. Efficiency metrics and recent-session charts reflow when space is limited. The charge curve uses a common elapsed-minute axis based on real observations; the observed end is marked separately from delayed consolidation. The history shows a compact summary with expandable details and existing ticket editors. Known cost, consolidated cost and known partial cost remain distinct, with the energy-matched sample count for average cost per kWh; different currencies are never added together.

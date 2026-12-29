@@ -3657,7 +3657,7 @@ test("public manual cost is consistent in latest summary, history, chart and tot
   assert.match(html,/ENERGÍA REGISTRADA · VEHÍCULO/);
   assert.match(html,/Coste por carga <span class="chart-subtitle">€ · últimas 1/);
   assert.match(html,/title="4,25 €"/);
-  assert.match(html,/Coste total<\/span><strong>4,25 €/);
+  assert.match(html,/Coste total conocido<\/span><strong>4,25 €/);
   assert.match(html,/Coste medio<\/span><strong>—/);
   assert.match(html,/4,25 €<small class="">Coste<\/small>/);
   const metered = make({...record, energy_input_valid:true,energy_measurement_point_verified:true,measurement_quality:"validated",energy_input_kwh:25});
@@ -3671,7 +3671,7 @@ test("public manual cost is consistent in latest summary, history, chart and tot
   const nonEuro = make(record,"USD");
   assert.match(nonEuro,/4,25 €<\/strong><span>COSTE CONSOLIDADO/);
   assert.match(nonEuro,/4,25 €<small class="">Coste<\/small>/);
-  assert.match(nonEuro,/Coste total<\/span><strong>—/);
+  assert.match(nonEuro,/Coste total conocido<\/span><strong>—/);
 });
 
 test("history owner metadata restores type and public cost controls to legacy cards with no profile selector", () => {
@@ -3942,4 +3942,42 @@ test("public closure distinguishes observed end from later consolidation in the 
   const paused=createCard(config,{"sensor.status":{state:"paused",attributes:{}},"sensor.history":{state:"0",attributes:{current_session:{...record,status:"paused",ended_at:null,completed_at:null,soc_end:null},sessions:[]}}});
   assert.match(paused,/Transferencia detenida · esperando desconexión o reanudación/);
   assert.doesNotMatch(paused,/Consolidada:/);
+});
+
+test("history summary distinguishes full and partial known costs with explicit comparable coverage and currency", () => {
+  const base={status:"completed",started_at:"2026-12-29T18:00:00Z",ended_at:"2026-12-29T19:00:00Z",energy_valid:true,currency:"EUR"};
+  const records=[
+    {...base,session_id:"public",location_type:"public",charging_type:"dc",public_receipt_energy_kwh:40,energy_kwh:12,public_cost_eur:20},
+    {...base,session_id:"home",location_type:"domestic",charging_type:"ac",energy_kwh:20,cost:10,cost_status:"complete"},
+    {...base,session_id:"partial",location_type:"domestic",energy_kwh:6,cost:null,known_cost:3,cost_status:"partial"},
+    {...base,session_id:"missing",location_type:"domestic",energy_kwh:5,cost_status:"unknown"},
+    {...base,session_id:"currency",location_type:"domestic",currency:"USD",energy_kwh:5,cost:99,cost_status:"complete"}
+  ];
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"5",attributes:{profile_entry_id:"profile",sessions:records}}});
+  assert.match(html,/Coste total conocido<\/span><strong>33 €/);
+  assert.match(html,/Coste consolidado<\/span><strong>30 €/);
+  assert.match(html,/Coste parcial conocido<\/span><strong>3 €/);
+  assert.match(html,/Coste medio<\/span><strong>0,5 €\/kWh/);
+  assert.match(html,/2 de 5 cargas con coste y energía válidos/);
+  assert.match(html,/Las sesiones en otras monedas no se suman/);
+  assert.match(html,/Pública · DC/);
+  assert.match(html,/Doméstica · AC/);
+  assert.match(html,/Doméstica · Tipo pendiente/);
+  assert.match(html,/class="history-editor" data-editor-key="profile:public" >/);
+  assert.match(html,/Detalles y editar ticket/);
+});
+test("public curve uses elapsed time of real observations and separate observed end marker", () => {
+  const start="2026-12-29T18:00:00Z", end="2026-12-29T18:13:00Z", delayed="2026-12-29T18:34:00Z";
+  const record={status:"completed",location_type:"public",charging_type:"dc",started_at:start,ended_at:end,completed_at:delayed,public_end_observed_at:end,public_consolidation_delay_seconds:1260,
+    curve_samples:[{at:start,public_curve_segment:0,soc_pct:54,soc_at:start,power_kw:120,power_at:start},
+      {at:delayed,public_curve_segment:0,soc_pct:80,soc_at:end,power_kw:0,power_at:end}]};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}}});
+  const axis=html.match(/<div class="curve-axis" aria-label="Tiempo transcurrido">([^]*?)<\/div>/)[1];
+  assert.match(axis,/13 min/);
+  assert.doesNotMatch(axis,/34 min/);
+  assert.match(html,/class="curve-end-marker" x1="320\.0"/);
+  assert.equal((html.match(/class="curve-point"/g)||[]).length,4);
+  assert.match(html,/Fin observado/);
 });

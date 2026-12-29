@@ -26,7 +26,7 @@ assert.match(html, /class="public-receipt-input"[^>]*value="3"/);
 assert.match(html, /class="public-receipt-input"[^>]*value="32"/);
 assert.match(html,/value="3\.25" data-session-id/);
 assert.match(html,/value="9\.75" data-session-id/);
-assert.match(html,/Coste total<\/span><strong>13,13 €/);
+assert.match(html,/Coste total conocido<\/span><strong>13,13 €/);
 assert.match(html,/0,13 €<\/strong><span>COSTE CONSOLIDADO/);
 assert.match(html,/Estimación según la potencia de carga indicada|Estimación usando el último SOC disponible/);
 assert.doesNotMatch(html,/No se puede calcular la previsión/);
