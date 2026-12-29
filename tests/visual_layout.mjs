@@ -276,6 +276,9 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
           category:text(".energy-efficiency-head strong"),
           rings:[...root.querySelectorAll(x.phase==="completed"?".last-session-panel .ring span":".rings-live .ring span")].map(el=>el.textContent),
           cost:text(".last-session-metrics .session-energy-reading:nth-child(2) strong"),
+          locationControls:root.querySelectorAll(".session-location-select").length,
+          publicCostControls:root.querySelectorAll(".public-cost-input").length,
+          forecast:text(".forecast-panel .forecast-time"),
           curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
           panels,invalid:root.textContent.includes("Carga activa con cable desconectado"),
         };
@@ -289,6 +292,9 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
       assert.equal(result.rings[0],"20,0%",file);
       if (phase==="completed") {
         assert.equal(result.cost,pub?"4,25 €":"0,08 €",file);
+        assert.equal(result.locationControls,1,file+" legacy history profile");
+        assert.equal(result.publicCostControls,pub?1:0,file+" public cost input");
+        if (result.forecast.includes("restantes")) assert.doesNotMatch(result.forecast,/No se puede calcular la previsión/);
         assert.equal(result.rings[1],dc?"45,0%":pub?"21,8%":"20,8%",file);
       } else {
         const power=phase==="pause"?"0,00":dc?"128,40":pub?"9,60":"4,50";

@@ -525,7 +525,7 @@ test("binds the sole profile for legacy cards without overwriting manual entity 
   assert.match(source, /else if \(!selectedId && this\._profiles\.length === 1\)/);
   assert.match(source, /profile_entry_id: this\._profiles\[0\]\.entry_id/);
   assert.match(source, /Legacy cards may have manually assigned entities[\s\S]*without[\s\S]*replacing those entity mappings/);
-  assert.match(source, /e\.profile_entry_id && sessionId \? `<label class="session-location-control">/);
+  assert.match(source, /historyProfileId && sessionId \? `<label class="session-location-control">/);
 });
 
 test("preserves profile synchronization without the old visual editor or image upload", () => {
@@ -3666,4 +3666,50 @@ test("public manual cost is consistent in latest summary, history, chart and tot
   assert.match(nonEuro,/4,25 €<\/strong><span>COSTE CONSOLIDADO/);
   assert.match(nonEuro,/4,25 €<small class="">Coste<\/small>/);
   assert.match(nonEuro,/Coste total<\/span><strong>—/);
+});
+
+test("history owner metadata restores type and public cost controls to legacy cards with no profile selector", () => {
+  const record={status:"completed",location_type:"public",charging_type:"ac",session_id:"same-timestamp",soc_start:30,soc_end:50,started_at:"2026-12-28T10:00:00Z",ended_at:"2026-12-28T11:00:00Z"};
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"actual-owner",sessions:[record],latest_session:record}}};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},states);
+  assert.match(html,/class="session-location-select"/);
+  assert.match(html,/class="public-cost-input"/);
+});
+
+test("idle forecast explains a valid duration and ignores public sessions when learning home charging power", () => {
+  const now=new Date().toISOString();
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"69",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"2",attributes:{sessions:[
+    {status:"completed",location_type:"public",average_power_kw:80},
+    {status:"completed",location_type:"domestic",average_power_kw:4.42},
+  ]}}};
+  const config={display_mode:"complete",battery_reference_capacity_kwh:81.9,entities:{status:"sensor.status",current_soc:"sensor.soc",soc_target:"sensor.target",history:"sensor.history"}};
+  const html=createCard(config,states);
+  assert.match(html,/4 h 19 min restantes/);
+  assert.match(html,/Estimación según la potencia de carga indicada/);
+  assert.match(html,/Potencia aprendida: <strong>4,42 kW/);
+  assert.doesNotMatch(html,/No se puede calcular la previsión/);
+  states["sensor.soc"]={state:"unknown",attributes:{}};
+  const missing=createCard(config,states);
+  assert.match(missing,/No hay una lectura válida de batería/);
+  assert.doesNotMatch(missing,/min restantes/);
+});
+
+test("history actions use the profile that owns the displayed sessions, not a stale configured ID", async () => {
+  const registry=new Map();
+  const buttons=[];
+  const input={value:"4.25",setCustomValidity:()=>{}};
+  const costButton={dataset:{sessionId:"same-timestamp"},addEventListener:(name,fn)=>buttons.push(fn),disabled:false};
+  const typeSelect={dataset:{sessionId:"same-timestamp",locationType:"public"},value:"domestic",addEventListener:(name,fn)=>buttons.push(fn),disabled:false};
+  class HTMLElement {
+    attachShadow(){this.shadowRoot={innerHTML:"",querySelectorAll:sel=>sel===".public-cost-save"?[costButton]:sel===".session-location-select"?[typeSelect]:[],querySelector:sel=>sel.startsWith(".public-cost-input")?input:null};return this.shadowRoot}
+  }
+  runInNewContext(source,{HTMLElement,customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card=new (registry.get("ev-charge-tracker-card"))();
+  card.setConfig({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",profile_entry_id:"stale-id"}});
+  const calls=[];
+  card.hass={locale:{language:"es-ES"},states:{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"actual-owner",sessions:[{session_id:"same-timestamp",status:"completed",location_type:"public"}]}}},callWS:async msg=>{calls.push(msg);return {success:true}}};
+  await buttons[0]();
+  await buttons[1]();
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(call=>call.entry_id==="actual-owner"));
 });
