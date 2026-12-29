@@ -334,3 +334,39 @@ def test_public_efficiency_requires_validated_charger_meter_quality():
     result = calculate_categorized_session_efficiency(record, 80)
     assert result["status"] == "incomplete_measurement"
     assert result["efficiency_pct"] is None
+
+
+def test_public_ticket_supplies_independent_charger_energy_and_preserves_ota():
+    import pytest
+    record = _record(location_type="public", charging_type="dc",
+        started_at="2026-12-29T18:32:00Z", ended_at="2026-12-29T19:00:00Z",
+        soc_start=73, soc_end=90, energy_valid=False, energy_kwh=0,
+        public_receipt_energy_kwh=15, public_estimate_capacity_kwh=81.9)
+    result = calculate_categorized_session_efficiency(record, 100)
+    assert result["status"] == "available"
+    assert result["category"] == "public_dc"
+    assert result["input_energy_kwh"] == 15
+    assert result["battery_energy_kwh"] == pytest.approx(13.923)
+    assert result["efficiency_pct"] == pytest.approx(92.82)
+    assert result["input_energy_method"] == "manual_public_charger_receipt"
+    assert result["measurement_quality"] == "user_reported"
+    assert result["estimated"] is True
+    assert record["energy_valid"] is False
+    assert record["energy_kwh"] == 0
+    assert "energy_input_kwh" not in record
+    assert "energy_measurement_point_verified" not in record
+    # Validated automatic counter takes precedence; receipt stays independent.
+    record.update(energy_input_kwh=16, energy_input_valid=True,
+        energy_measurement_point="public_dc_output", energy_measurement_point_verified=True,
+        energy_input_method="public_charger_session_counter", measurement_quality="validated")
+    auto = calculate_categorized_session_efficiency(record, 81.9)
+    assert auto["input_energy_kwh"] == 16
+    assert auto["input_energy_method"] == "public_charger_session_counter"
+    assert auto["measurement_quality"] == "validated"
+    # Missing SOC or inconsistent receipt never yields a false efficiency.
+    record.update(energy_input_valid=False, soc_end=None)
+    assert calculate_categorized_session_efficiency(record,81.9)["status"] == "missing_soc"
+    record.update(soc_end=90,public_receipt_energy_kwh=5)
+    assert calculate_categorized_session_efficiency(record,81.9)["status"] == "inconsistent_energy"
+    record.update(public_receipt_energy_kwh=None)
+    assert calculate_categorized_session_efficiency(record,81.9)["efficiency_pct"] is None

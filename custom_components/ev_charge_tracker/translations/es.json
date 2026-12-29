@@ -243,7 +243,9 @@
           "public_dc_cable_entity": "Cable DC conectado al vehículo (binary_sensor)",
           "public_soc_entity": "SOC del vehículo",
           "public_range_entity": "Autonomía del vehículo",
-          "public_range_cltc_entity": "Autonomía CLTC del vehículo"
+          "public_range_cltc_entity": "Autonomía CLTC del vehículo",
+          "public_refresh_enabled": "Actualizar datos del vehículo (opcional)",
+          "public_refresh_interval_min": "Intervalo mínimo de actualización"
         },
         "data_description": {
           "public_charging_entity": "Estado binario del vehículo. Se utilizará para detectar el ciclo de carga pública; no sustituye al estado del cargador doméstico.",
@@ -256,7 +258,9 @@
           "public_dc_cable_entity": "Sensor binario que indica si el cable de carga DC está conectado al vehículo. unknown/unavailable no se consideran desconectado.",
           "public_soc_entity": "SOC utilizado para las sesiones públicas y para contrastar la energía integrada.",
           "public_range_entity": "Autonomía indicada por el vehículo para sesiones públicas.",
-          "public_range_cltc_entity": "Autonomía CLTC indicada por el vehículo para sesiones públicas."
+          "public_range_cltc_entity": "Autonomía CLTC indicada por el vehículo para sesiones públicas.",
+          "public_refresh_enabled": "Desactivado por defecto. Solo durante una carga pública solicita a Home Assistant refrescar un sensor del vehículo con datos antiguos. No envía comandos al coche. Se detiene automáticamente y limita reintentos ante errores; el proveedor puede no actualizar a petición.",
+          "public_refresh_interval_min": "Minutos entre peticiones (3–15). Una petición simultánea; no consulta si los datos son recientes. El proveedor puede imponer tiempos superiores."
         }
       },
       "charge_detection": {

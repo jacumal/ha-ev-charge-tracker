@@ -24,6 +24,27 @@ def _timestamp(value: str | datetime) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
+
+def estimate_public_battery_gain_kwh(capacity_kwh, soc_start, soc_observed) -> float | None:
+    """Estimated net battery gain, never a charger-side or OTA power measurement.
+
+    The reference capacity is a hypothesis; SOC quantization and battery
+    degradation can affect the estimate. Without a detectable positive gain
+    do not report a misleading zero or negative delivered-energy value.
+    """
+    if any(isinstance(v, bool) for v in (capacity_kwh, soc_start, soc_observed)):
+        return None
+    try:
+        capacity, start, end = map(float, (capacity_kwh, soc_start, soc_observed))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(map(math.isfinite, (capacity, start, end))):
+        return None
+    if not (0 < capacity <= 500 and 0 <= start < end <= 100):
+        return None
+    return round(capacity * (end - start) / 100, 4)
+
+
 def add_public_power_sample(
     session: dict,
     power_kw: float,

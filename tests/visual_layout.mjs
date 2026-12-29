@@ -278,8 +278,11 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
           cost:text(".last-session-metrics .session-energy-reading:nth-child(2) strong"),
           locationControls:root.querySelectorAll(".session-location-select").length,
           publicCostControls:root.querySelectorAll(".public-cost-input").length,
+          publicReceiptControls:root.querySelectorAll(".public-receipt-input").length,
+          receiptOverflow:[...root.querySelectorAll(".public-receipt-control")].some(el=>el.scrollWidth>el.clientWidth+1),
           forecast:text(".forecast-panel .forecast-time"),
           curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
+          estimatedCurve:root.querySelector(".charging-curve-chart")?.textContent.includes("Energía batería estimada"),
           panels,invalid:root.textContent.includes("Carga activa con cable desconectado"),
         };
       },fixture);
@@ -294,6 +297,8 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
         assert.equal(result.cost,pub?"4,25 €":"0,08 €",file);
         assert.equal(result.locationControls,1,file+" legacy history profile");
         assert.equal(result.publicCostControls,pub?1:0,file+" public cost input");
+        assert.equal(result.publicReceiptControls,pub?1:0,file+" public receipt input");
+        assert.equal(result.receiptOverflow,false,file+" receipt field overflows");
         if (result.forecast.includes("restantes")) assert.doesNotMatch(result.forecast,/No se puede calcular la previsión/);
         assert.equal(result.rings[1],dc?"45,0%":pub?"21,8%":"20,8%",file);
       } else {
@@ -303,7 +308,8 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
       const energy=dc?"21,4":pub?"1,6":"0,75";
       if (phase!=="start") {
         assert.equal(result.energy,energy+" kWh",file);
-        assert.equal(result.curveSeries,pub?5:3,file);
+        assert.equal(result.curveSeries,pub?6:3,file);
+        assert.equal(result.estimatedCurve,pub,file);
       }
       for (const panel of result.panels) {
         assert.ok(panel.width>0 && panel.scrollWidth<=panel.width+1, width+"px "+file+" "+panel.selector+" "+panel.scrollWidth+"/"+panel.width);
@@ -385,4 +391,92 @@ test("mobile forecast shows old values with age and does not assert charge unnec
   assert.match(result.forecast,/POR CONFIRMAR/);
   assert.doesNotMatch(result.forecast,/NO NECESITA CARGA/);
   assert.ok(result.telemetryOverflow<=1 && result.forecastOverflow<=1);
+});
+
+test("public SOC energy fallback and separately measured energy remain readable at phone widths", async t => {
+  const page = await startBrowser(t, 590);
+  await page.evaluate(() => {
+    const card = document.querySelector("ev-charge-tracker-card");
+    const now = new Date();
+    const started = new Date(now.getTime() - 15*60000).toISOString();
+    const observed = now.toISOString();
+    const record = {
+      status:"charging", location_type:"public", charging_type:"dc",
+      started_at:started, soc_start:73, public_live_soc_pct:81, public_live_soc_at:observed,
+      public_live_power_kw:43.57, public_live_power_at:observed, energy_valid:false, energy_kwh:0,
+      public_estimated_battery_energy_kwh:6.552, public_estimated_battery_energy_status:"in_progress",
+      public_estimated_battery_energy_at:observed, public_estimate_capacity_kwh:81.9,
+      curve_samples:[
+        {at:started,public_curve_segment:0,soc_pct:73,soc_at:started,power_kw:43.57,power_at:started},
+        {at:observed,public_curve_segment:0,soc_pct:81,soc_at:observed,power_kw:33.27,power_at:observed,
+          estimated_battery_energy_kwh:6.552,estimated_battery_energy_at:observed}]
+    };
+    card.setConfig({display_mode:"complete", entities:{status:"sensor.ct_status",history:"sensor.ct_history",energy:"sensor.ct_energy"}});
+    card.hass = {locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"charging",attributes:{}},
+      "sensor.ct_energy":{state:"unavailable",attributes:{unit_of_measurement:"kWh"}},
+      "sensor.ct_history":{state:"0",attributes:{current_session:record,sessions:[]}}
+    }};
+  });
+  const host = page.locator("#host");
+  const card = page.locator("ev-charge-tracker-card");
+  for (const width of [320,390,590]) {
+    await page.setViewportSize({width,height:1000});
+    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    await page.waitForFunction(()=>document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".session-energy-reading")?.innerText.includes("ESTIMADA"));
+    const result = await card.evaluate(el=>{
+      const root=el.shadowRoot, reading=root.querySelector(".session-energy-reading"), power=root.querySelector(".session-power-reading");
+      const rr=reading.getBoundingClientRect(), pr=power.getBoundingClientRect();
+      const chart=root.querySelector(".charging-curve-chart");
+      const powerCurve=chart.querySelector('svg[aria-label="Potencia"]');
+      const gap=powerCurve.querySelector(".curve-gap");
+      const css=getComputedStyle(gap);
+      return {estimated:reading.innerText,curve:chart.textContent,
+        overlaps:rr.right>pr.left+1, clip:reading.scrollWidth>reading.clientWidth+1,
+        chartOverflow:chart.scrollWidth-chart.clientWidth, gapDash:css.strokeDasharray,
+        markers:powerCurve.querySelectorAll(".curve-point").length, gapWidth:gap.getBoundingClientRect().width};
+    });
+    assert.match(result.estimated,/≈ 6[.,]55\s*kWh/);
+    assert.match(result.estimated,/ENERGÍA BATERÍA ESTIMADA/);
+    assert.match(result.curve,/Energía batería estimada/);
+    assert.match(result.curve,/Línea discontinua: más de 10 min/);
+    assert.equal(result.markers,2);
+    assert.notEqual(result.gapDash,"none");
+    assert.ok(result.gapWidth>0 && result.chartOverflow<=1);
+    assert.equal(result.overlaps,false);
+    assert.equal(result.clip,false);
+  }
+});
+
+test("mobile public session shows stale telemetry and last power without falsely confirming charging", async t => {
+  const page=await startBrowser(t,390);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const old=new Date(Date.now()-20*60000).toISOString();
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history",energy:"sensor.ct_energy"}});
+    card.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"charging",attributes:{}},
+      "sensor.ct_energy":{state:"unavailable",attributes:{unit_of_measurement:"kWh"}},
+      "sensor.ct_history":{state:"0",attributes:{current_session:{status:"charging",location_type:"public",charging_type:"dc",
+        started_at:old,public_vehicle_cable_connected:null,public_live_soc_pct:null,public_live_power_kw:null,
+        public_display_soc_pct:83,public_display_soc_at:old,public_display_power_kw:33.27,public_display_power_at:old,energy_valid:false},sessions:[]}}
+    }};
+  });
+  const host=page.locator("#host"), card=page.locator("ev-charge-tracker-card");
+  for (const width of [320,390,590]) {
+    await page.setViewportSize({width,height:1000});
+    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    const result=await card.evaluate(el=>{
+      const root=el.shadowRoot, status=root.querySelector(".status"), power=root.querySelector(".session-power-reading");
+      const wrap=root.querySelector(".wrap");
+      return {status:status.innerText,className:status.className,power:power.innerText,
+        overflow:wrap.scrollWidth-wrap.clientWidth, powerOverflow:power.scrollWidth-power.clientWidth};
+    });
+    assert.match(result.status,/Telemetría desactualizada/);
+    assert.match(result.className,/warn/);
+    assert.doesNotMatch(result.className,/active/);
+    assert.match(result.power,/33[.,]27\s*kW/);
+    assert.match(result.power,/ÚLTIMA POTENCIA · hace 20 min/);
+    assert.ok(result.overflow<=1 && result.powerOverflow<=1);
+  }
 });

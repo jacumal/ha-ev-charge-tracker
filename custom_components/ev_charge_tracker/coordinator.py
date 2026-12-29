@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import asyncio
 from datetime import datetime, timedelta, timezone
 from homeassistant.util import dt as dt_util
 import logging
@@ -12,6 +13,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_state_report_event,
 )
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -35,6 +37,7 @@ from .public_session import (
 from .session_state import normalize_session_state
 from .public_charging import (
     add_public_power_sample,
+    estimate_public_battery_gain_kwh,
     mark_public_power_discontinuity,
     public_energy_quality,
 )
@@ -82,6 +85,7 @@ from .const import (
     CONF_PUBLIC_SOC_ENTITY,
     CONF_PUBLIC_RANGE_ENTITY,
     CONF_PUBLIC_RANGE_CLTC_ENTITY,
+    CONF_PUBLIC_REFRESH_ENABLED, CONF_PUBLIC_REFRESH_INTERVAL_MIN, DEFAULT_PUBLIC_REFRESH_INTERVAL_MIN,
     STORAGE_VERSION,
     UPDATE_INTERVAL,
     POWER_SAMPLE_INTERVAL_SECONDS,
@@ -252,6 +256,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}")
         self._unsub = []
         self._configured_source_entities = set()
+        self._public_refresh_task = None
+        self._public_refresh_next_at = None
+        self._public_refresh_session_id = None
+        self._public_refresh_failures = 0
+        self._public_refresh_last_failed_at = None
+        self._public_refresh_last_target = None
         self.data = {
             "status": "idle",
             "session": None,
@@ -578,6 +588,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if started_public or diagnostics_changed or normalized_changed or live_changed or curve_changed or self.data.get("session") is None:
                 await self._async_save()
             self._refresh_source_diagnostic()
+            self._maybe_request_public_refresh()
             return self.data
 
         soc_updated = self._capture_soc_observation()
@@ -682,6 +693,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._update_normalized_session_state()
             self.async_set_updated_data(self.data)
             self._schedule_save()
+            self._maybe_request_public_refresh()
             return
 
         # domestic charger strategy mirrors the two HA automations: only the primary
@@ -838,6 +850,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._update_normalized_session_state()
             self.async_set_updated_data(self.data)
             self._schedule_save()
+            self._maybe_request_public_refresh()
 
     def _update_normalized_session_state(self) -> bool:
         """Normalize domestic and public telemetry into one persistent state timeline."""
@@ -997,6 +1010,121 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["charging_power_kw"] = power_kw
         return changed
 
+    @staticmethod
+    def _report_time(state):
+        return (getattr(state, "last_reported", None) or getattr(state, "last_updated", None)) if state is not None else None
+
+    @callback
+    def _maybe_request_public_refresh(self) -> None:
+        """Optionally ask HA for one stale vehicle sensor, using the existing tick.
+
+        No new timer or polling when disabled, idle, domestic, paused, or closing.
+        Throttle across profiles sharing the same provider config entry.
+        """
+        if self.config.get(CONF_PUBLIC_REFRESH_ENABLED) is not True or getattr(self, "_charge_tracker_shutdown", False):
+            return
+        session = self.data.get("session")
+        if not session or session.get("location_type") != "public" or session.get("status") != "charging" or session.get("ended_at"):
+            return
+        task = getattr(self, "_public_refresh_task", None)
+        if task is not None and not task.done():
+            return
+        if not self.hass.services.has_service("homeassistant", "update_entity"):
+            return
+        now = dt_util.utcnow()
+        # If the vehicle has not even reported a lifecycle signal within an
+        # hour, suspend extra cloud requests rather than keep polling a lost session.
+        lifecycle_states = [self.hass.states.get(self.config[key]) for key in
+            (CONF_PUBLIC_CHARGING_ENTITY,CONF_PUBLIC_AC_CABLE_ENTITY,CONF_PUBLIC_DC_CABLE_ENTITY) if self.config.get(key)]
+        if not any(_state_is_fresh(state,now,3600) for state in lifecycle_states):
+            return
+        session_id = session.get("started_at")
+        if getattr(self,"_public_refresh_session_id",None) != session_id:
+            self._public_refresh_session_id = session_id
+            self._public_refresh_failures = 0
+            self._public_refresh_last_failed_at = None
+            self._public_refresh_last_target = None
+            # Keep the existing per-profile cooldown across session boundaries.
+        interval = int(max(3,min(15,_number(self.config.get(CONF_PUBLIC_REFRESH_INTERVAL_MIN)) or DEFAULT_PUBLIC_REFRESH_INTERVAL_MIN))) * 60
+        entity_ids = list(dict.fromkeys(
+            self.config[key] for key in (CONF_PUBLIC_POWER_ENTITY,CONF_PUBLIC_SOC_ENTITY)
+            if isinstance(self.config.get(key),str) and self.config[key].startswith("sensor.")
+        ))
+        states = [(entity,self.hass.states.get(entity)) for entity in entity_ids]
+        failed_at = getattr(self,"_public_refresh_last_failed_at",None)
+        if failed_at and any(_state_is_fresh(state,now,interval) and self._report_time(state) > failed_at for _,state in states):
+            self._public_refresh_failures = 0
+            self._public_refresh_last_failed_at = None
+        if getattr(self,"_public_refresh_failures",0) >= 3:
+            return  # resume only after natural fresh telemetry or another session
+        next_at = getattr(self,"_public_refresh_next_at",None)
+        if next_at and now < next_at:
+            return
+        registry = er.async_get(self.hass)
+        limits = self.hass.data.setdefault(DOMAIN,{}).setdefault("_public_refresh_limits",{})
+        candidates = []
+        for entity,state in states:
+            reported = self._report_time(state)
+            # Do not query unloaded sensors or fresh/implausibly future reports.
+            if reported is None or (now-reported).total_seconds() < interval:
+                continue
+            try:
+                reg_entry = registry.async_get(entity)
+            except (RuntimeError, AttributeError):
+                return  # do not request before HA's registry is initialized
+            if reg_entry is not None and reg_entry.platform == DOMAIN:
+                continue  # never recursively request a ChargeTrack output
+            scope = (reg_entry.config_entry_id if reg_entry is not None else None) or entity
+            if limits.get(scope,now) > now:
+                continue
+            candidates.append((entity,reported,scope))
+        if not candidates:
+            return
+        # Alternate stale sources when possible; a shared provider coordinator
+        # commonly updates both from a single request.
+        target, reported, scope = min(candidates,key=lambda item:(item[0]==getattr(self,"_public_refresh_last_target",None),item[1]))
+        self._public_refresh_last_target = target
+        self._public_refresh_next_at = now + timedelta(seconds=interval)
+        limits[scope] = self._public_refresh_next_at
+        self._public_refresh_task = self.entry.async_create_background_task(
+            self.hass,self._async_request_public_refresh(target,reported,scope,session_id,interval),
+            "chargetrack public vehicle refresh",eager_start=False
+        )
+
+    async def _async_request_public_refresh(self, target, previous_report, scope, session_id, interval):
+        """One bounded read-refresh; never invent observations or vehicle controls."""
+        session = self.data.get("session")
+        if (getattr(self,"_charge_tracker_shutdown",False) or not session
+                or session.get("location_type")!="public" or session.get("status")!="charging"
+                or session.get("started_at")!=session_id or session.get("ended_at")):
+            return
+        # A normal OTA batch may have arrived after we queued the task.
+        # Recheck just before I/O, avoiding a redundant request.
+        current_report = self._report_time(self.hass.states.get(target))
+        if current_report is None or current_report > previous_report or (dt_util.utcnow()-current_report).total_seconds()<interval:
+            return
+        success = False
+        try:
+            async with asyncio.timeout(30):
+                await self.hass.services.async_call("homeassistant","update_entity",{"entity_id":target},blocking=True)
+            state = self.hass.states.get(target)
+            report = self._report_time(state)
+            success = bool(report and report > previous_report and _state_is_fresh(state,dt_util.utcnow(),interval))
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            _LOGGER.debug("Optional public sensor refresh failed for %s: %s",target,type(err).__name__)
+        if success:
+            self._public_refresh_failures = 0
+            self._public_refresh_last_failed_at = None
+        else:
+            now = dt_util.utcnow()
+            self._public_refresh_failures += 1
+            self._public_refresh_last_failed_at = now
+            self._public_refresh_next_at = now + timedelta(seconds=min(1800,interval * (2**self._public_refresh_failures)))
+            limits = self.hass.data.setdefault(DOMAIN,{}).setdefault("_public_refresh_limits",{})
+            limits[scope] = self._public_refresh_next_at
+
     def _public_entity_value(
         self, config_key: str, now: datetime | None = None
     ) -> bool | None:
@@ -1098,6 +1226,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "public_current_a": self._public_number(CONF_PUBLIC_CURRENT_ENTITY, "current", "A"),
                 "public_soc_start": soc,
                 "public_soc_end": None,
+                "public_estimate_capacity_kwh": _number(self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)),
                 **metadata,
             }
             self.data["status"] = "charging"
@@ -1305,6 +1434,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if value is not None and value >= 0 and observed_in_segment(observed_at):
                 sample[value_key] = round(value, digits)
                 sample[time_key] = observed_at
+        # A separate SOC-derived series: never merge it into the integrated
+        # power series. Draw points only at the actual SOC report timestamp.
+        estimate = _number(session.get("public_estimated_battery_energy_kwh"))
+        estimate_at = session.get("public_estimated_battery_energy_at")
+        if estimate is not None and estimate > 0 and observed_in_segment(estimate_at):
+            sample["estimated_battery_energy_kwh"] = round(estimate, 4)
+            sample["estimated_battery_energy_at"] = estimate_at
         energy = _number(session.get("public_energy_kwh"))
         covered = _number(session.get("public_covered_seconds"))
         # The cumulative OTA observation remains known across a pause; anchor
@@ -1347,7 +1483,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # Neither the curve, energy accumulator nor finalization reads these.
         display_soc, display_soc_at = self._public_curve_observation(CONF_PUBLIC_SOC_ENTITY, "soc", now, require_fresh=False)
         display_range, display_range_at = self._public_curve_observation(CONF_PUBLIC_RANGE_ENTITY, "distance", now, require_fresh=False)
+        display_power, display_power_at = self._public_curve_observation(CONF_PUBLIC_POWER_ENTITY, "power", now, require_fresh=False)
+        # Keep the last actually reported power separately from operational
+        # power. Invalid/old data must never be treated as flowing energy.
+        if display_power is None:
+            display_power, display_power_at = session.get("public_display_power_kw"), session.get("public_display_power_at")
         values = {
+            "public_display_power_kw": display_power, "public_display_power_at": display_power_at,
             "public_display_soc_pct": display_soc, "public_display_soc_at": display_soc_at,
             "public_display_range_km": display_range, "public_display_range_at": display_range_at,
             "public_vehicle_cable_connected": connected,
@@ -1391,6 +1533,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         integrated = _number(str(session.get("public_energy_kwh")))
         if covered is not None and covered > 0 and integrated is not None and integrated >= 0:
             values.update(energy_kwh=integrated, energy_valid=True)
+        # Freeze the reference capacity for the session, including resumed
+        # sessions from older versions that did not have this field yet.
+        if "public_estimate_capacity_kwh" not in session:
+            values["public_estimate_capacity_kwh"] = _number(self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
+        capacity = values.get("public_estimate_capacity_kwh", session.get("public_estimate_capacity_kwh"))
+        initial = values.get("soc_start", session.get("soc_start"))
+        previous_estimate_at = session.get("public_estimated_battery_energy_at")
+        if soc is not None and soc_at and (not previous_estimate_at or soc_at >= previous_estimate_at):
+            estimate = estimate_public_battery_gain_kwh(capacity, initial, soc)
+            values.update(
+                public_estimated_battery_energy_kwh=estimate,
+                public_estimated_battery_energy_at=soc_at,
+                public_estimated_battery_energy_status="in_progress" if estimate is not None else "unavailable",
+            )
         changed = any(key not in session or session[key] != value for key, value in values.items())
         session.update(values)
         return changed
@@ -1643,6 +1799,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["public_soc_end"] = public_soc_end
         session["soc_end"] = public_soc_end
+        # Only label this as a final estimate when the final SOC itself is
+        # available. Otherwise retain the last observed net gain as partial.
+        if public_soc_end is not None:
+            estimate = estimate_public_battery_gain_kwh(
+                session.get("public_estimate_capacity_kwh"), session.get("soc_start"), public_soc_end
+            )
+            session["public_estimated_battery_energy_kwh"] = estimate
+            session["public_estimated_battery_energy_status"] = "final" if estimate is not None else "unavailable"
+        elif session.get("public_estimated_battery_energy_kwh") is not None:
+            session["public_estimated_battery_energy_status"] = "partial"
         session.update(public_energy_quality(session, ended_at=ended_at))
         session["energy_kwh"] = session["energy_kwh"]
         # A first OTA sample is only an integration baseline, not measured energy.
@@ -1682,6 +1848,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["session"] = None
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Carga pública consolidada"
+        refresh_task = getattr(self,"_public_refresh_task",None)
+        if refresh_task is not None and not refresh_task.done() and refresh_task is not asyncio.current_task():
+            refresh_task.cancel()
 
     async def async_correct_session_location(self, session_id: str, location_type: str) -> bool:
         """Manually correct a completed session's domestic/public classification."""
@@ -1848,6 +2017,50 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             else:
                 latest["public_cost_entered_at"] = record["public_cost_entered_at"]
 
+        self.async_set_updated_data(self.data)
+        await self._async_save()
+        return True
+
+    async def async_set_public_session_receipt_energy(self, session_id: str, energy_kwh: float | None) -> bool:
+        """Set or clear a completed public charge's independent ticket kWh."""
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("session_id is required")
+        if energy_kwh is not None:
+            if isinstance(energy_kwh, bool):
+                raise ValueError("energy_kwh must be a positive number or None")
+            value = _number(energy_kwh)
+            if value is None or value <= 0:
+                raise ValueError("energy_kwh must be a finite positive number")
+            energy_kwh = value
+        record = next((
+            item for item in self.data.get("history", [])
+            if isinstance(item, dict) and (item.get("session_id") or item.get("started_at")) == session_id
+        ), None)
+        if (record is None or record.get("location_type") != "public"
+                or record.get("status") != "completed" or not record.get("ended_at")):
+            return False
+        if record.get("public_receipt_energy_kwh") == energy_kwh:
+            return True
+
+        record["public_receipt_energy_kwh"] = energy_kwh
+        if energy_kwh is None:
+            record.pop("public_receipt_energy_entered_at", None)
+        else:
+            record["public_receipt_energy_entered_at"] = dt_util.utcnow().isoformat()
+        result = calculate_categorized_session_efficiency(
+            record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
+        record["categorized_energy_efficiency"] = result
+        latest = self.data.get("latest")
+        if isinstance(latest, dict) and (latest.get("session_id") or latest.get("started_at")) == session_id:
+            latest["public_receipt_energy_kwh"] = energy_kwh
+            if energy_kwh is None:
+                latest.pop("public_receipt_energy_entered_at", None)
+            else:
+                latest["public_receipt_energy_entered_at"] = record["public_receipt_energy_entered_at"]
+            latest["categorized_energy_efficiency"] = result
+            if not self.data.get("session"):
+                self.data["categorized_energy_efficiency"] = result
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
@@ -3801,6 +4014,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if getattr(self, "_charge_tracker_shutdown", False):
             return
         self._charge_tracker_shutdown = True
+        refresh_task = getattr(self,"_public_refresh_task",None)
+        if refresh_task is not None and not refresh_task.done():
+            refresh_task.cancel()
+            await asyncio.gather(refresh_task,return_exceptions=True)
 
         # The parent owns the periodic refresh handle and debouncer. Skipping
         # this call leaves scheduled work alive after a config entry unload.

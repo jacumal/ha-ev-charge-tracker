@@ -3773,3 +3773,122 @@ test("old public SOC and range remain visible without using stale data for live 
   assert.match(html,/soc-progress-fill" style="width:0%/);
   assert.doesNotMatch(html,/Objetivo alcanzado/);
 });
+
+test("uses a separate clearly labelled SOC energy fallback for a slow public session", () => {
+  const started = "2026-12-29T18:32:00Z";
+  const observed = "2026-12-29T18:47:00Z";
+  const current = {
+    location_type: "public", charging_type: "dc", status: "charging", started_at: started,
+    energy_valid: false, energy_kwh: 0, soc_start: 73, public_live_soc_pct: 81,
+    public_estimated_battery_energy_kwh: 6.552, public_estimated_battery_energy_at: observed,
+    public_estimated_battery_energy_status: "in_progress", public_estimate_capacity_kwh: 81.9,
+    curve_samples: [{ at: observed, public_curve_segment: 0, estimated_battery_energy_kwh: 6.552, estimated_battery_energy_at: observed }],
+  };
+  const config = { display_mode:"complete", entities: {status:"sensor.status", energy:"sensor.energy",history:"sensor.history"} };
+  const states = {"sensor.status":{state:"charging",attributes:{}},
+    "sensor.energy":{state:"unavailable",attributes:{unit_of_measurement:"kWh"}},
+    "sensor.history":{state:"0",attributes:{current_session:current,sessions:[]}}};
+  const html = createCard(config,states);
+  assert.match(html,/≈ 6[.,]55 <small>kWh<\/small>/);
+  assert.match(html,/ENERGÍA BATERÍA ESTIMADA · SOC/);
+  assert.match(html,/No es energía medida por el cargador/);
+  assert.match(html,/Energía batería estimada · kWh/);
+  current.energy_valid = true;
+  current.energy_kwh = 2.5;
+  states["sensor.energy"].state = "2.5";
+  const both = createCard(config,states);
+  assert.match(both,/2[.,]5[0]? <small>kWh<\/small><\/strong><span>ENERGÍA REGISTRADA · VEHÍCULO/);
+  assert.match(both,/≈ 6[.,]55 kWh · ENERGÍA BATERÍA ESTIMADA/);
+  const completed = {...current, status:"completed", energy_valid:false, energy_kwh:0,
+    soc_end:81, ended_at:observed, public_estimated_battery_energy_status:"final"};
+  states["sensor.status"].state = "idle";
+  states["sensor.history"].attributes = {latest_session:completed,sessions:[completed]};
+  const history = createCard(config,states);
+  assert.match(history,/≈ 6[.,]55 kWh · Batería estimada por SOC/);
+  assert.match(history,/Medición no disponible/);
+  assert.match(history,/Est\. batería/);
+});
+
+test("dashes sparse public observations, retains real points, and never bridges measured energy or pause segments", () => {
+  const start = "2026-12-29T18:32:00Z";
+  const late = "2026-12-29T18:43:00Z";
+  const recent = "2026-12-29T18:46:00Z";
+  const paused = "2026-12-29T19:00:00Z";
+  const samples = [
+    {at:start,public_curve_segment:0,soc_pct:73,soc_at:start,power_kw:43.57,power_at:start,energy_kwh:1,energy_at:start},
+    {at:"2026-12-29T18:34:00Z",public_curve_segment:0,soc_pct:73,soc_at:start,power_kw:43.57,power_at:start},
+    {at:late,public_curve_segment:0,soc_pct:83,soc_at:late,power_kw:33.27,power_at:late,energy_kwh:1.5,energy_at:late},
+    {at:recent,public_curve_segment:0,soc_pct:85,soc_at:recent,power_kw:31,power_at:recent,energy_kwh:3,energy_at:recent},
+    {at:paused,public_curve_segment:1,soc_pct:86,soc_at:paused,power_kw:20,power_at:paused,energy_kwh:4,energy_at:paused},
+  ];
+  const html=createCard({entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"charging",attributes:{}},
+     "sensor.history":{state:"0",attributes:{current_session:{location_type:"public",status:"charging",started_at:start,curve_samples:samples}}}});
+  const curve = label => html.match(new RegExp('aria-label="'+label+'"><path[^]*?</svg>'))[0];
+  const power = curve("Potencia");
+  assert.equal((power.match(/class="curve-gap"/g)||[]).length,1,"one guide only within a continuous segment");
+  const dashed = power.match(/class="curve-gap" d="([^"]+)"/)[1];
+  assert.equal((dashed.match(/M/g)||[]).length,1);
+  assert.equal((dashed.match(/L/g)||[]).length,1);
+  assert.equal((power.match(/class="curve-point"/g)||[]).length,4,"only the four real source timestamps");
+  const solid = power.match(/<path d="([^"]+)"/)[1];
+  assert.equal((solid.match(/L/g)||[]).length,1,"only the short measured interval is solid");
+  assert.doesNotMatch(curve("Energía"),/class="curve-gap"/);
+  assert.match(html,/Línea discontinua: más de 10 min sin lecturas/);
+  assert.match(html,/La energía integrada no se extrapola/);
+});
+
+test("completed public receipt kWh is a separate optional input and labels estimated efficiency", () => {
+  const receipt={location_type:"public",charging_type:"dc",status:"completed",session_id:"ticket",
+    started_at:"2026-12-29T18:32:00Z",ended_at:"2026-12-29T19:00:00Z",soc_start:73,soc_end:90,
+    energy_valid:false,energy_kwh:0,public_cost_eur:6,public_receipt_energy_kwh:15,
+    categorized_energy_efficiency:{category:"public_dc",status:"available",input_energy_method:"manual_public_charger_receipt",
+      measurement_quality:"user_reported",input_energy_kwh:15,battery_energy_kwh:13.923,losses_kwh:1.077,efficiency_pct:92.82,estimated:true}};
+  const make=record=>createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"owner",latest_session:record,sessions:[record]}}});
+  const html=make(receipt);
+  assert.match(html,/class="public-receipt-input"[^>]*value="15"/);
+  assert.match(html,/TICKET MANUAL/);
+  assert.match(html,/15 kWh · TICKET DEL CARGADOR/);
+  assert.match(html,/92[.,]8%/);
+  assert.match(html,/ENERGÍA EN BATERÍA · ESTIMADA/);
+  assert.doesNotMatch(make({...receipt,location_type:"domestic"}),/class="public-receipt-input"/);
+  assert.doesNotMatch(make({...receipt,status:"charging",ended_at:null}),/class="public-receipt-input"/);
+});
+
+test("receipt save action targets the history profile and supports clearing", async () => {
+  const registry=new Map(), listeners=[], requests=[];
+  const input={value:"15.2",dataset:{sessionId:"same-id"},setCustomValidity:()=>{},addEventListener:()=>{}};
+  const button={dataset:{sessionId:"same-id"},disabled:false,closest:()=>({querySelector:()=>input}),
+    addEventListener:(event,fn)=>listeners.push(fn)};
+  class HTMLElement {
+    attachShadow(){this.shadowRoot={innerHTML:"",querySelectorAll:s=>s===".public-receipt-save"?[button]:s===".public-receipt-input"?[input]:[],querySelector:()=>null};return this.shadowRoot;}
+  }
+  runInNewContext(source,{HTMLElement,customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card=new (registry.get("ev-charge-tracker-card"))();
+  card.setConfig({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",profile_entry_id:"wrong"}});
+  card.hass={states:{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"actual-owner",sessions:[{session_id:"same-id",status:"completed",location_type:"public",ended_at:"2026-12-29T19:00:00Z"}]}}},
+    callWS:async message=>{requests.push(message);return {success:true}}};
+  await listeners[0]();
+  input.value="";
+  await listeners.at(-1)();
+  assert.equal(requests.length,2);
+  assert.ok(requests.every(x=>x.type==="ev_charge_tracker/set_public_session_receipt_energy" && x.entry_id==="actual-owner" && x.session_id==="same-id"));
+  assert.equal(requests[0].energy_kwh,15.2);
+  assert.equal(requests[1].energy_kwh,null);
+});
+
+test("stale public data preserves an aged last power and marks session status uncertain without a green charging badge", () => {
+  const old = new Date(Date.now()-20*60000).toISOString();
+  const record={status:"charging",location_type:"public",charging_type:"dc",started_at:old,
+    public_vehicle_cable_connected:null, public_live_power_kw:null,public_live_soc_pct:null,
+    public_display_power_kw:33.27,public_display_power_at:old,public_display_soc_pct:83,public_display_soc_at:old,
+    public_display_range_km:320,public_display_range_at:old,energy_valid:false};
+  const html=createCard({entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"charging",attributes:{}},"sensor.history":{state:"0",attributes:{current_session:record}}});
+  assert.match(html,/class="status warn"[^]*?Telemetría desactualizada/);
+  assert.doesNotMatch(html,/class="status active"/);
+  assert.match(html,/33[.,]27 <small>kW<\/small><\/strong><span>ÚLTIMA POTENCIA · hace 20 min/);
+  assert.match(html,/Sesión abierta · esperando nueva telemetría/);
+  assert.match(html,/Último SOC/);
+});

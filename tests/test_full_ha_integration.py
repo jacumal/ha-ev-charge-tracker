@@ -364,6 +364,10 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         assert 29.8 <= float(dc["energy_kwh"]) <= 30.3
         assert dc["categorized_energy_efficiency"]["status"] != "available"
         assert await s.coordinator.async_set_public_session_cost(dc["session_id"], 9.75)
+        assert await s.coordinator.async_set_public_session_receipt_energy(dc["session_id"], 32)
+        assert s.record()["categorized_energy_efficiency"]["input_energy_method"] == "manual_public_charger_receipt"
+        assert s.record()["categorized_energy_efficiency"]["status"] == "available"
+        assert s.record()["energy_kwh"] == dc["energy_kwh"]
         # AC: new charge, stale/unavailable vehicle read during the session.
         await s.report(
             3600,
@@ -440,6 +444,9 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         )
         assert 1.55 <= float(ac["energy_kwh"]) <= 1.8
         assert await s.coordinator.async_set_public_session_cost(ac["session_id"], 3.25)
+        assert await s.coordinator.async_set_public_session_receipt_energy(ac["session_id"], 3)
+        assert s.record()["categorized_energy_efficiency"]["input_energy_method"] == "manual_public_charger_receipt"
+        assert s.record()["categorized_energy_efficiency"]["status"] == "available"
         # Domestic: wallbox meter, vehicle-side power differs, pause/reload and odometer closure.
         await s.report(
             3600,
@@ -553,6 +560,8 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         assert [
             r.get("public_cost_eur") for r in s.history().attributes["sessions"][1:]
         ] == [3.25, 9.75]
+        assert [r["public_receipt_energy_kwh"] for r in s.history().attributes["sessions"][1:]] == [3,32]
+        assert all(r["categorized_energy_efficiency"]["measurement_quality"] == "user_reported" for r in s.history().attributes["sessions"][1:])
         if shutil.which("node"):
             # The card receives the real HA entity platform's published state payload,
             # not values reconstructed by the test. The legacy config has no profile id.
@@ -646,4 +655,40 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
             flush=True,
         )
     finally:
+        await s.close()
+
+
+@pytest.mark.asyncio
+async def test_public_history_state_snapshots_are_immutable_between_updates(tmp_path, monkeypatch):
+    """The websocket computes attribute diffs using the old and new HA States."""
+    from homeassistant.helpers.event import async_track_state_change_event
+    now[0] = datetime(2026, 12, 29, 19, 32, tzinfo=timezone.utc)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now[0])
+    (tmp_path / "custom_components").symlink_to(ROOT / "custom_components", target_is_directory=True)
+    s = Sim(tmp_path)
+    unsubscribe = None
+    try:
+        await s.boot()
+        await s.report(soc=73, range=282)
+        await s.report(1, car_charging="on", car_cable="on", dc_cable="on", car_power=43.57, soc=73, range=282)
+        old_state = s.history()
+        assert old_state.attributes["current_session"]["public_live_soc_pct"] == 73
+        assert old_state.attributes["current_session"]["public_live_power_kw"] == 43.57
+        changes = []
+        unsubscribe = async_track_state_change_event(s.hass, [old_state.entity_id], lambda event: changes.append(event))
+        await s.report(11*60, car_charging="on", car_cable="on", dc_cable="on", car_power=33.27, soc=83, range=320)
+        new_state = s.history()
+        assert new_state.attributes["current_session"]["public_live_soc_pct"] == 83
+        assert old_state.attributes["current_session"]["public_live_soc_pct"] == 73
+        assert old_state.attributes["current_session"]["public_live_power_kw"] == 43.57
+        assert new_state.attributes["current_session"]["public_live_power_kw"] == 33.27
+        assert any(event.data["old_state"].attributes["current_session"]["public_live_soc_pct"] != event.data["new_state"].attributes["current_session"]["public_live_soc_pct"] for event in changes)
+        assert old_state.attributes["current_session"]["curve_samples"][-1]["soc_pct"] == 73
+        # The bounded curve sampler may coalesce the separate reports in a
+        # single OTA batch; the next normal coordinator tick captures it.
+        await s.report(15)
+        assert s.history().attributes["current_session"]["curve_samples"][-1]["soc_pct"] == 83
+        assert old_state.attributes["current_session"]["curve_samples"][-1]["soc_pct"] == 73
+    finally:
+        if unsubscribe: unsubscribe()
         await s.close()

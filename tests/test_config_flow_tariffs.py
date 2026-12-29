@@ -637,3 +637,19 @@ def test_soc_target_helper_types_can_be_selected_in_integration():
     schema = result["data_schema"]
     for entity in ("sensor.target", "number.target", "input_number.target"):
         assert schema({"soc_target_entity": entity})["soc_target_entity"] == entity
+
+
+def test_public_refresh_is_opt_in_and_only_in_public_section():
+    flow,entry=_section_flow(options={"public_power_entity":"sensor.public_power","public_soc_entity":"sensor.public_soc"})
+    result=asyncio.run(flow.async_step_public_sensors())
+    validators={marker.schema:(marker,validator) for marker,validator in result["data_schema"].schema.items()}
+    enabled,_=validators["public_refresh_enabled"]
+    interval,_=validators["public_refresh_interval_min"]
+    assert enabled.default() is False
+    assert interval.default()==3
+    assert all("public_refresh_enabled" not in keys for keys in flow.PROFILE_SECTIONS.values())
+    result=asyncio.run(flow.async_step_public_sensors({"public_power_entity":"sensor.public_power","public_soc_entity":"sensor.public_soc","public_refresh_enabled":True,"public_refresh_interval_min":5}))
+    assert result["data"]["public_refresh_enabled"] is True
+    assert result["data"]["public_refresh_interval_min"] == 5
+    assert result["data"]["public_power_entity"]=="sensor.public_power"
+    assert result["data"]["public_soc_entity"]=="sensor.public_soc"

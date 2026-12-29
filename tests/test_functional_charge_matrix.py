@@ -299,3 +299,98 @@ async def test_public_initial_soc_only_repaired_during_same_ota_batch(tmp_path,m
     finally:
         await c.async_shutdown()
         await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_optional_public_refresh_uses_one_stale_sensor_and_existing_coordinator_tick(tmp_path, monkeypatch):
+    hass,c,entry,report,now = await _make_hass(tmp_path,monkeypatch,False)
+    from types import SimpleNamespace
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    # The lightweight event-bus fixture does not initialize device registries.
+    monkeypatch.setattr(coordinator_module.er,"async_get",lambda _hass: SimpleNamespace(async_get=lambda _entity:None))
+    mapping = _mapping()
+    import asyncio
+    calls = []
+    started=asyncio.Event()
+    release=asyncio.Event()
+    async def refresh(service_call):
+        calls.append(service_call.data["entity_id"])
+        started.set()
+        await release.wait()
+        # A provider may update its shared coordinator from one request.
+        hass.states.async_set(mapping["soc"],"83",{"unit_of_measurement":"%"},timestamp=now[0].timestamp())
+        hass.states.async_set(mapping["car_power"],"33.27",{"unit_of_measurement":"kW"},timestamp=now[0].timestamp())
+    hass.services.async_register("homeassistant","update_entity",refresh)
+    try:
+        # Even with stale sources the default does not request anything.
+        await report([("soc",73,"%"),("car_power",43.57,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)])
+        now[0]+=timedelta(minutes=4)
+        await c._async_update_data()
+        assert calls == []
+        c.config[C.CONF_PUBLIC_REFRESH_ENABLED] = True
+        c.config[C.CONF_PUBLIC_REFRESH_INTERVAL_MIN] = 3
+        await c._async_update_data()
+        task = c._public_refresh_task
+        assert task is not None
+        await asyncio.wait_for(started.wait(),5)
+        await c._async_update_data()
+        assert c._public_refresh_task is task and len(calls)==1
+        release.set()
+        await task
+        await hass.async_block_till_done()
+        assert calls == [mapping["car_power"]]
+        assert c.data["session"]["public_live_soc_pct"] == 83
+        assert c.data["session"]["public_live_power_kw"] == 33.27
+        # A second tick and more state events cannot multiply a request.
+        await c._async_update_data()
+        now[0]+=timedelta(seconds=30)
+        await c._async_update_data()
+        assert len(calls)==1
+        await report([("car_charging","off",None),("car_cable","off",None),("car_dc_cable","off",None),("car_power",0,"kW")])
+        now[0]+=timedelta(seconds=31)
+        await c._async_update_data()
+        assert c.data["session"] is None
+        now[0]+=timedelta(minutes=10)
+        await c._async_update_data()
+        assert len(calls)==1
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_public_refresh_no_response_backs_off_and_stops_after_three_attempts(tmp_path,monkeypatch):
+    hass,c,entry,report,now=await _make_hass(tmp_path,monkeypatch,False)
+    from types import SimpleNamespace
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    # The lightweight event-bus fixture does not initialize device registries.
+    monkeypatch.setattr(coordinator_module.er,"async_get",lambda _hass: SimpleNamespace(async_get=lambda _entity:None))
+    mapping=_mapping()
+    calls=[]
+    async def refresh(service_call):
+        calls.append(service_call.data["entity_id"])
+        # The provider accepts the request but publishes no new data.
+    hass.services.async_register("homeassistant","update_entity",refresh)
+    try:
+        await report([("soc",73,"%"),("car_power",43.57,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)])
+        c.config[C.CONF_PUBLIC_REFRESH_ENABLED]=True
+        c.config[C.CONF_PUBLIC_REFRESH_INTERVAL_MIN]=3
+        for elapsed in (3,6,12):
+            now[0]+=timedelta(minutes=elapsed,seconds=1)
+            await c._async_update_data()
+            await c._public_refresh_task
+        assert len(calls)==3
+        assert calls[0]!=calls[1]  # alternate stale configured sensors
+        assert c._public_refresh_failures==3
+        now[0]+=timedelta(minutes=25)
+        await c._async_update_data()
+        assert len(calls)==3
+        assert c.data["session"]["public_display_power_kw"]==43.57
+        assert c.data["session"]["public_live_power_kw"] is None
+        await report([("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None),("soc",84,"%"),("car_power",30,"kW")])
+        await c._async_update_data()
+        assert c._public_refresh_failures==0
+        assert len(calls)==3  # fresh native data needs no extra call
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)

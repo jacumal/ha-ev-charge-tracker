@@ -243,7 +243,9 @@
           "public_dc_cable_entity": "Vehicle DC cable connected (binary_sensor)",
           "public_soc_entity": "Vehicle SOC",
           "public_range_entity": "Vehicle range",
-          "public_range_cltc_entity": "Vehicle CLTC range"
+          "public_range_cltc_entity": "Vehicle CLTC range",
+          "public_refresh_enabled": "Optional vehicle data refresh",
+          "public_refresh_interval_min": "Minimum refresh interval"
         },
         "data_description": {
           "public_charging_entity": "Vehicle binary charging state used to detect public charging lifecycle; it does not replace the domestic charger charging state.",
@@ -255,6 +257,8 @@
           "public_soc_entity": "SOC used for public sessions and to cross-check integrated energy.",
           "public_range_entity": "Vehicle-reported range for public sessions.",
           "public_range_cltc_entity": "Vehicle-reported CLTC range for public sessions.",
+          "public_refresh_enabled": "Off by default. During a public charge only, request Home Assistant to refresh one stale configured vehicle sensor. Does not send commands to the vehicle. Stops automatically and backs off on errors; the provider may not support refresh.",
+          "public_refresh_interval_min": "Minutes between requests (3–15). One request at a time; no requests when data is already recent. The vehicle provider may impose slower limits.",
           "public_energy_entity": "Public charger energy output meter, in kWh, Wh or MWh. It must measure the charger side, not vehicle-estimated energy or energy stored in the battery.",
           "public_energy_mode": "Choose session energy if the meter resets for each charge, or cumulative meter if it retains a historical total."
         }

@@ -6,6 +6,8 @@ from collections import defaultdict
 from datetime import datetime
 import math
 
+from .energy_efficiency import public_charger_input_kwh
+
 
 def _number(value):
     try:
@@ -137,16 +139,9 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         public_cost = _number(record.get("public_cost_eur")) if location_type == "public" else None
         if public_cost is not None and public_cost < 0:
             public_cost = None
-        public_meter_energy = (
-            _number(record.get("energy_input_kwh"))
-            if location_type == "public"
-            and record.get("energy_input_valid")
-            and record.get("energy_measurement_point_verified")
-            and record.get("measurement_quality") == "validated"
-            else None
-        )
-        if public_meter_energy is not None and public_meter_energy <= 0:
-            public_meter_energy = None
+        # Independently measured charger energy or an explicitly entered
+        # charger-ticket total; never use vehicle-side OTA for €/kWh.
+        public_meter_energy = public_charger_input_kwh(record)
         normalized = {
             "started_at": record.get("started_at"),
             "energy_kwh": energy,

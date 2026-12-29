@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.34.
+**Current release:** 0.2.35.
 
 ## Features
 
@@ -28,22 +28,28 @@ ChargeTrack reports three independent efficiency categories:
 | Category | Input-energy source | Notes |
 |---|---|---|
 | Domestic AC | Configured domestic charger energy counter | Uses the confirmed wallbox-to-vehicle output boundary. |
-| Public AC | Configured public charger energy meter | Requires a valid charger-side AC energy reading. |
-| Public DC | Configured public charger energy meter | Requires a valid charger-side DC energy reading. |
+| Public AC | Validated public charger meter or manually entered charging receipt | Separate charger-side AC energy. |
+| Public DC | Validated public charger meter or manually entered charging receipt | Separate charger-side DC energy. |
 
 Battery-side energy is measured when a trustworthy battery-energy sensor is configured; otherwise it can be estimated from the SOC change and the configured reference battery capacity. The card identifies estimated battery energy as an estimate.
 
-**Vehicle OTA power is not a public charger energy meter.** It is retained for vehicle-side telemetry and power analysis, but it is not used as public input energy, public efficiency denominator or public charger cost-per-kWh. If a public charger meter is not configured or its reading is invalid, public efficiency remains unavailable rather than showing an inferred percentage.
+**Vehicle OTA power is not a public charger energy meter.** It is retained for vehicle-side telemetry and power analysis, but it is not used as public input energy, public efficiency denominator or public charger cost-per-kWh. If a public charger meter is not configured or its reading is invalid, enter the actual session kWh from the charger's receipt in the completed public history row. This is a user-reported charger measurement, not an automatically validated meter. A valid configured meter takes precedence. Without either input, public efficiency remains unavailable.
 
 Public AC and public DC results are aggregated independently using energy-weighted efficiency. They are never combined into a single public AC/DC percentage. Sessions with unknown charging type or unverified measurement boundaries remain unclassified or unavailable.
 
 ### Public charging sensor setup
 
-In the ChargeTrack profile options, open **Public charging sensors** and configure the vehicle's public charging state, SOC and any available AC/DC cable sensors. To calculate public efficiency and public cost per kWh, also select a charger-side energy meter and choose whether it reports session energy or a cumulative lifetime counter.
+In the ChargeTrack profile options, open **Public charging sensors** and configure the vehicle's public charging state, SOC and any available AC/DC cable sensors. To calculate public efficiency and public cost per kWh, optionally select a charger-side energy meter and choose whether it reports session energy or a cumulative lifetime counter. Otherwise, after the session is consolidated, enter the charger's delivered kWh from its ticket beside the optional public cost. Leave blank and save to clear. The measured vehicle OTA series and SOC-based battery estimate remain unchanged; the ticket is a separate charger-side source.
 
 A general vehicle cable signal may remain ON when the dedicated DC signal is ON. A fresh positive DC signal takes precedence; AC requires a positive general/AC signal and a negative DC signal (if configured). A known disconnected domestic charger cable need not repeatedly report OFF. Missing or unavailable domestic cable states still block automatic public detection.
 
 During public AC and DC sessions, ChargeTrack also records the vehicle's configured SOC, power, and optional indicated/CLTC range. The public session curve uses actual source report timestamps and accumulated OTA energy only after measured intervals; missing readings and long gaps are not replaced with domestic telemetry or estimated zeros. Public SOC/range rate sensors use a fresh, uninterrupted observation window and support rapid DC charging. Curves are retained for the active and latest session and bounded in recent history.
+
+When vehicle power reports arrive too far apart for integration (more than 10 minutes), public energy can remain unmeasured. If a valid initial and later SOC and the configured reference battery capacity are available, ChargeTrack also estimates **net battery energy gained** as capacity × positive SOC change / 100. The card displays this separately as an estimate (or as an explicitly labelled fallback when integrated energy is unavailable), including in the curve and session history. It is not charger energy, is never added to OTA-integrated energy or historical measured totals, and cannot determine charger efficiency or charging-price per kWh by itself. A missing final SOC preserves only a partial estimate up to the last observed SOC.
+
+On the public charging curve, real observations are marked with dots. Reports in the same charging segment separated by more than ten minutes are connected by a dashed visual guide only; this does not add measurements or energy. A pause, restart or explicit telemetry discontinuity remains a broken graph, and measured energy is never bridged across gaps. The live Lovelace card receives independent session snapshots through ordinary Home Assistant state updates, with no additional telemetry polling.
+
+Optional **vehicle data refresh** is off by default. When enabled in Public charging options, it uses the existing coordinator cycle to request `homeassistant.update_entity` for one configured stale public vehicle SOC/power sensor, no more frequently than the selected 3–15 minute interval. It does not issue vehicle control commands, create another polling timer, request data while idle/domestic/paused/closing, or invent new readings. It suppresses duplicate requests in an OTA batch and across profiles sharing the same provider, backs off after failures, and suspends after three unsuccessful attempts until fresh telemetry arrives. Some providers cannot update on demand. A stale public session stays open without a green confirmed-charging indicator: the last actual power is labelled with its age, and fresh connection/charge status is needed to close it.
 
 At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic charger cable sensors are not used as a substitute for the vehicle's public cable state.
 

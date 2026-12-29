@@ -168,3 +168,107 @@ def test_old_public_values_are_display_only_and_invalid_values_are_cleared(monke
     c._refresh_public_live_telemetry(session)
     assert session["public_display_soc_pct"] is None
     assert session["public_display_range_km"] is None
+
+
+def test_public_battery_energy_estimate_survives_slow_ota_and_stays_separate(monkeypatch):
+    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+    from custom_components.ev_charge_tracker.sensor import EVChargeEnergySensor
+    now = [datetime(2026, 12, 29, 19, 32, tzinfo=timezone.utc)]
+    c = _coordinator(monkeypatch, now)
+    c.config[CONF_BATTERY_REFERENCE_CAPACITY_KWH] = 81.9
+    c._test_states.update({"sensor.car_soc": _state(73, now[0], "%"),
+        "sensor.car_power": _state(43.57, now[0], "kW"),
+        "sensor.car_dc_cable": _state("on", now[0])})
+    assert c._handle_public_state_change("binary_sensor.car_charging", c._test_states["binary_sensor.car_charging"])
+    session = c.data["session"]
+    sensor = _sensor(EVChargeEnergySensor, c)
+    sensor._unit = "kWh"
+    assert session["energy_valid"] is False
+    assert session["public_estimated_battery_energy_kwh"] is None
+    assert sensor.native_value is None
+    # A slow vehicle report exceeds the measured power-integration window.
+    now[0] += timedelta(minutes=15)
+    assert _publish(c, now, [("sensor.car_soc", 81, "%"), ("sensor.car_power", 43, "kW"),
+        ("binary_sensor.car_charging", "on", None)], "sensor.car_power")
+    assert session["energy_valid"] is False
+    assert session["public_estimated_battery_energy_kwh"] == pytest.approx(6.552)
+    assert session["public_estimated_battery_energy_status"] == "in_progress"
+    assert sensor.native_value is None
+    assert sensor.extra_state_attributes["estimated_battery_energy_kwh"] == pytest.approx(6.552)
+    last = session["curve_samples"][-1]
+    assert last["estimated_battery_energy_kwh"] == pytest.approx(6.552)
+    assert last["estimated_battery_energy_at"] == now[0].isoformat()
+    assert "energy_kwh" not in last
+    # Retain the estimate from the last real SOC report, not a fabricated zero.
+    old_at = session["public_estimated_battery_energy_at"]
+    now[0] += timedelta(minutes=11)
+    c._test_states["sensor.car_soc"] = _state("unavailable", now[0], "%")
+    c._refresh_public_live_telemetry(session)
+    assert session["public_estimated_battery_energy_kwh"] == pytest.approx(6.552)
+    assert session["public_estimated_battery_energy_at"] == old_at
+    # The configured capacity must not change for an already active charge.
+    c.config[CONF_BATTERY_REFERENCE_CAPACITY_KWH] = 100
+    now[0] += timedelta(minutes=1)
+    assert _publish(c, now, [("sensor.car_soc", 90, "%"), ("binary_sensor.car_charging", "off", None),
+        ("sensor.car_dc_cable", "off", None), ("sensor.car_ac_cable", "off", None),
+        ("sensor.car_power", 0, "kW")], "binary_sensor.car_charging")
+    now[0] += timedelta(seconds=31)
+    assert c._check_public_stop_timeout()
+    final = c.data["latest"]
+    assert final["soc_start"] == 73 and final["soc_end"] == 90
+    assert final["public_estimated_battery_energy_kwh"] == pytest.approx(13.923)
+    assert final["public_estimated_battery_energy_status"] == "final"
+    assert final["energy_valid"] is False
+    assert sensor.native_value is None
+    assert final["energy_measurement_status"] == "partial"
+    assert c.data["history"][0]["public_estimated_battery_energy_kwh"] == pytest.approx(13.923)
+
+
+def test_public_soc_estimate_and_ota_power_can_both_be_present_without_double_counting(monkeypatch):
+    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+    now = [datetime(2026, 12, 29, 19, 32, tzinfo=timezone.utc)]
+    c = _coordinator(monkeypatch, now)
+    c.config[CONF_BATTERY_REFERENCE_CAPACITY_KWH] = 81.9
+    c._test_states["sensor.car_power"] = _state(12, now[0], "kW")
+    assert c._handle_public_state_change("binary_sensor.car_charging", c._test_states["binary_sensor.car_charging"])
+    now[0] += timedelta(minutes=5)
+    assert _publish(c, now, [("sensor.car_soc", 41, "%"), ("sensor.car_power", 12, "kW")], "sensor.car_power")
+    session = c.data["session"]
+    assert session["energy_valid"] is True
+    assert session["energy_kwh"] == pytest.approx(1.0)
+    assert session["public_estimated_battery_energy_kwh"] == pytest.approx(.819)
+    assert session["curve_samples"][-1]["energy_kwh"] == pytest.approx(1.0)
+    assert session["curve_samples"][-1]["estimated_battery_energy_kwh"] == pytest.approx(.819)
+
+
+@pytest.mark.parametrize("capacity,start,end", [
+    (None, 20, 40), (0, 20, 40), (501, 20, 40), (81.9, None, 40),
+    (81.9, 40, None), (81.9, 40, 40), (81.9, 40, 39),
+    (81.9, -1, 50), (81.9, 60, 101), (float("nan"), 20, 40),
+])
+def test_soc_based_public_estimate_rejects_missing_or_invalid_inputs(capacity, start, end):
+    from custom_components.ev_charge_tracker.public_charging import estimate_public_battery_gain_kwh
+    assert estimate_public_battery_gain_kwh(capacity, start, end) is None
+
+
+def test_public_estimate_final_without_fresh_soc_is_only_partial(monkeypatch):
+    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+    now = [datetime(2026, 12, 29, 19, 32, tzinfo=timezone.utc)]
+    c = _coordinator(monkeypatch, now)
+    c.config[CONF_BATTERY_REFERENCE_CAPACITY_KWH] = 81.9
+    assert c._handle_public_state_change("binary_sensor.car_charging", c._test_states["binary_sensor.car_charging"])
+    now[0] += timedelta(minutes=15)
+    assert _publish(c, now, [("sensor.car_soc", 50, "%")], "sensor.car_soc")
+    session = c.data["session"]
+    assert session["public_estimated_battery_energy_kwh"] == pytest.approx(8.19)
+    observed_at = session["public_estimated_battery_energy_at"]
+    now[0] += timedelta(minutes=15)
+    assert _publish(c, now, [("binary_sensor.car_charging", "off", None), ("sensor.car_ac_cable", "off", None),
+        ("sensor.car_dc_cable", "off", None), ("sensor.car_power", 0, "kW")], "binary_sensor.car_charging")
+    now[0] += timedelta(seconds=31)
+    assert c._check_public_stop_timeout()
+    final = c.data["latest"]
+    assert final["soc_end"] is None
+    assert final["public_estimated_battery_energy_kwh"] == pytest.approx(8.19)
+    assert final["public_estimated_battery_energy_at"] == observed_at
+    assert final["public_estimated_battery_energy_status"] == "partial"

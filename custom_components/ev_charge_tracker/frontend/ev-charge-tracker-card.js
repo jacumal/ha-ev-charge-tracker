@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.34";
+const CARD_VERSION = "0.2.35";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -299,10 +299,36 @@ class EVChargeTrackerCard extends HTMLElement {
     const current = this._attr(e.history, "current_session", null);
     const publicSession = current?.location_type === "public";
     const statusWarning = status === "needs_attention";
-    const energy = publicSession && current.energy_valid === false ? null : this._number(e.energy);
+    const energyRecord = current || this._attr(e.history, "latest_session", null);
+    const publicEnergyRecord = energyRecord?.location_type === "public";
+    const energy = publicEnergyRecord && energyRecord.energy_valid === false ? null : this._number(e.energy);
+    // SOC-derived net battery gain is a distinct informational estimate, not
+    // metered charger energy, nor a replacement for the OTA accumulator.
+    const estimatedPublicEnergy = record => record?.location_type === "public"
+      && typeof record.public_estimated_battery_energy_kwh === "number"
+      && Number.isFinite(record.public_estimated_battery_energy_kwh)
+      && record.public_estimated_battery_energy_kwh > 0
+      && ["in_progress", "final", "partial"].includes(record.public_estimated_battery_energy_status)
+      ? record.public_estimated_battery_energy_kwh : null;
+    const estimateLabel = record => record?.public_estimated_battery_energy_status === "partial"
+      ? "ESTIMACIÓN BATERÍA · ÚLTIMO SOC" : "ENERGÍA BATERÍA ESTIMADA · SOC";
+    const publicEstimate = estimatedPublicEnergy(energyRecord);
+    const publicEstimateFallback = publicEnergyRecord && energy === null && publicEstimate !== null;
+    const estimateDescription = record => {
+      const capacity = record?.public_estimate_capacity_kwh;
+      const at = record?.public_estimated_battery_energy_at;
+      return "Capacidad de referencia × incremento del SOC" +
+        (typeof capacity === "number" && capacity > 0 ? " · " + this._fmt(capacity,1) + " kWh" : "") +
+        (Number.isFinite(Date.parse(at || "")) ? " · Última lectura: " + this._date(at) : "") +
+        ". No es energía medida por el cargador.";
+    };
+
     // A public session uses only the vehicle-side power reported by the integration.
+    const publicLivePowerTime = Date.parse(current?.public_live_power_at || "");
+    const publicLivePowerAgeMs = Date.now() - publicLivePowerTime;
+    const publicLivePowerFresh = !Number.isFinite(publicLivePowerTime) || (publicLivePowerAgeMs >= 0 && publicLivePowerAgeMs <= 600000);
     const chargingPower = publicSession
-      ? (typeof current.public_live_power_kw === "number" && Number.isFinite(current.public_live_power_kw) ? current.public_live_power_kw : null)
+      ? (publicLivePowerFresh && typeof current.public_live_power_kw === "number" && Number.isFinite(current.public_live_power_kw) ? current.public_live_power_kw : null)
       : this._number(e.power);
     const chargingPowerUnit = publicSession ? "kw" : String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
     const chargingPowerKw = ["paused", "stop", "pending_finalization"].includes(status)
@@ -494,6 +520,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const latestFinalCost = nonnegative(latestIsPublic ? latest.public_cost_eur : latest?.cost);
     const latestKnownCost = latestIsPublic ? null : nonnegative(latest?.known_cost);
     const latestEnergy = latest?.energy_valid === false ? null : nonnegative(latest?.energy_kwh);
+    const latestEstimate = estimatedPublicEnergy(latest);
+    const latestEstimateFallback = latestEnergy === null && latestEstimate !== null;
     const latestDisplayCost = Number.isFinite(latestFinalCost) ? latestFinalCost : Number.isFinite(latestKnownCost) ? latestKnownCost : null;
     const latestCostLabel = Number.isFinite(latestFinalCost) ? "COSTE CONSOLIDADO" : Number.isFinite(latestKnownCost) ? "COSTE PARCIAL" : "COSTE NO DISPONIBLE";
     const latestCurrencyLabel = latestIsPublic || currency === "EUR" ? "€" : String(currency || "EUR");
@@ -553,17 +581,18 @@ class EVChargeTrackerCard extends HTMLElement {
     } : record.location_type === "public" ? {status:"unknown_category"} : legacyEfficiency;
     const energyEfficiencyStatus = energyEfficiency.status || "no_session";
     const efficiencyValuesAvailable = ["available", "in_progress"].includes(energyEfficiencyStatus);
+    const manualReceiptEfficiency = energyEfficiency.input_energy_method === "manual_public_charger_receipt";
     const categoryLabel = ({domestic_ac:"DOMÉSTICA · AC",public_ac:"PÚBLICA · AC",public_dc:"PÚBLICA · DC"})[energyEfficiency.category] || "CARGA";
     const energyEfficiencyMarkup = displayMode !== "compact" && energyEfficiencyStatus !== "no_session"
       ? `<section class="energy-efficiency" aria-label="Eficiencia energética por categoría">
-          <div class="energy-efficiency-head"><strong>Eficiencia de carga · ${hasCategorizedEfficiency ? categoryLabel : showCategorizedState ? "SIN CLASIFICAR" : "AC/DC"}</strong><span>${energyEfficiencyStatus === "available" ? (energyEfficiency.estimated === false ? "MEDICIÓN DIRECTA" : "ESTIMACIÓN COMPLETA") : energyEfficiencyStatus === "in_progress" ? "EN CURSO" : energyEfficiencyStatus === "unknown_category" ? "TIPO DE CARGA NO CLASIFICADO" : energyEfficiencyStatus === "capacity_not_configured" ? "CONFIGURA CAPACIDAD" : energyEfficiencyStatus === "inconsistent_energy" ? "DATOS INCONSISTENTES" : energyEfficiencyStatus === "below_resolution" ? "RESOLUCIÓN INSUFICIENTE" : energyEfficiencyStatus === "missing_input_energy" ? "ESPERANDO CONTADOR DEL CARGADOR" : energyEfficiencyStatus === "incomplete_measurement" ? "MEDICIÓN INCOMPLETA" : energyEfficiencyStatus === "unknown_measurement_point" ? "PUNTO DE MEDIDA NO VALIDADO" : energyEfficiencyStatus === "missing_ac_energy" ? "ESPERANDO ENERGÍA AC" : energyEfficiencyStatus === "missing_soc" ? "ESPERANDO SOC" : "SIN DATOS"}</span></div>
+          <div class="energy-efficiency-head"><strong>Eficiencia de carga · ${hasCategorizedEfficiency ? categoryLabel : showCategorizedState ? "SIN CLASIFICAR" : "AC/DC"}</strong><span>${energyEfficiencyStatus === "available" ? (manualReceiptEfficiency ? "TICKET MANUAL" : energyEfficiency.estimated === false ? "MEDICIÓN DIRECTA" : "ESTIMACIÓN COMPLETA") : energyEfficiencyStatus === "in_progress" ? "EN CURSO" : energyEfficiencyStatus === "unknown_category" ? "TIPO DE CARGA NO CLASIFICADO" : energyEfficiencyStatus === "capacity_not_configured" ? "CONFIGURA CAPACIDAD" : energyEfficiencyStatus === "inconsistent_energy" ? "DATOS INCONSISTENTES" : energyEfficiencyStatus === "below_resolution" ? "RESOLUCIÓN INSUFICIENTE" : energyEfficiencyStatus === "missing_input_energy" ? "ESPERANDO CONTADOR DEL CARGADOR" : energyEfficiencyStatus === "incomplete_measurement" ? "MEDICIÓN INCOMPLETA" : energyEfficiencyStatus === "unknown_measurement_point" ? "PUNTO DE MEDIDA NO VALIDADO" : energyEfficiencyStatus === "missing_ac_energy" ? "ESPERANDO ENERGÍA AC" : energyEfficiencyStatus === "missing_soc" ? "ESPERANDO SOC" : "SIN DATOS"}</span></div>
           ${efficiencyValuesAvailable ? `<div class="energy-efficiency-grid">
-            <div class="energy-efficiency-item"><strong>${energyEfficiency.ac_energy_kwh == null ? "—" : this._fmt(energyEfficiency.ac_energy_kwh,2) + " kWh"}</strong><span>ENERGÍA DE ENTRADA · CARGADOR</span></div>
+            <div class="energy-efficiency-item"><strong>${energyEfficiency.ac_energy_kwh == null ? "—" : this._fmt(energyEfficiency.ac_energy_kwh,2) + " kWh"}</strong><span>${manualReceiptEfficiency ? "ENERGÍA DE ENTRADA · TICKET MANUAL" : "ENERGÍA DE ENTRADA · CARGADOR"}</span></div>
             <div class="energy-efficiency-item"><strong>${energyEfficiency.dc_energy_kwh == null ? "—" : this._fmt(energyEfficiency.dc_energy_kwh,2) + " kWh"}</strong><span>ENERGÍA EN BATERÍA · ${energyEfficiency.estimated === false ? "MEDIDA" : "ESTIMADA"}</span></div>
             <div class="energy-efficiency-item"><strong>${energyEfficiency.losses_kwh == null ? "—" : this._fmt(energyEfficiency.losses_kwh,2) + " kWh"}</strong><span>PÉRDIDAS CALCULADAS</span></div>
             <div class="energy-efficiency-item"><strong>${energyEfficiency.efficiency_pct == null ? "—" : this._fmt(energyEfficiency.efficiency_pct,1) + "%"}</strong><span>EFICIENCIA</span></div>
-          </div>` : `<div class="energy-efficiency-note">${energyEfficiencyStatus === "capacity_not_configured" ? "Configura la capacidad de referencia de la batería para estimar la energía almacenada." : energyEfficiencyStatus === "below_resolution" ? "El cambio de SOC es demasiado pequeño para estimar la energía almacenada con fiabilidad." : energyEfficiencyStatus === "inconsistent_energy" ? "La energía de batería supera la energía de entrada del cargador. Se oculta el porcentaje por inconsistencia física." : energyEfficiencyStatus === "missing_input_energy" ? "Configura un contador que mida la energía de salida del cargador. La potencia OTA del coche no sustituye esa medida." : energyEfficiencyStatus === "incomplete_measurement" ? "La medición del cargador tiene huecos o no cubre toda la sesión; no se calcula eficiencia." : energyEfficiencyStatus === "unknown_measurement_point" ? "No se ha verificado el punto físico de medida del cargador." : energyEfficiencyStatus === "unknown_category" ? "No se puede determinar si la carga es doméstica AC, pública AC o pública DC. No se calcula una eficiencia categorizada." : energyEfficiencyStatus === "missing_soc" ? "Se necesita SOC inicial y final para estimar la energía almacenada." : "No hay datos suficientes para calcular la eficiencia."}</div>`}
-          <div class="energy-efficiency-note">${showCategorizedState ? "La energía de entrada debe proceder de un contador del lado del cargador validado. La energía de batería puede ser una lectura directa o una estimación por capacidad × variación de SOC." : "AC procede del contador del cargador. DC se estima con capacidad de referencia × variación real del SOC."} No se aplica un porcentaje fijo de pérdidas ni se presenta una estimación como lectura del BMS.</div>
+          </div>` : `<div class="energy-efficiency-note">${energyEfficiencyStatus === "capacity_not_configured" ? "Configura la capacidad de referencia de la batería para estimar la energía almacenada." : energyEfficiencyStatus === "below_resolution" ? "El cambio de SOC es demasiado pequeño para estimar la energía almacenada con fiabilidad." : energyEfficiencyStatus === "inconsistent_energy" ? "La energía de batería supera la energía de entrada del cargador. Se oculta el porcentaje por inconsistencia física." : energyEfficiencyStatus === "missing_input_energy" ? "Configura un contador de salida del cargador o introduce los kWh del ticket tras consolidar la sesión. La potencia OTA del coche no sustituye esa medida." : energyEfficiencyStatus === "incomplete_measurement" ? "La medición del cargador tiene huecos o no cubre toda la sesión; no se calcula eficiencia." : energyEfficiencyStatus === "unknown_measurement_point" ? "No se ha verificado el punto físico de medida del cargador. En una carga pública consolidada puedes introducir los kWh del ticket." : energyEfficiencyStatus === "unknown_category" ? "No se puede determinar si la carga es doméstica AC, pública AC o pública DC. No se calcula una eficiencia categorizada." : energyEfficiencyStatus === "missing_soc" ? "Se necesita SOC inicial y final para estimar la energía almacenada." : "No hay datos suficientes para calcular la eficiencia."}</div>`}
+          <div class="energy-efficiency-note">${showCategorizedState ? "La energía de entrada procede del contador del lado del cargador o de los kWh del ticket introducidos manualmente. La energía de batería puede ser una lectura directa o una estimación por capacidad × variación de SOC." : "AC procede del contador del cargador. DC se estima con capacidad de referencia × variación real del SOC."} No se aplica un porcentaje fijo de pérdidas ni se presenta una estimación como lectura del BMS.</div>
         </section>`
       : "";
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
@@ -596,7 +625,15 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = currentStopped ? "Carga detenida" : (currentPaused ? "Sesión pausada" : (inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)))));
+    const lastPublicPower = publicSession ? publicNumber(current.public_display_power_kw ?? current.public_live_power_kw) : null;
+    const lastPublicPowerAge = publicSession ? timestampAgeMinutes(current.public_display_power_at ?? current.public_live_power_at) : null;
+    const publicTelemetryStale = Boolean(publicSession && (!hasPluggedReading || (charging && chargingPowerKw === null)) &&
+      ((validSocValue && socAgeMinutes !== null && socAgeMinutes > socFreshMinutes)
+        || (lastPublicPower !== null && lastPublicPowerAge !== null && lastPublicPowerAge > socFreshMinutes)));
+    const publicTelemetryMissing = publicSession && charging && hasPluggedSensor && !hasPluggedReading && !publicTelemetryStale;
+    const publicTelemetryUnconfirmed = publicTelemetryStale || publicTelemetryMissing;
+    const publicPowerDisplayFallback = publicSession && chargingPowerKw === null && lastPublicPower !== null && lastPublicPowerAge !== null;
+    const statusLabel = publicTelemetryStale ? "Telemetría desactualizada" : publicTelemetryMissing ? "Telemetría no disponible" : currentStopped ? "Carga detenida" : (currentPaused ? "Sesión pausada" : (inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)))));
     // The completed scene belongs to an active session awaiting consolidation,
     // never to the historical latest-session record. Physical cable state
     // distinguishes a completed unplug from a stopped-but-still-connected EVSE.
@@ -617,7 +654,7 @@ class EVChargeTrackerCard extends HTMLElement {
       charging:"Cargando · Flujo de energía activo", pause:"Sesión pausada",
       "stop-connected":"Carga detenida · Cable conectado", completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
-      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
+      unavailable: publicTelemetryStale ? "Telemetría desactualizada · Sesión abierta" : hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       not_configured: this.config.profile_entry_id && this._profileAvailability !== "available" ? statusLabels.not_configured : "Sin configurar · Faltan sensores",
     };
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
@@ -665,10 +702,15 @@ class EVChargeTrackerCard extends HTMLElement {
       (item.location_type === "public" || (item.cost != null && item.cost_status !== "partial" && item.cost_status !== "unknown"))
     ) : [];
     const totalHistoryCost = fullyPricedSessions.reduce((sum, item) => sum + historyCost(item), 0);
+    const publicReceiptEnergy = item => item.location_type === "public" && item.status === "completed" && item.ended_at
+      && typeof item.public_receipt_energy_kwh === "number" && Number.isFinite(item.public_receipt_energy_kwh)
+      && item.public_receipt_energy_kwh > 0 ? item.public_receipt_energy_kwh : null;
+    const validPublicMeter = item => item.energy_input_valid === true && item.energy_measurement_point_verified === true
+      && item.measurement_quality === "validated" && nonnegative(item.energy_input_kwh) > 0;
     const pricedPairs = fullyPricedSessions.map(item => ({
       cost: historyCost(item),
       energy: item.location_type === "public"
-        ? (item.energy_input_valid && item.energy_measurement_point_verified && item.measurement_quality === "validated" ? nonnegative(item.energy_input_kwh) : null)
+        ? (validPublicMeter(item) ? nonnegative(item.energy_input_kwh) : publicReceiptEnergy(item))
         : (item.energy_valid === false ? null : nonnegative(item.energy_kwh)),
     })).filter(pair => pair.energy !== null && pair.energy > 0);
     const pricedHistoryEnergy = pricedPairs.reduce((sum, pair) => sum + pair.energy, 0);
@@ -941,7 +983,7 @@ class EVChargeTrackerCard extends HTMLElement {
         
         .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:center;padding:13px 14px;margin:8px 0;border:1px solid color-mix(in srgb,var(--divider-color) 65%,transparent);border-radius:15px;background:var(--secondary-background-color)}
         .row-main{min-width:0}.row-date{font-size:12px;font-weight:700}.row-sub{margin-top:4px;font-size:10px;color:var(--secondary-text-color)}
-        .session-location-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--secondary-text-color)}.session-location-select{max-width:145px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit}.public-cost-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--secondary-text-color)}.public-cost-input{width:88px;padding:6px 8px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit}.public-cost-save{padding:6px 10px;border:0;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color);font:inherit;font-weight:650;cursor:pointer}.public-cost-save:disabled{opacity:.55;cursor:default}.public-cost-note{flex-basis:100%;font-size:9px;opacity:.8}.row-stats{display:flex;gap:14px;justify-content:flex-end}.row-value{text-align:right;font-size:13px;font-weight:700;white-space:nowrap}.row-value small{display:block;margin-top:3px;color:var(--secondary-text-color);font-size:9px;font-weight:500}.row-energy{grid-column:1/-1;height:3px;border-radius:5px;background:var(--divider-color);overflow:hidden}.row-energy span{display:block;height:100%;background:var(--primary-color);border-radius:inherit}.cost-partial{color:var(--warning-color)!important}.history-empty{padding:24px 16px;text-align:center;border:1px dashed var(--divider-color);border-radius:15px;color:var(--secondary-text-color);font-size:12px;line-height:1.5}
+        .session-location-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--secondary-text-color)}.session-location-select{max-width:145px;padding:5px 8px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit}.public-cost-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--secondary-text-color)}.public-cost-input,.public-receipt-input{width:88px;padding:6px 8px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit}.public-cost-save,.public-receipt-save{padding:6px 10px;border:0;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color);font:inherit;font-weight:650;cursor:pointer}.public-cost-save:disabled,.public-receipt-save:disabled{opacity:.55;cursor:default}.public-cost-note{flex-basis:100%;font-size:9px;opacity:.8}.row-stats{display:flex;gap:14px;justify-content:flex-end}.row-value{text-align:right;font-size:13px;font-weight:700;white-space:nowrap}.row-value small{display:block;margin-top:3px;color:var(--secondary-text-color);font-size:9px;font-weight:500}.row-energy{grid-column:1/-1;height:3px;border-radius:5px;background:var(--divider-color);overflow:hidden}.row-energy span{display:block;height:100%;background:var(--primary-color);border-radius:inherit}.cost-partial{color:var(--warning-color)!important}.history-empty{padding:24px 16px;text-align:center;border:1px dashed var(--divider-color);border-radius:15px;color:var(--secondary-text-color);font-size:12px;line-height:1.5}
         .chart-card{border-radius:19px;background:linear-gradient(155deg,var(--secondary-background-color),color-mix(in srgb,var(--card-background-color) 84%,var(--secondary-background-color)));box-shadow:inset 0 1px color-mix(in srgb,var(--primary-text-color) 4%,transparent)}
         .chart-title{font-size:12px;font-weight:750;letter-spacing:-.01em}.chart-subtitle{font-size:10px;color:var(--secondary-text-color)}
         .bars{height:94px;gap:8px;border-bottom:1px solid var(--divider-color);padding:0 4px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 30px,color-mix(in srgb,var(--divider-color) 45%,transparent) 31px)}
@@ -958,6 +1000,10 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-series-label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--secondary-text-color);font-weight:650}.curve-series-range{font-size:9px;font-weight:500;opacity:.8}
         .curve-series svg{display:block;width:100%;height:42px;overflow:visible}
         .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+        .curve-series .curve-gap{stroke-dasharray:5 5;stroke-width:2;opacity:.65;vector-effect:non-scaling-stroke}
+        .curve-series .curve-point{stroke:var(--curve-color);stroke-width:1.6;vector-effect:non-scaling-stroke}
+        .curve-gap-note{margin-top:8px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
+
         .curve-series-value{text-align:right;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
         .curve-axis{display:flex;justify-content:space-between;margin:5px 85px 0 97px;color:var(--secondary-text-color);font-size:9px}
         @media(max-width:520px){.curve-series{grid-template-columns:68px minmax(0,1fr) 65px;gap:6px}.curve-axis{margin-left:74px;margin-right:71px}}
@@ -1012,7 +1058,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2>${vehicleLabel !== title || vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div>` : ""}</div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : currentPaused || status === "paused" ? "pause" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
+            <div class="status ${publicTelemetryUnconfirmed ? "warn" : charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : currentPaused || status === "paused" ? "pause" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
@@ -1040,7 +1086,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="rings rings-compact" aria-label="Batería de la última sesión">${this._socRing(latestSocStart, "Batería inicial")}${this._socRing(latestSocEnd, "Batería final")}</div>
             <div class="session-energy last-session-metrics">
-              <div class="session-energy-reading"><strong>${latestEnergy === null ? "—" : this._fmt(latestEnergy,2) + " <small>kWh</small>"}</strong><span>${latestIsPublic ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span></div>
+              <div class="session-energy-reading"><strong>${latestEstimateFallback ? "≈ " + this._fmt(latestEstimate,2) + " <small>kWh</small>" : latestEnergy === null ? "—" : this._fmt(latestEnergy,2) + " <small>kWh</small>"}</strong><span>${latestEstimateFallback ? estimateLabel(latest) : latestIsPublic ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span>${latestEstimate !== null ? `<span title="${this._escape(estimateDescription(latest))}">${latestEstimateFallback ? this._escape(estimateDescription(latest)) : "≈ " + this._fmt(latestEstimate,2) + " kWh · " + estimateLabel(latest)}</span>` : ""}${latestIsPublic && publicReceiptEnergy(latest) !== null ? `<span>${this._fmt(publicReceiptEnergy(latest),2)} kWh · TICKET DEL CARGADOR</span>` : ""}</div>
               <div class="session-energy-reading"><strong>${latestDisplayCost === null ? "—" : this._fmt(latestDisplayCost,2) + " " + this._escape(latestCurrencyLabel)}</strong><span>${latestCostLabel}</span></div>
             </div>
           </section>` : ""}
@@ -1063,10 +1109,10 @@ class EVChargeTrackerCard extends HTMLElement {
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura un objetivo de batería para calcular el tiempo necesario.</span></div>`}
           </section>` : `          <div class="latest mode-${displayMode}">
             <div class="latest-heading">
-              <div><div class="section-title">${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}</div>${current && !currentPaused ? '<div class="chart-subtitle">Datos en actualización</div>' : currentPaused ? '<div class="chart-subtitle">La carga está temporalmente detenida</div>' : ""}</div>
+              <div><div class="section-title">${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}</div>${publicTelemetryUnconfirmed ? '<div class="chart-subtitle">Sesión abierta · esperando nueva telemetría</div>' : current && !currentPaused ? '<div class="chart-subtitle">Datos en actualización</div>' : currentPaused ? '<div class="chart-subtitle">La carga está temporalmente detenida</div>' : ""}</div>
               <span class="session-state ${currentPaused ? "paused" : ""}">${currentPaused ? "EN PAUSA" : current ? "EN CURSO" : (costStatus === "partial" ? "COSTE PARCIAL" : "RESUMEN")}</span>
             </div>
-            <div class="session-energy"><div class="session-energy-reading"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>${publicSession ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span></div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
+            <div class="session-energy"><div class="session-energy-reading"><strong>${publicEstimateFallback ? "≈ " + this._fmt(publicEstimate,2) : energy === null ? "—" : this._fmt(energy,2)} <small>${publicEstimateFallback ? "kWh" : this._escape(energyUnit)}</small></strong><span>${publicEstimateFallback ? estimateLabel(energyRecord) : publicEnergyRecord ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span>${publicEstimate !== null ? `<span title="${this._escape(estimateDescription(energyRecord))}">${publicEstimateFallback ? this._escape(estimateDescription(energyRecord)) : "≈ " + this._fmt(publicEstimate,2) + " kWh · " + estimateLabel(energyRecord)}</span>` : ""}</div><div class="session-energy-reading session-power-reading"><strong>${publicPowerDisplayFallback ? this._fmt(lastPublicPower,2,true) : chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>${publicPowerDisplayFallback ? "ÚLTIMA POTENCIA · " + this._escape(ageText(lastPublicPowerAge)) : "POTENCIA ACTUAL"}</span></div></div>
             ${current && !currentPaused && (socRate !== null || rangeRate !== null) ? `<div class="charge-rate-strip" aria-label="Velocidad real de carga">${socRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(socRate,1)}</strong><span>SOC/h</span></div>` : ""}${rangeRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(rangeRate,1)}</strong><span>km/h de autonomía</span></div>` : ""}</div>` : ""}
             <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? (progressSoc ?? (validSocValue ? currentSoc : null)) : displaySocEnd, current ? (progressSoc === null && validSocValue ? "Último SOC" : progressSocIsEstimated ? "Batería estimada" : "Batería actual") : "Batería final")}</div>
             ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
@@ -1127,6 +1173,8 @@ class EVChargeTrackerCard extends HTMLElement {
             const isPublicSession = item.location_type === "public";
             const itemCost = historyCost(item);
             const energyValid = item.energy_valid !== false && item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
+            const itemEstimate = estimatedPublicEnergy(item);
+            const itemEstimateFallback = !energyValid && itemEstimate !== null;
             const energyCoverage = Number(item.energy_coverage_pct);
             const energyMeasurementLabel = isPublicSession
               ? (!energyValid
@@ -1146,10 +1194,15 @@ class EVChargeTrackerCard extends HTMLElement {
             const publicCostControl = historyProfileId && sessionId && isPublicSession
               ? `<div class="public-cost-control"><label for="public-cost-${this._escape(String(sessionId))}">Coste público (€)</label><input id="public-cost-${this._escape(String(sessionId))}" class="public-cost-input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Pendiente" value="${item.public_cost_eur == null ? "" : this._escape(String(item.public_cost_eur))}" data-session-id="${this._escape(String(sessionId))}" aria-label="Coste de esta carga pública en euros"><button class="public-cost-save" type="button" data-session-id="${this._escape(String(sessionId))}">Guardar</button><span class="public-cost-note">Importe opcional; déjalo vacío y guarda para borrar el coste.</span></div>`
               : "";
+            const receiptKey = String(historyProfileId) + ":" + String(sessionId);
+            const receiptValue = this._publicReceiptDrafts?.get(receiptKey) ?? publicReceiptEnergy(item) ?? "";
+            const publicReceiptControl = historyProfileId && sessionId && isPublicSession && item.status === "completed" && item.ended_at
+              ? `<div class="public-cost-control public-receipt-control"><label for="public-receipt-${this._escape(String(sessionId))}">Energía entregada (kWh)</label><input id="public-receipt-${this._escape(String(sessionId))}" class="public-receipt-input" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Ticket" value="${this._escape(String(receiptValue))}" data-session-id="${this._escape(String(sessionId))}" aria-label="Energía entregada por el cargador según ticket"><button class="public-receipt-save" type="button" data-session-id="${this._escape(String(sessionId))}">Guardar kWh</button><span class="public-cost-note">Ticket opcional; vacío y guardar lo elimina. ${validPublicMeter(item) ? "Se prioriza el contador validado." : "Permite calcular coste/kWh y eficiencia si hay SOC inicial y final."}</span></div>`
+              : "";
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${energyMeasurementLabel ? `<div class="row-sub energy-measurement-${item.energy_measurement_status}">${energyMeasurementLabel}</div>` : ""}${locationControl}${publicCostControl}</div>
-              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(historyCostCurrency(item) === "EUR" ? "€" : historyCostCurrency(item)) : "—"}<small class="${historyCostPartial(item) ? "cost-partial" : ""}">${historyCostPartial(item) ? "Coste parcial" : (costValid ? "Coste" : "Sin coste")}</small></div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${energyMeasurementLabel ? `<div class="row-sub energy-measurement-${item.energy_measurement_status}">${energyMeasurementLabel}</div>` : ""}${itemEstimate !== null ? `<div class="row-sub" title="${this._escape(estimateDescription(item))}">≈ ${this._fmt(itemEstimate,2)} kWh · ${item.public_estimated_battery_energy_status === "partial" ? "Estimación hasta último SOC" : "Batería estimada por SOC"}</div>` : ""}${locationControl}${publicCostControl}${publicReceiptControl}</div>
+              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : itemEstimateFallback ? "≈ "+this._fmt(itemEstimate,2)+" kWh" : "—"}<small>${itemEstimateFallback ? "Est. batería" : "Energía"}</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(historyCostCurrency(item) === "EUR" ? "€" : historyCostCurrency(item)) : "—"}<small class="${historyCostPartial(item) ? "cost-partial" : ""}">${historyCostPartial(item) ? "Coste parcial" : (costValid ? "Coste" : "Sin coste")}</small></div></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
@@ -1198,6 +1251,42 @@ class EVChargeTrackerCard extends HTMLElement {
           this._render();
         } catch (_) {
           button.disabled = false;
+        }
+      });
+    });
+    this.shadowRoot.querySelectorAll(".public-receipt-input").forEach(input => {
+      input.addEventListener("input", () => {
+        this._publicReceiptDrafts ??= new Map();
+        this._publicReceiptDrafts.set(String(historyProfileId) + ":" + input.dataset.sessionId, input.value);
+        input.setCustomValidity("");
+      });
+    });
+    this.shadowRoot.querySelectorAll(".public-receipt-save").forEach(button => {
+      button.addEventListener("click", async () => {
+        if (!this._hass || typeof this._hass.callWS !== "function") return;
+        const sessionId = button.dataset.sessionId;
+        const input = button.closest?.(".public-receipt-control")?.querySelector(".public-receipt-input");
+        if (!input) return;
+        const raw = input.value.trim();
+        const value = raw === "" ? null : Number(raw);
+        if (value !== null && (!Number.isFinite(value) || value <= 0)) {
+          input.setCustomValidity("Introduce los kWh positivos del ticket o deja el campo vacío.");
+          input.reportValidity?.();
+          return;
+        }
+        input.setCustomValidity("");
+        button.disabled = true;
+        try {
+          await this._hass.callWS({
+            type:"ev_charge_tracker/set_public_session_receipt_energy", entry_id:historyProfileId,
+            session_id:sessionId, energy_kwh:value,
+          });
+          this._publicReceiptDrafts?.delete(String(historyProfileId) + ":" + sessionId);
+          this._render();
+        } catch (_) {
+          button.disabled = false;
+          input.setCustomValidity("No se ha podido guardar la energía del ticket.");
+          input.reportValidity?.();
         }
       });
     });
@@ -1467,6 +1556,7 @@ class EVChargeTrackerCard extends HTMLElement {
       { key: "energy_kwh", timeKey: "energy_at", label: "Energía", unit: "kWh", color: "#ff9f0a", digits: 2 },
     ];
     if (publicCurve) definitions.push(
+      { key: "estimated_battery_energy_kwh", timeKey: "estimated_battery_energy_at", label: "Energía batería estimada", unit: "kWh", color: "#e5aa3b", digits: 2 },
       { key: "range_km", timeKey: "range_at", label: "Autonomía indicada", unit: "km", color: "#64d2ff", digits: 1 },
       { key: "range_cltc_km", timeKey: "range_cltc_at", label: "Autonomía CLTC", unit: "km", color: "#bf5af2", digits: 1 },
     );
@@ -1474,6 +1564,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const firstAt = publicCurve && Number.isFinite(sessionStart) ? sessionStart : Date.parse(samples[0].at);
     const lastAt = Math.max(firstAt, Date.parse(samples[samples.length - 1].at));
     const span = Math.max(1, lastAt - firstAt);
+    let hasSparseObservationGap = false;
     const rows = definitions.map(definition => {
       let points = samples.filter(sample => sample[definition.key] != null && sample[definition.key] !== "")
         .map(sample => ({ at: Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at), value: Number(sample[definition.key]), segment: sample.public_curve_segment ?? 0 }))
@@ -1497,13 +1588,28 @@ class EVChargeTrackerCard extends HTMLElement {
         const [x,y] = plotPoint(point);
         return (breaks(point, points[index-1]) ? "M" : "L") + x + " " + y;
       }).join(" ");
-      const dots = publicCurve ? points.filter((point, index) => breaks(point, points[index-1]) && (index === points.length - 1 || breaks(points[index+1], point)))
-        .map(point => { const [x,y] = plotPoint(point); return '<circle cx="'+x+'" cy="'+y+'" r="1.8" fill="'+definition.color+'"></circle>'; }).join("") : "";
+      // Long report gaps in a continuous session can have a dashed visual
+      // guide between observed endpoints, never a new intermediate sample.
+      // Keep genuine pause/restart boundaries and measured energy gaps open.
+      const gapPath = publicCurve && definition.key !== "energy_kwh" ? points.map((point,index) => {
+        const previous = points[index-1];
+        if (!previous || point.segment !== previous.segment || point.at - previous.at <= 600000) return "";
+        hasSparseObservationGap = true;
+        const [x0,y0] = plotPoint(previous);
+        const [x,y] = plotPoint(point);
+        return "M"+x0+" "+y0+" L"+x+" "+y;
+      }).filter(Boolean).join(" ") : "";
+      const gaps = gapPath ? '<path class="curve-gap" d="'+gapPath+'" aria-label="Intervalo sin lecturas de '+definition.label+'"></path>' : "";
+      // Mark actual reports, including all sparse points and gap endpoints.
+      // Bound the number of DOM markers when an unusually dense session is displayed.
+      const markerStride = Math.max(1,Math.ceil(points.length / 80));
+      const dots = publicCurve ? points.filter((point,index) => index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point))
+        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("") : "";
       const latestValue = values[values.length - 1];
       return '<div class="curve-series" style="--curve-color:' + definition.color + '">' +
         '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit +
           '<small class="curve-series-range">' + this._fmt(min, definition.digits) + '–' + this._fmt(max, definition.digits) + ' ' + definition.unit + '</small></span>' +
-         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + dots + '</svg>' +
+         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + gaps + dots + '</svg>' +
         '<strong class="curve-series-value">' + this._fmt(latestValue, definition.digits) + ' ' + definition.unit + '</strong></div>';
     }).filter(Boolean);
     if (!rows.length) {
@@ -1514,7 +1620,9 @@ class EVChargeTrackerCard extends HTMLElement {
     return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga multivariable">' +
        '<div class="chart-title">Curva de carga <span class="chart-subtitle">' + (publicCurve ? 'Carga pública · telemetría del vehículo' : 'Evolución durante la sesión') + '</span></div>' +
       '<div class="curve-series-list">' + rows.join("") + '</div>' +
-      '<div class="curve-axis"><span>' + timeLabel(firstAt) + '</span><span>' + timeLabel(lastAt) + '</span></div></section>';
+      '<div class="curve-axis"><span>' + timeLabel(firstAt) + '</span><span>' + timeLabel(lastAt) + '</span></div>' +
+      (hasSparseObservationGap ? '<div class="curve-gap-note">Puntos: lecturas reales. Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. La energía integrada no se extrapola.</div>' : "") +
+      '</section>';
   }
   _consumptionChartMarkup(entities, period) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
