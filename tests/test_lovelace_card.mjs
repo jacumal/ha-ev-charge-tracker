@@ -1357,7 +1357,7 @@ test("Beta 19.33 exposes an autonomy chart visibility option and defaults it on 
 });
 
 test("Beta 19.33 uses high-contrast independent trendline colors for energy and cost", () => {
-  assert.match(source, /trendlineMarkup\(chartRows, item => Number\(item\.energy_kwh\), maxEnergy, "#0a84ff"\)/);
+  assert.match(source, /trendlineMarkup\(chartRows, reportedEnergy, maxEnergy, "#0a84ff"\)/);
   assert.match(source, /trendlineMarkup\(costRows, historyCost, maxCost, "#30d158"\)/);
   assert.match(source, /stroke-width:2\.8/);
 });
@@ -1422,7 +1422,7 @@ test("Beta 19.35 keeps chart explanations optional in accessible info popovers",
   assert.match(source, /aria-label="Información sobre coste por carga"/);
   assert.match(source, /class="chart-info-popup"/);
   assert.match(source, /Qué muestra cada línea/);
-  assert.match(source, /Consumo energético de cada sesión registrada/);
+  assert.match(source, /Energía de cada sesión: contador validado o ticket/);
   assert.match(source, /Los costes parciales se muestran atenuados/);
   assert.ok(source.includes(".chart-info[open]>summary"));
   assert.doesNotMatch(source, /class="range-chart-help"/);
@@ -3849,7 +3849,7 @@ test("completed public receipt kWh is a separate optional input and labels estim
   const html=make(receipt);
   assert.match(html,/class="public-receipt-input"[^>]*value="15"/);
   assert.match(html,/TICKET MANUAL/);
-  assert.match(html,/15 kWh · TICKET DEL CARGADOR/);
+  assert.match(html,/15 <small>kWh<\/small><\/strong><span>TICKET DEL CARGADOR/);
   assert.match(html,/92[.,]8%/);
   assert.match(html,/ENERGÍA EN BATERÍA · ESTIMADA/);
   assert.doesNotMatch(make({...receipt,location_type:"domestic"}),/class="public-receipt-input"/);
@@ -3858,7 +3858,7 @@ test("completed public receipt kWh is a separate optional input and labels estim
 
 test("receipt save action targets the history profile and supports clearing", async () => {
   const registry=new Map(), listeners=[], requests=[];
-  const input={value:"15.2",dataset:{sessionId:"same-id"},setCustomValidity:()=>{},addEventListener:()=>{}};
+  const input={value:"15,2",dataset:{sessionId:"same-id"},setCustomValidity:()=>{},addEventListener:()=>{}};
   const button={dataset:{sessionId:"same-id"},disabled:false,closest:()=>({querySelector:()=>input}),
     addEventListener:(event,fn)=>listeners.push(fn)};
   class HTMLElement {
@@ -3870,12 +3870,18 @@ test("receipt save action targets the history profile and supports clearing", as
   card.hass={states:{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"actual-owner",sessions:[{session_id:"same-id",status:"completed",location_type:"public",ended_at:"2026-12-29T19:00:00Z"}]}}},
     callWS:async message=>{requests.push(message);return {success:true}}};
   await listeners[0]();
+  input.value="1,2.3";
+  await listeners.at(-1)();
+  assert.equal(requests.length,1); // Ambiguous separators never clear or overwrite.
+  input.value="12.75";
+  await listeners.at(-1)();
   input.value="";
   await listeners.at(-1)();
-  assert.equal(requests.length,2);
+  assert.equal(requests.length,3);
   assert.ok(requests.every(x=>x.type==="ev_charge_tracker/set_public_session_receipt_energy" && x.entry_id==="actual-owner" && x.session_id==="same-id"));
   assert.equal(requests[0].energy_kwh,15.2);
-  assert.equal(requests[1].energy_kwh,null);
+  assert.equal(requests[1].energy_kwh,12.75);
+  assert.equal(requests[2].energy_kwh,null);
 });
 
 test("stale public data preserves an aged last power and marks session status uncertain without a green charging badge", () => {
@@ -3891,4 +3897,29 @@ test("stale public data preserves an aged last power and marks session status un
   assert.match(html,/33[.,]27 <small>kW<\/small><\/strong><span>ÚLTIMA POTENCIA · hace 20 min/);
   assert.match(html,/Sesión abierta · esperando nueva telemetría/);
   assert.match(html,/Último SOC/);
+});
+
+test("ticket replaces partial or absent public energy in history, latest and chart without double counting", () => {
+  const base={location_type:"public",charging_type:"dc",status:"completed",session_id:"ticket",
+    started_at:"2026-12-29T18:32:00Z",ended_at:"2026-12-29T19:00:00Z",energy_valid:true,
+    energy_kwh:12,energy_measurement_status:"partial",energy_coverage_pct:40,public_receipt_energy_kwh:25.5,
+    public_estimated_battery_energy_kwh:20,public_estimated_battery_energy_status:"final",public_cost_eur:10};
+  const unknown={...base,session_id:"unknown",charging_type:"unknown",energy_valid:false,energy_kwh:0,
+    public_receipt_energy_kwh:16,started_at:"2026-12-28T18:32:00Z",ended_at:"2026-12-28T19:00:00Z"};
+  const domestic={...base,location_type:"domestic",charging_type:"ac",session_id:"home",energy_kwh:8,
+    started_at:"2026-12-27T18:32:00Z",ended_at:"2026-12-27T19:00:00Z"};
+  const make=record=>createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"3",attributes:{profile_entry_id:"owner",latest_session:record,sessions:[record,unknown,domestic]}}});
+  const html=make(base);
+  assert.match(html,/25[.,]5 <small>kWh<\/small><\/strong><span>TICKET DEL CARGADOR/);
+  assert.match(html,/class="row-value">25[.,]5 kWh<small>Ticket del cargador/);
+  assert.match(html,/class="row-value">16 kWh<small>Ticket del cargador/);
+  assert.match(html,/class="row-value">8 kWh<small>Energía/);
+  assert.match(html,/Energía total<\/span><strong>49[.,]5 kWh/);
+  assert.match(html,/title="25[.,]5 kWh · Ticket del cargador"/);
+  assert.match(html,/12 kWh · TELEMETRÍA DEL VEHÍCULO \(PARCIAL\)/);
+  assert.match(make({...base,energy_input_kwh:27,energy_input_valid:true,energy_measurement_point_verified:true,measurement_quality:"validated"}),/27 <small>kWh<\/small><\/strong><span>CONTADOR DEL CARGADOR/);
+  const cleared=make({...base,public_receipt_energy_kwh:null});
+  assert.match(cleared,/12 <small>kWh<\/small><\/strong><span>ENERGÍA REGISTRADA · VEHÍCULO/);
+  assert.match(cleared,/Energía total registrada<\/span><strong>36 kWh/);
 });

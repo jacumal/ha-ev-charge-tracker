@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.35.
+**Current release:** 0.2.36.
 
 ## Features
 
@@ -33,7 +33,7 @@ ChargeTrack reports three independent efficiency categories:
 
 Battery-side energy is measured when a trustworthy battery-energy sensor is configured; otherwise it can be estimated from the SOC change and the configured reference battery capacity. The card identifies estimated battery energy as an estimate.
 
-**Vehicle OTA power is not a public charger energy meter.** It is retained for vehicle-side telemetry and power analysis, but it is not used as public input energy, public efficiency denominator or public charger cost-per-kWh. If a public charger meter is not configured or its reading is invalid, enter the actual session kWh from the charger's receipt in the completed public history row. This is a user-reported charger measurement, not an automatically validated meter. A valid configured meter takes precedence. Without either input, public efficiency remains unavailable.
+**Vehicle OTA power is not a public charger energy meter.** It is retained for vehicle-side telemetry and power analysis, but it is not used as public input energy, public efficiency denominator or public charger cost-per-kWh. If a public charger meter is not configured or its reading is invalid, enter the actual session kWh from the charger's receipt in the completed public history row. This is a user-reported charger measurement, not an automatically validated meter. A valid configured meter takes precedence. The charger meter or saved ticket is the reported total in the session sensor, history, charts and aggregate statistics, replacing rather than adding to OTA energy. Without either, the recorded vehicle energy remains visible as telemetry (potentially partial); SOC estimates and raw curve samples remain separate. Without either input, public efficiency remains unavailable.
 
 Public AC and public DC results are aggregated independently using energy-weighted efficiency. They are never combined into a single public AC/DC percentage. Sessions with unknown charging type or unverified measurement boundaries remain unclassified or unavailable.
 

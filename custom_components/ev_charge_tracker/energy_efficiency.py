@@ -119,16 +119,42 @@ def public_receipt_energy_kwh(record: dict) -> float | None:
     return value if value is not None and value > 0 else None
 
 
-def public_charger_input_kwh(record: dict) -> float | None:
-    """Valid charger counter first; otherwise independently entered receipt total."""
+def public_charger_input(record: dict) -> tuple[float | None, str | None]:
+    """Validated charger measurement first, then the completed session ticket."""
     if record.get("location_type") != "public":
-        return None
-    value = _finite(record.get("energy_input_kwh"))
+        return None, None
+    raw = record.get("energy_input_kwh")
+    value = _finite(raw) if not isinstance(raw, bool) else None
     if (value is not None and value > 0 and record.get("energy_input_valid") is True
             and record.get("energy_measurement_point_verified") is True
             and record.get("measurement_quality") == "validated"):
-        return value
-    return public_receipt_energy_kwh(record)
+        return value, "charger_meter"
+    receipt = public_receipt_energy_kwh(record)
+    return (receipt, "charger_receipt") if receipt is not None else (None, None)
+
+
+def public_charger_input_kwh(record: dict) -> float | None:
+    """Valid charger counter first; otherwise independently entered receipt total."""
+    return public_charger_input(record)[0]
+
+
+def session_reported_energy(record: dict) -> tuple[float | None, str | None]:
+    """Choose one reported session total without mutating raw telemetry.
+
+    Without charger input, retain the vehicle's observed energy as a separate
+    source (potentially partial), never as charger-side energy for efficiency
+    or €/kWh. SOC estimates are not reported energy.
+    """
+    delivered, source = public_charger_input(record)
+    if delivered is not None:
+        return delivered, source
+    raw = record.get("energy_kwh")
+    value = _finite(raw) if not isinstance(raw, bool) else None
+    if record.get("energy_valid") is False or value is None or value < 0:
+        return None, None
+    if record.get("location_type") == "public":
+        return value, "vehicle_telemetry"
+    return value, "session_meter"
 
 
 def calculate_categorized_session_efficiency(

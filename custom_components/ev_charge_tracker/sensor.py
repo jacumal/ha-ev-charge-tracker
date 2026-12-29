@@ -25,6 +25,7 @@ from .const import (
 )
 from .coordinator import EVChargeCoordinator
 from .charging_analytics import build_charging_analytics
+from .energy_efficiency import session_reported_energy
 from .units import convert_unit
 
 
@@ -204,11 +205,12 @@ class EVChargeEnergySensor(EVChargeBaseSensor):
         session = self.coordinator.data.get("session")
         latest = self.coordinator.data.get("latest")
         record = session or latest
-        if not record or record.get("energy_kwh") is None:
+        if not record:
             return None
-        if record.get("location_type") == "public" and record.get("energy_valid") is False:
-            return None
-        return convert_unit(record["energy_kwh"], "energy", "kWh", self._unit)
+        # Preserve the domestic sensor contract; only public session accounting
+        # replaces raw telemetry with a verified charger total or ticket.
+        value = session_reported_energy(record)[0] if record.get("location_type") == "public" else record.get("energy_kwh")
+        return convert_unit(value, "energy", "kWh", self._unit) if value is not None else None
 
     @property
     def extra_state_attributes(self):
@@ -216,6 +218,10 @@ class EVChargeEnergySensor(EVChargeBaseSensor):
         if not record or record.get("location_type") != "public":
             return {}
         return {
+            "reported_energy_source": session_reported_energy(record)[1],
+            "public_receipt_energy_kwh": record.get("public_receipt_energy_kwh"),
+            "vehicle_telemetry_energy_kwh": record.get("energy_kwh") if record.get("energy_valid") is not False else None,
+            "vehicle_telemetry_measurement_status": record.get("energy_measurement_status"),
             "estimated_battery_energy_kwh": record.get("public_estimated_battery_energy_kwh"),
             "estimated_battery_energy_at": record.get("public_estimated_battery_energy_at"),
             "estimated_battery_energy_status": record.get("public_estimated_battery_energy_status", "unavailable"),
