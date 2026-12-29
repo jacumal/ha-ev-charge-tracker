@@ -163,6 +163,8 @@ class EVChargeEnergySensor(EVChargeBaseSensor):
         record = session or latest
         if not record or record.get("energy_kwh") is None:
             return None
+        if session and session.get("location_type") == "public" and not session.get("energy_valid"):
+            return None
         return convert_unit(record["energy_kwh"], "energy", "kWh", self._unit)
 
 

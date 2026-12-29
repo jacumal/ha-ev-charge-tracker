@@ -376,7 +376,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # time spent offline is not proof that the unplug state was stable.
             if self.data["session"].get("location_type") == "public":
                 self.data["session"].pop("public_stop_candidate_at", None)
-        self._reconcile_charging_state()
+        # Give an explicitly confirmed public snapshot the first chance to
+        # resume/start; generic domestic strategies may also see the vehicle's
+        # charging flag as a secondary source.
         # Recover an already-active public charge after HA restart when all
         # required domestic charger and vehicle signals are explicitly available.
         public_charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
@@ -398,6 +400,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self._handle_public_state_change(
                 public_charging_entity, public_charging_state
             )
+        if not self._public_session_active():
+            self._reconcile_charging_state()
         # Reconcile a restored public meter immediately. State-change listeners
         # do not fire when an integration republishes the same numeric value;
         # capture the current fresh reading so a restart cannot leave the last
@@ -549,6 +553,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Expose current state and retry eligible session finalization."""
         previous_session = self.data.get("session")
         diagnostics_changed = self._reconcile_source_diagnostics()
+        started_public = previous_session is None and self._reconcile_public_start()
+        if started_public:
+            previous_session = self.data.get("session")
         normalized_changed = self._update_normalized_session_state()
 
         # A public session has its own OTA lifecycle and must never pass through
@@ -557,7 +564,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             live_changed = self._refresh_public_live_telemetry(previous_session)
             self._check_public_stop_timeout()
             normalized_changed = self._update_normalized_session_state() or normalized_changed
-            if diagnostics_changed or normalized_changed or live_changed or self.data.get("session") is None:
+            if started_public or diagnostics_changed or normalized_changed or live_changed or self.data.get("session") is None:
                 await self._async_save()
             self._refresh_source_diagnostic()
             return self.data
@@ -566,6 +573,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         curve_updated = self._capture_curve_sample()
         drain_updated = self._capture_vampire_drain_observation()
         self._try_finalize()
+        # A previous domestic charge may have occupied the session slot when
+        # the vehicle first reported a public charge. Once safely consolidated,
+        # recheck the fresh vehicle snapshot even if no state changes again.
+        if previous_session is not None and self.data.get("session") is None and self._reconcile_public_start():
+            self._update_normalized_session_state()
+            self._refresh_source_diagnostic()
+            await self._async_save()
+            return self.data
         self._check_public_stop_timeout()
         normalized_changed = self._update_normalized_session_state() or normalized_changed
         previous_efficiency = self.data.get("energy_efficiency")
@@ -962,6 +977,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         return bool(session and session.get("location_type") == "public")
 
+    def _reconcile_public_start(self) -> bool:
+        """Retry a confirmed public start after a missed event or session handoff."""
+        if self.data.get("session") is not None:
+            return False
+        entity_id = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None or normalize_connection_state(state.state) is not True:
+            return False
+        return self._handle_public_state_change(entity_id, state)
+
     def _handle_public_state_change(self, entity_id, new_state) -> bool:
         """Own public-session start, telemetry and stop without domestic charger measurements."""
         public_keys = (
@@ -1002,7 +1027,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 domestic_cable_connected=self._public_entity_value_from_id(domestic_cable_entity),
             ):
                 return False
-            now = dt_util.utcnow().isoformat()
+            started_at = dt_util.utcnow()
+            now = started_at.isoformat()
             metadata = public_session_metadata(
                 ac_cable_connected=ac,
                 dc_cable_connected=dc,
@@ -1036,6 +1062,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["status"] = "charging"
             self.data["diagnostic"] = "Carga pública detectada"
             session = self.data["session"]
+            # Providers may publish power before the charging flag in the same
+            # OTA batch. Keep that fresh positive observation as the session's
+            # first baseline, without attributing energy before confirmation.
+            self._seed_public_power_baseline(session, started_at)
             # Capture a charger-side baseline at the confirmed session start.
             # The first reading is never counted as delivered session energy.
             meter_entity = self.config.get(CONF_PUBLIC_ENERGY_ENTITY)
@@ -1135,6 +1165,27 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return True
         return session is not None and session.get("location_type") == "public"
 
+    def _seed_public_power_baseline(self, session: dict, started_at: datetime) -> None:
+        """Keep a positive power observation from the start's same OTA batch.
+
+        A cached reading older than five seconds cannot establish a first
+        baseline. Clip the integration anchor to the confirmed start boundary
+        so no energy from before the public session is counted.
+        """
+        entity_id = self.config.get(CONF_PUBLIC_POWER_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if not _state_is_fresh(state, started_at, 5):
+            return
+        raw_power = _number(state.state)
+        if raw_power is None or raw_power <= 0.05:
+            return
+        try:
+            power_kw = convert_unit(raw_power, "power", state.attributes.get("unit_of_measurement") or "", "kW")
+        except ValueError:
+            return
+        if power_kw > 0.05:
+            add_public_power_sample(session, power_kw, started_at)
+
     def _refresh_public_live_telemetry(self, session: dict) -> bool:
         """Expose vehicle cable and power for the public session card.
 
@@ -1159,6 +1210,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 except ValueError:
                     pass
         values = {"public_vehicle_cable_connected": connected, "public_live_power_kw": power_kw}
+        # A session restored from an earlier version can have a valid OTA
+        # accumulator but a stale generic energy value. Reuse its proven
+        # coverage; do not manufacture a reading from an empty accumulator.
+        covered = _number(str(session.get("public_covered_seconds")))
+        integrated = _number(str(session.get("public_energy_kwh")))
+        if covered is not None and covered > 0 and integrated is not None and integrated >= 0:
+            values.update(energy_kwh=integrated, energy_valid=True)
         changed = any(key not in session or session[key] != value for key, value in values.items())
         session.update(values)
         return changed

@@ -3569,3 +3569,13 @@ test("unknown public vehicle cable and power do not fall back to domestic signal
   assert.match(html, /session-power-reading"><strong>— <small>kW<\/small>/);
   assert.doesNotMatch(html, /Carga activa con cable desconectado/);
 });
+
+test("public energy without a measured interval is unknown rather than zero", () => {
+  const html = createCard({ entities: { status: "sensor.status", energy: "sensor.energy", history: "sensor.history" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "sensor.energy": { state: "0", attributes: { unit_of_measurement: "kWh" } },
+    "sensor.history": { state: "charging", attributes: { current_session: { status: "charging", location_type: "public", charging_type: "dc", public_vehicle_cable_connected: true, public_live_power_kw: 128.4, energy_valid: false } } },
+  });
+  assert.match(html, /session-energy-reading"><strong>— <small>kWh<\/small>/);
+  assert.match(html, /ENERGÍA REGISTRADA · VEHÍCULO/);
+});
