@@ -3808,3 +3808,32 @@ test("uses a separate clearly labelled SOC energy fallback for a slow public ses
   assert.match(history,/Medición no disponible/);
   assert.match(history,/Est\. batería/);
 });
+
+test("dashes sparse public observations, retains real points, and never bridges measured energy or pause segments", () => {
+  const start = "2026-12-29T18:32:00Z";
+  const late = "2026-12-29T18:43:00Z";
+  const recent = "2026-12-29T18:46:00Z";
+  const paused = "2026-12-29T19:00:00Z";
+  const samples = [
+    {at:start,public_curve_segment:0,soc_pct:73,soc_at:start,power_kw:43.57,power_at:start,energy_kwh:1,energy_at:start},
+    {at:"2026-12-29T18:34:00Z",public_curve_segment:0,soc_pct:73,soc_at:start,power_kw:43.57,power_at:start},
+    {at:late,public_curve_segment:0,soc_pct:83,soc_at:late,power_kw:33.27,power_at:late,energy_kwh:1.5,energy_at:late},
+    {at:recent,public_curve_segment:0,soc_pct:85,soc_at:recent,power_kw:31,power_at:recent,energy_kwh:3,energy_at:recent},
+    {at:paused,public_curve_segment:1,soc_pct:86,soc_at:paused,power_kw:20,power_at:paused,energy_kwh:4,energy_at:paused},
+  ];
+  const html=createCard({entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"charging",attributes:{}},
+     "sensor.history":{state:"0",attributes:{current_session:{location_type:"public",status:"charging",started_at:start,curve_samples:samples}}}});
+  const curve = label => html.match(new RegExp('aria-label="'+label+'"><path[^]*?</svg>'))[0];
+  const power = curve("Potencia");
+  assert.equal((power.match(/class="curve-gap"/g)||[]).length,1,"one guide only within a continuous segment");
+  const dashed = power.match(/class="curve-gap" d="([^"]+)"/)[1];
+  assert.equal((dashed.match(/M/g)||[]).length,1);
+  assert.equal((dashed.match(/L/g)||[]).length,1);
+  assert.equal((power.match(/class="curve-point"/g)||[]).length,4,"only the four real source timestamps");
+  const solid = power.match(/<path d="([^"]+)"/)[1];
+  assert.equal((solid.match(/L/g)||[]).length,1,"only the short measured interval is solid");
+  assert.doesNotMatch(curve("Energía"),/class="curve-gap"/);
+  assert.match(html,/Línea discontinua: más de 10 min sin lecturas/);
+  assert.match(html,/La energía integrada no se extrapola/);
+});

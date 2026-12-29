@@ -402,8 +402,10 @@ test("public SOC energy fallback and separately measured energy remain readable 
       public_live_power_kw:43.57, public_live_power_at:observed, energy_valid:false, energy_kwh:0,
       public_estimated_battery_energy_kwh:6.552, public_estimated_battery_energy_status:"in_progress",
       public_estimated_battery_energy_at:observed, public_estimate_capacity_kwh:81.9,
-      curve_samples:[{at:observed,public_curve_segment:0,soc_pct:81,soc_at:observed,
-        estimated_battery_energy_kwh:6.552,estimated_battery_energy_at:observed}]
+      curve_samples:[
+        {at:started,public_curve_segment:0,soc_pct:73,soc_at:started,power_kw:43.57,power_at:started},
+        {at:observed,public_curve_segment:0,soc_pct:81,soc_at:observed,power_kw:33.27,power_at:observed,
+          estimated_battery_energy_kwh:6.552,estimated_battery_energy_at:observed}]
     };
     card.setConfig({display_mode:"complete", entities:{status:"sensor.ct_status",history:"sensor.ct_history",energy:"sensor.ct_energy"}});
     card.hass = {locale:{language:"es-ES"},states:{
@@ -421,12 +423,22 @@ test("public SOC energy fallback and separately measured energy remain readable 
     const result = await card.evaluate(el=>{
       const root=el.shadowRoot, reading=root.querySelector(".session-energy-reading"), power=root.querySelector(".session-power-reading");
       const rr=reading.getBoundingClientRect(), pr=power.getBoundingClientRect();
-      return {estimated:reading.innerText,curve:root.querySelector(".charging-curve-chart")?.textContent,
-        overlaps:rr.right>pr.left+1, clip:reading.scrollWidth>reading.clientWidth+1};
+      const chart=root.querySelector(".charging-curve-chart");
+      const powerCurve=chart.querySelector('svg[aria-label="Potencia"]');
+      const gap=powerCurve.querySelector(".curve-gap");
+      const css=getComputedStyle(gap);
+      return {estimated:reading.innerText,curve:chart.textContent,
+        overlaps:rr.right>pr.left+1, clip:reading.scrollWidth>reading.clientWidth+1,
+        chartOverflow:chart.scrollWidth-chart.clientWidth, gapDash:css.strokeDasharray,
+        markers:powerCurve.querySelectorAll(".curve-point").length, gapWidth:gap.getBoundingClientRect().width};
     });
     assert.match(result.estimated,/≈ 6[.,]55\s*kWh/);
     assert.match(result.estimated,/ENERGÍA BATERÍA ESTIMADA/);
     assert.match(result.curve,/Energía batería estimada/);
+    assert.match(result.curve,/Línea discontinua: más de 10 min/);
+    assert.equal(result.markers,2);
+    assert.notEqual(result.gapDash,"none");
+    assert.ok(result.gapWidth>0 && result.chartOverflow<=1);
     assert.equal(result.overlaps,false);
     assert.equal(result.clip,false);
   }

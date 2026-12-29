@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import math
@@ -640,7 +641,11 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
     def extra_state_attributes(self):
         current = self.coordinator.data.get("session")
         latest = self.coordinator.data.get("latest")
-        return {
+        # HA State attributes freeze the outer mapping only. Publishing references
+        # to mutable coordinator records causes the old State to change in place;
+        # the websocket then omits changed nested attributes from its state diff.
+        # Publish detached snapshots so the live linked card gets every update.
+        return deepcopy({
             # The history entity identifies the exact profile owning its records.
             # Legacy Lovelace cards may not contain the profile selector metadata.
             "profile_entry_id": getattr(self, "_profile_entry_id", None),
@@ -666,7 +671,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "power_source_mode": self.coordinator.config.get("power_source_mode", "automatic"),
             "manual_power_kw": self.coordinator.config.get("manual_power_kw", 7.4),
             **self._energy_source_diagnostic(),
-        }
+        })
 
 
 class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):

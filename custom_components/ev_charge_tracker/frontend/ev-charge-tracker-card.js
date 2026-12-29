@@ -983,6 +983,10 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-series-label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--secondary-text-color);font-weight:650}.curve-series-range{font-size:9px;font-weight:500;opacity:.8}
         .curve-series svg{display:block;width:100%;height:42px;overflow:visible}
         .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+        .curve-series .curve-gap{stroke-dasharray:5 5;stroke-width:2;opacity:.65;vector-effect:non-scaling-stroke}
+        .curve-series .curve-point{stroke:var(--curve-color);stroke-width:1.6;vector-effect:non-scaling-stroke}
+        .curve-gap-note{margin-top:8px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
+
         .curve-series-value{text-align:right;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
         .curve-axis{display:flex;justify-content:space-between;margin:5px 85px 0 97px;color:var(--secondary-text-color);font-size:9px}
         @media(max-width:520px){.curve-series{grid-template-columns:68px minmax(0,1fr) 65px;gap:6px}.curve-axis{margin-left:74px;margin-right:71px}}
@@ -1502,6 +1506,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const firstAt = publicCurve && Number.isFinite(sessionStart) ? sessionStart : Date.parse(samples[0].at);
     const lastAt = Math.max(firstAt, Date.parse(samples[samples.length - 1].at));
     const span = Math.max(1, lastAt - firstAt);
+    let hasSparseObservationGap = false;
     const rows = definitions.map(definition => {
       let points = samples.filter(sample => sample[definition.key] != null && sample[definition.key] !== "")
         .map(sample => ({ at: Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at), value: Number(sample[definition.key]), segment: sample.public_curve_segment ?? 0 }))
@@ -1525,13 +1530,28 @@ class EVChargeTrackerCard extends HTMLElement {
         const [x,y] = plotPoint(point);
         return (breaks(point, points[index-1]) ? "M" : "L") + x + " " + y;
       }).join(" ");
-      const dots = publicCurve ? points.filter((point, index) => breaks(point, points[index-1]) && (index === points.length - 1 || breaks(points[index+1], point)))
-        .map(point => { const [x,y] = plotPoint(point); return '<circle cx="'+x+'" cy="'+y+'" r="1.8" fill="'+definition.color+'"></circle>'; }).join("") : "";
+      // Long report gaps in a continuous session can have a dashed visual
+      // guide between observed endpoints, never a new intermediate sample.
+      // Keep genuine pause/restart boundaries and measured energy gaps open.
+      const gapPath = publicCurve && definition.key !== "energy_kwh" ? points.map((point,index) => {
+        const previous = points[index-1];
+        if (!previous || point.segment !== previous.segment || point.at - previous.at <= 600000) return "";
+        hasSparseObservationGap = true;
+        const [x0,y0] = plotPoint(previous);
+        const [x,y] = plotPoint(point);
+        return "M"+x0+" "+y0+" L"+x+" "+y;
+      }).filter(Boolean).join(" ") : "";
+      const gaps = gapPath ? '<path class="curve-gap" d="'+gapPath+'" aria-label="Intervalo sin lecturas de '+definition.label+'"></path>' : "";
+      // Mark actual reports, including all sparse points and gap endpoints.
+      // Bound the number of DOM markers when an unusually dense session is displayed.
+      const markerStride = Math.max(1,Math.ceil(points.length / 80));
+      const dots = publicCurve ? points.filter((point,index) => index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point))
+        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("") : "";
       const latestValue = values[values.length - 1];
       return '<div class="curve-series" style="--curve-color:' + definition.color + '">' +
         '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit +
           '<small class="curve-series-range">' + this._fmt(min, definition.digits) + '–' + this._fmt(max, definition.digits) + ' ' + definition.unit + '</small></span>' +
-         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + dots + '</svg>' +
+         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + gaps + dots + '</svg>' +
         '<strong class="curve-series-value">' + this._fmt(latestValue, definition.digits) + ' ' + definition.unit + '</strong></div>';
     }).filter(Boolean);
     if (!rows.length) {
@@ -1542,7 +1562,9 @@ class EVChargeTrackerCard extends HTMLElement {
     return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga multivariable">' +
        '<div class="chart-title">Curva de carga <span class="chart-subtitle">' + (publicCurve ? 'Carga pública · telemetría del vehículo' : 'Evolución durante la sesión') + '</span></div>' +
       '<div class="curve-series-list">' + rows.join("") + '</div>' +
-      '<div class="curve-axis"><span>' + timeLabel(firstAt) + '</span><span>' + timeLabel(lastAt) + '</span></div></section>';
+      '<div class="curve-axis"><span>' + timeLabel(firstAt) + '</span><span>' + timeLabel(lastAt) + '</span></div>' +
+      (hasSparseObservationGap ? '<div class="curve-gap-note">Puntos: lecturas reales. Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. La energía integrada no se extrapola.</div>' : "") +
+      '</section>';
   }
   _consumptionChartMarkup(entities, period) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};

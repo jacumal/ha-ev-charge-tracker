@@ -47,6 +47,8 @@ During public AC and DC sessions, ChargeTrack also records the vehicle's configu
 
 When vehicle power reports arrive too far apart for integration (more than 10 minutes), public energy can remain unmeasured. If a valid initial and later SOC and the configured reference battery capacity are available, ChargeTrack also estimates **net battery energy gained** as capacity × positive SOC change / 100. The card displays this separately as an estimate (or as an explicitly labelled fallback when integrated energy is unavailable), including in the curve and session history. It is not charger energy, is never added to OTA-integrated energy or historical measured totals, and cannot determine charger efficiency or charging-price per kWh. A missing final SOC preserves only a partial estimate up to the last observed SOC.
 
+On the public charging curve, real observations are marked with dots. Reports in the same charging segment separated by more than ten minutes are connected by a dashed visual guide only; this does not add measurements or energy. A pause, restart or explicit telemetry discontinuity remains a broken graph, and measured energy is never bridged across gaps. The live Lovelace card receives independent session snapshots through ordinary Home Assistant state updates, with no additional telemetry polling.
+
 At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic charger cable sensors are not used as a substitute for the vehicle's public cable state.
 
 ## Installation
