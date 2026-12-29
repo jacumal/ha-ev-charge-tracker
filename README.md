@@ -43,6 +43,8 @@ In the ChargeTrack profile options, open **Public charging sensors** and configu
 
 A general vehicle cable signal may remain ON when the dedicated DC signal is ON. A fresh positive DC signal takes precedence; AC requires a positive general/AC signal and a negative DC signal (if configured). A known disconnected domestic charger cable need not repeatedly report OFF. Missing or unavailable domestic cable states still block automatic public detection.
 
+During public AC and DC sessions, ChargeTrack also records the vehicle's configured SOC, power, and optional indicated/CLTC range. The public session curve uses actual source report timestamps and accumulated OTA energy only after measured intervals; missing readings and long gaps are not replaced with domestic telemetry or estimated zeros. Public SOC/range rate sensors use a fresh, uninterrupted observation window and support rapid DC charging. Curves are retained for the active and latest session and bounded in recent history.
+
 At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic V2C cable sensors are not used as a substitute for the vehicle's public cable state.
 
 ## Installation

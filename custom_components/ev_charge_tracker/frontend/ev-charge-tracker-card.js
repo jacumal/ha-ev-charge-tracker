@@ -320,7 +320,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const socStart = this._number(e.soc_start);
     const socEnd = this._number(e.soc_end);
     const increase = this._number(e.soc_increase);
-    const currentSoc = this._number(e.current_soc);
+    const publicNumber = value => typeof value === "number" && Number.isFinite(value) ? value : null;
+    const currentSoc = publicSession ? publicNumber(current.public_live_soc_pct) : this._number(e.current_soc);
     // Accept sensor entities and adjustable Home Assistant helpers as target SOC sources.
     const targetSocEntity = typeof e.soc_target === "string" && /^(sensor|input_number|number)\./.test(e.soc_target)
       ? e.soc_target : null;
@@ -332,31 +333,34 @@ class EVChargeTrackerCard extends HTMLElement {
     const validTargetSoc = targetSocConfigured && targetSoc !== null && Number.isFinite(targetSoc) && targetSoc >= 0 && targetSoc <= 100;
     const odometer = this._number(e.odometer);
     const odometerUnit = this._attr(e.odometer, "unit_of_measurement", "km") || "km";
-    const rangeValue = this._number(e.range);
-    const rangeUnit = this._attr(e.range, "unit_of_measurement", "km") || "km";
-    const sourceAgeMinutes = entityId => {
-      const state = this._state(entityId);
-      if (!state || ["unknown", "unavailable", "none"].includes(state.state)) return null;
-      const timestamp = Date.parse(state.last_reported || state.last_updated || state.last_changed || "");
+    const rangeValue = publicSession ? publicNumber(current.public_live_range_km) : this._number(e.range);
+    const rangeUnit = publicSession ? "km" : (this._attr(e.range, "unit_of_measurement", "km") || "km");
+    const timestampAgeMinutes = value => {
+      const timestamp = Date.parse(value || "");
       if (!Number.isFinite(timestamp)) return null;
       const age = (Date.now() - timestamp) / 60000;
       return age < -5 ? null : Math.max(0, age);
     };
-    const socAgeMinutes = sourceAgeMinutes(e.current_soc);
+    const sourceAgeMinutes = entityId => {
+      const state = this._state(entityId);
+      if (!state || ["unknown", "unavailable", "none"].includes(state.state)) return null;
+      return timestampAgeMinutes(state.last_reported || state.last_updated || state.last_changed);
+    };
+    const socAgeMinutes = publicSession ? timestampAgeMinutes(current.public_live_soc_at) : sourceAgeMinutes(e.current_soc);
     const odometerAgeMinutes = sourceAgeMinutes(e.odometer);
-    const rangeAgeMinutes = sourceAgeMinutes(e.range);
+    const rangeAgeMinutes = publicSession ? timestampAgeMinutes(current.public_live_range_at) : sourceAgeMinutes(e.range);
     const validSocValue = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100;
-    const validSoc = validSocValue && socAgeMinutes !== null && socAgeMinutes <= 180;
+    const validSoc = validSocValue && socAgeMinutes !== null && (publicSession ? socAgeMinutes <= 10 : socAgeMinutes <= 180);
     const validOdometer = odometer !== null && odometer >= 0 && odometerAgeMinutes !== null && odometerAgeMinutes <= 180;
-    const validRange = rangeValue !== null && rangeValue >= 0 && rangeAgeMinutes !== null && rangeAgeMinutes <= 180;
-    const hasRangeSensor = Boolean(e.range);
-    const primaryAges = [e.current_soc ? socAgeMinutes : null, e.odometer ? odometerAgeMinutes : null].filter(age => age !== null);
+    const validRange = rangeValue !== null && rangeValue >= 0 && rangeAgeMinutes !== null && (publicSession ? rangeAgeMinutes <= 10 : rangeAgeMinutes <= 180);
+    const hasRangeSensor = publicSession ? Boolean(current.public_range_configured) : Boolean(e.range);
+    const primaryAges = [(publicSession || e.current_soc) ? socAgeMinutes : null, e.odometer ? odometerAgeMinutes : null].filter(age => age !== null);
     const telemetryAgeMinutes = primaryAges.length ? Math.max(...primaryAges) : null;
     const freshnessParts = [];
-    if (e.current_soc) freshnessParts.push(validSoc ? (socAgeMinutes <= 15 ? "Batería actualizada" : "Batería antigua") : "Batería no disponible");
+    if (publicSession || e.current_soc) freshnessParts.push(validSoc ? (socAgeMinutes <= 15 ? "Batería actualizada" : "Batería antigua") : "Batería no disponible");
     if (e.odometer) freshnessParts.push(validOdometer ? (odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo") : "Odómetro no disponible");
     const telemetryFreshness = freshnessParts.join(" · ") || "Sin telemetría configurada";
-    const hasLiveTelemetry = Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
+    const hasLiveTelemetry = publicSession || Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
     const showRangeHistory = this.config.show_range_history !== false;
@@ -671,7 +675,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const socIsFresh = validSoc && socAgeMinutes <= 10;
     const sessionEnergyKwh = current ? Number(current.energy_kwh) : NaN;
     const validSessionEnergy = current?.energy_valid === true && Number.isFinite(sessionEnergyKwh) && sessionEnergyKwh >= 0;
-    const estimatedSoc = liveSession && !socIsFresh && validBatteryCapacity && validChargingEfficiency &&
+    const estimatedSoc = liveSession && !publicSession && !socIsFresh && validBatteryCapacity && validChargingEfficiency &&
       socStart !== null && socStart >= 0 && socStart <= 100 && validSessionEnergy
       ? Math.min(100, socStart + (sessionEnergyKwh * chargingEfficiency / batteryCapacityKwh * 100))
       : null;
@@ -731,7 +735,9 @@ class EVChargeTrackerCard extends HTMLElement {
       : learnedAveragePowerKw !== null
         ? (powerSourceMode === "automatic" ? "Potencia aprendida" : "Potencia medida")
         : (validManualPowerKw !== null ? "Potencia manual · respaldo" : "Pendiente de aprender");
-    const effectivePowerKw = charging
+    const effectivePowerKw = publicSession
+      ? (charging && chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : null)
+      : charging
       ? (powerSourceMode === "manual"
         ? validManualPowerKw
         : (recentAveragePowerKw ?? (chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : (powerSourceMode === "automatic" ? validManualPowerKw : null))))
@@ -1407,37 +1413,59 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   _chargingCurveMarkup(record) {
+    const isPublicRecord = record?.location_type === "public";
     const samples = Array.isArray(record?.curve_samples) ? record.curve_samples
-      .filter(sample => sample && Number.isFinite(Date.parse(sample.at || "")))
+      .filter(sample => sample && Number.isFinite(Date.parse(sample.at || "")) && (!isPublicRecord || "public_curve_segment" in sample))
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
       : [];
+    const publicCurve = isPublicRecord && samples.some(sample => "public_curve_segment" in sample);
+    if (isPublicRecord && !publicCurve) {
+      return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga"><div class="chart-title">Curva de carga <span class="chart-subtitle">Carga pública</span></div><div class="chart-empty">' + (record.status === "completed" ? "No hay curva pública registrada para esta sesión." : "Recopilando telemetría del vehículo para la curva pública.") + '</div></section>';
+    }
     if (!samples.length) return "";
-
     const definitions = [
-      { key: "soc_pct", label: "Batería", unit: "%", color: "#0a84ff", digits: 1 },
-      { key: "power_kw", label: "Potencia", unit: "kW", color: "#30d158", digits: 2 },
-      { key: "energy_kwh", label: "Energía", unit: "kWh", color: "#ff9f0a", digits: 2 },
+      { key: "soc_pct", timeKey: "soc_at", label: "Batería", unit: "%", color: "#0a84ff", digits: 1 },
+      { key: "power_kw", timeKey: "power_at", label: "Potencia", unit: "kW", color: "#30d158", digits: 2 },
+      { key: "energy_kwh", timeKey: "energy_at", label: "Energía", unit: "kWh", color: "#ff9f0a", digits: 2 },
     ];
-    const firstAt = Date.parse(samples[0].at);
-    const lastAt = Date.parse(samples[samples.length - 1].at);
+    if (publicCurve) definitions.push(
+      { key: "range_km", timeKey: "range_at", label: "Autonomía indicada", unit: "km", color: "#64d2ff", digits: 1 },
+      { key: "range_cltc_km", timeKey: "range_cltc_at", label: "Autonomía CLTC", unit: "km", color: "#bf5af2", digits: 1 },
+    );
+    const sessionStart = Date.parse(record?.started_at || "");
+    const firstAt = publicCurve && Number.isFinite(sessionStart) ? sessionStart : Date.parse(samples[0].at);
+    const lastAt = Math.max(firstAt, Date.parse(samples[samples.length - 1].at));
     const span = Math.max(1, lastAt - firstAt);
     const rows = definitions.map(definition => {
-      const points = samples.map(sample => ({ at: Date.parse(sample.at), value: Number(sample[definition.key]) }))
-        .filter(point => Number.isFinite(point.value));
-      if (points.length < 2) return "";
+      let points = samples.filter(sample => sample[definition.key] != null && sample[definition.key] !== "")
+        .map(sample => ({ at: Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at), value: Number(sample[definition.key]), segment: sample.public_curve_segment ?? 0 }))
+        .filter(point => Number.isFinite(point.at) && Number.isFinite(point.value));
+      if (publicCurve) {
+        // Repeated snapshots may contain an unchanged last report. Plot the
+        // actual report only once, and never extend it beyond a missed interval.
+        points = [...new Map(points.map(point => [point.at, point])).values()].sort((a,b) => a.at-b.at);
+      }
+      if (points.length < (publicCurve ? 1 : 2)) return "";
       const values = points.map(point => point.value);
       const min = Math.min(...values), max = Math.max(...values);
       const range = max - min || 1;
-      const path = points.map((point, index) => {
-        const x = ((point.at - firstAt) / span) * 320;
+      const plotPoint = point => {
+        const x = Math.max(0, Math.min(320, ((point.at - firstAt) / span) * 320));
         const y = 44 - ((point.value - min) / range) * 36;
-        return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+        return [x.toFixed(1),y.toFixed(1)];
+      };
+      const breaks = (point, previous) => !previous || (publicCurve && (point.segment !== previous.segment || point.at - previous.at > 600000));
+      const path = points.map((point, index) => {
+        const [x,y] = plotPoint(point);
+        return (breaks(point, points[index-1]) ? "M" : "L") + x + " " + y;
       }).join(" ");
+      const dots = publicCurve ? points.filter((point, index) => breaks(point, points[index-1]) && (index === points.length - 1 || breaks(points[index+1], point)))
+        .map(point => { const [x,y] = plotPoint(point); return '<circle cx="'+x+'" cy="'+y+'" r="1.8" fill="'+definition.color+'"></circle>'; }).join("") : "";
       const latestValue = values[values.length - 1];
       return '<div class="curve-series" style="--curve-color:' + definition.color + '">' +
         '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit +
           '<small class="curve-series-range">' + this._fmt(min, definition.digits) + '–' + this._fmt(max, definition.digits) + ' ' + definition.unit + '</small></span>' +
-        '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path></svg>' +
+         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + dots + '</svg>' +
         '<strong class="curve-series-value">' + this._fmt(latestValue, definition.digits) + ' ' + definition.unit + '</strong></div>';
     }).filter(Boolean);
     if (!rows.length) {
@@ -1446,7 +1474,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const locale = this._hass?.locale?.language || "es-ES";
     const timeLabel = value => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
     return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga multivariable">' +
-      '<div class="chart-title">Curva de carga <span class="chart-subtitle">Evolución durante la sesión</span></div>' +
+       '<div class="chart-title">Curva de carga <span class="chart-subtitle">' + (publicCurve ? 'Carga pública · telemetría del vehículo' : 'Evolución durante la sesión') + '</span></div>' +
       '<div class="curve-series-list">' + rows.join("") + '</div>' +
       '<div class="curve-axis"><span>' + timeLabel(firstAt) + '</span><span>' + timeLabel(lastAt) + '</span></div></section>';
   }

@@ -3579,3 +3579,62 @@ test("public energy without a measured interval is unknown rather than zero", ()
   assert.match(html, /session-energy-reading"><strong>— <small>kWh<\/small>/);
   assert.match(html, /ENERGÍA REGISTRADA · VEHÍCULO/);
 });
+
+test("public curves render observed SOC, DC power, measured energy and optional ranges on the current and completed session", () => {
+  const now = Date.now();
+  const iso = minutes => new Date(now - minutes * 60000).toISOString();
+  const samples = [
+    { at: iso(12), public_curve_segment: 0, status: "charging", soc_pct: 20, soc_at: iso(12), power_kw: 128.4, power_at: iso(12), range_km: 100, range_at: iso(12), range_cltc_km: 150, range_cltc_at: iso(12) },
+    { at: iso(6), public_curve_segment: 0, status: "charging", soc_pct: 32, soc_at: iso(6), power_kw: 120, power_at: iso(6), energy_kwh: 12.42, energy_at: iso(6), range_km: 160, range_at: iso(6), range_cltc_km: 200, range_cltc_at: iso(6) },
+    { at: iso(0), public_curve_segment: 0, status: "charging", soc_pct: 44, soc_at: iso(0), power_kw: 110, power_at: iso(0), energy_kwh: 23.92, energy_at: iso(0), range_km: 220, range_at: iso(0), range_cltc_km: 250, range_cltc_at: iso(0) },
+  ];
+  const record = { location_type: "public", charging_type: "dc", started_at: iso(12), status: "charging", soc_start: 20, energy_valid: true, energy_kwh: 23.92, public_vehicle_cable_connected: true, public_live_power_kw: 110, public_live_soc_pct: 44, public_live_soc_at: iso(0), public_range_configured: true, public_live_range_km: 220, public_live_range_at: iso(0), curve_samples: samples };
+  const entities = { status: "sensor.status", history: "sensor.history", current_soc: "sensor.home_soc", range: "sensor.home_range", soc_start: "sensor.start", soc_rate: "sensor.soc_rate", range_rate: "sensor.range_rate" };
+  const states = { "sensor.status": { state: "charging", attributes: {} }, "sensor.history": { state: "0", attributes: { current_session: record } }, "sensor.home_soc": { state: "99", last_reported: iso(0), attributes: {} }, "sensor.home_range": { state: "999", last_reported: iso(0), attributes: { unit_of_measurement: "km" } }, "sensor.start": { state: "20", attributes: {} }, "sensor.soc_rate": { state: "120", attributes: {} }, "sensor.range_rate": { state: "600", attributes: {} } };
+  let html = createCard({ entities }, states);
+  assert.match(html, /Carga pública · telemetría del vehículo/);
+  assert.match(html, /aria-label="Batería"/);
+  assert.match(html, /aria-label="Potencia"/);
+  assert.match(html, /aria-label="Energía"/);
+  assert.match(html, /aria-label="Autonomía indicada"/);
+  assert.match(html, /aria-label="Autonomía CLTC"/);
+  assert.match(html, /23,92 kWh/);
+  assert.match(html, /BATERÍA ACTUAL<\/div>\s*<div class="live-reading">44<small>%/);
+  assert.match(html, /<div class="odo-reading">220 <small>km/);
+  assert.match(html, /SOC\/h/);
+  assert.match(html, /km\/h de autonomía/);
+  const completed = { ...record, status: "completed", ended_at: iso(0), soc_end: 44 };
+  states["sensor.status"] = {state:"idle", attributes:{}};
+  states["sensor.history"] = {state:"1", attributes:{latest_session: completed}};
+  html = createCard({ entities }, states);
+  assert.match(html, /Carga pública · telemetría del vehículo/);
+  assert.match(html, /23,92 kWh/);
+});
+
+test("public curve leaves OTA outages disconnected, deduplicates reports, and does not invent a zero for missing energy", () => {
+  const start = "2026-12-27T10:00:00Z";
+  const later = "2026-12-27T10:12:00Z";
+  const end = "2026-12-27T10:13:00Z";
+  const samples = [
+    { at: start, public_curve_segment:0, status:"charging", power_kw:128.4, power_at:start, energy_kwh:null },
+    { at: "2026-12-27T10:01:00Z", public_curve_segment:0, status:"charging", power_kw:128.4, power_at:start },
+    { at: later, public_curve_segment:1, status:"charging", power_kw:70, power_at:later, energy_kwh:12, energy_at:later },
+    { at: end, public_curve_segment:1, status:"charging", power_kw:60, power_at:end, energy_kwh:13, energy_at:end },
+  ];
+  const html = createCard({entities:{status:"sensor.status",history:"sensor.history"}}, {
+    "sensor.status":{state:"idle",attributes:{}}, "sensor.history":{state:"1",attributes:{latest_session:{location_type:"public", status:"completed", started_at:start, ended_at:end, curve_samples:samples}}},
+  });
+  const powerPath = html.match(/aria-label="Potencia"><path d="([^"]+)"/)[1];
+  assert.equal((powerPath.match(/M/g)||[]).length,2,"no line spans the OTA outage or restart");
+  assert.equal((powerPath.match(/L/g)||[]).length,1,"new segment has only the observed interval");
+  assert.match(html,/12–13 kWh/);
+  assert.doesNotMatch(html,/0–13 kWh/);
+});
+
+test("a public history record with only legacy domestic samples shows an honest empty public curve", () => {
+  const html = createCard({entities:{status:"sensor.status",history:"sensor.history"}}, {
+    "sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{latest_session:{location_type:"public",status:"completed",curve_samples:[{at:"2026-12-27T10:00:00Z",power_kw:4.5},{at:"2026-12-27T10:05:00Z",power_kw:4.5}]}}},
+  });
+  assert.match(html,/No hay curva pública registrada/);
+  assert.doesNotMatch(html,/aria-label="Potencia"><path/);
+});

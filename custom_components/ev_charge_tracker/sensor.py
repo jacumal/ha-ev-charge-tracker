@@ -75,6 +75,47 @@ def _telemetry_rate_per_hour(samples: list | None, key: str, max_rate: float) ->
     return round(slope, 2)
 
 
+def _session_rate_per_hour(session: dict | None, key: str, domestic_limit: float, public_limit: float) -> float | None:
+    """Use genuine public observations from the current uninterrupted charge window."""
+    record = session or {}
+    samples = record.get("curve_samples")
+    if record.get("location_type") != "public":
+        return _telemetry_rate_per_hour(samples, key, domestic_limit)
+    segment = record.get("public_curve_segment", 0)
+    if not isinstance(samples, list):
+        return None
+    # Public DC routinely exceeds domestic rate limits. Keep physical outlier
+    # guards but use an appropriate wider range, and never bridge pauses or
+    # restart boundaries in the slope.
+    timestamp_key = "soc_at" if key == "soc_pct" else "range_at"
+    current_samples = {}
+    def as_utc(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value)
+            return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
+        except ValueError:
+            return None
+    segment_start = as_utc(record.get("public_curve_segment_started_at") or record.get("started_at"))
+    for sample in samples:
+        if not isinstance(sample, dict) or sample.get("public_curve_segment") != segment or sample.get("status") != "charging" or sample.get(key) is None:
+            continue
+        at = as_utc(sample.get(timestamp_key))
+        if at is not None and (segment_start is None or at >= segment_start):
+            current_samples[at] = sample
+    # A long OTA gap is also a break in the measurement window, not a basis
+    # for extrapolating a rate over the disconnected time.
+    contiguous = []
+    last_at = None
+    for at, sample in sorted(current_samples.items()):
+        if last_at is not None and (at - last_at).total_seconds() > 600:
+            contiguous = []
+        contiguous.append(sample)
+        last_at = at
+    return _telemetry_rate_per_hour(contiguous, key, public_limit)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EVChargeConfigEntry,
@@ -254,7 +295,7 @@ class EVChargeSocRateSensor(EVChargeBaseSensor):
         if self.coordinator.data.get("status") != "charging":
             return None
         session = self.coordinator.data.get("session")
-        return _telemetry_rate_per_hour((session or {}).get("curve_samples"), "soc_pct", 100.0)
+        return _session_rate_per_hour(session, "soc_pct", 100.0, 1200.0)
 
 
 class EVChargeRangeRateSensor(EVChargeBaseSensor):
@@ -272,7 +313,7 @@ class EVChargeRangeRateSensor(EVChargeBaseSensor):
         if self.coordinator.data.get("status") != "charging":
             return None
         session = self.coordinator.data.get("session")
-        return _telemetry_rate_per_hour((session or {}).get("curve_samples"), "range_km", 500.0)
+        return _session_rate_per_hour(session, "range_km", 500.0, 10000.0)
 
 
 class EVChargeVampireDrainSensor(EVChargeBaseSensor):
@@ -358,7 +399,10 @@ class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
             return None
         # soc_end is populated only when the session is finalized. While
         # charging, calculate the live delta from the latest observed SOC.
-        current_soc = session.get("soc_last") if session else record.get("soc_end")
+        if session and session.get("location_type") == "public":
+            current_soc = session.get("public_live_soc_pct")
+        else:
+            current_soc = session.get("soc_last") if session else record.get("soc_end")
         if current_soc is None:
             return None
         return round(current_soc - record["soc_start"], 1)
