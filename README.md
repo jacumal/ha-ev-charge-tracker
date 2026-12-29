@@ -41,6 +41,8 @@ Public AC and public DC results are aggregated independently using energy-weight
 
 In the ChargeTrack profile options, open **Public charging sensors** and configure the vehicle's public charging state, SOC and any available AC/DC cable sensors. To calculate public efficiency and public cost per kWh, also select a charger-side energy meter and choose whether it reports session energy or a cumulative lifetime counter.
 
+A general vehicle cable signal may remain ON when the dedicated DC signal is ON. A fresh positive DC signal takes precedence; AC requires a positive general/AC signal and a negative DC signal (if configured). A known disconnected domestic charger cable need not repeatedly report OFF. Missing or unavailable domestic cable states still block automatic public detection.
+
 At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic V2C cable sensors are not used as a substitute for the vehicle's public cable state.
 
 ## Installation

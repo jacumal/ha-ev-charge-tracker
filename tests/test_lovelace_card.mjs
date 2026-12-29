@@ -1028,7 +1028,7 @@ test("a paused public session remains visibly paused while its cable is connecte
     "sensor.status": { state: "paused", attributes: {} },
     "binary_sensor.plugged": { state: "on", attributes: {} },
     "sensor.history": { state: "paused", attributes: {
-      current_session: { status: "paused", location_type: "public", charging_type: "ac" },
+      current_session: { status: "paused", location_type: "public", charging_type: "ac", public_vehicle_cable_connected: true, public_live_power_kw: 0 },
     } },
   });
   assert.match(html, /Sesión pausada/);
@@ -3542,4 +3542,30 @@ test("last valid parked-drain estimate stays visible while a new sample window i
   assert.match(source, /ÚLTIMA ESTIMACIÓN · ACTUALIZANDO/);
   assert.match(source, /Último valor válido conservado desde/);
   assert.match(source, /Boolean\(vampireDrain\.observation_status\)/);
+});
+
+
+test("public DC session displays vehicle cable and power, not disconnected domestic wallbox", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.wallbox_cable", power: "sensor.wallbox_power", history: "sensor.history" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "binary_sensor.wallbox_cable": { state: "off", attributes: {} },
+    "sensor.wallbox_power": { state: "0", attributes: { unit_of_measurement: "kW" } },
+    "sensor.history": { state: "charging", attributes: { current_session: { status: "charging", location_type: "public", charging_type: "dc", public_vehicle_cable_connected: true, public_live_power_kw: 128.4 } } },
+  });
+  assert.match(html, /status active/);
+  assert.match(html, /state-charging/);
+  assert.match(html, /session-power-reading"><strong>128,40 <small>kW<\/small>/);
+  assert.doesNotMatch(html, /Carga activa con cable desconectado/);
+});
+
+test("unknown public vehicle cable and power do not fall back to domestic signals", () => {
+  const html = createCard({ entities: { status: "sensor.status", plugged: "binary_sensor.wallbox_cable", power: "sensor.wallbox_power", history: "sensor.history" } }, {
+    "sensor.status": { state: "charging", attributes: {} },
+    "binary_sensor.wallbox_cable": { state: "off", attributes: {} },
+    "sensor.wallbox_power": { state: "4.5", attributes: { unit_of_measurement: "kW" } },
+    "sensor.history": { state: "charging", attributes: { current_session: { status: "charging", location_type: "public", charging_type: "dc", public_vehicle_cable_connected: null, public_live_power_kw: null } } },
+  });
+  assert.match(html, /state-unavailable/);
+  assert.match(html, /session-power-reading"><strong>— <small>kW<\/small>/);
+  assert.doesNotMatch(html, /Carga activa con cable desconectado/);
 });

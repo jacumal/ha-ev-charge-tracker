@@ -111,6 +111,8 @@ def test_public_ac_session_integrates_ota_samples_and_commits_history(monkeypatc
     coordinator._test_states["sensor.car_power"] = repeated_state
     assert coordinator._handle_public_state_change("sensor.car_power", repeated_state)
     assert session["public_energy_kwh"] == pytest.approx(0.6)
+    assert session["energy_kwh"] == pytest.approx(0.6)
+    assert session["energy_valid"] is True
     assert session["public_covered_seconds"] == 300
 
     # A complete, fresh OFF snapshot arms the 30-second stop confirmation.
@@ -228,18 +230,42 @@ def test_public_session_does_not_require_v2c_charging_telemetry(monkeypatch):
     assert coordinator.data["status"] == "charging"
 
 
-def test_stale_v2c_or_vehicle_cable_snapshot_never_starts_public_session(monkeypatch):
-    now = [datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)]
+@pytest.mark.parametrize("dc_state, expected_type", [("off", "ac"), ("on", "dc")])
+def test_real_public_charge_starts_with_stable_disconnected_domestic_cable(monkeypatch, dc_state, expected_type):
+    now = [datetime(2026, 12, 28, 17, 51, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
-    stale_at = now[0] - timedelta(minutes=11)
-    coordinator._test_states["binary_sensor.v2c_cable"] = _state("off", stale_at)
+    coordinator._test_states["binary_sensor.v2c_cable"] = _state("off", now[0] - timedelta(hours=25))
+    coordinator._test_states["binary_sensor.v2c_charging"] = _state("unavailable", now[0])
+    coordinator._test_states["sensor.car_ac_cable"] = _state("on", now[0])
+    coordinator._test_states["sensor.car_dc_cable"] = _state(dc_state, now[0])
+    coordinator._test_states["sensor.car_power"] = _state("128.4" if dc_state == "on" else "9.6", now[0], "kW")
 
+    assert coordinator._handle_public_state_change(
+        "binary_sensor.car_charging", coordinator._test_states["binary_sensor.car_charging"],
+    )
+    session = coordinator.data["session"]
+    assert session["location_type"] == "public"
+    assert session["charging_type"] == expected_type
+    assert session["public_vehicle_cable_connected"] is True
+    assert session["public_live_power_kw"] == (128.4 if dc_state == "on" else 9.6)
+
+
+@pytest.mark.parametrize("domestic_state", ["on", "unknown", "unavailable", "invalid", None, "restored"])
+def test_public_start_requires_explicit_non_restored_domestic_off(monkeypatch, domestic_state):
+    now = [datetime(2026, 12, 28, 17, 51, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    if domestic_state is None:
+        del coordinator._test_states["binary_sensor.v2c_cable"]
+    elif domestic_state == "restored":
+        restored = _state("off", now[0])
+        restored.attributes["restored"] = True
+        coordinator._test_states["binary_sensor.v2c_cable"] = restored
+    else:
+        coordinator._test_states["binary_sensor.v2c_cable"] = _state(domestic_state, now[0])
     assert not coordinator._handle_public_state_change(
-        "binary_sensor.car_charging",
-        coordinator._test_states["binary_sensor.car_charging"],
+        "binary_sensor.car_charging", coordinator._test_states["binary_sensor.car_charging"],
     )
     assert coordinator.data["session"] is None
-    assert coordinator.data["status"] == "idle"
 
 
 def test_domestic_soc_reader_and_session_capture_accept_zero_percent(monkeypatch):
@@ -550,15 +576,15 @@ def test_public_handler_never_takes_ownership_of_an_active_domestic_session(monk
 
 
 @pytest.mark.parametrize(
-    ("ac_state", "dc_state"),
+    ("ac_state", "dc_state", "expected"),
     [
-        ("Conectado", "Conectado"),
-        ("unknown", "Conectado"),
-        ("Conectado", "unavailable"),
+        ("Conectado", "Conectado", "dc"),
+        ("unknown", "Conectado", "dc"),
+        ("Conectado", "unavailable", "unknown"),
     ],
 )
-def test_public_session_keeps_public_location_when_ac_dc_is_ambiguous(
-    monkeypatch, ac_state, dc_state
+def test_public_session_keeps_location_and_uses_dedicated_dc_evidence(
+    monkeypatch, ac_state, dc_state, expected
 ):
     now = [datetime(2026, 12, 24, 16, 0, tzinfo=timezone.utc)]
     coordinator = _coordinator(monkeypatch, now)
@@ -570,7 +596,7 @@ def test_public_session_keeps_public_location_when_ac_dc_is_ambiguous(
         coordinator._test_states["binary_sensor.car_charging"],
     )
     assert coordinator.data["session"]["location_type"] == "public"
-    assert coordinator.data["session"]["charging_type"] == "unknown"
+    assert coordinator.data["session"]["charging_type"] == expected
 
 
 
@@ -1284,4 +1310,34 @@ def test_stale_public_off_snapshot_cannot_arm_stop_confirmation(monkeypatch):
     assert coordinator._handle_public_state_change("sensor.car_power", fresh_power)
     assert "public_stop_candidate_at" not in session
     assert coordinator.data["session"] is session
+    assert coordinator.data["history"] == []
+
+
+def test_public_start_retries_on_unchanged_vehicle_cable_report_and_upgrades_dc(monkeypatch):
+    now = [datetime(2026, 12, 27, 10, 58, 38, tzinfo=timezone.utc)]
+    coordinator = _coordinator(monkeypatch, now)
+    coordinator._test_states["binary_sensor.v2c_cable"] = _state("off", now[0] - timedelta(hours=2))
+    coordinator._test_states["sensor.car_ac_cable"] = _state("on", now[0] - timedelta(minutes=11))
+    coordinator._test_states["sensor.car_dc_cable"] = _state("off", now[0])
+    assert not coordinator._handle_public_state_change("binary_sensor.car_charging", coordinator._test_states["binary_sensor.car_charging"])
+    report = _state("on", now[0])
+    coordinator._test_states["sensor.car_ac_cable"] = report
+    coordinator.async_set_updated_data = lambda *_: None
+    coordinator._schedule_save = lambda: None
+    coordinator._handle_state_report(SimpleNamespace(data={"entity_id": "sensor.car_ac_cable", "new_state": report}))
+    session = coordinator.data["session"]
+    assert session["charging_type"] == "ac"
+    original_start = session["started_at"]
+    now[0] += timedelta(seconds=2)
+    report = _state("on", now[0])
+    coordinator._test_states["sensor.car_dc_cable"] = report
+    assert coordinator._handle_public_state_change("sensor.car_dc_cable", report)
+    assert coordinator.data["session"] is session
+    assert session["started_at"] == original_start
+    assert session["charging_type"] == "dc"
+    now[0] += timedelta(seconds=2)
+    report = _state("off", now[0])
+    coordinator._test_states["sensor.car_dc_cable"] = report
+    assert coordinator._handle_public_state_change("sensor.car_dc_cable", report)
+    assert session["charging_type"] == "dc"
     assert coordinator.data["history"] == []

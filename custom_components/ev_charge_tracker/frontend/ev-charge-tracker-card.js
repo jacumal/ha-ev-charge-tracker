@@ -298,10 +298,15 @@ class EVChargeTrackerCard extends HTMLElement {
       unavailable: "Estado no disponible",
     };
     const charging = status === "charging";
+    const current = this._attr(e.history, "current_session", null);
+    const publicSession = current?.location_type === "public";
     const statusWarning = status === "needs_attention";
     const energy = this._number(e.energy);
-    const chargingPower = this._number(e.power);
-    const chargingPowerUnit = String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
+    // A public session uses only the vehicle-side power reported by the integration.
+    const chargingPower = publicSession
+      ? (typeof current.public_live_power_kw === "number" && Number.isFinite(current.public_live_power_kw) ? current.public_live_power_kw : null)
+      : this._number(e.power);
+    const chargingPowerUnit = publicSession ? "kw" : String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
     const chargingPowerKw = ["paused", "stop", "pending_finalization"].includes(status)
       ? 0
       : (chargingPower !== null && chargingPower > 0
@@ -444,7 +449,6 @@ class EVChargeTrackerCard extends HTMLElement {
     const batteryHealthConfidence = this._value(e.battery_health_confidence, "insufficient");
     const rangeChartMarkup = displayMode !== "compact" && showRangeHistory && e.range ? this._rangeChartMarkup(e, rangePeriod, history, validRange ? rangeValue : null, rangeUnit) : "";
     const consumptionChartMarkup = displayMode !== "compact" && showConsumptionHistory ? this._consumptionChartMarkup(e, consumptionPeriod) : "";
-    const current = this._attr(e.history, "current_session", null);
     const latest = this._attr(e.history, "latest_session", null);
     const currency = this._attr(e.cost, "currency", this._state(e.cost)?.attributes?.unit_of_measurement || "EUR");
     // Session SOC values are persisted numbers, not Home Assistant entity IDs.
@@ -544,11 +548,15 @@ class EVChargeTrackerCard extends HTMLElement {
     // A live/paused session has no final SOC until it is committed to history.
     const displaySocEnd = current ? null : socEnd;
     const pluggedState = this._state(e.plugged);
-    const hasPluggedSensor = Boolean(e.plugged);
-    const hasPluggedReading = Boolean(
+    // The domestic wallbox is deliberately unplugged during a public charge.
+    // Use the integration's tri-state vehicle cable observation instead. Older
+    // backend versions may not expose it; never fall back to the wallbox then.
+    const publicCable = current?.public_vehicle_cable_connected;
+    const hasPluggedSensor = publicSession ? publicCable !== undefined : Boolean(e.plugged);
+    const hasPluggedReading = publicSession ? typeof publicCable === "boolean" : Boolean(
       pluggedState && !["unknown", "unavailable", "none"].includes(pluggedState.state)
     );
-    const pluggedValue = hasPluggedReading ? String(pluggedState.state).toLowerCase() : "";
+    const pluggedValue = hasPluggedReading ? publicSession ? String(publicCable) : String(pluggedState.state).toLowerCase() : "";
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;

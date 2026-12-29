@@ -70,9 +70,14 @@ def classify_environment(
 def classify_charging_type(
     *, ac_cable_connected: bool | None, dc_cable_connected: bool | None
 ) -> ChargingType:
-    """Classify AC/DC strictly from the vehicle's dedicated cable sensors."""
+    """Classify from specific DC evidence or general/AC connection plus DC OFF.
+
+    Some vehicles expose a general plugged-in signal which remains ON for DC
+    charging as well. A positive dedicated DC signal therefore takes precedence.
+    An unavailable DC signal must not be interpreted as AC.
+    """
+    if dc_cable_connected is True:
+        return "dc"
     if ac_cable_connected is True and dc_cable_connected is False:
         return "ac"
-    if dc_cable_connected is True and ac_cable_connected is False:
-        return "dc"
     return "unknown"
