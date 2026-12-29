@@ -51,6 +51,7 @@ from .const import (
     CONF_PUBLIC_SOC_ENTITY,
     CONF_PUBLIC_RANGE_ENTITY,
     CONF_PUBLIC_RANGE_CLTC_ENTITY,
+    CONF_PUBLIC_REFRESH_ENABLED, CONF_PUBLIC_REFRESH_INTERVAL_MIN, DEFAULT_PUBLIC_REFRESH_INTERVAL_MIN,
     CONF_VEHICLE_NAME,
     DOMAIN,
     ENERGY_MODE_SESSION,
@@ -634,6 +635,10 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             soc_key: soc_selector,
             range_key: range_selector,
             cltc_key: cltc_selector,
+            vol.Optional(CONF_PUBLIC_REFRESH_ENABLED, default=current.get(CONF_PUBLIC_REFRESH_ENABLED, False)): selector.BooleanSelector(),
+            vol.Optional(CONF_PUBLIC_REFRESH_INTERVAL_MIN, default=current.get(CONF_PUBLIC_REFRESH_INTERVAL_MIN, DEFAULT_PUBLIC_REFRESH_INTERVAL_MIN)): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=3,max=15,step=1,mode=selector.NumberSelectorMode.BOX,unit_of_measurement="min")
+            ),
         })
         return self.async_show_form(step_id="public_sensors", data_schema=schema)
 

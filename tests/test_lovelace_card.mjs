@@ -3877,3 +3877,18 @@ test("receipt save action targets the history profile and supports clearing", as
   assert.equal(requests[0].energy_kwh,15.2);
   assert.equal(requests[1].energy_kwh,null);
 });
+
+test("stale public data preserves an aged last power and marks session status uncertain without a green charging badge", () => {
+  const old = new Date(Date.now()-20*60000).toISOString();
+  const record={status:"charging",location_type:"public",charging_type:"dc",started_at:old,
+    public_vehicle_cable_connected:null, public_live_power_kw:null,public_live_soc_pct:null,
+    public_display_power_kw:33.27,public_display_power_at:old,public_display_soc_pct:83,public_display_soc_at:old,
+    public_display_range_km:320,public_display_range_at:old,energy_valid:false};
+  const html=createCard({entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"charging",attributes:{}},"sensor.history":{state:"0",attributes:{current_session:record}}});
+  assert.match(html,/class="status warn"[^]*?Telemetría desactualizada/);
+  assert.doesNotMatch(html,/class="status active"/);
+  assert.match(html,/33[.,]27 <small>kW<\/small><\/strong><span>ÚLTIMA POTENCIA · hace 20 min/);
+  assert.match(html,/Sesión abierta · esperando nueva telemetría/);
+  assert.match(html,/Último SOC/);
+});

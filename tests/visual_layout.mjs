@@ -447,3 +447,36 @@ test("public SOC energy fallback and separately measured energy remain readable 
     assert.equal(result.clip,false);
   }
 });
+
+test("mobile public session shows stale telemetry and last power without falsely confirming charging", async t => {
+  const page=await startBrowser(t,390);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const old=new Date(Date.now()-20*60000).toISOString();
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history",energy:"sensor.ct_energy"}});
+    card.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"charging",attributes:{}},
+      "sensor.ct_energy":{state:"unavailable",attributes:{unit_of_measurement:"kWh"}},
+      "sensor.ct_history":{state:"0",attributes:{current_session:{status:"charging",location_type:"public",charging_type:"dc",
+        started_at:old,public_vehicle_cable_connected:null,public_live_soc_pct:null,public_live_power_kw:null,
+        public_display_soc_pct:83,public_display_soc_at:old,public_display_power_kw:33.27,public_display_power_at:old,energy_valid:false},sessions:[]}}
+    }};
+  });
+  const host=page.locator("#host"), card=page.locator("ev-charge-tracker-card");
+  for (const width of [320,390,590]) {
+    await page.setViewportSize({width,height:1000});
+    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    const result=await card.evaluate(el=>{
+      const root=el.shadowRoot, status=root.querySelector(".status"), power=root.querySelector(".session-power-reading");
+      const wrap=root.querySelector(".wrap");
+      return {status:status.innerText,className:status.className,power:power.innerText,
+        overflow:wrap.scrollWidth-wrap.clientWidth, powerOverflow:power.scrollWidth-power.clientWidth};
+    });
+    assert.match(result.status,/Telemetría desactualizada/);
+    assert.match(result.className,/warn/);
+    assert.doesNotMatch(result.className,/active/);
+    assert.match(result.power,/33[.,]27\s*kW/);
+    assert.match(result.power,/ÚLTIMA POTENCIA · hace 20 min/);
+    assert.ok(result.overflow<=1 && result.powerOverflow<=1);
+  }
+});

@@ -49,6 +49,8 @@ When vehicle power reports arrive too far apart for integration (more than 10 mi
 
 On the public charging curve, real observations are marked with dots. Reports in the same charging segment separated by more than ten minutes are connected by a dashed visual guide only; this does not add measurements or energy. A pause, restart or explicit telemetry discontinuity remains a broken graph, and measured energy is never bridged across gaps. The live Lovelace card receives independent session snapshots through ordinary Home Assistant state updates, with no additional telemetry polling.
 
+Optional **vehicle data refresh** is off by default. When enabled in Public charging options, it uses the existing coordinator cycle to request `homeassistant.update_entity` for one configured stale public vehicle SOC/power sensor, no more frequently than the selected 3–15 minute interval. It does not issue vehicle control commands, create another polling timer, request data while idle/domestic/paused/closing, or invent new readings. It suppresses duplicate requests in an OTA batch and across profiles sharing the same provider, backs off after failures, and suspends after three unsuccessful attempts until fresh telemetry arrives. Some providers cannot update on demand. A stale public session stays open without a green confirmed-charging indicator: the last actual power is labelled with its age, and fresh connection/charge status is needed to close it.
+
 At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic charger cable sensors are not used as a substitute for the vehicle's public cable state.
 
 ## Installation

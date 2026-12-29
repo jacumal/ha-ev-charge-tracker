@@ -324,8 +324,11 @@ class EVChargeTrackerCard extends HTMLElement {
     };
 
     // A public session uses only the vehicle-side power reported by the integration.
+    const publicLivePowerTime = Date.parse(current?.public_live_power_at || "");
+    const publicLivePowerAgeMs = Date.now() - publicLivePowerTime;
+    const publicLivePowerFresh = !Number.isFinite(publicLivePowerTime) || (publicLivePowerAgeMs >= 0 && publicLivePowerAgeMs <= 600000);
     const chargingPower = publicSession
-      ? (typeof current.public_live_power_kw === "number" && Number.isFinite(current.public_live_power_kw) ? current.public_live_power_kw : null)
+      ? (publicLivePowerFresh && typeof current.public_live_power_kw === "number" && Number.isFinite(current.public_live_power_kw) ? current.public_live_power_kw : null)
       : this._number(e.power);
     const chargingPowerUnit = publicSession ? "kw" : String(this._attr(e.power, "unit_of_measurement", "") || "").trim().toLowerCase();
     const chargingPowerKw = ["paused", "stop", "pending_finalization"].includes(status)
@@ -622,7 +625,15 @@ class EVChargeTrackerCard extends HTMLElement {
     const cableConnected = ["on", "true", "1", "connected", "plugged"].includes(pluggedValue);
     const cableDisconnected = ["off", "false", "0", "disconnected", "unplugged"].includes(pluggedValue);
     const inconsistentConnection = charging && hasPluggedReading && !cableConnected;
-    const statusLabel = currentStopped ? "Carga detenida" : (currentPaused ? "Sesión pausada" : (inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)))));
+    const lastPublicPower = publicSession ? publicNumber(current.public_display_power_kw ?? current.public_live_power_kw) : null;
+    const lastPublicPowerAge = publicSession ? timestampAgeMinutes(current.public_display_power_at ?? current.public_live_power_at) : null;
+    const publicTelemetryStale = Boolean(publicSession && (!hasPluggedReading || (charging && chargingPowerKw === null)) &&
+      ((validSocValue && socAgeMinutes !== null && socAgeMinutes > socFreshMinutes)
+        || (lastPublicPower !== null && lastPublicPowerAge !== null && lastPublicPowerAge > socFreshMinutes)));
+    const publicTelemetryMissing = publicSession && charging && hasPluggedSensor && !hasPluggedReading && !publicTelemetryStale;
+    const publicTelemetryUnconfirmed = publicTelemetryStale || publicTelemetryMissing;
+    const publicPowerDisplayFallback = publicSession && chargingPowerKw === null && lastPublicPower !== null && lastPublicPowerAge !== null;
+    const statusLabel = publicTelemetryStale ? "Telemetría desactualizada" : publicTelemetryMissing ? "Telemetría no disponible" : currentStopped ? "Carga detenida" : (currentPaused ? "Sesión pausada" : (inconsistentConnection ? "Carga activa con cable desconectado" : (hasPluggedReading && cableDisconnected ? "Cable desconectado" : (hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "Listo para cargar · Cable conectado" : (statusLabels[status] || status)))));
     // The completed scene belongs to an active session awaiting consolidation,
     // never to the historical latest-session record. Physical cable state
     // distinguishes a completed unplug from a stopped-but-still-connected EVSE.
@@ -643,7 +654,7 @@ class EVChargeTrackerCard extends HTMLElement {
       charging:"Cargando · Flujo de energía activo", pause:"Sesión pausada",
       "stop-connected":"Carga detenida · Cable conectado", completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
-      unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
+      unavailable: publicTelemetryStale ? "Telemetría desactualizada · Sesión abierta" : hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
       not_configured: this.config.profile_entry_id && this._profileAvailability !== "available" ? statusLabels.not_configured : "Sin configurar · Faltan sensores",
     };
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
@@ -1047,7 +1058,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="wrap" data-theme="${themeMode}">
           <div class="top">
             <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2>${vehicleLabel !== title || vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div>` : ""}</div>
-            <div class="status ${charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : currentPaused || status === "paused" ? "pause" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
+            <div class="status ${publicTelemetryUnconfirmed ? "warn" : charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : currentPaused || status === "paused" ? "pause" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
           </div>
@@ -1098,10 +1109,10 @@ class EVChargeTrackerCard extends HTMLElement {
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura un objetivo de batería para calcular el tiempo necesario.</span></div>`}
           </section>` : `          <div class="latest mode-${displayMode}">
             <div class="latest-heading">
-              <div><div class="section-title">${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}</div>${current && !currentPaused ? '<div class="chart-subtitle">Datos en actualización</div>' : currentPaused ? '<div class="chart-subtitle">La carga está temporalmente detenida</div>' : ""}</div>
+              <div><div class="section-title">${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}</div>${publicTelemetryUnconfirmed ? '<div class="chart-subtitle">Sesión abierta · esperando nueva telemetría</div>' : current && !currentPaused ? '<div class="chart-subtitle">Datos en actualización</div>' : currentPaused ? '<div class="chart-subtitle">La carga está temporalmente detenida</div>' : ""}</div>
               <span class="session-state ${currentPaused ? "paused" : ""}">${currentPaused ? "EN PAUSA" : current ? "EN CURSO" : (costStatus === "partial" ? "COSTE PARCIAL" : "RESUMEN")}</span>
             </div>
-            <div class="session-energy"><div class="session-energy-reading"><strong>${publicEstimateFallback ? "≈ " + this._fmt(publicEstimate,2) : energy === null ? "—" : this._fmt(energy,2)} <small>${publicEstimateFallback ? "kWh" : this._escape(energyUnit)}</small></strong><span>${publicEstimateFallback ? estimateLabel(energyRecord) : publicEnergyRecord ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span>${publicEstimate !== null ? `<span title="${this._escape(estimateDescription(energyRecord))}">${publicEstimateFallback ? this._escape(estimateDescription(energyRecord)) : "≈ " + this._fmt(publicEstimate,2) + " kWh · " + estimateLabel(energyRecord)}</span>` : ""}</div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
+            <div class="session-energy"><div class="session-energy-reading"><strong>${publicEstimateFallback ? "≈ " + this._fmt(publicEstimate,2) : energy === null ? "—" : this._fmt(energy,2)} <small>${publicEstimateFallback ? "kWh" : this._escape(energyUnit)}</small></strong><span>${publicEstimateFallback ? estimateLabel(energyRecord) : publicEnergyRecord ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span>${publicEstimate !== null ? `<span title="${this._escape(estimateDescription(energyRecord))}">${publicEstimateFallback ? this._escape(estimateDescription(energyRecord)) : "≈ " + this._fmt(publicEstimate,2) + " kWh · " + estimateLabel(energyRecord)}</span>` : ""}</div><div class="session-energy-reading session-power-reading"><strong>${publicPowerDisplayFallback ? this._fmt(lastPublicPower,2,true) : chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>${publicPowerDisplayFallback ? "ÚLTIMA POTENCIA · " + this._escape(ageText(lastPublicPowerAge)) : "POTENCIA ACTUAL"}</span></div></div>
             ${current && !currentPaused && (socRate !== null || rangeRate !== null) ? `<div class="charge-rate-strip" aria-label="Velocidad real de carga">${socRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(socRate,1)}</strong><span>SOC/h</span></div>` : ""}${rangeRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(rangeRate,1)}</strong><span>km/h de autonomía</span></div>` : ""}</div>` : ""}
             <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? (progressSoc ?? (validSocValue ? currentSoc : null)) : displaySocEnd, current ? (progressSoc === null && validSocValue ? "Último SOC" : progressSocIsEstimated ? "Batería estimada" : "Batería actual") : "Batería final")}</div>
             ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
