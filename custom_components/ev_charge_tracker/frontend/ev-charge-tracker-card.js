@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.33";
+const CARD_VERSION = "0.2.34";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -32,60 +32,51 @@ const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 207, stageZoom: 86 }),
 });
 if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
-const CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES = Object.freeze({
-  current_soc: "percentage",
-  soc_target: "percentage",
-  range: "non_negative",
-  range_cltc: "non_negative",
-  consumption_total_energy: "non_negative",
-  consumption_total_mileage: "non_negative",
-  consumption_six_week_average: "non_negative",
-  odometer: "non_negative",
-  plugged: "binary",
-  parked: "binary",
-  charging: "binary",
-  charging_confirm: "binary",
-  power: "non_negative",
-  energy_source: "non_negative",
-  dc_energy: "non_negative",
-  price: "non_negative",
-});
-function chargeTrackProfileEntityIsUsable(hass, key, entityId) {
-  if (!entityId || typeof entityId !== "string") return false;
-  const state = hass?.states?.[entityId];
-  if (!state || ["unknown", "unavailable", "none", ""].includes(String(state.state).trim().toLowerCase())) return false;
-  const rule = CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES[key];
-  if (rule === "binary") return ["on", "off", "true", "false"].includes(String(state.state).trim().toLowerCase());
-  const value = Number(state.state);
-  if (!Number.isFinite(value) || value < 0) return false;
-  return rule !== "percentage" || value <= 100;
-}
-function chargeTrackRepairProfileEntityMappings(entities, profileEntities, hass) {
-  const repaired = { ...(entities || {}) };
-  let changed = false;
-  for (const key of Object.keys(CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES)) {
-    const selected = repaired[key];
-    const profileEntity = profileEntities?.[key];
-    if (selected === profileEntity) continue;
-    if (chargeTrackProfileEntityIsUsable(hass, key, selected)) continue;
-    if (!chargeTrackProfileEntityIsUsable(hass, key, profileEntity)) continue;
-    repaired[key] = profileEntity;
-    changed = true;
-  }
-  return { entities: repaired, changed };
+// A linked card has one authoritative profile. The YAML may contain a
+// legacy snapshot, but no entity (including an unavailable/cleared one) can
+// override the profile after a successful synchronization.
+function chargeTrackApplyProfile(config, profile) {
+  const { battery_capacity_kwh, charging_efficiency, soc_target_manual, soc_target, ...visualAndOtherConfig } = config;
+  return {
+    ...visualAndOtherConfig,
+    profile_entry_id: profile.entry_id,
+    profile_manual_override: false,
+    entities: { ...(profile.entities || {}) },
+    vehicle_visual: config.vehicle_visual_override
+      ? (config.vehicle_visual || {})
+      : { ...(profile.vehicle_visual || {}) },
+    battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
+    battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
+  };
 }
 const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
     // Home Assistant calls setConfig with the stub while the user is still
     // configuring the card. Keep incomplete configurations editable.
-    this.config = { ...config, entities: { ...(config?.entities || {}) } };
+    const previousId = this.config?.profile_entry_id;
+    const supplied = { ...config, entities: { ...(config?.entities || {}) } };
+    const entryId = supplied.profile_entry_id;
+    // Do not display a linked card's obsolete YAML before the authoritative
+    // profile is loaded. On later setConfig calls reuse the verified profile.
+    if (entryId) {
+      const known = this._resolvedProfile?.entry_id === entryId;
+      this.config = chargeTrackApplyProfile(supplied, known
+        ? this._resolvedProfile : { entry_id: entryId, entities: {} });
+      if (!known) { this._resolvedProfile = null; this._profileAvailability = "loading"; }
+    } else {
+      this.config = supplied;
+      this._resolvedProfile = null;
+      this._profileAvailability = null;
+    }
+    if (previousId !== entryId) this._profileSyncAt = 0;
     // A configuration change can affect layout, data sources and rendering.
     this._lastRenderedEntityStates = null;
     this._lastRenderedTheme = null;
     this._lastRenderedLanguage = null;
     this._render();
     this._ensureTelemetryRefreshTimer();
+    if (this._hass) this._syncSelectedProfile();
   }
 
   set hass(hass) {
@@ -168,29 +159,25 @@ class EVChargeTrackerCard extends HTMLElement {
     if (!force && this._profileSyncAt && Date.now() - this._profileSyncAt < 30000) return;
     this._profileSyncAt = Date.now();
     this._profileSyncPromise = this._hass.callWS({ type: "ev_charge_tracker/profiles" }).then(result => {
-      const profile = (result?.profiles || []).find(item => item.entry_id === entryId);
-      if (!profile || !this.config || this.config.profile_entry_id !== entryId) return;
+      if (!Array.isArray(result?.profiles) || !this.config || this.config.profile_entry_id !== entryId) return;
+      const profile = result.profiles.find(item => item.entry_id === entryId);
       const previous = this.config;
-      const next = { ...previous, entities: { ...(previous.entities || {}) } };
-      if (!next.profile_manual_override) {
-        // Refresh profile-owned mappings while retaining independent card mappings.
-        next.entities = { ...(next.entities || {}), ...(profile.entities || {}) };
-      } else {
-        // Keep working manual overrides, but repair missing or unusable
-        // profile-backed sources from the integration's current configuration.
-        const repaired = chargeTrackRepairProfileEntityMappings(next.entities, profile.entities, this._hass);
-        next.entities = repaired.entities;
-      }
-      if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
-      next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
-      next.battery_charging_efficiency = profile.battery_charging_efficiency ?? 0.90;
+      const previousAvailability = this._profileAvailability;
+      this._profileAvailability = profile ? "available" : "missing";
+      this._resolvedProfile = profile || { entry_id: entryId, entities: {} };
+      // Do not mix a deleted/missing profile with stale YAML, or silently
+      // switch to another vehicle. A transport failure retains the last
+      // known snapshot, while an authoritative missing profile clears it.
+      const next = chargeTrackApplyProfile(previous, this._resolvedProfile);
       const previousBatteryCapacity = Number(previous.battery_reference_capacity_kwh ?? 0);
       const previousChargingEfficiency = Number(previous.battery_charging_efficiency ?? 0.90);
       const configurationChanged =
+        previousAvailability !== this._profileAvailability ||
         JSON.stringify(next.entities) !== JSON.stringify(previous.entities) ||
         JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {}) ||
         Number(next.battery_reference_capacity_kwh) !== previousBatteryCapacity ||
-        Number(next.battery_charging_efficiency) !== previousChargingEfficiency;
+        Number(next.battery_charging_efficiency) !== previousChargingEfficiency ||
+        ["battery_capacity_kwh", "charging_efficiency", "soc_target_manual", "soc_target"].some(key => key in previous);
       this.config = next;
       this._ensureTelemetryRefreshTimer();
       // Profile polling is periodic; avoid rebuilding the card when the
@@ -200,9 +187,18 @@ class EVChargeTrackerCard extends HTMLElement {
         this._render();
       }
     }).catch(() => {
-      // The card keeps its last known profile configuration while HA is offline.
+      // Only a previously verified snapshot is retained during network errors.
+      if (this.config?.profile_entry_id === entryId && !this._resolvedProfile) {
+        this._profileAvailability = "offline";
+        this._render();
+      }
     }).finally(() => {
       this._profileSyncPromise = null;
+      // A user may switch profiles while the previous request is in flight.
+      if (this.config?.profile_entry_id && this.config.profile_entry_id !== entryId) {
+        this._profileSyncAt = 0;
+        this._syncSelectedProfile(true);
+      }
     });
   }
 
@@ -294,7 +290,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const statusLabels = {
       idle: "En espera", charging: "Cargando", paused: "Sesión pausada", stop: "Carga detenida",
       pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
-      needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
+      needs_attention: "Revisar datos", not_configured: this.config.profile_entry_id
+        ? (this._profileAvailability === "missing" ? "Perfil no disponible" : this._profileAvailability === "offline" ? "Sin conexión con el perfil" : this._profileAvailability === "loading" ? "Sincronizando perfil" : "Estado sin configurar")
+        : "Estado sin configurar",
       unavailable: "Estado no disponible",
     };
     const charging = status === "charging";
@@ -596,7 +594,7 @@ class EVChargeTrackerCard extends HTMLElement {
       "stop-connected":"Carga detenida · Cable conectado", completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
-      not_configured:"Sin configurar · Faltan sensores",
+      not_configured: this.config.profile_entry_id && this._profileAvailability !== "available" ? statusLabels.not_configured : "Sin configurar · Faltan sensores",
     };
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
     // A contradictory live charging + unplugged reading is a connection anomaly;
@@ -1837,7 +1835,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<div class='profile'>",
       "<label for='profileSelect'>Perfil del vehículo y cargador</label>",
       "<select id='profileSelect'><option value=''>Selecciona un perfil…</option></select>",
-      "<p id='profileHint' class='hint'>El perfil conecta ChargeTrack con las entidades de tu vehículo y cargador.</p>",
+      "<p id='profileHint' class='hint'>Selecciona el perfil de ChargeTrack. Los sensores se configuran únicamente en las opciones de la integración.</p>",
       "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (10)</strong><div class='state-legend-grid'><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/alerta_anomalia_ochentera.gif' alt='Anomalía de conexión'></div><span>Anomalía de conexión</span></div><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero.gif' alt='Error del cargador'></div><span>Error del cargador</span></div><div class='state-legend-item'><div class='state-legend-visual state-charging'><img src='/ev_charge_tracker/pixel-art/coche_carga_fondo_transparente.gif' alt='Cargando'></div><span>Cargando</span></div><div class='state-legend-item'><div class='state-legend-visual state-connected'><img src='/ev_charge_tracker/pixel-art/cargador_esperando_ochentero_waiting_doc_v2.gif' alt='Listo para cargar · Cable conectado'></div><span>Listo · Cable conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-pause'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero_pause_arcade.gif' alt='Sesión pausada'></div><span>Pausada</span></div><div class='state-legend-item'><div class='state-legend-visual state-stop-connected'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero_stop_arcade.gif' alt='Carga detenida · Cable conectado'></div><span>Detenida · Cable conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-completed'><img src='/ev_charge_tracker/pixel-art/carga_completa_ochentera_charged_solid.gif' alt='Carga completada pendiente de consolidación'></div><span>Completada · Pendiente de guardar</span></div><div class='state-legend-item'><div class='state-legend-visual state-idle'><img src='/ev_charge_tracker/pixel-art/idle.gif' alt='Inactivo, sin cable conectado'></div><span>Inactivo · Sin cable</span></div><div class='state-legend-item'><div class='state-legend-visual state-unavailable'><img src='/ev_charge_tracker/pixel-art/unavailable.gif' alt='Estado no disponible'></div><span>No disponible</span></div><div class='state-legend-item'><div class='state-legend-visual state-not-configured'><img src='/ev_charge_tracker/pixel-art/not_configured.gif' alt='Sin configurar'></div><span>Sin configurar</span></div></div></div>",
       "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
       "</div>",
@@ -1864,6 +1862,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     });
     this.shadowRoot.getElementById("refreshProfiles").addEventListener("click", () => this._loadProfiles(true));
     this.shadowRoot.getElementById("manualToggle").addEventListener("click", () => {
+      if (this._config.profile_entry_id) return;
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
@@ -1872,7 +1871,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.addEventListener("value-changed", event => {
-        if (event.detail?.value !== picker.value) return;
+        if (this._config.profile_entry_id || event.detail?.value !== picker.value) return;
         const key = picker.dataset.key;
         const value = event.detail.value;
         if (key === "soc_target" && value && (!/^(sensor|input_number|number)\./.test(value) || !this._hass?.states?.[value])) {
@@ -1906,62 +1905,24 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         select.value = selectedId;
       }
 
-      // Keep profile-backed entity IDs (including battery-health sensors and
-      // manual finalization) in sync automatically. Existing cards with a
-      // selected profile are refreshed unless the user explicitly overrode
-      // entity assignments. A single-profile installation can be initialized
-      // without requiring users to select the same profile manually.
+      // Existing linked cards migrate automatically, including YAML saved
+      // with the former manual override flag. An unlinked legacy card is
+      // adopted only when its history identifies an exact profile, or it is
+      // a genuinely new blank card with exactly one profile.
       const selectedProfile = this._profiles.find(profile => profile.entry_id === selectedId);
-      // Older card configs may contain manually assigned entities without the
-      // profile_manual_override flag (introduced later). Preserve those legacy
-      // mappings when no profile was explicitly selected. A fresh card has no
-      // entity mappings, so the single-profile convenience remains available.
       const configuredEntities = this._config.entities || {};
-      const hasLegacyEntityAssignments = Object.values(configuredEntities).some(Boolean);
-      const hasLegacyEntityOverrides = this._config.profile_manual_override === undefined &&
-        Boolean(selectedProfile) &&
-        Object.entries(configuredEntities).some(([key, value]) =>
-          Boolean(value) && selectedProfile.entities?.[key] !== value
-        );
-      const canInitializeSoleProfile = !selectedId && this._profiles.length === 1 && !hasLegacyEntityAssignments;
-      const shouldApplyProfile = !this._config.profile_manual_override && !hasLegacyEntityOverrides &&
-        (Boolean(selectedProfile) || canInitializeSoleProfile);
-      if (shouldApplyProfile) {
-        this._applyProfile(selectedProfile || this._profiles[0]);
-      } else if (hasLegacyEntityOverrides) {
-        // Legacy cards already linked to a profile can also contain explicit
-        // manual mappings. Persist the override flag so the live card does not
-        // replace those mappings on its next websocket synchronization.
-        this._config = { ...this._config, profile_manual_override: true };
-        this._fireConfigChanged();
-      } else if (!selectedId && this._profiles.length === 1) {
-        // Legacy cards may have manually assigned entities. Bind the only
-        // available profile for profile-scoped history actions without
-        // replacing those entity mappings or visual overrides.
-        this._config = {
-          ...this._config,
-          profile_entry_id: this._profiles[0].entry_id,
-          // These legacy mappings were explicitly retained instead of applying
-          // the profile. Mark them as manual so runtime synchronization cannot
-          // overwrite them on the card's first profile refresh.
-          profile_manual_override: true,
-        };
-        this._fireConfigChanged();
-      }
-
-      // Repair every integration-backed telemetry mapping that is missing
-      // or unusable, while preserving all working manual overrides.
-      const effectiveProfile = selectedProfile || (this._profiles.length === 1 ? this._profiles[0] : null);
-      if (!shouldApplyProfile && effectiveProfile) {
-        const repaired = chargeTrackRepairProfileEntityMappings(
-          this._config.entities || {}, effectiveProfile.entities, this._hass
-        );
-        if (repaired.changed) {
-          this._config = { ...this._config, entities: repaired.entities };
-          this._fireConfigChanged();
-        }
-      }
-
+      const matchingHistory = !selectedId && configuredEntities.history
+        ? this._profiles.filter(profile => profile.entities?.history === configuredEntities.history)
+        : [];
+      const newCard = !selectedId && !Object.values(configuredEntities).some(Boolean);
+      const resolved = selectedProfile || (matchingHistory.length === 1 ? matchingHistory[0]
+        : newCard && this._profiles.length === 1 ? this._profiles[0] : null);
+      if (resolved) this._applyProfile(resolved);
+      const hint = this.shadowRoot?.getElementById("profileHint");
+      if (hint) hint.textContent = resolved
+        ? "Entidades sincronizadas con la integración. Edita sensores en ChargeTrack → Opciones; aquí solo se configura la presentación."
+        : selectedId ? "Perfil no disponible. Selecciona el perfil correcto; las entidades guardadas no se utilizan."
+        : "Selecciona un perfil para sincronizar las entidades. Las tarjetas antiguas sin perfil pueden conservar sus entidades manuales.";
       this._profilesLoaded = true;
       this._syncControls();
     } catch (_) {
@@ -1973,19 +1934,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   }
 
   _applyProfile(profile) {
-    const next = {
-      ...this._config,
-      profile_entry_id: profile.entry_id,
-      profile_manual_override: false,
-      vehicle_visual_override: false,
-      entities: { ...(this._config.entities || {}), ...(profile.entities || {}) },
-      vehicle_visual: { ...(profile.vehicle_visual || {}) },
-      battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
-      battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
-    };
+    const next = chargeTrackApplyProfile(this._config, profile);
+    this._manualMode = false;
+    const changed = JSON.stringify(this._config) !== JSON.stringify(next);
     this._config = next;
     this._syncControls();
-    this._fireConfigChanged();
+    if (changed) this._fireConfigChanged();
   }
 
   _syncControls() {
@@ -2001,9 +1955,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("max_history").value = this._config.max_history || 8;
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
-    get("entityFields").classList.toggle("hidden", !this._manualMode);
+    const linked = Boolean(this._config.profile_entry_id);
+    get("entityFields").classList.toggle("hidden", linked || !this._manualMode);
+    get("manualToggle").classList.toggle("hidden", linked);
     get("manualToggle").textContent = this._manualMode ? "Ocultar entidades manuales" : "Editar entidades manualmente";
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
+      picker.disabled = linked;
       picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
       if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor", "input_number", "number"];
@@ -2027,6 +1984,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   }
 
   _updateEntity(key, value) {
+    if (this._config.profile_entry_id) return;
     const entities = { ...(this._config.entities || {}) };
     if (value) entities[key] = value;
     else delete entities[key];

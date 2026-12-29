@@ -41,7 +41,7 @@ const server = createServer(async (req, res) => {
 async function startBrowser(t, viewportWidth = 1664) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH } : {}) });
   const page = await browser.newPage({ viewport: { width: viewportWidth, height: 1000 }, deviceScaleFactor: 1 });
   await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage .state-scene-image")));
@@ -313,4 +313,49 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
       }
     }
   }
+});
+
+test("linked Lovelace editor hides sensor overrides but keeps visual preferences", async t => {
+  const page = await startBrowser(t, 390);
+  const result = await page.evaluate(async () => {
+    const editor = document.createElement("ev-charge-tracker-card-editor");
+    document.body.append(editor);
+    editor.setConfig({
+      profile_entry_id: "profile-1", profile_manual_override: true,
+      display_mode: "complete", theme_mode: "dark", max_history: 12,
+      entities: { current_soc: "sensor.stale", history: "sensor.stale_history" },
+    });
+    let config;
+    editor.addEventListener("config-changed", event => { config = event.detail.config; });
+    editor.hass = { states: {}, callWS: async () => ({ profiles: [{
+      entry_id: "profile-1", entities: { current_soc: "sensor.canonical", history: "sensor.canonical_history" },
+      battery_reference_capacity_kwh: 81.9, battery_charging_efficiency: .8,
+    }] }) };
+    // Flush the actual asynchronous profile loading and custom-element render.
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const root = editor.shadowRoot;
+    const picker = root.querySelector("[data-key='current_soc']");
+    picker.value = "sensor.try_override";
+    picker.dispatchEvent(new CustomEvent("value-changed", { detail: { value: "sensor.try_override" } }));
+    const theme = root.getElementById("theme_mode");
+    theme.value = "light";
+    theme.dispatchEvent(new Event("change"));
+    return {
+      sensorControlsHidden: getComputedStyle(root.getElementById("entityFields")).display === "none",
+      manualToggleHidden: getComputedStyle(root.getElementById("manualToggle")).display === "none",
+      pickerDisabled: picker.disabled,
+      source: config.entities.current_soc, history: config.entities.history,
+      theme: config.theme_mode, display: config.display_mode, maxHistory: config.max_history,
+      manual: config.profile_manual_override,
+    };
+  });
+  assert.equal(result.sensorControlsHidden, true);
+  assert.equal(result.manualToggleHidden, true);
+  assert.equal(result.pickerDisabled, true);
+  assert.equal(result.source, "sensor.canonical");
+  assert.equal(result.history, "sensor.canonical_history");
+  assert.equal(result.manual, false);
+  assert.equal(result.theme, "light");
+  assert.equal(result.display, "complete");
+  assert.equal(result.maxHistory, 12);
 });

@@ -601,6 +601,46 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
                 check=False,
             )
             assert result.returncode == 0, result.stdout + result.stderr
+        # Exercise the actual HA options manager rather than calling a
+        # hand-built schema. Every menu item must open its own form.
+        from homeassistant.data_entry_flow import FlowResultType
+        from custom_components.ev_charge_tracker.websocket import websocket_get_profiles
+        from unittest.mock import Mock
+
+        manager = s.hass.config_entries.options
+        menu = await manager.async_init(s.entry_id)
+        assert menu["type"] is FlowResultType.MENU
+        assert set(menu["menu_options"]) == {
+            "charge_detection", "public_sensors", "battery_forecast", "range_analytics",
+            "consumption_analytics", "battery_health", "vampire_drain", "tariffs", "units",
+        }
+        form = await manager.async_configure(menu["flow_id"], {"next_step_id": "range_analytics"})
+        assert form["type"] is FlowResultType.FORM
+        assert {key.schema for key in form["data_schema"].schema} == {"range_entity", "range_cltc_entity"}
+        s.hass.states.async_set("sensor.sim_new_range", "260", {"unit_of_measurement": "km"})
+        done = await manager.async_configure(form["flow_id"], {
+            "range_entity": "sensor.sim_new_range", "range_cltc_entity": None,
+        })
+        assert done["type"] is FlowResultType.CREATE_ENTRY
+        await s.hass.async_block_till_done()
+        entry = s.hass.config_entries.async_get_entry(s.entry_id)
+        assert entry.options["range_entity"] == "sensor.sim_new_range"
+        assert entry.options["range_cltc_entity"] is None
+        assert entry.data[C.CONF_PUBLIC_CHARGING_ENTITY] == R["car_charging"]
+        assert entry.data[C.CONF_SOC_ENTITY] == R["soc"]
+        assert int(s.history().state) == 3, "options reload must preserve persisted sessions"
+        conn = Mock()
+        await websocket_get_profiles.__wrapped__(s.hass, conn, {"id": 42})
+        profile = conn.send_result.call_args.args[1]["profiles"][0]
+        assert profile["entry_id"] == s.entry_id
+        assert profile["entities"]["range"] == "sensor.sim_new_range"
+        assert profile["entities"]["range_cltc"] is None
+        assert profile["entities"]["range_cltc_estimated"] is None
+        assert profile["entities"]["current_soc"] == R["soc"]
+        for key in ("soc_rate", "range_rate", "vampire_drain",
+                    "categorized_energy_efficiency", "categorized_input_energy"):
+            assert profile["entities"][key] == s.state(key).entity_id
+
         print(
             "PASS 3 cycles, full HA restarts, registered entities, public costs and persistent history",
             flush=True,
