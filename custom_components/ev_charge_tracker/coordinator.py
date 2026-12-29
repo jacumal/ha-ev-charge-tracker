@@ -333,12 +333,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         # Repeated reports matter for both OTA integration and public start
         # detection: charging/cable snapshots can become fresh without changing
-        # state, especially when updates arrive separately from the other sensors.
-        public_report_entities = self._public_report_entity_ids()
-        if public_report_entities:
+        # state. A domestic meter's first valid report may also be unchanged.
+        report_entities = list(dict.fromkeys([
+            *self._public_report_entity_ids(),
+            *[self.config[key] for key in (CONF_ENERGY_ENTITY, CONF_DC_ENERGY_ENTITY) if self.config.get(key)],
+        ]))
+        if report_entities:
             self._unsub.append(
                 async_track_state_report_event(
-                    self.hass, public_report_entities, self._handle_state_report
+                    self.hass, report_entities, self._handle_state_report
                 )
             )
         # Reconcile persisted source warnings against the current HA state on
@@ -376,6 +379,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # time spent offline is not proof that the unplug state was stable.
             if self.data["session"].get("location_type") == "public":
                 self.data["session"].pop("public_stop_candidate_at", None)
+                # Reboot is an observation boundary, even if the outage is
+                # shorter than the normal OTA integration gap threshold.
+                mark_public_power_discontinuity(
+                    self.data["session"], dt_util.utcnow(), reason="restart"
+                )
                 self._advance_public_curve_segment(self.data["session"])
         # Give an explicitly confirmed public snapshot the first chance to
         # resume/start; generic domestic strategies may also see the vehicle's
@@ -649,6 +657,17 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 self.data["session"]["energy_input_valid"] = False
                 self.data["session"]["public_energy_valid"] = False
                 self.data["session"]["measurement_quality"] = "partial"
+            if (
+                entity_id == self.config.get(CONF_PUBLIC_POWER_ENTITY)
+                and self._public_session_active()
+            ):
+                session = self.data["session"]
+                mark_public_power_discontinuity(
+                    session, dt_util.utcnow(), reason="unavailable"
+                )
+                self._advance_public_curve_segment(session)
+                self._refresh_public_live_telemetry(session)
+                self._capture_public_curve_sample(session, force=True)
             self._set_source_diagnostic(entity_id)
             self._refresh_categorized_energy_efficiency()
             self.async_set_updated_data(self.data)
@@ -788,14 +807,31 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
     @callback
     def _handle_state_report(self, event) -> None:
-        """Capture repeated public reports, including unchanged cable states."""
+        """Capture repeated public reports and initial domestic meter observations."""
         if getattr(self, "_charge_tracker_shutdown", False):
             return
         entity_id = event.data.get("entity_id")
-        if entity_id not in self._public_report_entity_ids():
-            return
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable"):
+            return
+        session = self.data.get("session")
+        if isinstance(session, dict) and session.get("location_type") != "public" and session.get("ended_at") is None:
+            # A charger can republish the same reset value after the charging
+            # flag. HA emits state_reported, not state_changed for that update.
+            # Establish the first valid counter baseline now, including zero,
+            # without inventing any energy before the first usable observation.
+            energy_pending = entity_id == self.config.get(CONF_ENERGY_ENTITY) and session.get("last_energy_sample_kwh") is None
+            dc_pending = entity_id == self.config.get(CONF_DC_ENERGY_ENTITY) and session.get("last_dc_energy_sample_kwh") is None
+            if energy_pending or dc_pending:
+                if energy_pending:
+                    self._capture_measurements(entity_id, new_state.state)
+                if dc_pending:
+                    self._capture_dc_energy_measurement()
+                self._refresh_energy_efficiency()
+                self.async_set_updated_data(self.data)
+                self._schedule_save()
+                return
+        if entity_id not in self._public_report_entity_ids():
             return
         if self._handle_public_state_change(entity_id, new_state):
             self._update_normalized_session_state()

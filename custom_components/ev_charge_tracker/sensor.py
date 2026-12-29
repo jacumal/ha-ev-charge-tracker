@@ -479,6 +479,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry, "history", "Histórico de cargas", "mdi:history")
+        self._profile_entry_id = entry.entry_id
 
     @property
     def native_value(self):
@@ -624,6 +625,9 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
         current = self.coordinator.data.get("session")
         latest = self.coordinator.data.get("latest")
         return {
+            # The history entity identifies the exact profile owning its records.
+            # Legacy Lovelace cards may not contain the profile selector metadata.
+            "profile_entry_id": getattr(self, "_profile_entry_id", None),
             "sessions": [
                 {key: value for key, value in record.items() if key != "curve_samples"}
                 for record in self.coordinator.data.get("history", [])

@@ -103,13 +103,17 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
         roles = {"charging":"charging","plugged":"cable","power":"power","current_soc":"soc","range":"range","odometer":"odometer","soc_target":"target","parked":"parked"}
         mapping = _mapping(other)
         entities = {key:mapping[role] for key,role in roles.items()}
-        entities.update({"profile_entry_id":entry.entry_id})
+        # Simulate both a legacy manually mapped card and an explicitly bound card.
+        if other:
+            entities.update({"profile_entry_id":entry.entry_id})
         states = {st.entity_id:st.as_dict() for st in hass.states.async_all()}
         for name,obj in sensors.items():
             key={"EVChargeEnergySensor":"energy","EVChargeStatusSensor":"status","EVChargeSocStartSensor":"soc_start","EVChargeSocEndSensor":"soc_end","EVChargeSocIncreaseSensor":"soc_increase","EVChargeHistorySensor":"history","EVChargeDurationSensor":"duration","EVChargeCostSensor":"cost","EVChargeSocRateSensor":"soc_rate","EVChargeRangeRateSensor":"range_rate"}[name]
             eid="sensor.ct_"+key
             entities[key]=eid
             attrs=dict(obj.extra_state_attributes or {})
+            if key == "history":
+                assert attrs["profile_entry_id"] == entry.entry_id
             if obj.native_unit_of_measurement: attrs["unit_of_measurement"]=obj.native_unit_of_measurement
             v=obj.native_value
             states[eid]={"state":str(v) if v is not None else "unknown","attributes":attrs}

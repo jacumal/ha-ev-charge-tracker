@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.32";
+const CARD_VERSION = "0.2.33";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -378,6 +378,13 @@ class EVChargeTrackerCard extends HTMLElement {
     const themeMode = ["auto", "light", "dark"].includes(this.config.theme_mode) ? this.config.theme_mode : "auto";
     const duration = this._number(e.duration);
     const history = this._attr(e.history, "sessions", []);
+    // Bind write controls to the history entity that supplied the displayed
+    // sessions, not an unrelated or obsolete profile configuration. Older
+    // backends still support the explicitly mapped legacy entity metadata.
+    const historyOwner = this._attr(e.history, "profile_entry_id", null);
+    const historyProfileId = typeof historyOwner === "string" && historyOwner
+      ? historyOwner
+      : (typeof e.profile_entry_id === "string" && e.profile_entry_id ? e.profile_entry_id : null);
     const analytics = this._attr(e.history, "charging_analytics", {}) || {};
     const analyticsMonthly = analytics.monthly && typeof analytics.monthly === "object" ? Object.entries(analytics.monthly).sort((a,b) => b[0].localeCompare(a[0])).slice(0,6).reverse() : [];
     const analyticsYearly = analytics.yearly && typeof analytics.yearly === "object" ? Object.entries(analytics.yearly).sort((a,b) => b[0].localeCompare(a[0])).slice(0,5).reverse() : [];
@@ -719,7 +726,7 @@ class EVChargeTrackerCard extends HTMLElement {
       : null;
     const powerSourceMode = this._attr(e.history, "power_source_mode", "automatic");
     const learnedPowerValues = (Array.isArray(history) ? history : [])
-      .filter(item => item?.status === "completed" &&
+      .filter(item => item?.status === "completed" && item.location_type !== "public" &&
         (powerSourceMode !== "sensor" || !item.average_power_source || item.average_power_source === "sensor") &&
         Number.isFinite(Number(item.average_power_kw)) &&
         Number(item.average_power_kw) > 0.05 && Number(item.average_power_kw) <= 100)
@@ -1022,7 +1029,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
-                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : targetSoc <= currentSoc ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : validSocValue && targetSoc <= currentSoc ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : countdownCanRun && Number.isFinite(countdownMinutes) ? (socIsFresh ? "Estimación según la potencia de carga indicada." : "Estimación usando el último SOC disponible.") : !validSocValue ? "No hay una lectura válida de batería." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
                 <span class="forecast-power">${idlePowerSourceLabel}: <strong>${idlePowerKw !== null ? this._fmt(idlePowerKw,2,true) + " kW" : "Pendiente de configurar"}</strong></span>
               </div>
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura un objetivo de batería para calcular el tiempo necesario.</span></div>`}
@@ -1107,8 +1114,8 @@ class EVChargeTrackerCard extends HTMLElement {
             const sessionId = item.session_id || item.started_at;
             const locationType = ["domestic", "public"].includes(item.location_type) ? item.location_type : "unknown";
             const locationLabel = locationType === "domestic" ? "Doméstica" : locationType === "public" ? "Pública" : "Sin clasificar";
-            const locationControl = e.profile_entry_id && sessionId ? `<label class="session-location-control">Tipo de carga · ${locationLabel}${item.location_manually_corrected ? " · Corregida manualmente" : ""}<select class="session-location-select" data-session-id="${this._escape(String(sessionId))}" data-location-type="${locationType}" aria-label="Corregir tipo de carga"><option value="domestic" ${locationType === "domestic" ? "selected" : ""}>Doméstica</option><option value="public" ${locationType === "public" ? "selected" : ""}>Pública</option></select></label>` : "";
-            const publicCostControl = e.profile_entry_id && sessionId && isPublicSession
+            const locationControl = historyProfileId && sessionId ? `<label class="session-location-control">Tipo de carga · ${locationLabel}${item.location_manually_corrected ? " · Corregida manualmente" : ""}<select class="session-location-select" data-session-id="${this._escape(String(sessionId))}" data-location-type="${locationType}" aria-label="Corregir tipo de carga"><option value="domestic" ${locationType === "domestic" ? "selected" : ""}>Doméstica</option><option value="public" ${locationType === "public" ? "selected" : ""}>Pública</option></select></label>` : "";
+            const publicCostControl = historyProfileId && sessionId && isPublicSession
               ? `<div class="public-cost-control"><label for="public-cost-${this._escape(String(sessionId))}">Coste público (€)</label><input id="public-cost-${this._escape(String(sessionId))}" class="public-cost-input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Pendiente" value="${item.public_cost_eur == null ? "" : this._escape(String(item.public_cost_eur))}" data-session-id="${this._escape(String(sessionId))}" aria-label="Coste de esta carga pública en euros"><button class="public-cost-save" type="button" data-session-id="${this._escape(String(sessionId))}">Guardar</button><span class="public-cost-note">Importe opcional; déjalo vacío y guarda para borrar el coste.</span></div>`
               : "";
             return `
@@ -1156,7 +1163,7 @@ class EVChargeTrackerCard extends HTMLElement {
         try {
           await this._hass.callWS({
             type: "ev_charge_tracker/set_public_session_cost",
-            entry_id: e.profile_entry_id,
+            entry_id: historyProfileId,
             session_id: sessionId,
             cost_eur: cost,
           });
@@ -1176,7 +1183,7 @@ class EVChargeTrackerCard extends HTMLElement {
         try {
           await this._hass.callWS({
             type: "ev_charge_tracker/correct_session_location",
-            entry_id: e.profile_entry_id,
+            entry_id: historyProfileId,
             session_id: select.dataset.sessionId,
             location_type: select.value,
           });

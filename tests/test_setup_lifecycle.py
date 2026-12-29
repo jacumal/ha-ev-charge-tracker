@@ -228,10 +228,14 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._async_save = AsyncMock()
         coordinator._capture_initial_tariff_prices = Mock()
         unsubscribe = Mock()
+        unsubscribe_report = Mock()
 
         with patch.object(
             coordinator_module, "async_track_state_change_event",
             return_value=unsubscribe,
+        ), patch.object(
+            coordinator_module, "async_track_state_report_event",
+            return_value=unsubscribe_report,
         ):
             await coordinator.async_setup()
 
@@ -246,7 +250,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(coordinator.data["history"][0]["energy_kwh"], 8.0)
         coordinator._async_save.assert_awaited_once()
         coordinator._capture_initial_tariff_prices.assert_called_once()
-        self.assertEqual(coordinator._unsub, [unsubscribe])
+        self.assertEqual(coordinator._unsub, [unsubscribe, unsubscribe_report])
 
     async def test_restart_with_unknown_charger_state_preserves_restored_session(self):
         import custom_components.ev_charge_tracker.coordinator as coordinator_module
@@ -281,10 +285,14 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._unsub = []
         coordinator._async_save = AsyncMock()
         unsubscribe = Mock()
+        unsubscribe_report = Mock()
 
         with patch.object(
             coordinator_module, "async_track_state_change_event",
             return_value=unsubscribe,
+        ), patch.object(
+            coordinator_module, "async_track_state_report_event",
+            return_value=unsubscribe_report,
         ):
             await coordinator.async_setup()
 
@@ -292,7 +300,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(restored_session["ended_at"])
         self.assertEqual(coordinator.data["status"], "charging")
         coordinator._async_save.assert_not_awaited()
-        self.assertEqual(coordinator._unsub, [unsubscribe])
+        self.assertEqual(coordinator._unsub, [unsubscribe, unsubscribe_report])
 
     async def test_restart_off_does_not_infer_a_charger_stop_without_transition(self):
         import custom_components.ev_charge_tracker.coordinator as coordinator_module
@@ -332,10 +340,14 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         coordinator._try_finalize = Mock()
         coordinator._capture_initial_tariff_prices = Mock()
         unsubscribe = Mock()
+        unsubscribe_report = Mock()
 
         with patch.object(
             coordinator_module, "async_track_state_change_event",
             return_value=unsubscribe,
+        ), patch.object(
+            coordinator_module, "async_track_state_report_event",
+            return_value=unsubscribe_report,
         ):
             await coordinator.async_setup()
 
@@ -546,9 +558,11 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored_session["public_energy_kwh"], 3.25)
         self.assertEqual(restored_session["public_covered_seconds"], 900.0)
         self.assertEqual(restored_session["public_measurement_gaps"], [
-            {"at": "2026-12-24T14:20:00+00:00", "duration_seconds": 700}
+            {"at": "2026-12-24T14:20:00+00:00", "duration_seconds": 700},
+            {"from": "2026-12-24T14:45:00+00:00", "to": "2026-12-24T15:00:00+00:00", "duration_seconds": 900.0},
         ])
-        self.assertEqual(restored_session["public_last_power_kw"], 50.0)
+        self.assertNotIn("public_last_power_kw", restored_session)
+        self.assertNotIn("public_last_power_at", restored_session)
         self.assertNotIn("public_stop_candidate_at", restored_session)
         self.assertEqual(coordinator.data["history"], [previous_record])
         self.assertIs(coordinator.data["latest"], previous_record)
