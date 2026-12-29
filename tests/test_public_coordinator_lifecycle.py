@@ -758,7 +758,7 @@ def test_public_finalization_commits_partial_measurement_and_is_idempotent(monke
     assert record["energy_covered_seconds"] == pytest.approx(600.0)
     assert record["energy_coverage_pct"] == pytest.approx(33.3)
     assert record["public_soc_end"] == pytest.approx(65.0)
-    assert record["energy_source"] == "leapmotor_ota_power_integration"
+    assert record["energy_source"] == "vehicle_ota_power_integration"
     assert coordinator.data["history"][0] is record
     assert coordinator.data["history"][1] is previous
     assert coordinator.data["latest"] is record

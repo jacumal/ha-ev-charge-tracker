@@ -27,7 +27,7 @@ ChargeTrack reports three independent efficiency categories:
 
 | Category | Input-energy source | Notes |
 |---|---|---|
-| Domestic AC | Configured V2C energy counter | Uses the confirmed wallbox-to-vehicle output boundary. |
+| Domestic AC | Configured domestic charger energy counter | Uses the confirmed wallbox-to-vehicle output boundary. |
 | Public AC | Configured public charger energy meter | Requires a valid charger-side AC energy reading. |
 | Public DC | Configured public charger energy meter | Requires a valid charger-side DC energy reading. |
 
@@ -45,7 +45,7 @@ A general vehicle cable signal may remain ON when the dedicated DC signal is ON.
 
 During public AC and DC sessions, ChargeTrack also records the vehicle's configured SOC, power, and optional indicated/CLTC range. The public session curve uses actual source report timestamps and accumulated OTA energy only after measured intervals; missing readings and long gaps are not replaced with domestic telemetry or estimated zeros. Public SOC/range rate sensors use a fresh, uninterrupted observation window and support rapid DC charging. Curves are retained for the active and latest session and bounded in recent history.
 
-At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic V2C cable sensors are not used as a substitute for the vehicle's public cable state.
+At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic charger cable sensors are not used as a substitute for the vehicle's public cable state.
 
 ## Installation
 

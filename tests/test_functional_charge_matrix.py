@@ -1,0 +1,250 @@
+"""Functional HA Core state-bus simulations: public DC, public AC and home AC.
+
+Use deliberately unrelated entity naming schemes, units and optional sources so no
+vehicle or charger model can be required by the runtime. No real device is accessed.
+"""
+from datetime import datetime, timedelta, timezone
+from types import MappingProxyType
+
+import pytest
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from custom_components.ev_charge_tracker import const as C
+from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+from custom_components.ev_charge_tracker.sensor import (
+    EVChargeEnergySensor, EVChargeStatusSensor, EVChargeSocStartSensor,
+    EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeHistorySensor,
+    EVChargeDurationSensor, EVChargeCostSensor, EVChargeSocRateSensor,
+    EVChargeRangeRateSensor,
+)
+
+
+def _mapping(other=False):
+    roles = ("charging", "cable", "energy", "power", "car_charging", "car_cable", "car_dc_cable", "car_power", "soc", "range", "cltc", "odometer", "voltage", "current", "parked", "target")
+    domains = ("binary_sensor", "binary_sensor", "sensor", "sensor", "binary_sensor", "binary_sensor", "binary_sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "binary_sensor", "sensor")
+    if other:
+        return {role: f"{domain}.source_{index:02d}_unrelated" for index,(role,domain) in enumerate(zip(roles,domains,strict=True))}
+    return {role: f"{domain}.simulated_{role}" for role,domain in zip(roles,domains,strict=True)}
+
+
+async def _make_hass(tmp_path, monkeypatch, other, public_meter=False):
+    now = [datetime(2026, 12, 27, 11, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now[0])
+    hass = HomeAssistant(str(tmp_path))
+    m = _mapping(other)
+    m["public_meter"] = "sensor.optional_external_meter" if other else "sensor.public_charger_counter"
+    config = {
+        C.CONF_VEHICLE_NAME: "Different vehicle" if other else "Reference EV",
+        C.CONF_CHARGER_NAME: "Other charger" if other else "Reference wallbox",
+        C.CONF_CHARGING_ENTITY:m["charging"], C.CONF_PLUGGED_ENTITY:m["cable"],
+        C.CONF_ENERGY_ENTITY:m["energy"], C.CONF_POWER_ENTITY:m["power"],
+        C.CONF_ENERGY_MODE:C.ENERGY_MODE_CUMULATIVE if other else C.ENERGY_MODE_SESSION,
+        C.CONF_SOC_ENTITY:m["soc"], C.CONF_RANGE_ENTITY:m["range"], C.CONF_RANGE_CLTC_ENTITY:m["cltc"],
+        C.CONF_ODOMETER_ENTITY:m["odometer"], C.CONF_ODOMETER_UNIT:"km",
+        C.CONF_SOC_TARGET_ENTITY:m["target"], C.CONF_PARKED_ENTITY:m["parked"],
+        C.CONF_PUBLIC_CHARGING_ENTITY:m["car_charging"], C.CONF_PUBLIC_AC_CABLE_ENTITY:m["car_cable"],
+        C.CONF_PUBLIC_DC_CABLE_ENTITY:m["car_dc_cable"], C.CONF_PUBLIC_POWER_ENTITY:m["car_power"],
+        C.CONF_PUBLIC_SOC_ENTITY:m["soc"], C.CONF_PUBLIC_RANGE_ENTITY:m["range"], C.CONF_PUBLIC_RANGE_CLTC_ENTITY:m["cltc"],
+        C.CONF_PUBLIC_VOLTAGE_ENTITY:m["voltage"], C.CONF_PUBLIC_CURRENT_ENTITY:m["current"],
+        C.CONF_FINALIZATION:C.FINALIZE_ODOMETER, C.CONF_PRICE_MODE:C.PRICE_MODE_MANUAL,
+        C.CONF_PRICE:0.11, C.CONF_CURRENCY:"EUR", C.CONF_BATTERY_REFERENCE_CAPACITY_KWH:81.9,
+    }
+    if public_meter:
+        config.update({C.CONF_PUBLIC_ENERGY_ENTITY:m["public_meter"], C.CONF_PUBLIC_ENERGY_MODE:C.ENERGY_MODE_CUMULATIVE})
+    entry = ConfigEntry(domain=C.DOMAIN, title="Simulation", data=config, options={}, source="user", version=1, minor_version=1, unique_id=None, discovery_keys=MappingProxyType({}), subentries_data=None)
+    def set_state(role, value, unit=None):
+        if other and unit == "kW": value, unit = float(value)*1000,"W"
+        if other and unit == "kWh": value, unit = float(value)*1000,"Wh"
+        if other and unit == "km": value, unit = float(value)/1.609344,"mi"
+        if other and unit == "V": value, unit = float(value)*1000,"mV"
+        if other and unit == "A": value, unit = float(value)*1000,"mA"
+        attrs = {"unit_of_measurement":unit} if unit else {}
+        hass.states.async_set(m[role],str(value),attrs,timestamp=now[0].timestamp())
+    async def report(observations, seconds=0):
+        now[0] += timedelta(seconds=seconds)
+        for role, value, unit in observations: set_state(role,value,unit)
+        await hass.async_block_till_done()
+    await report([
+        ("charging","off",None),("cable","off",None),("energy",100 if other else 0,"kWh"),("power",0,"kW"),
+        ("car_charging","off",None),("car_cable","off",None),("car_dc_cable","off",None),("car_power",0,"kW"),
+        ("soc",20,"%"),("range",100,"km"),("cltc",150,"km"),("odometer",10000,"km"),("voltage",0,"V"),("current",0,"A"),("parked","on",None),("target",80,"%"),
+    ])
+    if public_meter:
+        await report([("public_meter",50,"kWh")])
+    coordinator = EVChargeCoordinator(hass,entry)
+    await coordinator.async_setup()
+    assert coordinator.data["session"] is None
+    return hass,coordinator,entry,report,now
+
+
+def _sensors(c,entry):
+    return {cls.__name__:cls(c,entry) for cls in (EVChargeEnergySensor, EVChargeStatusSensor, EVChargeSocStartSensor, EVChargeSocEndSensor, EVChargeSocIncreaseSensor, EVChargeHistorySensor, EVChargeDurationSensor, EVChargeCostSensor, EVChargeSocRateSensor, EVChargeRangeRateSensor)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other",[False,True],ids=["reference-roles","unrelated-names-units"])
+@pytest.mark.parametrize("kind",["public_dc","public_ac","domestic_ac"])
+async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
+    hass,c,entry,report,now = await _make_hass(tmp_path,monkeypatch,other)
+    sensors = _sensors(c,entry)
+    def value(cls): return sensors[cls.__name__].native_value
+    async def tick():
+        # The real coordinator refreshes every 15 seconds. Advance its clock
+        # between OTA batches so coalesced curve observations see all reports.
+        now[0] += timedelta(seconds=15)
+        await c._async_update_data()
+    try:
+        if kind.startswith("public"):
+            dc = kind.endswith("dc")
+            power = 128.4 if dc else 9.6
+            # Simulate V2C OFF held stable; unrelated charger charging/power/energy never used.
+            now[0] += timedelta(hours=25)
+            await report([("car_power",power,"kW"),("car_cable","on",None),("car_dc_cable","on" if dc else "off",None),
+                          ("soc",20,"%"),("range",100,"km"),("cltc",150,"km"),("voltage",800 if dc else 230,"V"),("current",160.5 if dc else 41.7,"A"),("car_charging","on",None)])
+            session = c.data["session"]
+            assert session and session["location_type"] == "public"
+            assert session["charging_type"] == ("dc" if dc else "ac")
+            assert value(EVChargeStatusSensor) == "charging"
+            assert value(EVChargeSocStartSensor)==20
+            assert value(EVChargeSocEndSensor) is None
+            assert value(EVChargeEnergySensor) is None
+            # Repeated identical power reports go through real HA EVENT_STATE_REPORTED.
+            await tick()
+            for i in (1,2):
+                delta = (12 if dc else 0.8)*i
+                await report([("car_power",power,"kW"),("car_charging","on",None),("car_cable","on",None),
+                              ("car_dc_cable","on" if dc else "off",None),("soc",20+delta,"%"),
+                              ("range",100+delta*5,"km"),("cltc",150+delta*7,"km"),
+                              ("voltage",800 if dc else 230,"V"),("current",160.5 if dc else 41.7,"A")],285)
+                await tick()
+            assert value(EVChargeEnergySensor)==pytest.approx(power/6)
+            assert value(EVChargeSocIncreaseSensor)==pytest.approx(24 if dc else 1.6)
+            assert value(EVChargeSocRateSensor)==pytest.approx(144 if dc else 9.6)
+            assert value(EVChargeRangeRateSensor)==pytest.approx(720 if dc else 48)
+            assert session["public_live_power_kw"]==pytest.approx(power)
+            assert session["public_live_range_km"]==pytest.approx(100+(24 if dc else 1.6)*5)
+            assert session["public_live_range_cltc_km"]==pytest.approx(150+(24 if dc else 1.6)*7)
+            assert session["public_live_soc_pct"]==pytest.approx(20+(24 if dc else 1.6))
+            assert session["public_voltage_v"]==pytest.approx(800 if dc else 230)
+            assert session["public_current_a"]==pytest.approx(160.5 if dc else 41.7)
+            # User's public charger has no measured charger-side energy meter; cost/efficiency must not be invented.
+            assert value(EVChargeCostSensor) is None
+            # Confirm a pause and resume with the same session identity.
+            await report([("car_charging","off",None),("car_power",0,"kW")],60)
+            await c._async_update_data()
+            assert c.data["session"] is session
+            assert session["public_vehicle_cable_connected"] is True
+            await report([("car_charging","on",None),("car_power",power,"kW")],30)
+            assert c.data["session"] is session
+            # Unplug and consolidate after the stability window.
+            final_soc=45 if dc else 21.8
+            await report([("car_charging","off",None),("car_cable","off",None),("car_dc_cable","off",None),
+                          ("car_power",0,"kW"),("soc",final_soc,"%"),("voltage",0,"V"),("current",0,"A")],60)
+            now[0]+=timedelta(seconds=31)
+            await c._async_update_data()
+            assert c.data["session"] is None
+            record=c.data["latest"]
+            assert record["location_type"]=="public"
+            assert record["charging_type"]==("dc" if dc else "ac")
+            assert record["soc_start"]==20 and record["soc_end"]==final_soc
+            assert record["energy_valid"] is True
+            assert record["energy_source"] == "vehicle_ota_power_integration"
+            assert value(EVChargeHistorySensor)==1
+            assert value(EVChargeSocEndSensor)==final_soc
+            assert record["curve_samples"][0]["soc_pct"]==20
+            assert record["curve_samples"][-1]["soc_pct"]==final_soc
+            assert record["categorized_energy_efficiency"]["status"]!="available"
+            assert await c.async_set_public_session_cost(record["session_id"],4.25)
+            assert c.data["latest"]["public_cost_eur"]==4.25
+        else:
+            baseline = 100 if other else 0
+            # Home cable connected first, allowing classification even when both vehicle/DC general observers report.
+            await report([("cable","on",None),("car_cable","on",None),("car_dc_cable","off",None),("energy",baseline,"kWh"),("power",4.5,"kW"),("car_power",4.2,"kW"),("car_charging","on",None),("charging","on",None)],60)
+            session=c.data["session"]
+            assert session and session["location_type"]=="domestic" and session["charging_type"]=="ac"
+            assert value(EVChargeSocStartSensor)==20
+            await tick()
+            for i in (1,2):
+                await report([("energy",baseline+0.375*i,"kWh"),("power",4.5,"kW"),("soc",20+0.4*i,"%"),("range",100+5*i,"km"),("cltc",150+7*i,"km"),("car_power",4.2,"kW"),("charging","on",None),("cable","on",None),("car_charging","on",None),("car_cable","on",None)],285)
+                await tick()
+            assert value(EVChargeEnergySensor)==pytest.approx(.75)
+            assert session["curve_samples"][-1]["power_kw"]==pytest.approx(4.5)
+            assert value(EVChargeSocIncreaseSensor)==pytest.approx(0.8)
+            # Domestic physical disconnect + odometer increase consolidate the existing workflow.
+            await report([("charging","off",None),("power",0,"kW"),("car_charging","off",None),("car_power",0,"kW"),("car_cable","off",None),("cable","off",None),("energy",baseline+.75,"kWh")],60)
+            assert c.data["session"] is session
+            await report([("odometer",10001,"km"),("parked","off",None)],60)
+            assert c.data["session"] is None
+            record=c.data["latest"]
+            assert record["location_type"]=="domestic" and record["charging_type"]=="ac"
+            assert record["energy_kwh"]==pytest.approx(.75)
+            assert record["soc_start"]==20 and record["soc_end"]==pytest.approx(20.8)
+            assert value(EVChargeHistorySensor)==1
+            assert value(EVChargeSocEndSensor)==pytest.approx(20.8)
+            assert value(EVChargeCostSensor)==pytest.approx(.08,abs=.01)
+            assert record["energy_input_method"]==("domestic_charger_cumulative_counter" if other else "domestic_charger_session_counter")
+            assert record["categorized_energy_efficiency"]["status"]=="available"
+            assert record["categorized_energy_efficiency"]["efficiency_pct"]==pytest.approx(87.36, abs=.05)
+        # All three paths must survive storage; no double session on later identical OFF report.
+        await c.async_shutdown()
+        persisted=await c.store.async_load()
+        assert len(persisted["history"])==1
+        assert persisted["latest"]["session_id"]==record["session_id"]
+        assert persisted["session"] is None
+        print(f"{kind} alternate={other}: energy={record['energy_kwh']:.4f} kWh, SOC={record['soc_start']}→{record['soc_end']}, samples={len(record.get('curve_samples',[]))}, history=1")
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dc", [False, True], ids=["ac-meter", "dc-meter"])
+async def test_optional_public_charger_meter_is_independent_from_vehicle_energy(tmp_path, monkeypatch, dc):
+    hass,c,entry,report,now = await _make_hass(tmp_path,monkeypatch,True,public_meter=True)
+    try:
+        power=128.4 if dc else 9.6
+        measured=22.0 if dc else 1.8
+        final_soc=45 if dc else 22
+        now[0]+=timedelta(hours=1)
+        await report([("public_meter",50,"kWh"),("car_power",power,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on" if dc else "off",None),("soc",20,"%")])
+        assert c.data["session"]["location_type"]=="public"
+        await report([("public_meter",50+measured/2,"kWh"),("car_power",power,"kW"),("car_charging","on",None),("soc",(20+final_soc)/2,"%"),("car_cable","on",None),("car_dc_cable","on" if dc else "off",None)],300)
+        await report([("public_meter",50+measured,"kWh"),("car_power",power,"kW"),("car_charging","on",None),("soc",final_soc,"%"),("car_cable","on",None),("car_dc_cable","on" if dc else "off",None)],300)
+        await report([("public_meter",50+measured,"kWh"),("car_charging","off",None),("car_cable","off",None),("car_dc_cable","off",None),("car_power",0,"kW")],60)
+        now[0]+=timedelta(seconds=31)
+        await c._async_update_data()
+        record=c.data["latest"]
+        assert record["energy_kwh"]==pytest.approx(power/6)
+        assert record["energy_input_kwh"]==pytest.approx(measured)
+        assert record["energy_measurement_point"]==("public_dc_output" if dc else "public_ac_output")
+        assert record["categorized_energy_efficiency"]["status"]=="available"
+        assert record["categorized_energy_efficiency"]["efficiency_pct"]==pytest.approx(81.9*(final_soc-20)/measured,abs=.05)
+        assert await c.async_set_public_session_cost(record["session_id"],4.25)
+        analytics=EVChargeHistorySensor(c,entry).extra_state_attributes["charging_analytics"]["charging_breakdown"]["public"]
+        assert analytics["average_cost_per_kwh_eur"]==pytest.approx(4.25/measured,abs=.001)
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delay,expected",[(0,20),(15,None)],ids=["same-ota-batch","too-late-to-infer-start"])
+async def test_public_initial_soc_only_repaired_during_same_ota_batch(tmp_path,monkeypatch,delay,expected):
+    hass,c,entry,report,now = await _make_hass(tmp_path,monkeypatch,False)
+    try:
+        now[0]+=timedelta(hours=1)
+        await report([("car_power",128.4,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)])
+        session=c.data["session"]
+        assert session["soc_start"] is None
+        # Same numeric SOC means EVENT_STATE_REPORTED, not state_changed.
+        await report([("soc",20,"%")],delay)
+        assert session["soc_start"]==expected
+        assert session["public_soc_start"]==expected
+        assert session["public_soc_last"]==20
+        await report([("soc",30,"%")],300)
+        assert session["soc_start"]==expected  # immutable after the starting batch
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)

@@ -26,41 +26,41 @@ def normalize_connection_state(value: str | bool | None) -> bool | None:
 
 def classify_environment(
     *,
-    v2c_charging: bool | None,
+    domestic_charging: bool | None,
     vehicle_charging: bool | None,
-    v2c_cable_connected: bool | None,
+    domestic_cable_connected: bool | None,
     vehicle_cable_connected: bool | None,
 ) -> Environment:
-    """Classify a session using the agreed V2C/vehicle signal rules.
+    """Classify a session using the configured charger/vehicle signal rules.
 
     The exact public signature is evaluated first because it is a subset of
     the broad domestic OR rule: vehicle charging + vehicle cable connected,
-    while both V2C signals are explicitly false.
+    while both domestic charger signals are explicitly false.
     Unknown values are never silently treated as false.
     """
     public_signature = (
         vehicle_charging is True
-        and v2c_charging is False
+        and domestic_charging is False
         and vehicle_cable_connected is True
-        and v2c_cable_connected is False
+        and domestic_cable_connected is False
     )
     if public_signature:
         return "public"
 
     # If the vehicle alone reports both charging and cable connection while
-    # either V2C signal is unavailable, the environment cannot be resolved:
+    # either domestic charger signal is unavailable, the environment cannot be resolved:
     # treating the broad OR rule as domestic would misclassify a public charge.
     if (
         vehicle_charging is True
         and vehicle_cable_connected is True
-        and (v2c_charging is None or v2c_cable_connected is None)
-        and v2c_charging is not True
-        and v2c_cable_connected is not True
+        and (domestic_charging is None or domestic_cable_connected is None)
+        and domestic_charging is not True
+        and domestic_cable_connected is not True
     ):
         return "unknown"
 
-    any_charging = v2c_charging is True or vehicle_charging is True
-    any_cable = v2c_cable_connected is True or vehicle_cable_connected is True
+    any_charging = domestic_charging is True or vehicle_charging is True
+    any_cable = domestic_cable_connected is True or vehicle_cable_connected is True
     if any_charging and any_cable:
         return "domestic"
 
