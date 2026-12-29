@@ -205,9 +205,22 @@ class EVChargeEnergySensor(EVChargeBaseSensor):
         record = session or latest
         if not record or record.get("energy_kwh") is None:
             return None
-        if session and session.get("location_type") == "public" and not session.get("energy_valid"):
+        if record.get("location_type") == "public" and record.get("energy_valid") is False:
             return None
         return convert_unit(record["energy_kwh"], "energy", "kWh", self._unit)
+
+    @property
+    def extra_state_attributes(self):
+        record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
+        if not record or record.get("location_type") != "public":
+            return {}
+        return {
+            "estimated_battery_energy_kwh": record.get("public_estimated_battery_energy_kwh"),
+            "estimated_battery_energy_at": record.get("public_estimated_battery_energy_at"),
+            "estimated_battery_energy_status": record.get("public_estimated_battery_energy_status", "unavailable"),
+            "estimate_reference_capacity_kwh": record.get("public_estimate_capacity_kwh"),
+            "estimate_source": "soc_delta_reference_capacity",
+        }
 
 
 class EVChargeCostSensor(EVChargeBaseSensor):

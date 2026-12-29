@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.34";
+const CARD_VERSION = "0.2.35";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -299,7 +299,30 @@ class EVChargeTrackerCard extends HTMLElement {
     const current = this._attr(e.history, "current_session", null);
     const publicSession = current?.location_type === "public";
     const statusWarning = status === "needs_attention";
-    const energy = publicSession && current.energy_valid === false ? null : this._number(e.energy);
+    const energyRecord = current || this._attr(e.history, "latest_session", null);
+    const publicEnergyRecord = energyRecord?.location_type === "public";
+    const energy = publicEnergyRecord && energyRecord.energy_valid === false ? null : this._number(e.energy);
+    // SOC-derived net battery gain is a distinct informational estimate, not
+    // metered charger energy, nor a replacement for the OTA accumulator.
+    const estimatedPublicEnergy = record => record?.location_type === "public"
+      && typeof record.public_estimated_battery_energy_kwh === "number"
+      && Number.isFinite(record.public_estimated_battery_energy_kwh)
+      && record.public_estimated_battery_energy_kwh > 0
+      && ["in_progress", "final", "partial"].includes(record.public_estimated_battery_energy_status)
+      ? record.public_estimated_battery_energy_kwh : null;
+    const estimateLabel = record => record?.public_estimated_battery_energy_status === "partial"
+      ? "ESTIMACIÓN BATERÍA · ÚLTIMO SOC" : "ENERGÍA BATERÍA ESTIMADA · SOC";
+    const publicEstimate = estimatedPublicEnergy(energyRecord);
+    const publicEstimateFallback = publicEnergyRecord && energy === null && publicEstimate !== null;
+    const estimateDescription = record => {
+      const capacity = record?.public_estimate_capacity_kwh;
+      const at = record?.public_estimated_battery_energy_at;
+      return "Capacidad de referencia × incremento del SOC" +
+        (typeof capacity === "number" && capacity > 0 ? " · " + this._fmt(capacity,1) + " kWh" : "") +
+        (Number.isFinite(Date.parse(at || "")) ? " · Última lectura: " + this._date(at) : "") +
+        ". No es energía medida por el cargador.";
+    };
+
     // A public session uses only the vehicle-side power reported by the integration.
     const chargingPower = publicSession
       ? (typeof current.public_live_power_kw === "number" && Number.isFinite(current.public_live_power_kw) ? current.public_live_power_kw : null)
@@ -494,6 +517,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const latestFinalCost = nonnegative(latestIsPublic ? latest.public_cost_eur : latest?.cost);
     const latestKnownCost = latestIsPublic ? null : nonnegative(latest?.known_cost);
     const latestEnergy = latest?.energy_valid === false ? null : nonnegative(latest?.energy_kwh);
+    const latestEstimate = estimatedPublicEnergy(latest);
+    const latestEstimateFallback = latestEnergy === null && latestEstimate !== null;
     const latestDisplayCost = Number.isFinite(latestFinalCost) ? latestFinalCost : Number.isFinite(latestKnownCost) ? latestKnownCost : null;
     const latestCostLabel = Number.isFinite(latestFinalCost) ? "COSTE CONSOLIDADO" : Number.isFinite(latestKnownCost) ? "COSTE PARCIAL" : "COSTE NO DISPONIBLE";
     const latestCurrencyLabel = latestIsPublic || currency === "EUR" ? "€" : String(currency || "EUR");
@@ -1040,7 +1065,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="rings rings-compact" aria-label="Batería de la última sesión">${this._socRing(latestSocStart, "Batería inicial")}${this._socRing(latestSocEnd, "Batería final")}</div>
             <div class="session-energy last-session-metrics">
-              <div class="session-energy-reading"><strong>${latestEnergy === null ? "—" : this._fmt(latestEnergy,2) + " <small>kWh</small>"}</strong><span>${latestIsPublic ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span></div>
+              <div class="session-energy-reading"><strong>${latestEstimateFallback ? "≈ " + this._fmt(latestEstimate,2) + " <small>kWh</small>" : latestEnergy === null ? "—" : this._fmt(latestEnergy,2) + " <small>kWh</small>"}</strong><span>${latestEstimateFallback ? estimateLabel(latest) : latestIsPublic ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span>${latestEstimate !== null ? `<span title="${this._escape(estimateDescription(latest))}">${latestEstimateFallback ? this._escape(estimateDescription(latest)) : "≈ " + this._fmt(latestEstimate,2) + " kWh · " + estimateLabel(latest)}</span>` : ""}</div>
               <div class="session-energy-reading"><strong>${latestDisplayCost === null ? "—" : this._fmt(latestDisplayCost,2) + " " + this._escape(latestCurrencyLabel)}</strong><span>${latestCostLabel}</span></div>
             </div>
           </section>` : ""}
@@ -1066,7 +1091,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div><div class="section-title">${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}</div>${current && !currentPaused ? '<div class="chart-subtitle">Datos en actualización</div>' : currentPaused ? '<div class="chart-subtitle">La carga está temporalmente detenida</div>' : ""}</div>
               <span class="session-state ${currentPaused ? "paused" : ""}">${currentPaused ? "EN PAUSA" : current ? "EN CURSO" : (costStatus === "partial" ? "COSTE PARCIAL" : "RESUMEN")}</span>
             </div>
-            <div class="session-energy"><div class="session-energy-reading"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>${publicSession ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span></div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
+            <div class="session-energy"><div class="session-energy-reading"><strong>${publicEstimateFallback ? "≈ " + this._fmt(publicEstimate,2) : energy === null ? "—" : this._fmt(energy,2)} <small>${publicEstimateFallback ? "kWh" : this._escape(energyUnit)}</small></strong><span>${publicEstimateFallback ? estimateLabel(energyRecord) : publicEnergyRecord ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span>${publicEstimate !== null ? `<span title="${this._escape(estimateDescription(energyRecord))}">${publicEstimateFallback ? this._escape(estimateDescription(energyRecord)) : "≈ " + this._fmt(publicEstimate,2) + " kWh · " + estimateLabel(energyRecord)}</span>` : ""}</div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
             ${current && !currentPaused && (socRate !== null || rangeRate !== null) ? `<div class="charge-rate-strip" aria-label="Velocidad real de carga">${socRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(socRate,1)}</strong><span>SOC/h</span></div>` : ""}${rangeRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(rangeRate,1)}</strong><span>km/h de autonomía</span></div>` : ""}</div>` : ""}
             <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? (progressSoc ?? (validSocValue ? currentSoc : null)) : displaySocEnd, current ? (progressSoc === null && validSocValue ? "Último SOC" : progressSocIsEstimated ? "Batería estimada" : "Batería actual") : "Batería final")}</div>
             ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
@@ -1127,6 +1152,8 @@ class EVChargeTrackerCard extends HTMLElement {
             const isPublicSession = item.location_type === "public";
             const itemCost = historyCost(item);
             const energyValid = item.energy_valid !== false && item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
+            const itemEstimate = estimatedPublicEnergy(item);
+            const itemEstimateFallback = !energyValid && itemEstimate !== null;
             const energyCoverage = Number(item.energy_coverage_pct);
             const energyMeasurementLabel = isPublicSession
               ? (!energyValid
@@ -1148,8 +1175,8 @@ class EVChargeTrackerCard extends HTMLElement {
               : "";
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${energyMeasurementLabel ? `<div class="row-sub energy-measurement-${item.energy_measurement_status}">${energyMeasurementLabel}</div>` : ""}${locationControl}${publicCostControl}</div>
-              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(historyCostCurrency(item) === "EUR" ? "€" : historyCostCurrency(item)) : "—"}<small class="${historyCostPartial(item) ? "cost-partial" : ""}">${historyCostPartial(item) ? "Coste parcial" : (costValid ? "Coste" : "Sin coste")}</small></div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${energyMeasurementLabel ? `<div class="row-sub energy-measurement-${item.energy_measurement_status}">${energyMeasurementLabel}</div>` : ""}${itemEstimate !== null ? `<div class="row-sub" title="${this._escape(estimateDescription(item))}">≈ ${this._fmt(itemEstimate,2)} kWh · ${item.public_estimated_battery_energy_status === "partial" ? "Estimación hasta último SOC" : "Batería estimada por SOC"}</div>` : ""}${locationControl}${publicCostControl}</div>
+              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : itemEstimateFallback ? "≈ "+this._fmt(itemEstimate,2)+" kWh" : "—"}<small>${itemEstimateFallback ? "Est. batería" : "Energía"}</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(historyCostCurrency(item) === "EUR" ? "€" : historyCostCurrency(item)) : "—"}<small class="${historyCostPartial(item) ? "cost-partial" : ""}">${historyCostPartial(item) ? "Coste parcial" : (costValid ? "Coste" : "Sin coste")}</small></div></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
@@ -1467,6 +1494,7 @@ class EVChargeTrackerCard extends HTMLElement {
       { key: "energy_kwh", timeKey: "energy_at", label: "Energía", unit: "kWh", color: "#ff9f0a", digits: 2 },
     ];
     if (publicCurve) definitions.push(
+      { key: "estimated_battery_energy_kwh", timeKey: "estimated_battery_energy_at", label: "Energía batería estimada", unit: "kWh", color: "#e5aa3b", digits: 2 },
       { key: "range_km", timeKey: "range_at", label: "Autonomía indicada", unit: "km", color: "#64d2ff", digits: 1 },
       { key: "range_cltc_km", timeKey: "range_cltc_at", label: "Autonomía CLTC", unit: "km", color: "#bf5af2", digits: 1 },
     );

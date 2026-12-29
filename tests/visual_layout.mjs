@@ -280,6 +280,7 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
           publicCostControls:root.querySelectorAll(".public-cost-input").length,
           forecast:text(".forecast-panel .forecast-time"),
           curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
+          estimatedCurve:root.querySelector(".charging-curve-chart")?.textContent.includes("Energía batería estimada"),
           panels,invalid:root.textContent.includes("Carga activa con cable desconectado"),
         };
       },fixture);
@@ -303,7 +304,8 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
       const energy=dc?"21,4":pub?"1,6":"0,75";
       if (phase!=="start") {
         assert.equal(result.energy,energy+" kWh",file);
-        assert.equal(result.curveSeries,pub?5:3,file);
+        assert.equal(result.curveSeries,pub?6:3,file);
+        assert.equal(result.estimatedCurve,pub,file);
       }
       for (const panel of result.panels) {
         assert.ok(panel.width>0 && panel.scrollWidth<=panel.width+1, width+"px "+file+" "+panel.selector+" "+panel.scrollWidth+"/"+panel.width);
@@ -385,4 +387,47 @@ test("mobile forecast shows old values with age and does not assert charge unnec
   assert.match(result.forecast,/POR CONFIRMAR/);
   assert.doesNotMatch(result.forecast,/NO NECESITA CARGA/);
   assert.ok(result.telemetryOverflow<=1 && result.forecastOverflow<=1);
+});
+
+test("public SOC energy fallback and separately measured energy remain readable at phone widths", async t => {
+  const page = await startBrowser(t, 590);
+  await page.evaluate(() => {
+    const card = document.querySelector("ev-charge-tracker-card");
+    const now = new Date();
+    const started = new Date(now.getTime() - 15*60000).toISOString();
+    const observed = now.toISOString();
+    const record = {
+      status:"charging", location_type:"public", charging_type:"dc",
+      started_at:started, soc_start:73, public_live_soc_pct:81, public_live_soc_at:observed,
+      public_live_power_kw:43.57, public_live_power_at:observed, energy_valid:false, energy_kwh:0,
+      public_estimated_battery_energy_kwh:6.552, public_estimated_battery_energy_status:"in_progress",
+      public_estimated_battery_energy_at:observed, public_estimate_capacity_kwh:81.9,
+      curve_samples:[{at:observed,public_curve_segment:0,soc_pct:81,soc_at:observed,
+        estimated_battery_energy_kwh:6.552,estimated_battery_energy_at:observed}]
+    };
+    card.setConfig({display_mode:"complete", entities:{status:"sensor.ct_status",history:"sensor.ct_history",energy:"sensor.ct_energy"}});
+    card.hass = {locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"charging",attributes:{}},
+      "sensor.ct_energy":{state:"unavailable",attributes:{unit_of_measurement:"kWh"}},
+      "sensor.ct_history":{state:"0",attributes:{current_session:record,sessions:[]}}
+    }};
+  });
+  const host = page.locator("#host");
+  const card = page.locator("ev-charge-tracker-card");
+  for (const width of [320,390,590]) {
+    await page.setViewportSize({width,height:1000});
+    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    await page.waitForFunction(()=>document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".session-energy-reading")?.innerText.includes("ESTIMADA"));
+    const result = await card.evaluate(el=>{
+      const root=el.shadowRoot, reading=root.querySelector(".session-energy-reading"), power=root.querySelector(".session-power-reading");
+      const rr=reading.getBoundingClientRect(), pr=power.getBoundingClientRect();
+      return {estimated:reading.innerText,curve:root.querySelector(".charging-curve-chart")?.textContent,
+        overlaps:rr.right>pr.left+1, clip:reading.scrollWidth>reading.clientWidth+1};
+    });
+    assert.match(result.estimated,/≈ 6[.,]55\s*kWh/);
+    assert.match(result.estimated,/ENERGÍA BATERÍA ESTIMADA/);
+    assert.match(result.curve,/Energía batería estimada/);
+    assert.equal(result.overlaps,false);
+    assert.equal(result.clip,false);
+  }
 });

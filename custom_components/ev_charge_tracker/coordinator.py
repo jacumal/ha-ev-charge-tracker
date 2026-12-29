@@ -35,6 +35,7 @@ from .public_session import (
 from .session_state import normalize_session_state
 from .public_charging import (
     add_public_power_sample,
+    estimate_public_battery_gain_kwh,
     mark_public_power_discontinuity,
     public_energy_quality,
 )
@@ -1098,6 +1099,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "public_current_a": self._public_number(CONF_PUBLIC_CURRENT_ENTITY, "current", "A"),
                 "public_soc_start": soc,
                 "public_soc_end": None,
+                "public_estimate_capacity_kwh": _number(self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)),
                 **metadata,
             }
             self.data["status"] = "charging"
@@ -1305,6 +1307,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if value is not None and value >= 0 and observed_in_segment(observed_at):
                 sample[value_key] = round(value, digits)
                 sample[time_key] = observed_at
+        # A separate SOC-derived series: never merge it into the integrated
+        # power series. Draw points only at the actual SOC report timestamp.
+        estimate = _number(session.get("public_estimated_battery_energy_kwh"))
+        estimate_at = session.get("public_estimated_battery_energy_at")
+        if estimate is not None and estimate > 0 and observed_in_segment(estimate_at):
+            sample["estimated_battery_energy_kwh"] = round(estimate, 4)
+            sample["estimated_battery_energy_at"] = estimate_at
         energy = _number(session.get("public_energy_kwh"))
         covered = _number(session.get("public_covered_seconds"))
         # The cumulative OTA observation remains known across a pause; anchor
@@ -1391,6 +1400,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         integrated = _number(str(session.get("public_energy_kwh")))
         if covered is not None and covered > 0 and integrated is not None and integrated >= 0:
             values.update(energy_kwh=integrated, energy_valid=True)
+        # Freeze the reference capacity for the session, including resumed
+        # sessions from older versions that did not have this field yet.
+        if "public_estimate_capacity_kwh" not in session:
+            values["public_estimate_capacity_kwh"] = _number(self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
+        capacity = values.get("public_estimate_capacity_kwh", session.get("public_estimate_capacity_kwh"))
+        initial = values.get("soc_start", session.get("soc_start"))
+        previous_estimate_at = session.get("public_estimated_battery_energy_at")
+        if soc is not None and soc_at and (not previous_estimate_at or soc_at >= previous_estimate_at):
+            estimate = estimate_public_battery_gain_kwh(capacity, initial, soc)
+            values.update(
+                public_estimated_battery_energy_kwh=estimate,
+                public_estimated_battery_energy_at=soc_at,
+                public_estimated_battery_energy_status="in_progress" if estimate is not None else "unavailable",
+            )
         changed = any(key not in session or session[key] != value for key, value in values.items())
         session.update(values)
         return changed
@@ -1643,6 +1666,16 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         session["public_soc_end"] = public_soc_end
         session["soc_end"] = public_soc_end
+        # Only label this as a final estimate when the final SOC itself is
+        # available. Otherwise retain the last observed net gain as partial.
+        if public_soc_end is not None:
+            estimate = estimate_public_battery_gain_kwh(
+                session.get("public_estimate_capacity_kwh"), session.get("soc_start"), public_soc_end
+            )
+            session["public_estimated_battery_energy_kwh"] = estimate
+            session["public_estimated_battery_energy_status"] = "final" if estimate is not None else "unavailable"
+        elif session.get("public_estimated_battery_energy_kwh") is not None:
+            session["public_estimated_battery_energy_status"] = "partial"
         session.update(public_energy_quality(session, ended_at=ended_at))
         session["energy_kwh"] = session["energy_kwh"]
         # A first OTA sample is only an integration baseline, not measured energy.

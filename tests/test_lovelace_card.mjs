@@ -3773,3 +3773,38 @@ test("old public SOC and range remain visible without using stale data for live 
   assert.match(html,/soc-progress-fill" style="width:0%/);
   assert.doesNotMatch(html,/Objetivo alcanzado/);
 });
+
+test("uses a separate clearly labelled SOC energy fallback for a slow public session", () => {
+  const started = "2026-12-29T18:32:00Z";
+  const observed = "2026-12-29T18:47:00Z";
+  const current = {
+    location_type: "public", charging_type: "dc", status: "charging", started_at: started,
+    energy_valid: false, energy_kwh: 0, soc_start: 73, public_live_soc_pct: 81,
+    public_estimated_battery_energy_kwh: 6.552, public_estimated_battery_energy_at: observed,
+    public_estimated_battery_energy_status: "in_progress", public_estimate_capacity_kwh: 81.9,
+    curve_samples: [{ at: observed, public_curve_segment: 0, estimated_battery_energy_kwh: 6.552, estimated_battery_energy_at: observed }],
+  };
+  const config = { display_mode:"complete", entities: {status:"sensor.status", energy:"sensor.energy",history:"sensor.history"} };
+  const states = {"sensor.status":{state:"charging",attributes:{}},
+    "sensor.energy":{state:"unavailable",attributes:{unit_of_measurement:"kWh"}},
+    "sensor.history":{state:"0",attributes:{current_session:current,sessions:[]}}};
+  const html = createCard(config,states);
+  assert.match(html,/≈ 6[.,]55 <small>kWh<\/small>/);
+  assert.match(html,/ENERGÍA BATERÍA ESTIMADA · SOC/);
+  assert.match(html,/No es energía medida por el cargador/);
+  assert.match(html,/Energía batería estimada · kWh/);
+  current.energy_valid = true;
+  current.energy_kwh = 2.5;
+  states["sensor.energy"].state = "2.5";
+  const both = createCard(config,states);
+  assert.match(both,/2[.,]5[0]? <small>kWh<\/small><\/strong><span>ENERGÍA REGISTRADA · VEHÍCULO/);
+  assert.match(both,/≈ 6[.,]55 kWh · ENERGÍA BATERÍA ESTIMADA/);
+  const completed = {...current, status:"completed", energy_valid:false, energy_kwh:0,
+    soc_end:81, ended_at:observed, public_estimated_battery_energy_status:"final"};
+  states["sensor.status"].state = "idle";
+  states["sensor.history"].attributes = {latest_session:completed,sessions:[completed]};
+  const history = createCard(config,states);
+  assert.match(history,/≈ 6[.,]55 kWh · Batería estimada por SOC/);
+  assert.match(history,/Medición no disponible/);
+  assert.match(history,/Est\. batería/);
+});
