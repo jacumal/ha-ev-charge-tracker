@@ -3,6 +3,11 @@
 Use deliberately unrelated entity naming schemes, units and optional sources so no
 vehicle or charger model can be required by the runtime. No real device is accessed.
 """
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from types import MappingProxyType
 
@@ -90,6 +95,36 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
     hass,c,entry,report,now = await _make_hass(tmp_path,monkeypatch,other)
     sensors = _sensors(c,entry)
     def value(cls): return sensors[cls.__name__].native_value
+    def snapshot(phase):
+        # Feed the exact integration-published HA state and attributes to the card.
+        # Python-only installs can still run the backend test; CI also has Node.
+        if shutil.which("node") is None:
+            return
+        roles = {"charging":"charging","plugged":"cable","power":"power","current_soc":"soc","range":"range","odometer":"odometer","soc_target":"target","parked":"parked"}
+        mapping = _mapping(other)
+        entities = {key:mapping[role] for key,role in roles.items()}
+        entities.update({"profile_entry_id":entry.entry_id})
+        states = {st.entity_id:st.as_dict() for st in hass.states.async_all()}
+        for name,obj in sensors.items():
+            key={"EVChargeEnergySensor":"energy","EVChargeStatusSensor":"status","EVChargeSocStartSensor":"soc_start","EVChargeSocEndSensor":"soc_end","EVChargeSocIncreaseSensor":"soc_increase","EVChargeHistorySensor":"history","EVChargeDurationSensor":"duration","EVChargeCostSensor":"cost","EVChargeSocRateSensor":"soc_rate","EVChargeRangeRateSensor":"range_rate"}[name]
+            eid="sensor.ct_"+key
+            entities[key]=eid
+            attrs=dict(obj.extra_state_attributes or {})
+            if obj.native_unit_of_measurement: attrs["unit_of_measurement"]=obj.native_unit_of_measurement
+            v=obj.native_value
+            states[eid]={"state":str(v) if v is not None else "unknown","attributes":attrs}
+        payload = json.dumps({"now":now[0].isoformat(),"kind":kind,"phase":phase,"entities":entities,"states":states},default=str)
+        snapshot_dir = os.environ.get("CHARGETRACK_CARD_SNAPSHOTS")
+        if snapshot_dir:
+            destination = Path(snapshot_dir)
+            destination.mkdir(parents=True, exist_ok=True)
+            (destination / f"{kind}-{other}-{phase}.json").write_text(payload, encoding="utf-8")
+        process = subprocess.run(
+            ["node", str(Path(__file__).with_name("assert_functional_card.mjs"))],
+            input=payload, text=True, capture_output=True, timeout=15, check=False,
+        )
+        assert process.returncode == 0, process.stdout + process.stderr
+
     async def tick():
         # The real coordinator refreshes every 15 seconds. Advance its clock
         # between OTA batches so coalesced curve observations see all reports.
@@ -110,6 +145,7 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
             assert value(EVChargeSocStartSensor)==20
             assert value(EVChargeSocEndSensor) is None
             assert value(EVChargeEnergySensor) is None
+            snapshot("start")
             # Repeated identical power reports go through real HA EVENT_STATE_REPORTED.
             await tick()
             for i in (1,2):
@@ -131,13 +167,20 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
             assert session["public_current_a"]==pytest.approx(160.5 if dc else 41.7)
             # User's public charger has no measured charger-side energy meter; cost/efficiency must not be invented.
             assert value(EVChargeCostSensor) is None
+            snapshot("active")
             # Confirm a pause and resume with the same session identity.
             await report([("car_charging","off",None),("car_power",0,"kW")],60)
             await c._async_update_data()
             assert c.data["session"] is session
             assert session["public_vehicle_cable_connected"] is True
+            now[0]+=timedelta(seconds=31)
+            await c._async_update_data()
+            assert c.data["status"]=="paused"
+            snapshot("pause")
             await report([("car_charging","on",None),("car_power",power,"kW")],30)
             assert c.data["session"] is session
+            await tick()
+            snapshot("resume")
             # Unplug and consolidate after the stability window.
             final_soc=45 if dc else 21.8
             await report([("car_charging","off",None),("car_cable","off",None),("car_dc_cable","off",None),
@@ -158,6 +201,7 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
             assert record["categorized_energy_efficiency"]["status"]!="available"
             assert await c.async_set_public_session_cost(record["session_id"],4.25)
             assert c.data["latest"]["public_cost_eur"]==4.25
+            snapshot("completed")
         else:
             baseline = 100 if other else 0
             # Home cable connected first, allowing classification even when both vehicle/DC general observers report.
@@ -165,6 +209,7 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
             session=c.data["session"]
             assert session and session["location_type"]=="domestic" and session["charging_type"]=="ac"
             assert value(EVChargeSocStartSensor)==20
+            snapshot("start")
             await tick()
             for i in (1,2):
                 await report([("energy",baseline+0.375*i,"kWh"),("power",4.5,"kW"),("soc",20+0.4*i,"%"),("range",100+5*i,"km"),("cltc",150+7*i,"km"),("car_power",4.2,"kW"),("charging","on",None),("cable","on",None),("car_charging","on",None),("car_cable","on",None)],285)
@@ -172,6 +217,7 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
             assert value(EVChargeEnergySensor)==pytest.approx(.75)
             assert session["curve_samples"][-1]["power_kw"]==pytest.approx(4.5)
             assert value(EVChargeSocIncreaseSensor)==pytest.approx(0.8)
+            snapshot("active")
             # Domestic physical disconnect + odometer increase consolidate the existing workflow.
             await report([("charging","off",None),("power",0,"kW"),("car_charging","off",None),("car_power",0,"kW"),("car_cable","off",None),("cable","off",None),("energy",baseline+.75,"kWh")],60)
             assert c.data["session"] is session
@@ -187,6 +233,7 @@ async def test_real_ha_events_charge_matrix(tmp_path,monkeypatch,other,kind):
             assert record["energy_input_method"]==("domestic_charger_cumulative_counter" if other else "domestic_charger_session_counter")
             assert record["categorized_energy_efficiency"]["status"]=="available"
             assert record["categorized_energy_efficiency"]["efficiency_pct"]==pytest.approx(87.36, abs=.05)
+            snapshot("completed")
         # All three paths must survive storage; no double session on later identical OFF report.
         await c.async_shutdown()
         persisted=await c.store.async_load()

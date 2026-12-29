@@ -459,7 +459,7 @@ class EVChargeDurationSensor(EVChargeBaseSensor):
     @property
     def native_value(self):
         record = self.coordinator.data.get("session") or self.coordinator.data.get("latest")
-        return _duration_minutes(record)
+        return _duration_minutes(record, now=dt_util.utcnow())
 
     @property
     def extra_state_attributes(self):

@@ -1370,7 +1370,7 @@ test("Beta 19.33 exposes an autonomy chart visibility option and defaults it on 
 
 test("Beta 19.33 uses high-contrast independent trendline colors for energy and cost", () => {
   assert.match(source, /trendlineMarkup\(chartRows, item => Number\(item\.energy_kwh\), maxEnergy, "#0a84ff"\)/);
-  assert.match(source, /trendlineMarkup\(costRows, item => Number\(item\.cost \?\? item\.known_cost\), maxCost, "#30d158"\)/);
+  assert.match(source, /trendlineMarkup\(costRows, historyCost, maxCost, "#30d158"\)/);
   assert.match(source, /stroke-width:2\.8/);
 });
 
@@ -3637,4 +3637,33 @@ test("a public history record with only legacy domestic samples shows an honest 
   });
   assert.match(html,/No hay curva pública registrada/);
   assert.doesNotMatch(html,/aria-label="Potencia"><path/);
+});
+
+test("public manual cost is consistent in latest summary, history, chart and totals without fabricating price per kWh", () => {
+  const record = { location_type:"public", charging_type:"dc", status:"completed", started_at:"2026-12-27T10:00:00Z", ended_at:"2026-12-27T10:30:00Z", soc_start:20, soc_end:45, energy_kwh:21.4, energy_valid:true, public_cost_eur:4.25, cost:null, cost_status:"unknown", currency:"USD", energy_input_valid:false };
+  const make = (record, currency="EUR") => createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",cost:"sensor.cost",profile_entry_id:"profile"}}, {
+    "sensor.status":{state:"idle",attributes:{}},
+    "sensor.cost":{state:"unknown",attributes:{currency}},
+    "sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}},
+  });
+  const html = make(record);
+  assert.match(html,/4,25 €<\/strong><span>COSTE CONSOLIDADO/);
+  assert.match(html,/ENERGÍA REGISTRADA · VEHÍCULO/);
+  assert.match(html,/Coste por carga <span class="chart-subtitle">€ · últimas 1/);
+  assert.match(html,/title="4,25 €"/);
+  assert.match(html,/Coste total<\/span><strong>4,25 €/);
+  assert.match(html,/Coste medio<\/span><strong>—/);
+  assert.match(html,/4,25 €<small class="">Coste<\/small>/);
+  const metered = make({...record, energy_input_valid:true,energy_measurement_point_verified:true,measurement_quality:"validated",energy_input_kwh:25});
+  assert.match(metered,/Coste medio<\/span><strong>0,17 €\/kWh/);
+  const cleared = make({...record,public_cost_eur:null,energy_valid:false});
+  assert.match(cleared,/—<\/strong><span>ENERGÍA REGISTRADA · VEHÍCULO/);
+  assert.match(cleared,/COSTE NO DISPONIBLE/);
+  assert.match(cleared,/Sin costes calculables todavía/);
+  const free = make({...record,public_cost_eur:0});
+  assert.match(free,/0 €<\/strong><span>COSTE CONSOLIDADO/);
+  const nonEuro = make(record,"USD");
+  assert.match(nonEuro,/4,25 €<\/strong><span>COSTE CONSOLIDADO/);
+  assert.match(nonEuro,/4,25 €<small class="">Coste<\/small>/);
+  assert.match(nonEuro,/Coste total<\/span><strong>—/);
 });

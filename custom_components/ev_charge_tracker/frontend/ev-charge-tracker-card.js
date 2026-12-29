@@ -405,7 +405,7 @@ class EVChargeTrackerCard extends HTMLElement {
       <div class="chart-title" style="margin-top:10px">Eficiencia mensual por categoría</div><div class="analytics-table"><div class="analytics-row analytics-header"><span>Mes</span><span>Dom. AC</span><span>Púb. AC</span><span>Púb. DC</span></div>${analyticsMonthly.map(([key,item]) => { const by=item.efficiency_by_category || {}; const value=category => by[category]?.efficiency_pct == null ? "—" : this._fmt(by[category].efficiency_pct,1)+"%"; return `<div class="analytics-row"><span>${this._escape(key)}</span><span>${value("domestic_ac")}</span><span>${value("public_ac")}</span><span>${value("public_dc")}</span></div>`; }).join("")}</div>` : ""}
       ${analyticsYearly.length ? `<div class="chart-title" style="margin-top:14px">Resumen anual</div><div class="analytics-table costs"><div class="analytics-row analytics-header costs"><span>Año</span><span>Cargas</span><span>Energía</span><span>Coste conocido</span><span>Coste público</span></div>${analyticsYearly.map(([key,item]) => `<div class="analytics-row costs"><span>${this._escape(key)}</span><span>${Number(item.sessions)||0}</span><span>${this._fmt(item.energy_kwh,1)} kWh</span><span>${this._escape(analyticsCost(item))}</span><span>${item.public_cost_eur == null ? "—" : this._fmt(item.public_cost_eur,2) + " €"}</span></div>`).join("")}</div>
       <div class="chart-title" style="margin-top:10px">Eficiencia anual por categoría</div><div class="analytics-table"><div class="analytics-row analytics-header"><span>Año</span><span>Dom. AC</span><span>Púb. AC</span><span>Púb. DC</span></div>${analyticsYearly.map(([key,item]) => { const by=item.efficiency_by_category || {}; const value=category => by[category]?.efficiency_pct == null ? "—" : this._fmt(by[category].efficiency_pct,1)+"%"; return `<div class="analytics-row"><span>${this._escape(key)}</span><span>${value("domestic_ac")}</span><span>${value("public_ac")}</span><span>${value("public_dc")}</span></div>`; }).join("")}</div>` : ""}
-      ${displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length ? `<div class="chart-title" style="margin-top:14px">Comparativa de sesiones recientes</div><div class="analytics-table"><div class="analytics-row analytics-header compare"><span>Fecha</span><span>Energía</span><span>Coste</span><span>Duración</span><span>SOC</span><span>Eficiencia</span></div>${analytics.session_comparisons.slice(0,10).map(item => `<div class="analytics-row compare"><span>${this._escape(this._date(item.started_at))}</span><span>${item.energy_kwh == null ? "—" : this._fmt(item.energy_kwh,1) + " kWh"}</span><span>${item.known_cost == null ? "—" : this._fmt(item.known_cost,2) + " " + (item.currency === "EUR" ? "€" : this._escape(item.currency || ""))}</span><span>${item.duration_seconds == null ? "—" : this._duration(item.duration_seconds/60)}</span><span>${item.soc_delta == null ? "—" : "+" + this._fmt(item.soc_delta,1) + "%"}</span><span>${item.efficiency_pct == null ? "—" : `${this._fmt(item.efficiency_pct,1)}%<small>${({ domestic_ac: "Doméstica AC", public_ac: "Pública AC", public_dc: "Pública DC" })[item.efficiency_category] || "Categoría sin clasificar"}</small>` }</span></div>`).join("")}</div>` : ""}
+      ${displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length ? `<div class="chart-title" style="margin-top:14px">Comparativa de sesiones recientes</div><div class="analytics-table"><div class="analytics-row analytics-header compare"><span>Fecha</span><span>Energía</span><span>Coste</span><span>Duración</span><span>SOC</span><span>Eficiencia</span></div>${analytics.session_comparisons.slice(0,10).map(item => `<div class="analytics-row compare"><span>${this._escape(this._date(item.started_at))}</span><span>${item.energy_kwh == null ? "—" : this._fmt(item.energy_kwh,1) + " kWh"}</span><span>${item.location_type === "public" ? (item.public_cost_eur == null ? "—" : this._fmt(item.public_cost_eur,2) + " €") : (item.known_cost == null ? "—" : this._fmt(item.known_cost,2) + " " + (item.currency === "EUR" ? "€" : this._escape(item.currency || "")))}</span><span>${item.duration_seconds == null ? "—" : this._duration(item.duration_seconds/60)}</span><span>${item.soc_delta == null ? "—" : "+" + this._fmt(item.soc_delta,1) + "%"}</span><span>${item.efficiency_pct == null ? "—" : `${this._fmt(item.efficiency_pct,1)}%<small>${({ domestic_ac: "Doméstica AC", public_ac: "Pública AC", public_dc: "Pública DC" })[item.efficiency_category] || "Categoría sin clasificar"}</small>` }</span></div>`).join("")}</div>` : ""}
     </section>` : "";
 
     const chargingBreakdown = analytics.charging_breakdown && typeof analytics.charging_breakdown === "object" ? analytics.charging_breakdown : {};
@@ -460,11 +460,14 @@ class EVChargeTrackerCard extends HTMLElement {
     const latestSocEndValue = latest?.soc_end == null ? null : Number(latest.soc_end);
     const latestSocStart = Number.isFinite(latestSocStartValue) && latestSocStartValue >= 0 && latestSocStartValue <= 100 ? latestSocStartValue : null;
     const latestSocEnd = Number.isFinite(latestSocEndValue) && latestSocEndValue >= 0 && latestSocEndValue <= 100 ? latestSocEndValue : null;
-    const latestFinalCost = latest?.cost == null ? null : Number(latest.cost);
-    const latestKnownCost = latest?.known_cost == null ? null : Number(latest.known_cost);
+    const nonnegative = value => value == null || value === "" || !Number.isFinite(Number(value)) || Number(value) < 0 ? null : Number(value);
+    const latestIsPublic = latest?.location_type === "public";
+    const latestFinalCost = nonnegative(latestIsPublic ? latest.public_cost_eur : latest?.cost);
+    const latestKnownCost = latestIsPublic ? null : nonnegative(latest?.known_cost);
+    const latestEnergy = latest?.energy_valid === false ? null : nonnegative(latest?.energy_kwh);
     const latestDisplayCost = Number.isFinite(latestFinalCost) ? latestFinalCost : Number.isFinite(latestKnownCost) ? latestKnownCost : null;
     const latestCostLabel = Number.isFinite(latestFinalCost) ? "COSTE CONSOLIDADO" : Number.isFinite(latestKnownCost) ? "COSTE PARCIAL" : "COSTE NO DISPONIBLE";
-    const latestCurrencyLabel = currency === "EUR" ? "€" : String(currency || "EUR");
+    const latestCurrencyLabel = latestIsPublic || currency === "EUR" ? "€" : String(currency || "EUR");
 
     const record = current || latest || {};
     const currentPaused = current?.status === "paused" || current?.status === "stop";
@@ -623,27 +626,32 @@ class EVChargeTrackerCard extends HTMLElement {
       const value = Number(item.energy_kwh);
       return item.energy_valid !== false && item.energy_kwh != null && Number.isFinite(value) && value >= 0 ? sum + value : sum;
     }, 0) : 0;
+    // A public manual price is always EUR and independent of domestic tariffs.
+    // Never mix currencies or divide a public price by vehicle-side OTA energy.
+    const historyCostCurrency = item => item.location_type === "public" ? "EUR" : (item.currency || currency);
+    const historyCost = item => item.location_type === "public" ? nonnegative(item.public_cost_eur) : nonnegative(item.cost ?? item.known_cost);
+    const historyCostPartial = item => item.location_type !== "public" && (item.cost_status === "partial" || (item.cost == null && item.known_cost != null));
     const fullyPricedSessions = needsHistory ? completedSessions.filter(item =>
-      item.cost != null && Number.isFinite(Number(item.cost)) && Number(item.cost) >= 0 &&
-      item.cost_status !== "partial" && item.cost_status !== "unknown"
+      historyCostCurrency(item) === currency && historyCost(item) !== null &&
+      (item.location_type === "public" || (item.cost != null && item.cost_status !== "partial" && item.cost_status !== "unknown"))
     ) : [];
-    const totalHistoryCost = fullyPricedSessions.reduce((sum, item) => sum + Number(item.cost), 0);
-    const pricedHistoryEnergy = fullyPricedSessions.reduce((sum, item) => {
-      const value = Number(item.energy_kwh);
-      return item.energy_kwh != null && Number.isFinite(value) && value > 0 ? sum + value : sum;
-    }, 0);
-    const averageHistoryCost = pricedHistoryEnergy > 0 ? totalHistoryCost / pricedHistoryEnergy : null;
+    const totalHistoryCost = fullyPricedSessions.reduce((sum, item) => sum + historyCost(item), 0);
+    const pricedPairs = fullyPricedSessions.map(item => ({
+      cost: historyCost(item),
+      energy: item.location_type === "public"
+        ? (item.energy_input_valid && item.energy_measurement_point_verified && item.measurement_quality === "validated" ? nonnegative(item.energy_input_kwh) : null)
+        : (item.energy_valid === false ? null : nonnegative(item.energy_kwh)),
+    })).filter(pair => pair.energy !== null && pair.energy > 0);
+    const pricedHistoryEnergy = pricedPairs.reduce((sum, pair) => sum + pair.energy, 0);
+    const averageHistoryCost = pricedHistoryEnergy > 0 ? pricedPairs.reduce((sum, pair) => sum + pair.cost, 0) / pricedHistoryEnergy : null;
     const recentRows = needsHistory ? allSessions.slice(0, 8).slice().reverse() : [];
     const chartRows = recentRows.filter(item => item.energy_valid !== false && item.energy_kwh != null && item.energy_kwh !== "" && Number.isFinite(Number(item.energy_kwh)) && Number(item.energy_kwh) >= 0);
     const niceChartMax = value => { const safe = Math.max(0, Number(value) || 0); if (safe === 0) return 1; const magnitude = 10 ** Math.floor(Math.log10(safe)); const normalized = safe / magnitude; const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10; return step * magnitude; };
     const maxEnergy = niceChartMax(Math.max(0, ...chartRows.map(item => Number(item.energy_kwh))));
     // Cost history is independent of energy display: a known cost can still
     // be useful when the energy reading for that session is unavailable.
-    const costRows = recentRows.filter(item => {
-      const value = item.cost ?? item.known_cost;
-      return value != null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
-    });
-    const maxCost = niceChartMax(Math.max(0, ...costRows.map(item => Number(item.cost ?? item.known_cost))));
+    const costRows = recentRows.filter(item => historyCostCurrency(item) === currency && historyCost(item) !== null);
+    const maxCost = niceChartMax(Math.max(0, ...costRows.map(historyCost)));
     const trendlineMarkup = (items, valueOf, chartMax, color) => {
       const values = items.map(valueOf).filter(value => Number.isFinite(value) && value >= 0);
       if (values.length < 2) return "";
@@ -998,7 +1006,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="rings rings-compact" aria-label="Batería de la última sesión">${this._socRing(latestSocStart, "Batería inicial")}${this._socRing(latestSocEnd, "Batería final")}</div>
             <div class="session-energy last-session-metrics">
-              <div class="session-energy-reading"><strong>${latest.energy_kwh == null ? "—" : this._fmt(latest.energy_kwh,2) + " <small>kWh</small>"}</strong><span>ENERGÍA ENTREGADA</span></div>
+              <div class="session-energy-reading"><strong>${latestEnergy === null ? "—" : this._fmt(latestEnergy,2) + " <small>kWh</small>"}</strong><span>${latestIsPublic ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span></div>
               <div class="session-energy-reading"><strong>${latestDisplayCost === null ? "—" : this._fmt(latestDisplayCost,2) + " " + this._escape(latestCurrencyLabel)}</strong><span>${latestCostLabel}</span></div>
             </div>
           </section>` : ""}
@@ -1059,12 +1067,12 @@ class EVChargeTrackerCard extends HTMLElement {
             <section class="chart-card" aria-label="Coste por carga">
               <div class="chart-title">Coste por carga <span class="chart-subtitle">${this._escape(currencyLabel)} · últimas ${costRows.length}</span></div>
               ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost*0.75,2)}</span><span>${this._fmt(maxCost*0.5,2)}</span><span>${this._fmt(maxCost*0.25,2)}</span><span>0</span></div><div class="bars">${costRows.map(item => {
-                const value = Number(item.cost ?? item.known_cost);
+                const value = historyCost(item);
                 const height = Math.max(4, value / maxCost * 88);
                 const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit" }).format(new Date(item.started_at)) : "—";
-                const partial = item.cost == null && item.known_cost != null;
+                const partial = historyCostPartial(item);
                 return `<div class="bar-wrap" title="${this._escape(this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label">${this._escape(label)}</span></div>`;
-              }).join("")}${trendlineMarkup(costRows, item => Number(item.cost ?? item.known_cost), maxCost, "#30d158")}</div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
+              }).join("")}${trendlineMarkup(costRows, historyCost, maxCost, "#30d158")}</div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
               <details class="chart-info"><summary aria-label="Información sobre coste por carga" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup">Los costes parciales se muestran atenuados${costRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}</div></details>
             </section>
           </div>` : ""}
@@ -1075,16 +1083,14 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="history-summary-stats">
               <div><span>Energía total</span><strong>${this._fmt(totalHistoryEnergy,1)} kWh</strong></div>
               <div><span>Coste total</span><strong>${fullyPricedSessions.length ? this._fmt(totalHistoryCost,2) + " " + currencyLabel : "—"}</strong></div>
-              <div><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currencyLabel + "/kWh"}</strong></div>
+              <div title="Sólo sesiones con coste completo y energía de entrada válida"><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currencyLabel + "/kWh"}</strong></div>
             </div>
             
           </section>` : ""}
           ${displayMode === "complete" && rows.length ? rows.map(item => {
             const itemEnergy = Number(item.energy_kwh);
             const isPublicSession = item.location_type === "public";
-            const itemCost = isPublicSession
-              ? (item.public_cost_eur != null ? Number(item.public_cost_eur) : null)
-              : (item.cost != null ? Number(item.cost) : (item.known_cost != null ? Number(item.known_cost) : null));
+            const itemCost = historyCost(item);
             const energyValid = item.energy_valid !== false && item.energy_kwh != null && Number.isFinite(itemEnergy) && itemEnergy >= 0;
             const energyCoverage = Number(item.energy_coverage_pct);
             const energyMeasurementLabel = isPublicSession
@@ -1108,7 +1114,7 @@ class EVChargeTrackerCard extends HTMLElement {
             return `
             <div class="row">
               <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-sub">Fin: ${this._date(item.ended_at || item.completed_at)}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}</div>${energyMeasurementLabel ? `<div class="row-sub energy-measurement-${item.energy_measurement_status}">${energyMeasurementLabel}</div>` : ""}${locationControl}${publicCostControl}</div>
-              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape((item.currency || currency) === "EUR" ? "€" : (item.currency || currency)) : "—"}<small class="${item.cost_status === "partial" ? "cost-partial" : ""}">${item.cost_status === "partial" || (item.cost == null && item.known_cost != null) ? "Coste parcial" : (item.cost_status === "unknown" ? "Sin coste" : "Coste")}</small></div></div>
+              <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : "—"}<small>Energía</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(historyCostCurrency(item) === "EUR" ? "€" : historyCostCurrency(item)) : "—"}<small class="${historyCostPartial(item) ? "cost-partial" : ""}">${historyCostPartial(item) ? "Coste parcial" : (costValid ? "Coste" : "Sin coste")}</small></div></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
             </div>`;
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
