@@ -480,3 +480,42 @@ test("mobile public session shows stale telemetry and last power without falsely
     assert.ok(result.overflow<=1 && result.powerOverflow<=1);
   }
 });
+
+test("mobile completed history shows saved ticket next to the decimal editor and updates on confirmation", async t => {
+  const page=await startBrowser(t,390);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const record={status:"completed",location_type:"public",charging_type:"dc",session_id:"ticket",
+      started_at:"2026-12-29T18:00:00Z",ended_at:"2026-12-29T18:30:00Z",energy_valid:true,
+      energy_kwh:12,energy_measurement_status:"partial",public_receipt_energy_kwh:25.5,public_cost_eur:10};
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history"}});
+    const publish=()=>card.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"idle",attributes:{}},
+      "sensor.ct_history":{state:"1",attributes:{profile_entry_id:"profile",latest_session:{...record},sessions:[{...record}]}}
+    },callWS:async message=>{
+      if(message.type!=="ev_charge_tracker/set_public_session_receipt_energy" || message.entry_id!=="profile") throw Error("wrong session");
+      record.public_receipt_energy_kwh=message.energy_kwh; publish(); return {success:true};
+    }};
+    publish();
+  });
+  const host=page.locator("#host"), card=page.locator("ev-charge-tracker-card");
+  for (const width of [320,390,590]) {
+    await page.setViewportSize({width,height:1000});
+    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    const result=await card.evaluate(el=>{
+      const control=el.shadowRoot.querySelector(".public-receipt-control");
+      return {saved:control.querySelector(".public-receipt-saved").textContent,
+        value:control.querySelector("input").value,overflow:control.scrollWidth-control.clientWidth};
+    });
+    assert.equal(result.saved,"Guardado: 25,5 kWh");
+    assert.equal(result.value,"25.5");
+    assert.ok(result.overflow<=1,width+"px: receipt overflows");
+  }
+  await card.locator(".public-receipt-input").fill("27,75");
+  assert.equal(await card.locator(".public-receipt-saved").textContent(),"Guardado: 25,5 kWh");
+  await card.locator(".public-receipt-save").click();
+  await page.waitForFunction(()=>document.querySelector("ev-charge-tracker-card").shadowRoot.querySelector(".public-receipt-saved").textContent==="Guardado: 27,75 kWh");
+  await card.locator(".public-receipt-input").fill("");
+  await card.locator(".public-receipt-save").click();
+  await page.waitForFunction(()=>document.querySelector("ev-charge-tracker-card").shadowRoot.querySelector(".public-receipt-saved").textContent==="Sin ticket guardado");
+});

@@ -3848,6 +3848,9 @@ test("completed public receipt kWh is a separate optional input and labels estim
     {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"owner",latest_session:record,sessions:[record]}}});
   const html=make(receipt);
   assert.match(html,/class="public-receipt-input"[^>]*value="15"/);
+  assert.match(html,/class="public-receipt-saved" role="status">Guardado: 15 kWh/);
+  assert.match(make({...receipt,public_receipt_energy_kwh:null}),/class="public-receipt-saved" role="status">Sin ticket guardado/);
+  assert.match(make({...receipt,energy_input_kwh:17,energy_input_valid:true,energy_measurement_point_verified:true,measurement_quality:"validated"}),/class="public-receipt-saved" role="status">Guardado: 15 kWh/);
   assert.match(html,/TICKET MANUAL/);
   assert.match(html,/15 <small>kWh<\/small><\/strong><span>TICKET DEL CARGADOR/);
   assert.match(html,/92[.,]8%/);
