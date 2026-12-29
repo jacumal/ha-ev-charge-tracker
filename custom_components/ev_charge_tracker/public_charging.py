@@ -93,13 +93,14 @@ def mark_public_power_discontinuity(
     *,
     reason: str,
 ) -> bool:
-    """Break OTA power integration across pause/resume/stop boundaries.
+    """Break OTA integration across lifecycle or explicit observation gaps.
 
-    Power samples on either side of a charging-state transition must never be
+    Power samples on either side of a charging-state transition, reboot, or
+    known unavailable observation must never be
     joined into a trapezoid: doing so would attribute energy to an interval in
     which charging may have been paused or disconnected.
     """
-    if reason not in ("pause", "resume", "stop"):
+    if reason not in ("pause", "resume", "stop", "restart", "unavailable"):
         return False
     at = _timestamp(observed_at)
     if at is None:
@@ -131,7 +132,7 @@ def mark_public_power_discontinuity(
     elif reason == "resume":
         pause_at = _timestamp(session.pop("public_power_pause_started_at", None))
         add_gap(pause_at, at)
-    else:
+    elif reason == "stop":
         pause_at = _timestamp(session.pop("public_power_pause_started_at", None))
         add_gap(pause_at, at)
     return True
