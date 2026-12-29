@@ -176,10 +176,10 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     const root = document.querySelector("ev-charge-tracker-card")?.shadowRoot;
     return Boolean(root?.querySelector(".charging-curve-chart") && root.querySelector(".energy-efficiency") && root.querySelector(".vampire-drain"));
   });
-  for (const width of [320,390,590,768,1024,1280]) {
-    // Exercise actual viewport breakpoints, not a narrow card in a desktop viewport.
-    await page.setViewportSize({width,height:1000});
-    await page.evaluate(() => document.getElementById("host").style.setProperty("--fixture-card-width", "100%"));
+  for (const width of [320,390,500,590,768,1024,1280]) {
+    // Reproduce a 500px dashboard column inside a wide desktop viewport.
+    await page.setViewportSize({width:width===500?1353:width,height:1000});
+    await page.evaluate(w => document.getElementById("host").style.setProperty("--fixture-card-width", w===500?"500px":"100%"),width);
     await page.waitForTimeout(80);
     const result = await page.evaluate(() => {
       const root = document.querySelector("ev-charge-tracker-card").shadowRoot;
@@ -204,6 +204,7 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         vampireFontSize:getComputedStyle(root.querySelector(".vampire-drain-head strong")).fontSize,
         vampireValues:[...root.querySelectorAll(".vampire-drain-item strong")].map(el=>({text:el.textContent,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth})),
         efficiencyGridColumns:getComputedStyle(root.querySelector(".energy-efficiency-grid")).gridTemplateColumns.split(" ").length,
+        chartColumns:getComputedStyle(root.querySelector(".charts")).gridTemplateColumns.split(" ").length,
         efficiencyValues:[...root.querySelectorAll(".energy-efficiency-item strong")].map(el=>({text:el.textContent,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth})),
         rateText:root.querySelector(".charge-rate-strip")?.textContent || ""
       };
@@ -226,7 +227,8 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
     assert.notEqual(result.vampirePadding,"0px",`card ${width}px: Vampire Drain panel must have visual padding`);
     assert.notEqual(result.vampireBorderRadius,"0px",`card ${width}px: Vampire Drain panel must have rounded corners`);
     assert.notEqual(result.vampireFontSize,"16px",`card ${width}px: Vampire Drain title must use component typography`);
-    assert.equal(result.efficiencyGridColumns,width <= 520 ? 2 : 4,`viewport ${width}px: AC/DC metrics must use responsive columns`);
+    assert.equal(result.efficiencyGridColumns,width <= 640 ? 2 : 4,`viewport ${width}px: AC/DC metrics must use responsive columns`);
+    if (width <= 640) assert.equal(result.chartColumns,1,`card ${width}px: chart columns must respond to the card, not the viewport`);
     for (const value of [...result.vampireValues,...result.efficiencyValues]) {
       assert.ok(value.scrollWidth <= value.clientWidth + 1,`viewport ${width}px: metric must be fully readable: ${value.text} (${value.scrollWidth}/${value.clientWidth})`);
     }
@@ -499,8 +501,11 @@ test("mobile completed history shows saved ticket next to the decimal editor and
     publish();
   });
   const host=page.locator("#host"), card=page.locator("ev-charge-tracker-card");
-  for (const width of [320,390,590]) {
-    await page.setViewportSize({width,height:1000});
+  assert.equal(await card.locator(".public-receipt-input").isVisible(),false);
+  await card.locator(".history-editor summary").click();
+  assert.equal(await card.locator(".public-receipt-input").isVisible(),true);
+  for (const width of [320,390,500,590]) {
+    await page.setViewportSize({width:width===500?1353:width,height:1000});
     await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
     const result=await card.evaluate(el=>{
       const control=el.shadowRoot.querySelector(".public-receipt-control");
@@ -515,7 +520,50 @@ test("mobile completed history shows saved ticket next to the decimal editor and
   assert.equal(await card.locator(".public-receipt-saved").textContent(),"Guardado: 25,5 kWh");
   await card.locator(".public-receipt-save").click();
   await page.waitForFunction(()=>document.querySelector("ev-charge-tracker-card").shadowRoot.querySelector(".public-receipt-saved").textContent==="Guardado: 27,75 kWh");
+  assert.equal(await card.locator(".public-receipt-input").isVisible(),true);
   await card.locator(".public-receipt-input").fill("");
   await card.locator(".public-receipt-save").click();
   await page.waitForFunction(()=>document.querySelector("ev-charge-tracker-card").shadowRoot.querySelector(".public-receipt-saved").textContent==="Sin ticket guardado");
+});
+
+test("eight history bars and public efficiency remain legible on a 500px dashboard column and phone", async t => {
+  const page=await startBrowser(t,1353);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const records=Array.from({length:8},(_,index)=>({
+      session_id:"receipt-"+index,status:"completed",location_type:"public",charging_type:"dc",
+      started_at:new Date(Date.UTC(2026,11,20-index,18)).toISOString(),
+      ended_at:new Date(Date.UTC(2026,11,20-index,19)).toISOString(),
+      soc_start:40,soc_end:66,energy_valid:true,energy_kwh:18,
+      public_receipt_energy_kwh:28.55+index,public_cost_eur:10+index,
+      categorized_energy_efficiency:{category:"public_dc",status:"available",input_energy_method:"manual_public_charger_receipt",measurement_quality:"user_reported",
+        input_energy_kwh:28.55,battery_energy_kwh:21.33,losses_kwh:7.22,efficiency_pct:74.7,estimated:true}
+    }));
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history"}});
+    card.hass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}},
+      "sensor.ct_history":{state:"8",attributes:{profile_entry_id:"profile",latest_session:records[0],sessions:records}}}};
+  });
+  const host=page.locator("#host"), card=page.locator("ev-charge-tracker-card");
+  for (const width of [320,390,500,700]) {
+    await page.setViewportSize({width:width===500||width===700?1353:width,height:1000});
+    await host.evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    const result=await card.evaluate(el=>{
+      const root=el.shadowRoot, grids=root.querySelector(".charts");
+      const labels=[...grids.children].map(chart=>[...chart.querySelectorAll(".bar-label")].filter(e=>getComputedStyle(e).visibility!=="hidden").map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right};}));
+      return {metrics:[...root.querySelectorAll(".energy-efficiency-item strong")].map(e=>({text:e.textContent,scroll:e.scrollWidth,width:e.clientWidth})),
+        chartCols:getComputedStyle(grids).gridTemplateColumns.split(" ").length,
+        efficiencyCols:getComputedStyle(root.querySelector(".energy-efficiency-grid")).gridTemplateColumns.split(" ").length,
+        labels,rows:[...root.querySelectorAll(".row")].map(e=>({height:e.getBoundingClientRect().height,overflow:e.scrollWidth-e.clientWidth})),
+        allClosed:[...root.querySelectorAll(".history-editor")].every(e=>!e.open)};
+    });
+    assert.equal(result.efficiencyCols,width<=640?2:4);
+    assert.equal(result.chartCols,width<=640?1:2);
+    assert.ok(result.metrics.every(m=>m.scroll<=m.width+1),JSON.stringify(result.metrics));
+    assert.equal(result.allClosed,true);
+    assert.ok(result.rows.every(row=>row.overflow<=1 && row.height<220),JSON.stringify(result.rows));
+    if(width<=640) for(const labels of result.labels) {
+      assert.ok(labels.length>=4);
+      for(let i=1;i<labels.length;i++) assert.ok(labels[i-1].right<=labels[i].left+1,width+"px: labels overlap "+JSON.stringify(labels));
+    }
+  }
 });
