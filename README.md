@@ -81,6 +81,8 @@ Open **Settings → Devices & services → ChargeTrack → Configure** to edit t
 
 Shared inputs (SOC, odometer, power and battery capacity) appear in only one section. Editing one group preserves all other settings and existing session history.
 
+Valid older telemetry remains visible with its age. A forecast can use the last known SOC and target as an explicitly approximate estimate, but the card only confirms that charging is unnecessary from recent SOC and a recent or locally configured target. Old public telemetry is display-only, never used to generate new curve points, integrate energy or finalize a session.
+
 ## Compatibility and data
 
 - Integration domain: `ev_charge_tracker` (kept stable for existing config entries and entity IDs).

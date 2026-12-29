@@ -359,3 +359,30 @@ test("linked Lovelace editor hides sensor overrides but keeps visual preferences
   assert.equal(result.display, "complete");
   assert.equal(result.maxHistory, 12);
 });
+
+test("mobile forecast shows old values with age and does not assert charge unnecessary", async t => {
+  const page = await startBrowser(t,390);
+  await page.evaluate(()=>document.getElementById("host").style.setProperty("--fixture-card-width","100%"));
+  const result = await page.evaluate(() => {
+    const card=document.querySelector("ev-charge-tracker-card");
+    const now=new Date().toISOString(), old=new Date(Date.now()-7*86400000).toISOString();
+    card.setConfig({display_mode:"complete",battery_reference_capacity_kwh:81.9,entities:{
+      status:"sensor.status",current_soc:"sensor.soc",soc_target:"sensor.target",odometer:"sensor.odo",range:"sensor.range",
+    }});
+    card.hass={states:{
+      "sensor.status":{state:"idle",attributes:{}},
+      "sensor.soc":{state:"93",last_reported:old,attributes:{unit_of_measurement:"%"}},
+      "sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},
+      "sensor.odo":{state:"12345",last_reported:old,attributes:{unit_of_measurement:"km"}},
+      "sensor.range":{state:"350",last_reported:old,attributes:{unit_of_measurement:"km"}},
+    }};
+    const root=card.shadowRoot, telemetry=root.querySelector(".live-hero"), forecast=root.querySelector(".forecast-panel");
+    return {text:root.textContent, forecast:forecast.textContent, batt:root.querySelector(".live-reading").textContent,
+      telemetryOverflow:telemetry.scrollWidth-telemetry.clientWidth, forecastOverflow:forecast.scrollWidth-forecast.clientWidth};
+  });
+  assert.match(result.batt,/93/);
+  assert.match(result.text,/hace 7 d/);
+  assert.match(result.forecast,/POR CONFIRMAR/);
+  assert.doesNotMatch(result.forecast,/NO NECESITA CARGA/);
+  assert.ok(result.telemetryOverflow<=1 && result.forecastOverflow<=1);
+});

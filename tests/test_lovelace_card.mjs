@@ -691,7 +691,7 @@ test("promotes live SOC and odometer into the dashboard hero", () => {
   assert.match(html, /12\.345/);
 });
 
-test("hides stale SOC and odometer readings instead of presenting obsolete values", () => {  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
+test("displays old valid SOC and odometer with explicit age instead of unavailable", () => {  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
   const html = createCard(
     { entities: { current_soc: "sensor.soc", odometer: "sensor.odo" } },
     {
@@ -699,10 +699,10 @@ test("hides stale SOC and odometer readings instead of presenting obsolete value
       "sensor.odo": { state: "12345", last_updated: staleAt, attributes: { unit_of_measurement: "km" } },
     },
   );
-  assert.match(html, /Batería no disponible/);
-  assert.match(html, /Odómetro no disponible/);
-  assert.doesNotMatch(html, /87,4/);
-  assert.doesNotMatch(html, /12\.345/);
+  assert.match(html, /Batería antigua/);
+  assert.match(html, /Odómetro antiguo/);
+  assert.match(html, /87,4/);
+  assert.match(html, /12\.345/);
 });
 
 test("shows only an explicitly configured range sensor and does not estimate range", () => {
@@ -1075,7 +1075,7 @@ test("target SOC progress clamps at 100 percent when the vehicle exceeds its tar
     "sensor.status": { state: "charging", attributes: {} },
     "sensor.soc": { state: "82", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
     "sensor.start": { state: "40", attributes: {} },
-    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+    "sensor.target": { state: "80", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
   });
   assert.match(html, /soc-progress-fill" style="width:100%/);
   assert.match(html, /Objetivo alcanzado/);
@@ -1480,10 +1480,9 @@ test("skips card rerenders for unrelated Home Assistant entity updates", () => {
 });
 
 test("refreshes time-dependent telemetry freshness once per minute and cleans up the timer", () => {
-  assert.match(source, /socAgeMinutes <= 15/);
+  assert.match(source, /socAgeMinutes <= socFreshMinutes/);
   assert.match(source, /odometerAgeMinutes <= 15/);
-  assert.match(source, /socAgeMinutes <= 180/);
-  assert.match(source, /odometerAgeMinutes <= 180/);
+  assert.match(source, /targetAgeMinutes <= targetFreshMinutes/);
 
   const registry = new Map();
   const timers = new Map();
@@ -2973,8 +2972,8 @@ test("idle state preserves the last consolidated battery rings and the next-char
     { entities: { status: "sensor.status", current_soc: "sensor.soc", soc_target: "sensor.target", history: "sensor.history" } },
     {
       "sensor.status": { state: "idle", attributes: {} },
-      "sensor.soc": { state: "78.9", attributes: { unit_of_measurement: "%" } },
-      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc": { state: "78.9", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
       "sensor.history": { state: "idle", attributes: { latest_session: {
         status: "completed", soc_start: 33.6, soc_end: 92.2,
         energy_kwh: 54.06, cost: 17.85,
@@ -3685,7 +3684,7 @@ test("history owner metadata restores type and public cost controls to legacy ca
 
 test("idle forecast explains a valid duration and ignores public sessions when learning home charging power", () => {
   const now=new Date().toISOString();
-  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"69",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"2",attributes:{sessions:[
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"69",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"2",attributes:{sessions:[
     {status:"completed",location_type:"public",average_power_kw:80},
     {status:"completed",location_type:"domestic",average_power_kw:4.42},
   ]}}};
@@ -3719,4 +3718,58 @@ test("history actions use the profile that owns the displayed sessions, not a st
   await buttons[1]();
   assert.equal(calls.length,2);
   assert.ok(calls.every(call=>call.entry_id==="actual-owner"));
+});
+
+test("old known SOC or target is retained but only recent readings confirm no charge is needed", () => {
+  const now=new Date().toISOString();
+  const old=new Date(Date.now()-24*60*60*1000).toISOString();
+  const config={battery_capacity_kwh:81.9,entities:{status:"sensor.status",current_soc:"sensor.soc",soc_target:"sensor.target",history:"sensor.history"}};
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"92",last_reported:old,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"0",attributes:{forecast_freshness:{soc_seconds:600,target_seconds:300}}}};
+  let html=createCard(config,states);
+  assert.match(html,/92%/);
+  assert.match(html,/POR CONFIRMAR/);
+  assert.match(html,/Según la última lectura, se alcanzó el objetivo/);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  states["sensor.soc"].last_reported=now;
+  states["sensor.soc"].attributes.restored=true;
+  html=createCard(config,states);
+  assert.match(html,/92%/);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  delete states["sensor.soc"].attributes.restored;
+  states["sensor.target"].last_reported=old;
+  html=createCard(config,states);
+  assert.match(html,/90%/);
+  assert.match(html,/Objetivo antiguo/);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  states["sensor.target"].last_reported=now;
+  html=createCard(config,states);
+  assert.match(html,/NO NECESITA CARGA/);
+  // A local helper is a stable setting, not periodically refreshed telemetry.
+  config.entities.soc_target="input_number.target";
+  states["input_number.target"]={state:"90",last_changed:old,attributes:{}};
+  html=createCard(config,states);
+  assert.match(html,/NO NECESITA CARGA/);
+  // An unavailable or physically invalid target is never replaced with the manual fallback.
+  config.entities.soc_target_manual=80;
+  states["input_number.target"].state="unavailable";
+  html=createCard(config,states);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  assert.match(html,/Configura un objetivo de batería válido/);
+});
+
+test("old public SOC and range remain visible without using stale data for live progress", () => {
+  const old=new Date(Date.now()-45*60*1000).toISOString();
+  const html=createCard({entities:{status:"sensor.status",history:"sensor.history",soc_start:"sensor.start",current_soc:"sensor.home_soc",range:"sensor.home_range",soc_target_manual:90}},{
+    "sensor.status":{state:"charging",attributes:{}},
+    "sensor.start":{state:"20",attributes:{}},
+    "sensor.home_soc":{state:"1",last_reported:new Date().toISOString(),attributes:{}},
+    "sensor.home_range":{state:"10",attributes:{}},
+    "sensor.history":{state:"0",attributes:{current_session:{status:"charging",location_type:"public",soc_start:20,public_live_soc_pct:null,public_live_soc_at:null,public_display_soc_pct:55,public_display_soc_at:old,public_range_configured:true,public_live_range_km:null,public_display_range_km:220,public_display_range_at:old}}},
+  });
+  assert.match(html,/55<small>%/);
+  assert.match(html,/220/);
+  assert.match(html,/Batería antigua/);
+  assert.match(html,/Progreso hacia el objetivo no disponible/);
+  assert.match(html,/soc-progress-fill" style="width:0%/);
+  assert.doesNotMatch(html,/Objetivo alcanzado/);
 });

@@ -96,7 +96,7 @@ class EVChargeTrackerCard extends HTMLElement {
 
   _hasTimeDependentTelemetry() {
     const entities = this.config?.entities || {};
-    return Boolean(entities.current_soc || entities.odometer || entities.range);
+    return Boolean(entities.current_soc || entities.odometer || entities.range || entities.soc_target);
   }
 
   _ensureTelemetryRefreshTimer() {
@@ -319,7 +319,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const socEnd = this._number(e.soc_end);
     const increase = this._number(e.soc_increase);
     const publicNumber = value => typeof value === "number" && Number.isFinite(value) ? value : null;
-    const currentSoc = publicSession ? publicNumber(current.public_live_soc_pct) : this._number(e.current_soc);
+    const currentSoc = publicSession ? publicNumber(current.public_live_soc_pct ?? current.public_display_soc_pct) : this._number(e.current_soc);
     // Accept sensor entities and adjustable Home Assistant helpers as target SOC sources.
     const targetSocEntity = typeof e.soc_target === "string" && /^(sensor|input_number|number)\./.test(e.soc_target)
       ? e.soc_target : null;
@@ -328,36 +328,60 @@ class EVChargeTrackerCard extends HTMLElement {
     const manualTarget = hasManualTarget ? Number(manualTargetRaw) : null;
     const targetSocConfigured = Boolean(targetSocEntity && this._state(targetSocEntity)) || hasManualTarget;
     const targetSoc = targetSocEntity ? this._number(targetSocEntity) : manualTarget;
-    const validTargetSoc = targetSocConfigured && targetSoc !== null && Number.isFinite(targetSoc) && targetSoc >= 0 && targetSoc <= 100;
+    const targetUnit = String(this._attr(targetSocEntity, "unit_of_measurement", "") || "").trim();
     const odometer = this._number(e.odometer);
     const odometerUnit = this._attr(e.odometer, "unit_of_measurement", "km") || "km";
-    const rangeValue = publicSession ? publicNumber(current.public_live_range_km) : this._number(e.range);
+    const rangeValue = publicSession ? publicNumber(current.public_live_range_km ?? current.public_display_range_km) : this._number(e.range);
     const rangeUnit = publicSession ? "km" : (this._attr(e.range, "unit_of_measurement", "km") || "km");
     const timestampAgeMinutes = value => {
       const timestamp = Date.parse(value || "");
       if (!Number.isFinite(timestamp)) return null;
       const age = (Date.now() - timestamp) / 60000;
-      return age < -5 ? null : Math.max(0, age);
+      return age < 0 ? null : age;
     };
-    const sourceAgeMinutes = entityId => {
+    const sourceTimestamp = entityId => {
       const state = this._state(entityId);
       if (!state || ["unknown", "unavailable", "none"].includes(state.state)) return null;
-      return timestampAgeMinutes(state.last_reported || state.last_updated || state.last_changed);
+      return state.last_reported || state.last_updated || state.last_changed || null;
     };
-    const socAgeMinutes = publicSession ? timestampAgeMinutes(current.public_live_soc_at) : sourceAgeMinutes(e.current_soc);
-    const odometerAgeMinutes = sourceAgeMinutes(e.odometer);
-    const rangeAgeMinutes = publicSession ? timestampAgeMinutes(current.public_live_range_at) : sourceAgeMinutes(e.range);
-    const validSocValue = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100;
-    const validSoc = validSocValue && socAgeMinutes !== null && (publicSession ? socAgeMinutes <= 10 : socAgeMinutes <= 180);
-    const validOdometer = odometer !== null && odometer >= 0 && odometerAgeMinutes !== null && odometerAgeMinutes <= 180;
-    const validRange = rangeValue !== null && rangeValue >= 0 && rangeAgeMinutes !== null && (publicSession ? rangeAgeMinutes <= 10 : rangeAgeMinutes <= 180);
+    const implausibleFuture = timestamp => {
+      const at = Date.parse(timestamp || "");
+      return Number.isFinite(at) && at - Date.now() > 5 * 60000;
+    };
+    const socAt = publicSession ? (current.public_live_soc_at ?? current.public_display_soc_at) : sourceTimestamp(e.current_soc);
+    const odometerAt = sourceTimestamp(e.odometer);
+    const rangeAt = publicSession ? (current.public_live_range_at ?? current.public_display_range_at) : sourceTimestamp(e.range);
+    const targetAt = sourceTimestamp(targetSocEntity);
+    const socAgeMinutes = timestampAgeMinutes(socAt);
+    const odometerAgeMinutes = timestampAgeMinutes(odometerAt);
+    const rangeAgeMinutes = timestampAgeMinutes(rangeAt);
+    const targetAgeMinutes = timestampAgeMinutes(targetAt);
+    const policy = this._attr(e.history, "forecast_freshness", {}) || {};
+    const socFreshMinutes = (Number(policy.soc_seconds) > 0 ? Number(policy.soc_seconds) : 600) / 60;
+    const targetFreshMinutes = (Number(policy.target_seconds) > 0 ? Number(policy.target_seconds) : 300) / 60;
+    const socUnit = publicSession ? "%" : String(this._attr(e.current_soc, "unit_of_measurement", "") || "").trim();
+    const socRestored = !publicSession && this._attr(e.current_soc, "restored", false) === true;
+    const validSocValue = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100 && ["", "%"].includes(socUnit) && !implausibleFuture(socAt);
+    const validSoc = validSocValue && !socRestored && socAgeMinutes !== null && socAgeMinutes <= socFreshMinutes;
+    const validOdometer = odometer !== null && odometer >= 0 && !implausibleFuture(odometerAt);
+    const validRange = rangeValue !== null && rangeValue >= 0 && !implausibleFuture(rangeAt);
+    const validTargetSoc = targetSocConfigured && targetSoc !== null && Number.isFinite(targetSoc) &&
+      targetSoc >= 0 && targetSoc <= 100 && ["", "%"].includes(targetUnit) && !implausibleFuture(targetAt);
+    // A local input_number or manual setting is not expiring telemetry.
+    // Other target sources may be old yet valid for an explicitly approximate forecast.
+    const targetIsStable = hasManualTarget || Boolean(targetSocEntity?.startsWith("input_number."));
+    const targetRestored = this._attr(targetSocEntity, "restored", false) === true;
+    const targetIsFresh = validTargetSoc && (targetIsStable || (!targetRestored && targetAgeMinutes !== null && targetAgeMinutes <= targetFreshMinutes));
+    const ageText = age => age === null ? "antigüedad desconocida" : age >= 1440 ? "hace " + Math.floor(age / 1440) + " d" : "hace " + this._duration(age);
     const hasRangeSensor = publicSession ? Boolean(current.public_range_configured) : Boolean(e.range);
-    const primaryAges = [(publicSession || e.current_soc) ? socAgeMinutes : null, e.odometer ? odometerAgeMinutes : null].filter(age => age !== null);
+    const primaryAges = [validSocValue ? socAgeMinutes : null, validOdometer ? odometerAgeMinutes : null].filter(age => age !== null);
     const telemetryAgeMinutes = primaryAges.length ? Math.max(...primaryAges) : null;
     const freshnessParts = [];
-    if (publicSession || e.current_soc) freshnessParts.push(validSoc ? (socAgeMinutes <= 15 ? "Batería actualizada" : "Batería antigua") : "Batería no disponible");
-    if (e.odometer) freshnessParts.push(validOdometer ? (odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo") : "Odómetro no disponible");
+    if (publicSession || e.current_soc) freshnessParts.push(!validSocValue ? "Batería no disponible" : validSoc ? "Batería actualizada" : (socAgeMinutes === null ? "Batería · " : "Batería antigua · ") + ageText(socAgeMinutes));
+    if (e.odometer) freshnessParts.push(!validOdometer ? "Odómetro no disponible" : odometerAgeMinutes !== null && odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo · " + ageText(odometerAgeMinutes));
+    if (targetSocEntity && validTargetSoc && !targetIsFresh) freshnessParts.push((targetAgeMinutes === null ? "Objetivo · " : "Objetivo antiguo · ") + ageText(targetAgeMinutes));
     const telemetryFreshness = freshnessParts.join(" · ") || "Sin telemetría configurada";
+    const telemetryHasWarning = freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo") || part.includes("antigua") || part.includes("antigüedad desconocida"));
     const hasLiveTelemetry = publicSession || Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
@@ -682,7 +706,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
     const chargingEfficiency = Number(this.config.battery_charging_efficiency ?? this.config.charging_efficiency ?? 0.90);
     const validChargingEfficiency = Number.isFinite(chargingEfficiency) && chargingEfficiency >= 0.70 && chargingEfficiency <= 1;
-    const socIsFresh = validSoc && socAgeMinutes <= 10;
+    const socIsFresh = validSoc;
     const sessionEnergyKwh = current ? Number(current.energy_kwh) : NaN;
     const validSessionEnergy = current?.energy_valid === true && Number.isFinite(sessionEnergyKwh) && sessionEnergyKwh >= 0;
     const estimatedSoc = liveSession && !publicSession && !socIsFresh && validBatteryCapacity && validChargingEfficiency &&
@@ -698,6 +722,11 @@ class EVChargeTrackerCard extends HTMLElement {
         ? socEnd
         : (validSocValue ? currentSoc : null);
     const progressSocIsEstimated = liveSession && !socIsFresh && estimatedSoc !== null;
+    const targetConfirmed = validTargetSoc && targetIsFresh;
+    const noChargeConfirmed = validSocValue && socIsFresh && targetConfirmed && targetSoc <= currentSoc;
+    const idleTargetReachedOnLastReading = validSocValue && validTargetSoc && targetSoc <= currentSoc;
+    const forecastUsesOldValues = !socIsFresh || !targetIsFresh;
+    const targetAgeNote = validTargetSoc && !targetIsFresh ? "Objetivo: última lectura (" + ageText(targetAgeMinutes) + ")." : "";
     const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
     const targetProgressLabel = !targetSocConfigured
@@ -705,7 +734,7 @@ class EVChargeTrackerCard extends HTMLElement {
       : !validTargetSoc
         ? "Objetivo de batería no disponible"
         : liveSession
-          ? (progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado" : progressSocIsEstimated ? "Progreso estimado por energía" : "Progreso hacia el objetivo")
+          ? (progressSoc !== null && progressSoc >= targetSoc ? (socIsFresh && targetConfirmed ? "Objetivo alcanzado" : "Objetivo según última lectura · pendiente de confirmar") : progressSocIsEstimated ? "Progreso estimado por energía" : "Progreso hacia el objetivo")
           : targetProgressAvailable
             ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
             : "Progreso registrado no disponible";
@@ -764,9 +793,9 @@ class EVChargeTrackerCard extends HTMLElement {
       ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / (effectivePowerKw * chargingEfficiency) * 60
       : null;
     const countdownLabel = countdownCanRun && Number.isFinite(countdownMinutes)
-      ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}`
+      ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}${forecastUsesOldValues ? " · Estimación con últimas lecturas" : ""}`
       : current && !charging ? "En pausa"
-        : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado"
+        : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? (socIsFresh && targetConfirmed ? "Objetivo alcanzado" : "Objetivo según última lectura · pendiente de confirmar")
           : charging ? "Calculando tiempo restante…"
             : canForecastWhileIdle && validTargetSoc && progressSoc !== null && targetSoc > progressSoc && !learnedAveragePowerKw ? "Pendiente de aprender potencia"
               : "";
@@ -991,19 +1020,19 @@ class EVChargeTrackerCard extends HTMLElement {
           ${hasLiveTelemetry ? `<section class="live-hero vehicle-telemetry ${hasRangeSensor ? "with-range" : ""}" aria-label="Telemetría actual del vehículo">
             <div class="live-battery">
               <div class="live-label">BATERÍA ACTUAL</div>
-              <div class="live-reading">${validSoc ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
-              <div class="battery-track"><span style="width:${validSoc ? currentSoc : 0}%"></span></div>
-              
+              <div class="live-reading">${validSocValue ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
+              <div class="battery-track"><span style="width:${validSocValue ? currentSoc : 0}%"></span></div>
+              <div class="live-foot">${validSocValue && !socIsFresh ? "Última lectura · " + this._escape(ageText(socAgeMinutes)) : ""}</div>
             </div>
             <div class="live-divider" aria-hidden="true"></div>
-            ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? "Indicada por el vehículo" : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
+            ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? (rangeAgeMinutes !== null && rangeAgeMinutes <= socFreshMinutes ? "Indicada por el vehículo" : "Última lectura · " + this._escape(ageText(rangeAgeMinutes))) : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
             <div class="live-odometer">
               <div class="live-label">KILOMETRAJE</div>
               <div class="odo-reading">${validOdometer ? this._fmt(odometer,0) : "—"} <small>${this._escape(odometerUnit)}</small></div>
-              <div class="live-foot">${validOdometer ? "Lectura del vehículo" : "Odómetro no disponible"}</div>
+              <div class="live-foot">${validOdometer ? "Última lectura · " + this._escape(ageText(odometerAgeMinutes)) : "Odómetro no disponible"}</div>
             </div>
           </section>
-          <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo")) ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
+          <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (telemetryHasWarning ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null || telemetryHasWarning ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
           ${!current && latest?.status === "completed" && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest last-session-panel" aria-label="Última sesión consolidada">
             <div class="latest-heading">
               <div><div class="section-title">Última carga</div><div class="chart-subtitle">${this._date(latest.started_at)} · Sesión consolidada</div></div>
@@ -1018,16 +1047,17 @@ class EVChargeTrackerCard extends HTMLElement {
           ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
-              <span class="session-state">${validSocValue && validTargetSoc && targetSoc <= currentSoc ? "NO NECESITA CARGA" : "EN ESPERA"}</span>
+              <span class="session-state">${noChargeConfirmed ? "NO NECESITA CARGA" : idleTargetReachedOnLastReading ? "POR CONFIRMAR" : "EN ESPERA"}</span>
             </div>
-            <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, "Objetivo")}</div>
+            <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, validSocValue && !socIsFresh ? "Último SOC" : "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, validTargetSoc && !targetIsFresh ? "Último objetivo" : "Objetivo")}</div>
             ${targetSocConfigured ? `<div class="forecast-target">
               <div class="forecast-soc-row"><div><span class="forecast-caption">BATERÍA ACTUAL</span><strong>${validSocValue ? this._fmt(currentSoc,1) + "%" : "—"}</strong></div><div class="forecast-target-value"><span class="forecast-caption">OBJETIVO</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div></div>
-              <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSoc && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
+              <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSocValue && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
-                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : validSocValue && targetSoc <= currentSoc ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : countdownCanRun && Number.isFinite(countdownMinutes) ? (socIsFresh ? "Estimación según la potencia de carga indicada." : "Estimación usando el último SOC disponible.") : !validSocValue ? "No hay una lectura válida de batería." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : noChargeConfirmed ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : idleTargetReachedOnLastReading ? "Según la última lectura, se alcanzó el objetivo. Actualiza los datos para confirmar si necesitas cargar." : countdownCanRun && Number.isFinite(countdownMinutes) ? (forecastUsesOldValues ? "Estimación usando el último SOC disponible y el objetivo conocido. Los datos pueden haber cambiado." : "Estimación según la potencia de carga indicada.") : !validSocValue ? "No hay una lectura válida de batería." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                ${targetAgeNote ? `<span class="soc-progress-label">${this._escape(targetAgeNote)}</span>` : ""}
                 <span class="forecast-power">${idlePowerSourceLabel}: <strong>${idlePowerKw !== null ? this._fmt(idlePowerKw,2,true) + " kW" : "Pendiente de configurar"}</strong></span>
               </div>
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura un objetivo de batería para calcular el tiempo necesario.</span></div>`}
@@ -1038,7 +1068,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="session-energy"><div class="session-energy-reading"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>${publicSession ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span></div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
             ${current && !currentPaused && (socRate !== null || rangeRate !== null) ? `<div class="charge-rate-strip" aria-label="Velocidad real de carga">${socRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(socRate,1)}</strong><span>SOC/h</span></div>` : ""}${rangeRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(rangeRate,1)}</strong><span>km/h de autonomía</span></div>` : ""}</div>` : ""}
-            <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? progressSoc : displaySocEnd, current ? "Batería actual" : "Batería final")}</div>
+            <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? (progressSoc ?? (validSocValue ? currentSoc : null)) : displaySocEnd, current ? (progressSoc === null && validSocValue ? "Último SOC" : progressSocIsEstimated ? "Batería estimada" : "Batería actual") : "Batería final")}</div>
             ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
             <div class="metrics">
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>

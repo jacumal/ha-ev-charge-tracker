@@ -82,3 +82,7 @@ CONF_PUBLIC_DC_CABLE_ENTITY = "public_dc_cable_entity"
 CONF_PUBLIC_SOC_ENTITY = "public_soc_entity"
 CONF_PUBLIC_RANGE_ENTITY = "public_range_entity"
 CONF_PUBLIC_RANGE_CLTC_ENTITY = "public_range_cltc_entity"
+
+# Recency sets confidence, not whether an old numeric value can be displayed.
+FORECAST_SOC_FRESH_SECONDS = 600
+FORECAST_TARGET_FRESH_SECONDS = 300

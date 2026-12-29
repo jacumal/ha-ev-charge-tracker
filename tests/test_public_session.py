@@ -486,6 +486,7 @@ def test_public_finalization_rejects_stale_soc_endpoint(monkeypatch):
         state="60",
         last_reported=now - timedelta(minutes=15),
         last_updated=now - timedelta(minutes=15),
+        attributes={"unit_of_measurement": "%"},
     )
     coordinator = object.__new__(EVChargeCoordinator)
     coordinator.config = {
