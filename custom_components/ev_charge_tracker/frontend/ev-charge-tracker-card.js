@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.33";
+const CARD_VERSION = "0.2.34";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -32,60 +32,51 @@ const CHARGETRACK_LAYOUT_PROFILES = Object.freeze({
   wide: Object.freeze({ carSize: 98, carX: 21, carY: -1, chargerSize: 70, chargerX: -82, chargerY: -10, stageHeight: 207, stageZoom: 86 }),
 });
 if (typeof window !== "undefined") window.ChargeTrackLayoutProfiles = CHARGETRACK_LAYOUT_PROFILES;
-const CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES = Object.freeze({
-  current_soc: "percentage",
-  soc_target: "percentage",
-  range: "non_negative",
-  range_cltc: "non_negative",
-  consumption_total_energy: "non_negative",
-  consumption_total_mileage: "non_negative",
-  consumption_six_week_average: "non_negative",
-  odometer: "non_negative",
-  plugged: "binary",
-  parked: "binary",
-  charging: "binary",
-  charging_confirm: "binary",
-  power: "non_negative",
-  energy_source: "non_negative",
-  dc_energy: "non_negative",
-  price: "non_negative",
-});
-function chargeTrackProfileEntityIsUsable(hass, key, entityId) {
-  if (!entityId || typeof entityId !== "string") return false;
-  const state = hass?.states?.[entityId];
-  if (!state || ["unknown", "unavailable", "none", ""].includes(String(state.state).trim().toLowerCase())) return false;
-  const rule = CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES[key];
-  if (rule === "binary") return ["on", "off", "true", "false"].includes(String(state.state).trim().toLowerCase());
-  const value = Number(state.state);
-  if (!Number.isFinite(value) || value < 0) return false;
-  return rule !== "percentage" || value <= 100;
-}
-function chargeTrackRepairProfileEntityMappings(entities, profileEntities, hass) {
-  const repaired = { ...(entities || {}) };
-  let changed = false;
-  for (const key of Object.keys(CHARGETRACK_PROFILE_SOURCE_ENTITY_RULES)) {
-    const selected = repaired[key];
-    const profileEntity = profileEntities?.[key];
-    if (selected === profileEntity) continue;
-    if (chargeTrackProfileEntityIsUsable(hass, key, selected)) continue;
-    if (!chargeTrackProfileEntityIsUsable(hass, key, profileEntity)) continue;
-    repaired[key] = profileEntity;
-    changed = true;
-  }
-  return { entities: repaired, changed };
+// A linked card has one authoritative profile. The YAML may contain a
+// legacy snapshot, but no entity (including an unavailable/cleared one) can
+// override the profile after a successful synchronization.
+function chargeTrackApplyProfile(config, profile) {
+  const { battery_capacity_kwh, charging_efficiency, soc_target_manual, soc_target, ...visualAndOtherConfig } = config;
+  return {
+    ...visualAndOtherConfig,
+    profile_entry_id: profile.entry_id,
+    profile_manual_override: false,
+    entities: { ...(profile.entities || {}) },
+    vehicle_visual: config.vehicle_visual_override
+      ? (config.vehicle_visual || {})
+      : { ...(profile.vehicle_visual || {}) },
+    battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
+    battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
+  };
 }
 const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
     // Home Assistant calls setConfig with the stub while the user is still
     // configuring the card. Keep incomplete configurations editable.
-    this.config = { ...config, entities: { ...(config?.entities || {}) } };
+    const previousId = this.config?.profile_entry_id;
+    const supplied = { ...config, entities: { ...(config?.entities || {}) } };
+    const entryId = supplied.profile_entry_id;
+    // Do not display a linked card's obsolete YAML before the authoritative
+    // profile is loaded. On later setConfig calls reuse the verified profile.
+    if (entryId) {
+      const known = this._resolvedProfile?.entry_id === entryId;
+      this.config = chargeTrackApplyProfile(supplied, known
+        ? this._resolvedProfile : { entry_id: entryId, entities: {} });
+      if (!known) { this._resolvedProfile = null; this._profileAvailability = "loading"; }
+    } else {
+      this.config = supplied;
+      this._resolvedProfile = null;
+      this._profileAvailability = null;
+    }
+    if (previousId !== entryId) this._profileSyncAt = 0;
     // A configuration change can affect layout, data sources and rendering.
     this._lastRenderedEntityStates = null;
     this._lastRenderedTheme = null;
     this._lastRenderedLanguage = null;
     this._render();
     this._ensureTelemetryRefreshTimer();
+    if (this._hass) this._syncSelectedProfile();
   }
 
   set hass(hass) {
@@ -105,7 +96,7 @@ class EVChargeTrackerCard extends HTMLElement {
 
   _hasTimeDependentTelemetry() {
     const entities = this.config?.entities || {};
-    return Boolean(entities.current_soc || entities.odometer || entities.range);
+    return Boolean(entities.current_soc || entities.odometer || entities.range || entities.soc_target);
   }
 
   _ensureTelemetryRefreshTimer() {
@@ -168,29 +159,25 @@ class EVChargeTrackerCard extends HTMLElement {
     if (!force && this._profileSyncAt && Date.now() - this._profileSyncAt < 30000) return;
     this._profileSyncAt = Date.now();
     this._profileSyncPromise = this._hass.callWS({ type: "ev_charge_tracker/profiles" }).then(result => {
-      const profile = (result?.profiles || []).find(item => item.entry_id === entryId);
-      if (!profile || !this.config || this.config.profile_entry_id !== entryId) return;
+      if (!Array.isArray(result?.profiles) || !this.config || this.config.profile_entry_id !== entryId) return;
+      const profile = result.profiles.find(item => item.entry_id === entryId);
       const previous = this.config;
-      const next = { ...previous, entities: { ...(previous.entities || {}) } };
-      if (!next.profile_manual_override) {
-        // Refresh profile-owned mappings while retaining independent card mappings.
-        next.entities = { ...(next.entities || {}), ...(profile.entities || {}) };
-      } else {
-        // Keep working manual overrides, but repair missing or unusable
-        // profile-backed sources from the integration's current configuration.
-        const repaired = chargeTrackRepairProfileEntityMappings(next.entities, profile.entities, this._hass);
-        next.entities = repaired.entities;
-      }
-      if (!next.vehicle_visual_override) next.vehicle_visual = profile.vehicle_visual || next.vehicle_visual || {};
-      next.battery_reference_capacity_kwh = profile.battery_reference_capacity_kwh ?? 0;
-      next.battery_charging_efficiency = profile.battery_charging_efficiency ?? 0.90;
+      const previousAvailability = this._profileAvailability;
+      this._profileAvailability = profile ? "available" : "missing";
+      this._resolvedProfile = profile || { entry_id: entryId, entities: {} };
+      // Do not mix a deleted/missing profile with stale YAML, or silently
+      // switch to another vehicle. A transport failure retains the last
+      // known snapshot, while an authoritative missing profile clears it.
+      const next = chargeTrackApplyProfile(previous, this._resolvedProfile);
       const previousBatteryCapacity = Number(previous.battery_reference_capacity_kwh ?? 0);
       const previousChargingEfficiency = Number(previous.battery_charging_efficiency ?? 0.90);
       const configurationChanged =
+        previousAvailability !== this._profileAvailability ||
         JSON.stringify(next.entities) !== JSON.stringify(previous.entities) ||
         JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {}) ||
         Number(next.battery_reference_capacity_kwh) !== previousBatteryCapacity ||
-        Number(next.battery_charging_efficiency) !== previousChargingEfficiency;
+        Number(next.battery_charging_efficiency) !== previousChargingEfficiency ||
+        ["battery_capacity_kwh", "charging_efficiency", "soc_target_manual", "soc_target"].some(key => key in previous);
       this.config = next;
       this._ensureTelemetryRefreshTimer();
       // Profile polling is periodic; avoid rebuilding the card when the
@@ -200,9 +187,18 @@ class EVChargeTrackerCard extends HTMLElement {
         this._render();
       }
     }).catch(() => {
-      // The card keeps its last known profile configuration while HA is offline.
+      // Only a previously verified snapshot is retained during network errors.
+      if (this.config?.profile_entry_id === entryId && !this._resolvedProfile) {
+        this._profileAvailability = "offline";
+        this._render();
+      }
     }).finally(() => {
       this._profileSyncPromise = null;
+      // A user may switch profiles while the previous request is in flight.
+      if (this.config?.profile_entry_id && this.config.profile_entry_id !== entryId) {
+        this._profileSyncAt = 0;
+        this._syncSelectedProfile(true);
+      }
     });
   }
 
@@ -294,7 +290,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const statusLabels = {
       idle: "En espera", charging: "Cargando", paused: "Sesión pausada", stop: "Carga detenida",
       pending_finalization: "Carga detenida · Confirmando fin", completed: "Completada",
-      needs_attention: "Revisar datos", not_configured: "Estado sin configurar",
+      needs_attention: "Revisar datos", not_configured: this.config.profile_entry_id
+        ? (this._profileAvailability === "missing" ? "Perfil no disponible" : this._profileAvailability === "offline" ? "Sin conexión con el perfil" : this._profileAvailability === "loading" ? "Sincronizando perfil" : "Estado sin configurar")
+        : "Estado sin configurar",
       unavailable: "Estado no disponible",
     };
     const charging = status === "charging";
@@ -321,7 +319,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const socEnd = this._number(e.soc_end);
     const increase = this._number(e.soc_increase);
     const publicNumber = value => typeof value === "number" && Number.isFinite(value) ? value : null;
-    const currentSoc = publicSession ? publicNumber(current.public_live_soc_pct) : this._number(e.current_soc);
+    const currentSoc = publicSession ? publicNumber(current.public_live_soc_pct ?? current.public_display_soc_pct) : this._number(e.current_soc);
     // Accept sensor entities and adjustable Home Assistant helpers as target SOC sources.
     const targetSocEntity = typeof e.soc_target === "string" && /^(sensor|input_number|number)\./.test(e.soc_target)
       ? e.soc_target : null;
@@ -330,36 +328,60 @@ class EVChargeTrackerCard extends HTMLElement {
     const manualTarget = hasManualTarget ? Number(manualTargetRaw) : null;
     const targetSocConfigured = Boolean(targetSocEntity && this._state(targetSocEntity)) || hasManualTarget;
     const targetSoc = targetSocEntity ? this._number(targetSocEntity) : manualTarget;
-    const validTargetSoc = targetSocConfigured && targetSoc !== null && Number.isFinite(targetSoc) && targetSoc >= 0 && targetSoc <= 100;
+    const targetUnit = String(this._attr(targetSocEntity, "unit_of_measurement", "") || "").trim();
     const odometer = this._number(e.odometer);
     const odometerUnit = this._attr(e.odometer, "unit_of_measurement", "km") || "km";
-    const rangeValue = publicSession ? publicNumber(current.public_live_range_km) : this._number(e.range);
+    const rangeValue = publicSession ? publicNumber(current.public_live_range_km ?? current.public_display_range_km) : this._number(e.range);
     const rangeUnit = publicSession ? "km" : (this._attr(e.range, "unit_of_measurement", "km") || "km");
     const timestampAgeMinutes = value => {
       const timestamp = Date.parse(value || "");
       if (!Number.isFinite(timestamp)) return null;
       const age = (Date.now() - timestamp) / 60000;
-      return age < -5 ? null : Math.max(0, age);
+      return age < 0 ? null : age;
     };
-    const sourceAgeMinutes = entityId => {
+    const sourceTimestamp = entityId => {
       const state = this._state(entityId);
       if (!state || ["unknown", "unavailable", "none"].includes(state.state)) return null;
-      return timestampAgeMinutes(state.last_reported || state.last_updated || state.last_changed);
+      return state.last_reported || state.last_updated || state.last_changed || null;
     };
-    const socAgeMinutes = publicSession ? timestampAgeMinutes(current.public_live_soc_at) : sourceAgeMinutes(e.current_soc);
-    const odometerAgeMinutes = sourceAgeMinutes(e.odometer);
-    const rangeAgeMinutes = publicSession ? timestampAgeMinutes(current.public_live_range_at) : sourceAgeMinutes(e.range);
-    const validSocValue = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100;
-    const validSoc = validSocValue && socAgeMinutes !== null && (publicSession ? socAgeMinutes <= 10 : socAgeMinutes <= 180);
-    const validOdometer = odometer !== null && odometer >= 0 && odometerAgeMinutes !== null && odometerAgeMinutes <= 180;
-    const validRange = rangeValue !== null && rangeValue >= 0 && rangeAgeMinutes !== null && (publicSession ? rangeAgeMinutes <= 10 : rangeAgeMinutes <= 180);
+    const implausibleFuture = timestamp => {
+      const at = Date.parse(timestamp || "");
+      return Number.isFinite(at) && at - Date.now() > 5 * 60000;
+    };
+    const socAt = publicSession ? (current.public_live_soc_at ?? current.public_display_soc_at) : sourceTimestamp(e.current_soc);
+    const odometerAt = sourceTimestamp(e.odometer);
+    const rangeAt = publicSession ? (current.public_live_range_at ?? current.public_display_range_at) : sourceTimestamp(e.range);
+    const targetAt = sourceTimestamp(targetSocEntity);
+    const socAgeMinutes = timestampAgeMinutes(socAt);
+    const odometerAgeMinutes = timestampAgeMinutes(odometerAt);
+    const rangeAgeMinutes = timestampAgeMinutes(rangeAt);
+    const targetAgeMinutes = timestampAgeMinutes(targetAt);
+    const policy = this._attr(e.history, "forecast_freshness", {}) || {};
+    const socFreshMinutes = (Number(policy.soc_seconds) > 0 ? Number(policy.soc_seconds) : 600) / 60;
+    const targetFreshMinutes = (Number(policy.target_seconds) > 0 ? Number(policy.target_seconds) : 300) / 60;
+    const socUnit = publicSession ? "%" : String(this._attr(e.current_soc, "unit_of_measurement", "") || "").trim();
+    const socRestored = !publicSession && this._attr(e.current_soc, "restored", false) === true;
+    const validSocValue = currentSoc !== null && currentSoc >= 0 && currentSoc <= 100 && ["", "%"].includes(socUnit) && !implausibleFuture(socAt);
+    const validSoc = validSocValue && !socRestored && socAgeMinutes !== null && socAgeMinutes <= socFreshMinutes;
+    const validOdometer = odometer !== null && odometer >= 0 && !implausibleFuture(odometerAt);
+    const validRange = rangeValue !== null && rangeValue >= 0 && !implausibleFuture(rangeAt);
+    const validTargetSoc = targetSocConfigured && targetSoc !== null && Number.isFinite(targetSoc) &&
+      targetSoc >= 0 && targetSoc <= 100 && ["", "%"].includes(targetUnit) && !implausibleFuture(targetAt);
+    // A local input_number or manual setting is not expiring telemetry.
+    // Other target sources may be old yet valid for an explicitly approximate forecast.
+    const targetIsStable = hasManualTarget || Boolean(targetSocEntity?.startsWith("input_number."));
+    const targetRestored = this._attr(targetSocEntity, "restored", false) === true;
+    const targetIsFresh = validTargetSoc && (targetIsStable || (!targetRestored && targetAgeMinutes !== null && targetAgeMinutes <= targetFreshMinutes));
+    const ageText = age => age === null ? "antigüedad desconocida" : age >= 1440 ? "hace " + Math.floor(age / 1440) + " d" : "hace " + this._duration(age);
     const hasRangeSensor = publicSession ? Boolean(current.public_range_configured) : Boolean(e.range);
-    const primaryAges = [(publicSession || e.current_soc) ? socAgeMinutes : null, e.odometer ? odometerAgeMinutes : null].filter(age => age !== null);
+    const primaryAges = [validSocValue ? socAgeMinutes : null, validOdometer ? odometerAgeMinutes : null].filter(age => age !== null);
     const telemetryAgeMinutes = primaryAges.length ? Math.max(...primaryAges) : null;
     const freshnessParts = [];
-    if (publicSession || e.current_soc) freshnessParts.push(validSoc ? (socAgeMinutes <= 15 ? "Batería actualizada" : "Batería antigua") : "Batería no disponible");
-    if (e.odometer) freshnessParts.push(validOdometer ? (odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo") : "Odómetro no disponible");
+    if (publicSession || e.current_soc) freshnessParts.push(!validSocValue ? "Batería no disponible" : validSoc ? "Batería actualizada" : (socAgeMinutes === null ? "Batería · " : "Batería antigua · ") + ageText(socAgeMinutes));
+    if (e.odometer) freshnessParts.push(!validOdometer ? "Odómetro no disponible" : odometerAgeMinutes !== null && odometerAgeMinutes <= 15 ? "Odómetro actualizado" : "Odómetro antiguo · " + ageText(odometerAgeMinutes));
+    if (targetSocEntity && validTargetSoc && !targetIsFresh) freshnessParts.push((targetAgeMinutes === null ? "Objetivo · " : "Objetivo antiguo · ") + ageText(targetAgeMinutes));
     const telemetryFreshness = freshnessParts.join(" · ") || "Sin telemetría configurada";
+    const telemetryHasWarning = freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo") || part.includes("antigua") || part.includes("antigüedad desconocida"));
     const hasLiveTelemetry = publicSession || Boolean(e.current_soc || e.odometer || e.range || targetSocEntity);
     const displayMode = ["compact", "balanced", "complete"].includes(this.config.display_mode) ? this.config.display_mode : "balanced";
     const rangePeriod = ["30d","3m","9m","1y","2y","3y","all"].includes(this.config.range_history_period) ? this.config.range_history_period : "30d";
@@ -596,7 +618,7 @@ class EVChargeTrackerCard extends HTMLElement {
       "stop-connected":"Carga detenida · Cable conectado", completed:"Carga finalizada",
       error: inconsistentConnection ? "Carga activa con cable desconectado" : "Estado que requiere atención",
       unavailable: hasPluggedSensor ? "Conexión no disponible" : "Conexión sin monitorizar",
-      not_configured:"Sin configurar · Faltan sensores",
+      not_configured: this.config.profile_entry_id && this._profileAvailability !== "available" ? statusLabels.not_configured : "Sin configurar · Faltan sensores",
     };
     const vehicleDetails = [...new Set([vehicle.visual_trim, vehicle.visual_year, vehicle.visual_generation].filter(Boolean))].join(" · ");
     // A contradictory live charging + unplugged reading is a connection anomaly;
@@ -684,7 +706,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const validBatteryCapacity = Number.isFinite(batteryCapacityKwh) && batteryCapacityKwh > 0 && batteryCapacityKwh <= 500;
     const chargingEfficiency = Number(this.config.battery_charging_efficiency ?? this.config.charging_efficiency ?? 0.90);
     const validChargingEfficiency = Number.isFinite(chargingEfficiency) && chargingEfficiency >= 0.70 && chargingEfficiency <= 1;
-    const socIsFresh = validSoc && socAgeMinutes <= 10;
+    const socIsFresh = validSoc;
     const sessionEnergyKwh = current ? Number(current.energy_kwh) : NaN;
     const validSessionEnergy = current?.energy_valid === true && Number.isFinite(sessionEnergyKwh) && sessionEnergyKwh >= 0;
     const estimatedSoc = liveSession && !publicSession && !socIsFresh && validBatteryCapacity && validChargingEfficiency &&
@@ -700,6 +722,11 @@ class EVChargeTrackerCard extends HTMLElement {
         ? socEnd
         : (validSocValue ? currentSoc : null);
     const progressSocIsEstimated = liveSession && !socIsFresh && estimatedSoc !== null;
+    const targetConfirmed = validTargetSoc && targetIsFresh;
+    const noChargeConfirmed = validSocValue && socIsFresh && targetConfirmed && targetSoc <= currentSoc;
+    const idleTargetReachedOnLastReading = validSocValue && validTargetSoc && targetSoc <= currentSoc;
+    const forecastUsesOldValues = !socIsFresh || !targetIsFresh;
+    const targetAgeNote = validTargetSoc && !targetIsFresh ? "Objetivo: última lectura (" + ageText(targetAgeMinutes) + ")." : "";
     const targetProgressAvailable = validTargetSoc && progressSoc !== null && progressSoc >= 0 && progressSoc <= 100 && socStart !== null && socStart >= 0 && socStart <= 100 && targetSoc > socStart;
     const targetProgress = targetProgressAvailable ? Math.max(0, Math.min(100, (progressSoc - socStart) / (targetSoc - socStart) * 100)) : null;
     const targetProgressLabel = !targetSocConfigured
@@ -707,7 +734,7 @@ class EVChargeTrackerCard extends HTMLElement {
       : !validTargetSoc
         ? "Objetivo de batería no disponible"
         : liveSession
-          ? (progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado" : progressSocIsEstimated ? "Progreso estimado por energía" : "Progreso hacia el objetivo")
+          ? (progressSoc !== null && progressSoc >= targetSoc ? (socIsFresh && targetConfirmed ? "Objetivo alcanzado" : "Objetivo según última lectura · pendiente de confirmar") : progressSocIsEstimated ? "Progreso estimado por energía" : "Progreso hacia el objetivo")
           : targetProgressAvailable
             ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
             : "Progreso registrado no disponible";
@@ -766,9 +793,9 @@ class EVChargeTrackerCard extends HTMLElement {
       ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / (effectivePowerKw * chargingEfficiency) * 60
       : null;
     const countdownLabel = countdownCanRun && Number.isFinite(countdownMinutes)
-      ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}`
+      ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}${forecastUsesOldValues ? " · Estimación con últimas lecturas" : ""}`
       : current && !charging ? "En pausa"
-        : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? "Objetivo alcanzado"
+        : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? (socIsFresh && targetConfirmed ? "Objetivo alcanzado" : "Objetivo según última lectura · pendiente de confirmar")
           : charging ? "Calculando tiempo restante…"
             : canForecastWhileIdle && validTargetSoc && progressSoc !== null && targetSoc > progressSoc && !learnedAveragePowerKw ? "Pendiente de aprender potencia"
               : "";
@@ -993,19 +1020,19 @@ class EVChargeTrackerCard extends HTMLElement {
           ${hasLiveTelemetry ? `<section class="live-hero vehicle-telemetry ${hasRangeSensor ? "with-range" : ""}" aria-label="Telemetría actual del vehículo">
             <div class="live-battery">
               <div class="live-label">BATERÍA ACTUAL</div>
-              <div class="live-reading">${validSoc ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
-              <div class="battery-track"><span style="width:${validSoc ? currentSoc : 0}%"></span></div>
-              
+              <div class="live-reading">${validSocValue ? this._fmt(currentSoc,1) + "<small>%</small>" : "—"}</div>
+              <div class="battery-track"><span style="width:${validSocValue ? currentSoc : 0}%"></span></div>
+              <div class="live-foot">${validSocValue && !socIsFresh ? "Última lectura · " + this._escape(ageText(socAgeMinutes)) : ""}</div>
             </div>
             <div class="live-divider" aria-hidden="true"></div>
-            ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? "Indicada por el vehículo" : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
+            ${hasRangeSensor ? `<div class="live-range-column"><div class="live-label">AUTONOMÍA</div><div class="odo-reading">${validRange ? this._fmt(rangeValue,0) : "—"} <small>${this._escape(rangeUnit)}</small></div><div class="live-foot">${validRange ? (rangeAgeMinutes !== null && rangeAgeMinutes <= socFreshMinutes ? "Indicada por el vehículo" : "Última lectura · " + this._escape(ageText(rangeAgeMinutes))) : "Autonomía no disponible"}</div></div><div class="live-divider" aria-hidden="true"></div>` : ""}
             <div class="live-odometer">
               <div class="live-label">KILOMETRAJE</div>
               <div class="odo-reading">${validOdometer ? this._fmt(odometer,0) : "—"} <small>${this._escape(odometerUnit)}</small></div>
-              <div class="live-foot">${validOdometer ? "Lectura del vehículo" : "Odómetro no disponible"}</div>
+              <div class="live-foot">${validOdometer ? "Última lectura · " + this._escape(ageText(odometerAgeMinutes)) : "Odómetro no disponible"}</div>
             </div>
           </section>
-          <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (freshnessParts.some(part => part.includes("no disponible") || part.includes("antiguo")) ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
+          <div class="telemetry-freshness ${telemetryAgeMinutes === null ? "missing" : (telemetryHasWarning ? "stale" : "")}"><i></i>${this._escape(telemetryFreshness)}${telemetryAgeMinutes === null || telemetryHasWarning ? "" : " · hace " + this._fmt(telemetryAgeMinutes,0) + " min"}</div>` : ""}
           ${!current && latest?.status === "completed" && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest last-session-panel" aria-label="Última sesión consolidada">
             <div class="latest-heading">
               <div><div class="section-title">Última carga</div><div class="chart-subtitle">${this._date(latest.started_at)} · Sesión consolidada</div></div>
@@ -1020,16 +1047,17 @@ class EVChargeTrackerCard extends HTMLElement {
           ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
               <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
-              <span class="session-state">${validSocValue && validTargetSoc && targetSoc <= currentSoc ? "NO NECESITA CARGA" : "EN ESPERA"}</span>
+              <span class="session-state">${noChargeConfirmed ? "NO NECESITA CARGA" : idleTargetReachedOnLastReading ? "POR CONFIRMAR" : "EN ESPERA"}</span>
             </div>
-            <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, "Objetivo")}</div>
+            <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, validSocValue && !socIsFresh ? "Último SOC" : "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, validTargetSoc && !targetIsFresh ? "Último objetivo" : "Objetivo")}</div>
             ${targetSocConfigured ? `<div class="forecast-target">
               <div class="forecast-soc-row"><div><span class="forecast-caption">BATERÍA ACTUAL</span><strong>${validSocValue ? this._fmt(currentSoc,1) + "%" : "—"}</strong></div><div class="forecast-target-value"><span class="forecast-caption">OBJETIVO</span><strong>${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div></div>
-              <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSoc && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
+              <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSocValue && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
-                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : validSocValue && targetSoc <= currentSoc ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : countdownCanRun && Number.isFinite(countdownMinutes) ? (socIsFresh ? "Estimación según la potencia de carga indicada." : "Estimación usando el último SOC disponible.") : !validSocValue ? "No hay una lectura válida de batería." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : noChargeConfirmed ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : idleTargetReachedOnLastReading ? "Según la última lectura, se alcanzó el objetivo. Actualiza los datos para confirmar si necesitas cargar." : countdownCanRun && Number.isFinite(countdownMinutes) ? (forecastUsesOldValues ? "Estimación usando el último SOC disponible y el objetivo conocido. Los datos pueden haber cambiado." : "Estimación según la potencia de carga indicada.") : !validSocValue ? "No hay una lectura válida de batería." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                ${targetAgeNote ? `<span class="soc-progress-label">${this._escape(targetAgeNote)}</span>` : ""}
                 <span class="forecast-power">${idlePowerSourceLabel}: <strong>${idlePowerKw !== null ? this._fmt(idlePowerKw,2,true) + " kW" : "Pendiente de configurar"}</strong></span>
               </div>
             ` : `<div class="forecast-time"><span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span><strong>—</strong><span class="soc-progress-label">Configura un objetivo de batería para calcular el tiempo necesario.</span></div>`}
@@ -1040,7 +1068,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             <div class="session-energy"><div class="session-energy-reading"><strong>${energy === null ? "—" : this._fmt(energy,2)} <small>${this._escape(energyUnit)}</small></strong><span>${publicSession ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span></div><div class="session-energy-reading session-power-reading"><strong>${chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>POTENCIA ACTUAL</span></div></div>
             ${current && !currentPaused && (socRate !== null || rangeRate !== null) ? `<div class="charge-rate-strip" aria-label="Velocidad real de carga">${socRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(socRate,1)}</strong><span>SOC/h</span></div>` : ""}${rangeRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(rangeRate,1)}</strong><span>km/h de autonomía</span></div>` : ""}</div>` : ""}
-            <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? progressSoc : displaySocEnd, current ? "Batería actual" : "Batería final")}</div>
+            <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, "Batería inicial")}${this._socRing(current ? (progressSoc ?? (validSocValue ? currentSoc : null)) : displaySocEnd, current ? (progressSoc === null && validSocValue ? "Último SOC" : progressSocIsEstimated ? "Batería estimada" : "Batería actual") : "Batería final")}</div>
             ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
             <div class="metrics">
               <div class="metric"><strong>${this._duration(duration)}</strong><span>Duración</span></div>
@@ -1837,7 +1865,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<div class='profile'>",
       "<label for='profileSelect'>Perfil del vehículo y cargador</label>",
       "<select id='profileSelect'><option value=''>Selecciona un perfil…</option></select>",
-      "<p id='profileHint' class='hint'>El perfil conecta ChargeTrack con las entidades de tu vehículo y cargador.</p>",
+      "<p id='profileHint' class='hint'>Selecciona el perfil de ChargeTrack. Los sensores se configuran únicamente en las opciones de la integración.</p>",
       "<div class='state-legend' aria-label='Leyenda de estados del cargador'><strong>Estados visuales del cargador (10)</strong><div class='state-legend-grid'><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/alerta_anomalia_ochentera.gif' alt='Anomalía de conexión'></div><span>Anomalía de conexión</span></div><div class='state-legend-item'><div class='state-legend-visual state-error'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero.gif' alt='Error del cargador'></div><span>Error del cargador</span></div><div class='state-legend-item'><div class='state-legend-visual state-charging'><img src='/ev_charge_tracker/pixel-art/coche_carga_fondo_transparente.gif' alt='Cargando'></div><span>Cargando</span></div><div class='state-legend-item'><div class='state-legend-visual state-connected'><img src='/ev_charge_tracker/pixel-art/cargador_esperando_ochentero_waiting_doc_v2.gif' alt='Listo para cargar · Cable conectado'></div><span>Listo · Cable conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-pause'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero_pause_arcade.gif' alt='Sesión pausada'></div><span>Pausada</span></div><div class='state-legend-item'><div class='state-legend-visual state-stop-connected'><img src='/ev_charge_tracker/pixel-art/cargador_error_ochentero_stop_arcade.gif' alt='Carga detenida · Cable conectado'></div><span>Detenida · Cable conectado</span></div><div class='state-legend-item'><div class='state-legend-visual state-completed'><img src='/ev_charge_tracker/pixel-art/carga_completa_ochentera_charged_solid.gif' alt='Carga completada pendiente de consolidación'></div><span>Completada · Pendiente de guardar</span></div><div class='state-legend-item'><div class='state-legend-visual state-idle'><img src='/ev_charge_tracker/pixel-art/idle.gif' alt='Inactivo, sin cable conectado'></div><span>Inactivo · Sin cable</span></div><div class='state-legend-item'><div class='state-legend-visual state-unavailable'><img src='/ev_charge_tracker/pixel-art/unavailable.gif' alt='Estado no disponible'></div><span>No disponible</span></div><div class='state-legend-item'><div class='state-legend-visual state-not-configured'><img src='/ev_charge_tracker/pixel-art/not_configured.gif' alt='Sin configurar'></div><span>Sin configurar</span></div></div></div>",
       "<button id='refreshProfiles' type='button' class='secondary'>Actualizar perfiles</button>",
       "</div>",
@@ -1864,6 +1892,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     });
     this.shadowRoot.getElementById("refreshProfiles").addEventListener("click", () => this._loadProfiles(true));
     this.shadowRoot.getElementById("manualToggle").addEventListener("click", () => {
+      if (this._config.profile_entry_id) return;
       this._manualMode = !this._manualMode;
       this._syncControls();
     });
@@ -1872,7 +1901,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.addEventListener("value-changed", event => {
-        if (event.detail?.value !== picker.value) return;
+        if (this._config.profile_entry_id || event.detail?.value !== picker.value) return;
         const key = picker.dataset.key;
         const value = event.detail.value;
         if (key === "soc_target" && value && (!/^(sensor|input_number|number)\./.test(value) || !this._hass?.states?.[value])) {
@@ -1906,62 +1935,24 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         select.value = selectedId;
       }
 
-      // Keep profile-backed entity IDs (including battery-health sensors and
-      // manual finalization) in sync automatically. Existing cards with a
-      // selected profile are refreshed unless the user explicitly overrode
-      // entity assignments. A single-profile installation can be initialized
-      // without requiring users to select the same profile manually.
+      // Existing linked cards migrate automatically, including YAML saved
+      // with the former manual override flag. An unlinked legacy card is
+      // adopted only when its history identifies an exact profile, or it is
+      // a genuinely new blank card with exactly one profile.
       const selectedProfile = this._profiles.find(profile => profile.entry_id === selectedId);
-      // Older card configs may contain manually assigned entities without the
-      // profile_manual_override flag (introduced later). Preserve those legacy
-      // mappings when no profile was explicitly selected. A fresh card has no
-      // entity mappings, so the single-profile convenience remains available.
       const configuredEntities = this._config.entities || {};
-      const hasLegacyEntityAssignments = Object.values(configuredEntities).some(Boolean);
-      const hasLegacyEntityOverrides = this._config.profile_manual_override === undefined &&
-        Boolean(selectedProfile) &&
-        Object.entries(configuredEntities).some(([key, value]) =>
-          Boolean(value) && selectedProfile.entities?.[key] !== value
-        );
-      const canInitializeSoleProfile = !selectedId && this._profiles.length === 1 && !hasLegacyEntityAssignments;
-      const shouldApplyProfile = !this._config.profile_manual_override && !hasLegacyEntityOverrides &&
-        (Boolean(selectedProfile) || canInitializeSoleProfile);
-      if (shouldApplyProfile) {
-        this._applyProfile(selectedProfile || this._profiles[0]);
-      } else if (hasLegacyEntityOverrides) {
-        // Legacy cards already linked to a profile can also contain explicit
-        // manual mappings. Persist the override flag so the live card does not
-        // replace those mappings on its next websocket synchronization.
-        this._config = { ...this._config, profile_manual_override: true };
-        this._fireConfigChanged();
-      } else if (!selectedId && this._profiles.length === 1) {
-        // Legacy cards may have manually assigned entities. Bind the only
-        // available profile for profile-scoped history actions without
-        // replacing those entity mappings or visual overrides.
-        this._config = {
-          ...this._config,
-          profile_entry_id: this._profiles[0].entry_id,
-          // These legacy mappings were explicitly retained instead of applying
-          // the profile. Mark them as manual so runtime synchronization cannot
-          // overwrite them on the card's first profile refresh.
-          profile_manual_override: true,
-        };
-        this._fireConfigChanged();
-      }
-
-      // Repair every integration-backed telemetry mapping that is missing
-      // or unusable, while preserving all working manual overrides.
-      const effectiveProfile = selectedProfile || (this._profiles.length === 1 ? this._profiles[0] : null);
-      if (!shouldApplyProfile && effectiveProfile) {
-        const repaired = chargeTrackRepairProfileEntityMappings(
-          this._config.entities || {}, effectiveProfile.entities, this._hass
-        );
-        if (repaired.changed) {
-          this._config = { ...this._config, entities: repaired.entities };
-          this._fireConfigChanged();
-        }
-      }
-
+      const matchingHistory = !selectedId && configuredEntities.history
+        ? this._profiles.filter(profile => profile.entities?.history === configuredEntities.history)
+        : [];
+      const newCard = !selectedId && !Object.values(configuredEntities).some(Boolean);
+      const resolved = selectedProfile || (matchingHistory.length === 1 ? matchingHistory[0]
+        : newCard && this._profiles.length === 1 ? this._profiles[0] : null);
+      if (resolved) this._applyProfile(resolved);
+      const hint = this.shadowRoot?.getElementById("profileHint");
+      if (hint) hint.textContent = resolved
+        ? "Entidades sincronizadas con la integración. Edita sensores en ChargeTrack → Opciones; aquí solo se configura la presentación."
+        : selectedId ? "Perfil no disponible. Selecciona el perfil correcto; las entidades guardadas no se utilizan."
+        : "Selecciona un perfil para sincronizar las entidades. Las tarjetas antiguas sin perfil pueden conservar sus entidades manuales.";
       this._profilesLoaded = true;
       this._syncControls();
     } catch (_) {
@@ -1973,19 +1964,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   }
 
   _applyProfile(profile) {
-    const next = {
-      ...this._config,
-      profile_entry_id: profile.entry_id,
-      profile_manual_override: false,
-      vehicle_visual_override: false,
-      entities: { ...(this._config.entities || {}), ...(profile.entities || {}) },
-      vehicle_visual: { ...(profile.vehicle_visual || {}) },
-      battery_reference_capacity_kwh: profile.battery_reference_capacity_kwh ?? 0,
-      battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
-    };
+    const next = chargeTrackApplyProfile(this._config, profile);
+    this._manualMode = false;
+    const changed = JSON.stringify(this._config) !== JSON.stringify(next);
     this._config = next;
     this._syncControls();
-    this._fireConfigChanged();
+    if (changed) this._fireConfigChanged();
   }
 
   _syncControls() {
@@ -2001,9 +1985,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     get("max_history").value = this._config.max_history || 8;
     const profileSelect = get("profileSelect");
     if (profileSelect) profileSelect.value = this._config.profile_entry_id || "";
-    get("entityFields").classList.toggle("hidden", !this._manualMode);
+    const linked = Boolean(this._config.profile_entry_id);
+    get("entityFields").classList.toggle("hidden", linked || !this._manualMode);
+    get("manualToggle").classList.toggle("hidden", linked);
     get("manualToggle").textContent = this._manualMode ? "Ocultar entidades manuales" : "Editar entidades manualmente";
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
+      picker.disabled = linked;
       picker.value = this._config.entities?.[picker.dataset.key] || "";
       picker.hass = this._hass;
       if (picker.dataset.key === "soc_target") picker.includeDomains = ["sensor", "input_number", "number"];
@@ -2027,6 +2014,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   }
 
   _updateEntity(key, value) {
+    if (this._config.profile_entry_id) return;
     const entities = { ...(this._config.entities || {}) };
     if (value) entities[key] = value;
     else delete entities[key];

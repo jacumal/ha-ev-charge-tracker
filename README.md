@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.33.
+**Current release:** 0.2.34.
 
 ## Features
 
@@ -60,6 +60,28 @@ At least one vehicle cable-state sensor (AC or DC) must be configured for automa
 ```
 
 Add this resource once in Home Assistant. The integration serves the card JavaScript without long-lived cache headers, so future integration updates do not require changing the resource URL or incrementing a version query in Lovelace.
+
+## Configure each function once
+
+Select the vehicle/charger profile in the Lovelace editor. Linked cards now use the integration as their sole source of sensor mappings, battery capacity, efficiency and target SOC; changing a sensor in ChargeTrack automatically refreshes every card using that profile. A previously saved manual override on a linked card is automatically replaced by the current profile, including cleared or unavailable sources. Cards with no profile and unrelated legacy mappings remain usable; select the appropriate profile to migrate them. Theme, layout density, visible graphs, graph periods and history length remain independent for every card.
+
+Open **Settings → Devices & services → ChargeTrack → Configure** to edit the functional areas shown on the card:
+
+| Area | Configures |
+| --- | --- |
+| Home charging state and session | Charging and cable detection, power, delivered energy, counter type, finalization |
+| Public AC and DC charging | Vehicle-side public telemetry and optional public charger energy meter |
+| Battery and charging forecast | SOC, charge target, forecast power source and backup |
+| Range and range history | Reported and favorable-condition range |
+| Consumption and mileage | Odometer, its source unit, cumulative energy and optional average consumption |
+| Battery health and efficiency | Reference battery capacity, estimated efficiency and optional battery-side energy |
+| Parked battery drain | Parked sensor and alert thresholds |
+| Cost and electricity tariffs | Electricity prices and tariff periods |
+| Units and currency | Display units and currency |
+
+Shared inputs (SOC, odometer, power and battery capacity) appear in only one section. Editing one group preserves all other settings and existing session history.
+
+Valid older telemetry remains visible with its age. A forecast can use the last known SOC and target as an explicitly approximate estimate, but the card only confirms that charging is unnecessary from recent SOC and a recent or locally configured target. Old public telemetry is display-only, never used to generate new curve points, integrate energy or finalize a session.
 
 ## Compatibility and data
 

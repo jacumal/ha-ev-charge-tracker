@@ -189,7 +189,7 @@ class EVChargeTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
                 vol.Optional(CONF_SOC_TARGET_ENTITY): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="sensor")
+                    selector.EntitySelectorConfig(domain=["sensor", "input_number", "number"])
                 ),
                 vol.Optional(CONF_SOC_TARGET, default=90): All(Coerce(float), Range(min=0, max=100)),
                 vol.Optional(CONF_CHARGING_CONFIRM_ENTITY): selector.EntitySelector(
@@ -263,30 +263,104 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         self._period_index = 0
         self._period_drafts = []
 
+    # Every shared source has exactly one editable home. The old all-in-one
+    # form remains callable for backward compatibility, but is no longer in
+    # the options menu. Modifying one section never clears another section.
+    PROFILE_SECTIONS = {
+        "charge_detection": (
+            CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY, CONF_PLUGGED_ENTITY,
+            CONF_POWER_ENTITY, CONF_ENERGY_ENTITY, CONF_ENERGY_MODE, CONF_FINALIZATION,
+        ),
+        "battery_forecast": (
+            CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET,
+            CONF_POWER_SOURCE_MODE, CONF_MANUAL_POWER_KW,
+        ),
+        "range_analytics": (CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY),
+        "consumption_analytics": (
+            CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_CONSUMPTION_TOTAL_ENERGY,
+            CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
+        ),
+        "battery_health": (
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
+            CONF_DC_ENERGY_ENTITY, CONF_DC_ENERGY_MODE,
+        ),
+        "vampire_drain": (
+            CONF_PARKED_ENTITY, CONF_VAMPIRE_DRAIN_ALERT_THRESHOLD,
+            CONF_VAMPIRE_DRAIN_ALERT_COOLDOWN_HOURS,
+        ),
+    }
+
     async def async_step_init(self, user_input=None):
-        """Choose which profile settings to edit."""
+        """Show sections matching the functional areas of the Lovelace card."""
         if user_input is not None:
-            if user_input["section"] == "profile":
-                return await self.async_step_profile()
-            if user_input["section"] == "tariffs":
-                return await self.async_step_tariffs()
-            if user_input["section"] == "public_sensors":
-                return await self.async_step_public_sensors()
-            return await self.async_step_units()
-        schema = vol.Schema({
-            vol.Required("section", default="profile"): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[
-                        {"value": "profile", "label": "Sensores domésticos y comportamiento"},
-                        {"value": "public_sensors", "label": "Sensores de carga pública"},
-                        {"value": "tariffs", "label": "Tarifas eléctricas"},
-                        {"value": "units", "label": "Unidades y moneda"},
-                    ],
-                    mode=selector.SelectSelectorMode.LIST,
+            # Accept a previously open selector form during an integration upgrade.
+            section = user_input.get("section")
+            if section in (*self.PROFILE_SECTIONS, "profile", "public_sensors", "tariffs", "units"):
+                return await getattr(self, f"async_step_{section}")()
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=[
+                "charge_detection", "public_sensors", "battery_forecast", "range_analytics",
+                "consumption_analytics", "battery_health", "vampire_drain", "tariffs", "units",
+            ],
+        )
+
+    async def _async_step_profile_section(self, section, user_input=None):
+        """Save only this form's fields, validating shared dependencies."""
+        current = {**self.config_entry.data, **self.config_entry.options}
+        keys = self.PROFILE_SECTIONS[section]
+        full_schema = self._profile_schema(current)
+        validators = {marker.schema: (marker, validator)
+                      for marker, validator in full_schema.schema.items()}
+        schema = vol.Schema({validators[key][0]: validators[key][1] for key in keys})
+        errors = {}
+        if user_input is not None:
+            patch = {key: (None if user_input[key] == "" else user_input[key])
+                     for key in keys if key in user_input}
+            # HA omits a cleared optional entity picker. Never apply this
+            # rule to a selector belonging to a different form.
+            for key in keys:
+                if isinstance(validators[key][1], _OptionalEntitySelector) and key not in patch:
+                    patch[key] = None
+            proposed = {**current, **patch}
+            if section in ("charge_detection", "battery_health") and (
+                proposed.get(CONF_DC_ENERGY_ENTITY)
+                and proposed.get(CONF_DC_ENERGY_ENTITY) == proposed.get(CONF_ENERGY_ENTITY)
+            ):
+                errors["base"] = "dc_energy_source_conflict"
+            elif section in ("charge_detection", "battery_forecast") and (
+                proposed.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC) == POWER_SOURCE_SENSOR
+                and not proposed.get(CONF_POWER_ENTITY)
+            ):
+                errors["base"] = "power_sensor_required"
+            elif section in ("charge_detection", "battery_forecast", "consumption_analytics") and (
+                proposed.get(CONF_FINALIZATION, FINALIZE_ODOMETER) == FINALIZE_ODOMETER
+                and (not proposed.get(CONF_ODOMETER_ENTITY) or not proposed.get(CONF_SOC_ENTITY))
+            ):
+                errors["base"] = "odometer_soc_required"
+            else:
+                return self.async_create_entry(
+                    title="", data={**self.config_entry.options, **patch}
                 )
-            )
-        })
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id=section, data_schema=schema, errors=errors)
+
+    async def async_step_charge_detection(self, user_input=None):
+        return await self._async_step_profile_section("charge_detection", user_input)
+
+    async def async_step_battery_forecast(self, user_input=None):
+        return await self._async_step_profile_section("battery_forecast", user_input)
+
+    async def async_step_range_analytics(self, user_input=None):
+        return await self._async_step_profile_section("range_analytics", user_input)
+
+    async def async_step_consumption_analytics(self, user_input=None):
+        return await self._async_step_profile_section("consumption_analytics", user_input)
+
+    async def async_step_battery_health(self, user_input=None):
+        return await self._async_step_profile_section("battery_health", user_input)
+
+    async def async_step_vampire_drain(self, user_input=None):
+        return await self._async_step_profile_section("vampire_drain", user_input)
 
     async def async_step_profile(self, user_input=None):
         """Edit sensor mappings and session finalization settings."""
@@ -374,7 +448,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         parked_key, parked_selector = optional_entity(CONF_PARKED_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
         soc_key, soc_selector = optional_entity(CONF_SOC_ENTITY, "sensor")
-        target_key, target_selector = optional_entity(CONF_SOC_TARGET_ENTITY, "sensor")
+        target_key, target_selector = optional_entity(CONF_SOC_TARGET_ENTITY, ["sensor", "input_number", "number"])
         confirm_key, confirm_selector = optional_entity(CONF_CHARGING_CONFIRM_ENTITY, "binary_sensor")
         range_key, range_selector = optional_entity(CONF_RANGE_ENTITY, "sensor")
         range_cltc_key, range_cltc_selector = optional_entity(CONF_RANGE_CLTC_ENTITY, "sensor")

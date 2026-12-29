@@ -18,6 +18,11 @@ SENSOR_KEYS = (
     "soc_start",
     "soc_end",
     "soc_increase",
+    "soc_rate",
+    "range_rate",
+    "vampire_drain",
+    "categorized_energy_efficiency",
+    "categorized_input_energy",
     "duration",
     "history",
     "range_estimated",
@@ -42,6 +47,14 @@ async def websocket_get_profiles(hass, connection, msg):
             key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_{key}")
             for key in SENSOR_KEYS
         }
+        # Registry entries can survive a removed optional source even when
+        # its derived sensor is no longer registered by the entity platform.
+        if not profile.get("range_entity"):
+            entities["range_rate"] = None
+        if not (profile.get("soc_entity") and profile.get("range_entity")):
+            entities["range_estimated"] = None
+        if not (profile.get("soc_entity") and profile.get("range_cltc_entity")):
+            entities["range_cltc_estimated"] = None
         entities["profile_entry_id"] = entry_id
         entities["manual_finalize"] = registry.async_get_entity_id(
             "button", DOMAIN, f"{entry_id}_manual_finalize"

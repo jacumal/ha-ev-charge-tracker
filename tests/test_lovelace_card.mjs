@@ -521,28 +521,16 @@ test("clamps the history display to at most 50 records", () => {
   assert.match(html, /50 registros/);
 });
 
-test("binds the sole profile for legacy cards without overwriting manual entity assignments", () => {
-  assert.match(source, /else if \(!selectedId && this\._profiles\.length === 1\)/);
-  assert.match(source, /profile_entry_id: this\._profiles\[0\]\.entry_id/);
-  assert.match(source, /Legacy cards may have manually assigned entities[\s\S]*without[\s\S]*replacing those entity mappings/);
-  assert.match(source, /historyProfileId && sessionId \? `<label class="session-location-control">/);
-});
-
-test("preserves profile synchronization without the old visual editor or image upload", () => {
-  assert.match(source, /_syncSelectedProfile/);
+test("linked cards are profile-owned and the editor exposes only visual settings", () => {
+  assert.match(source, /function chargeTrackApplyProfile/);
   assert.match(source, /profile_manual_override: false/);
-  assert.match(source, /vehicle_visual: \{ \.\.\.\(profile\.vehicle_visual/);
+  assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
+  assert.match(source, /get\("manualToggle"\)\.classList\.toggle\("hidden", linked\)/);
+  assert.match(source, /if \(this\._config\.profile_entry_id\) return;/);
+  assert.match(source, /historyProfileId && sessionId \? `<label class="session-location-control">/);
   assert.doesNotMatch(source, /api\/ev_charge_tracker\/vehicle-image|vehicle-image-credit|visual_image_license/);
 });
 
-
-// Retained Beta 13 regression coverage for telemetry, cost, history and display modes.
-test("existing cards refresh their selected profile while retaining manual entity overrides", () => {
-  assert.match(source, /_syncSelectedProfile/);
-  assert.match(source, /window\.setInterval/);
-  assert.match(source, /profile_manual_override: false/);
-  assert.match(source, /vehicle_visual: \{ \.\.\.\(profile\.vehicle_visual/);
-});
 
 test("labels a calculated fixed-price cost as applied, not measured", () => {
   const html = createCard(
@@ -703,7 +691,7 @@ test("promotes live SOC and odometer into the dashboard hero", () => {
   assert.match(html, /12\.345/);
 });
 
-test("hides stale SOC and odometer readings instead of presenting obsolete values", () => {  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
+test("displays old valid SOC and odometer with explicit age instead of unavailable", () => {  const staleAt = new Date(Date.now() - 181 * 60 * 1000).toISOString();
   const html = createCard(
     { entities: { current_soc: "sensor.soc", odometer: "sensor.odo" } },
     {
@@ -711,10 +699,10 @@ test("hides stale SOC and odometer readings instead of presenting obsolete value
       "sensor.odo": { state: "12345", last_updated: staleAt, attributes: { unit_of_measurement: "km" } },
     },
   );
-  assert.match(html, /Batería no disponible/);
-  assert.match(html, /Odómetro no disponible/);
-  assert.doesNotMatch(html, /87,4/);
-  assert.doesNotMatch(html, /12\.345/);
+  assert.match(html, /Batería antigua/);
+  assert.match(html, /Odómetro antiguo/);
+  assert.match(html, /87,4/);
+  assert.match(html, /12\.345/);
 });
 
 test("shows only an explicitly configured range sensor and does not estimate range", () => {
@@ -1087,7 +1075,7 @@ test("target SOC progress clamps at 100 percent when the vehicle exceeds its tar
     "sensor.status": { state: "charging", attributes: {} },
     "sensor.soc": { state: "82", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
     "sensor.start": { state: "40", attributes: {} },
-    "sensor.target": { state: "80", attributes: { unit_of_measurement: "%" } },
+    "sensor.target": { state: "80", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
   });
   assert.match(html, /soc-progress-fill" style="width:100%/);
   assert.match(html, /Objetivo alcanzado/);
@@ -1492,10 +1480,9 @@ test("skips card rerenders for unrelated Home Assistant entity updates", () => {
 });
 
 test("refreshes time-dependent telemetry freshness once per minute and cleans up the timer", () => {
-  assert.match(source, /socAgeMinutes <= 15/);
+  assert.match(source, /socAgeMinutes <= socFreshMinutes/);
   assert.match(source, /odometerAgeMinutes <= 15/);
-  assert.match(source, /socAgeMinutes <= 180/);
-  assert.match(source, /odometerAgeMinutes <= 180/);
+  assert.match(source, /targetAgeMinutes <= targetFreshMinutes/);
 
   const registry = new Map();
   const timers = new Map();
@@ -1562,7 +1549,7 @@ test("refreshes time-dependent telemetry freshness once per minute and cleans up
 });
 
 
-test("editor automatically applies the selected or sole profile unless entities were manually overridden", async () => {
+test("editor automatically applies a selected or new sole profile and leaves unmatched legacy cards unlinked", async () => {
   const registry = new Map();
   class HTMLElement {}
   runInNewContext(source, {
@@ -1611,7 +1598,7 @@ test("editor automatically applies the selected or sole profile unless entities 
   await editor._loadProfiles(true);
   assert.equal(editor._config.entities.soc, "sensor.legacy_soc", "legacy manual entity mappings must be preserved");
   assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_samples", "legacy battery-health mappings must be preserved");
-  assert.equal(editor._config.profile_entry_id, "profile-1", "a legacy card with one available profile should be linked for history actions");
+  assert.equal(editor._config.profile_entry_id, undefined, "an unrelated legacy card must not be silently linked");
 
   // A legacy card may already be linked to a profile and still contain
   // manually customized entity IDs, without the newer override flag.
@@ -1623,10 +1610,10 @@ test("editor automatically applies the selected or sole profile unless entities 
     },
   };
   await editor._loadProfiles(true);
-  assert.equal(editor._config.entities.battery_health_samples, "sensor.legacy_custom_samples", "legacy custom mappings on linked profiles must be preserved");
+  assert.equal(editor._config.entities.battery_health_samples, "sensor.vehicle_samples", "linked legacy mappings must migrate to the profile");
 });
 
-test("editor replaces an unavailable manual SOC mapping with the valid linked profile SOC", async () => {
+test("editor migrates all stale linked mappings including working manual overrides", async () => {
   const registry = new Map();
   class HTMLElement {}
   runInNewContext(source, {
@@ -1659,8 +1646,8 @@ test("editor replaces an unavailable manual SOC mapping with the valid linked pr
   await editor._loadProfiles(true);
 
   assert.equal(editor._config.entities.current_soc, "sensor.leapmotor_battery");
-  assert.equal(editor._config.entities.odometer, "sensor.custom_odometer");
-  assert.equal(editor._config.profile_manual_override, true);
+  assert.equal(editor._config.entities.odometer, "sensor.profile_odometer");
+  assert.equal(editor._config.profile_manual_override, false);
   assert.equal(configChanges, 1, "the repaired SOC mapping must be saved by the Lovelace editor");
 });
 
@@ -1690,6 +1677,7 @@ test("profile synchronization rerenders only when the effective profile configur
       }],
     }),
   };
+  await card._syncSelectedProfile(true); // first verified profile
   let renders = 0;
   card._render = () => { renders += 1; };
 
@@ -1708,7 +1696,7 @@ test("profile synchronization rerenders only when the effective profile configur
   assert.equal(card.config.entities.current_soc, "sensor.soc");
 });
 
-test("manual unavailable SOC falls back to the linked profile SOC without replacing other manual entities", async () => {
+test("linked profile replaces all stale manual sources", async () => {
   const registry = new Map();
   class HTMLElement {
     attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
@@ -1743,12 +1731,12 @@ test("manual unavailable SOC falls back to the linked profile SOC without replac
   await card._syncSelectedProfile(true);
 
   assert.equal(card.config.entities.current_soc, "sensor.leapmotor_battery");
-  assert.equal(card.config.entities.odometer, "sensor.custom_odometer", "other manual entity mappings must remain untouched");
-  assert.equal(card.config.profile_manual_override, true, "the manual override mode must remain enabled");
+  assert.equal(card.config.entities.odometer, "sensor.profile_odometer", "all sources follow the linked profile");
+  assert.equal(card.config.profile_manual_override, false, "linked cards cannot keep manual mode");
   assert.equal(renders, 1, "the card must rerender after switching to the valid profile SOC");
 });
 
-test("manual unavailable SOC is not replaced when the linked profile SOC is also unavailable", async () => {
+test("linked profile remains authoritative even if its SOC is unavailable", async () => {
   const registry = new Map();
   class HTMLElement {
     attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
@@ -1777,10 +1765,10 @@ test("manual unavailable SOC is not replaced when the linked profile SOC is also
 
   await card._syncSelectedProfile(true);
 
-  assert.equal(card.config.entities.current_soc, "sensor.leapmotor_precise_battery");
+  assert.equal(card.config.entities.current_soc, "sensor.leapmotor_battery");
 });
 
-test("manual profile-backed telemetry mappings repair only invalid sources across supported roles", async () => {
+test("linked profile replaces all telemetry sources and removes stale generated mappings", async () => {
   const registry = new Map();
   class HTMLElement {
     attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
@@ -1885,11 +1873,11 @@ test("manual profile-backed telemetry mappings repair only invalid sources acros
       power:"sensor.valid_power",
     })[key], key + " should fall back to the valid integration profile source");
   }
-  assert.equal(card.config.entities.consumption_total_mileage, "sensor.working_odometer", "a valid manual mileage source must be preserved");
-  assert.equal(card.config.entities.cost, "sensor.manual_cost", "non-profile manual mappings must be untouched");
+  assert.equal(card.config.entities.consumption_total_mileage, "sensor.valid_mileage", "even valid prior sources must follow the linked profile");
+  assert.equal(card.config.entities.cost, undefined, "a missing profile role cannot use stale YAML");
 });
 
-test("profile telemetry fallback repairs unavailable cumulative mileage source", async () => {
+test("profile synchronization updates cumulative mileage source", async () => {
   const registry = new Map();
   class HTMLElement {
     attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
@@ -1920,7 +1908,7 @@ test("profile telemetry fallback repairs unavailable cumulative mileage source",
   assert.equal(card.config.entities.consumption_total_mileage, "sensor.profile_mileage");
 });
 
-test("profile telemetry fallback rejects invalid types and values", async () => {
+test("profile synchronization keeps source identity independent of source availability", async () => {
   const registry = new Map();
   class HTMLElement { attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; } }
   runInNewContext(source, {
@@ -1948,8 +1936,8 @@ test("profile telemetry fallback rejects invalid types and values", async () => 
     }] }),
   };
   await card._syncSelectedProfile(true);
-  assert.equal(card.config.entities.current_soc, "sensor.bad_soc", "do not replace SOC if profile SOC is unusable");
-  assert.equal(card.config.entities.plugged, "binary_sensor.bad_plugged", "do not replace cable state if profile state is invalid");
+  assert.equal(card.config.entities.current_soc, "sensor.profile_soc", "profile SOC role is authoritative even when unavailable");
+  assert.equal(card.config.entities.plugged, "binary_sensor.profile_plugged", "unknown profile cable is never replaced with an unrelated source");
 });
 
 test("creates the minute freshness timer only when time-dependent telemetry is configured", () => {
@@ -2961,7 +2949,7 @@ test("consumption history sensor selection is removed from the card editor and s
     assert.doesNotMatch(source, new RegExp("data-key='" + key + "'"));
   }
   assert.match(source, /sensores de la gráfica de consumo se configuran en ChargeTrack/);
-  assert.match(source, /next\.entities = \{ \.\.\.\(next\.entities \|\| \{\}\), \.\.\.\(profile\.entities \|\| \{\}\) \}/);
+  assert.match(source, /entities: \{ \.\.\.\(profile\.entities \|\| \{\}\) \}/);
 });
 
 
@@ -2984,8 +2972,8 @@ test("idle state preserves the last consolidated battery rings and the next-char
     { entities: { status: "sensor.status", current_soc: "sensor.soc", soc_target: "sensor.target", history: "sensor.history" } },
     {
       "sensor.status": { state: "idle", attributes: {} },
-      "sensor.soc": { state: "78.9", attributes: { unit_of_measurement: "%" } },
-      "sensor.target": { state: "90", attributes: { unit_of_measurement: "%" } },
+      "sensor.soc": { state: "78.9", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
+      "sensor.target": { state: "90", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
       "sensor.history": { state: "idle", attributes: { latest_session: {
         status: "completed", soc_start: 33.6, soc_end: 92.2,
         energy_kwh: 54.06, cost: 17.85,
@@ -3464,74 +3452,92 @@ test("completed public DC session is labeled as DC and uses only its own result"
 
 
 
-test("legacy single-profile mappings remain manual after runtime profile synchronization", async () => {
+test("unlinked legacy cards are retained, but exact history ownership migrates to the profile", async () => {
   const registry = new Map();
   class HTMLElement {
     attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
   }
   runInNewContext(source, {
-    HTMLElement,
-    customElements: { define: (name, constructor) => registry.set(name, constructor) },
-    window: {},
+    HTMLElement, customElements: { define: (name, constructor) => registry.set(name, constructor) }, window: {},
   });
-
-  const Editor = registry.get("ev-charge-tracker-card-editor");
-  const editor = new Editor();
-  editor._config = {
-    entities: { current_soc: "sensor.legacy_soc", battery_health_samples: "sensor.legacy_samples" },
-  };
-  editor.shadowRoot = { getElementById: id => id === "profileSelect" ? { value: "", innerHTML: "" } : null };
-  editor._hass = {
-    states: {
-      "sensor.legacy_soc": { state: "51", attributes: { unit_of_measurement: "%" } },
-      "sensor.profile_soc": { state: "53", attributes: { unit_of_measurement: "%" } },
-    },
-    callWS: async () => ({ profiles: [{
-      entry_id: "profile-1",
-      entities: {
-        current_soc: "sensor.profile_soc",
-        battery_health_samples: "sensor.profile_samples",
-      },
-    }] }),
-  };
+  const editor = new (registry.get("ev-charge-tracker-card-editor"))();
+  editor._config = { entities: { current_soc: "sensor.legacy_soc" } };
+  editor.shadowRoot = { getElementById: () => null };
+  editor._hass = { callWS: async () => ({ profiles: [{
+    entry_id: "profile-1",
+    entities: { history: "sensor.profile_history", current_soc: "sensor.profile_soc" },
+  }] }) };
   editor._syncControls = () => {};
   editor._fireConfigChanged = () => {};
+  await editor._loadProfiles(true);
+  assert.equal(editor._config.profile_entry_id, undefined);
+  assert.equal(editor._config.entities.current_soc, "sensor.legacy_soc");
 
+  editor._config.entities.history = "sensor.profile_history";
   await editor._loadProfiles(true);
   assert.equal(editor._config.profile_entry_id, "profile-1");
-  assert.equal(editor._config.profile_manual_override, true,
-    "legacy mappings retained by the editor must be marked as manual");
-
-  const Card = registry.get("ev-charge-tracker-card");
-  const card = new Card();
-  card.setConfig(editor._config);
-  card._hass = editor._hass;
-  await card._syncSelectedProfile(true);
-
-  assert.equal(card.config.entities.current_soc, "sensor.legacy_soc",
-    "the first runtime profile refresh must not overwrite a working legacy SOC mapping");
-  assert.equal(card.config.entities.battery_health_samples, "sensor.legacy_samples",
-    "other legacy custom mappings must also survive runtime synchronization");
-
-  // The same protection is required when the legacy card already has a
-  // profile_entry_id but predates profile_manual_override.
-  editor._profilesLoaded = false;
-  editor._config = {
-    profile_entry_id: "profile-1",
-    entities: { current_soc: "sensor.legacy_soc", battery_health_samples: "sensor.legacy_samples" },
-  };
-  await editor._loadProfiles(true);
-  assert.equal(editor._config.profile_manual_override, true,
-    "legacy overrides on an already-linked profile must be marked as manual");
-
-  const linkedCard = new Card();
-  linkedCard.setConfig(editor._config);
-  linkedCard._hass = editor._hass;
-  await linkedCard._syncSelectedProfile(true);
-  assert.equal(linkedCard.config.entities.current_soc, "sensor.legacy_soc",
-    "runtime synchronization must preserve legacy SOC mappings on already-linked cards");
+  assert.equal(editor._config.profile_manual_override, false);
+  assert.equal(editor._config.entities.current_soc, "sensor.profile_soc");
+  editor._updateEntity("current_soc", "sensor.not_allowed");
+  assert.equal(editor._config.entities.current_soc, "sensor.profile_soc", "linked editor rejects direct manual edits");
 });
 
+test("linked dashboards converge after profile edits, clear optional roles and preserve presentation", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null }; return this.shadowRoot; }
+  }
+  runInNewContext(source, { HTMLElement, customElements: { define: (n,c) => registry.set(n,c) }, window: {} });
+  const Card = registry.get("ev-charge-tracker-card");
+  let profiles = [{ entry_id: "p1", entities: { status:"sensor.old_status", current_soc:"sensor.old_soc", range:"sensor.old_range", parked:"binary_sensor.old_parked", history:"sensor.old_history" }, battery_reference_capacity_kwh:81.9, battery_charging_efficiency:.8 }];
+  const hass = { states: {}, callWS: async () => ({ profiles }) };
+  const make = (display_mode, theme_mode) => {
+    const card = new Card();
+    card.setConfig({ profile_entry_id:"p1", profile_manual_override:true, display_mode, theme_mode, max_history:12, vehicle_visual_override:true, vehicle_visual:{visual_brand:"Custom"}, battery_capacity_kwh:123, soc_target_manual:70, entities:{current_soc:"sensor.stale", history:"sensor.wrong_history"} });
+    card._hass = hass;
+    return card;
+  };
+  const a=make("compact","light"), b=make("complete","dark");
+  assert.equal(a.config.entities.current_soc,undefined,"unverified saved YAML must not be used by a linked card");
+  await Promise.all([a._syncSelectedProfile(true),b._syncSelectedProfile(true)]);
+  for (const card of [a,b]) {
+    assert.equal(card.config.entities.current_soc,"sensor.old_soc");
+    assert.equal(card.config.entities.history,"sensor.old_history");
+    assert.equal(card.config.battery_reference_capacity_kwh,81.9);
+    assert.equal(card.config.battery_capacity_kwh,undefined);
+    assert.equal(card.config.soc_target_manual,undefined);
+  }
+
+  profiles = [{ entry_id:"p1", entities:{ status:"sensor.new_status", current_soc:"sensor.new_soc", range:null, history:"sensor.new_history", manual_finalize:"button.new_finish" }, battery_reference_capacity_kwh:0, battery_charging_efficiency:.9 },
+              { entry_id:"p2", entities:{ current_soc:"sensor.other_car" } }];
+  await Promise.all([a._syncSelectedProfile(true),b._syncSelectedProfile(true)]);
+  for (const card of [a,b]) {
+    assert.equal(card.config.entities.current_soc,"sensor.new_soc");
+    assert.equal(card.config.entities.range,null);
+    assert.equal(card.config.entities.parked,undefined);
+    assert.equal(card.config.entities.history,"sensor.new_history");
+    assert.equal(card.config.entities.manual_finalize,"button.new_finish");
+    assert.equal(card.config.battery_reference_capacity_kwh,0);
+    assert.equal(card.config.battery_charging_efficiency,.9);
+    assert.equal(card.config.vehicle_visual.visual_brand,"Custom");
+    assert.equal(card.config.max_history,12);
+  }
+  assert.equal(a.config.display_mode,"compact");
+  assert.equal(b.config.display_mode,"complete");
+  assert.equal(a.config.theme_mode,"light");
+  assert.equal(b.config.theme_mode,"dark");
+  a.setConfig({profile_entry_id:"p1", entities:{current_soc:"sensor.stale_again"}, display_mode:"balanced"});
+  assert.equal(a.config.entities.current_soc,"sensor.new_soc");
+  // A transient transport outage preserves the last verified profile.
+  hass.callWS = async () => { throw Error("offline"); };
+  await a._syncSelectedProfile(true);
+  assert.equal(a.config.entities.current_soc,"sensor.new_soc");
+  // A successful response showing a deleted profile must not mix in another vehicle.
+  hass.callWS = async () => ({profiles:[profiles[1]]});
+  await a._syncSelectedProfile(true);
+  assert.equal(a.config.profile_entry_id,"p1");
+  assert.deepEqual(Object.keys(a.config.entities),[]);
+});
 
 test("reached battery target is presented as no charging required", () => {
   assert.match(source, /No es necesario cargar: ya has alcanzado o superado tu objetivo/);
@@ -3678,7 +3684,7 @@ test("history owner metadata restores type and public cost controls to legacy ca
 
 test("idle forecast explains a valid duration and ignores public sessions when learning home charging power", () => {
   const now=new Date().toISOString();
-  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"69",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"2",attributes:{sessions:[
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"69",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"2",attributes:{sessions:[
     {status:"completed",location_type:"public",average_power_kw:80},
     {status:"completed",location_type:"domestic",average_power_kw:4.42},
   ]}}};
@@ -3712,4 +3718,58 @@ test("history actions use the profile that owns the displayed sessions, not a st
   await buttons[1]();
   assert.equal(calls.length,2);
   assert.ok(calls.every(call=>call.entry_id==="actual-owner"));
+});
+
+test("old known SOC or target is retained but only recent readings confirm no charge is needed", () => {
+  const now=new Date().toISOString();
+  const old=new Date(Date.now()-24*60*60*1000).toISOString();
+  const config={battery_capacity_kwh:81.9,entities:{status:"sensor.status",current_soc:"sensor.soc",soc_target:"sensor.target",history:"sensor.history"}};
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"92",last_reported:old,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"0",attributes:{forecast_freshness:{soc_seconds:600,target_seconds:300}}}};
+  let html=createCard(config,states);
+  assert.match(html,/92%/);
+  assert.match(html,/POR CONFIRMAR/);
+  assert.match(html,/Según la última lectura, se alcanzó el objetivo/);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  states["sensor.soc"].last_reported=now;
+  states["sensor.soc"].attributes.restored=true;
+  html=createCard(config,states);
+  assert.match(html,/92%/);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  delete states["sensor.soc"].attributes.restored;
+  states["sensor.target"].last_reported=old;
+  html=createCard(config,states);
+  assert.match(html,/90%/);
+  assert.match(html,/Objetivo antiguo/);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  states["sensor.target"].last_reported=now;
+  html=createCard(config,states);
+  assert.match(html,/NO NECESITA CARGA/);
+  // A local helper is a stable setting, not periodically refreshed telemetry.
+  config.entities.soc_target="input_number.target";
+  states["input_number.target"]={state:"90",last_changed:old,attributes:{}};
+  html=createCard(config,states);
+  assert.match(html,/NO NECESITA CARGA/);
+  // An unavailable or physically invalid target is never replaced with the manual fallback.
+  config.entities.soc_target_manual=80;
+  states["input_number.target"].state="unavailable";
+  html=createCard(config,states);
+  assert.doesNotMatch(html,/NO NECESITA CARGA/);
+  assert.match(html,/Configura un objetivo de batería válido/);
+});
+
+test("old public SOC and range remain visible without using stale data for live progress", () => {
+  const old=new Date(Date.now()-45*60*1000).toISOString();
+  const html=createCard({entities:{status:"sensor.status",history:"sensor.history",soc_start:"sensor.start",current_soc:"sensor.home_soc",range:"sensor.home_range",soc_target_manual:90}},{
+    "sensor.status":{state:"charging",attributes:{}},
+    "sensor.start":{state:"20",attributes:{}},
+    "sensor.home_soc":{state:"1",last_reported:new Date().toISOString(),attributes:{}},
+    "sensor.home_range":{state:"10",attributes:{}},
+    "sensor.history":{state:"0",attributes:{current_session:{status:"charging",location_type:"public",soc_start:20,public_live_soc_pct:null,public_live_soc_at:null,public_display_soc_pct:55,public_display_soc_at:old,public_range_configured:true,public_live_range_km:null,public_display_range_km:220,public_display_range_at:old}}},
+  });
+  assert.match(html,/55<small>%/);
+  assert.match(html,/220/);
+  assert.match(html,/Batería antigua/);
+  assert.match(html,/Progreso hacia el objetivo no disponible/);
+  assert.match(html,/soc-progress-fill" style="width:0%/);
+  assert.doesNotMatch(html,/Objetivo alcanzado/);
 });

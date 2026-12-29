@@ -20,6 +20,7 @@ from .const import (
     CONF_CHARGING_ENTITY, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_SOC_ENTITY, CONF_SOC_TARGET_ENTITY, CONF_ODOMETER_ENTITY, CONF_POWER_ENTITY,
     CONF_PRICE_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_PLUGGED_ENTITY,
+    FORECAST_SOC_FRESH_SECONDS, FORECAST_TARGET_FRESH_SECONDS,
 )
 from .coordinator import EVChargeCoordinator
 from .charging_analytics import build_charging_analytics
@@ -559,12 +560,14 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
                     "binary": 300,
                     "energy": 300,
                     "power": 180,
-                    "target_soc": 300,
-                    "soc": 600,
+                    "target_soc": FORECAST_TARGET_FRESH_SECONDS,
+                    "soc": FORECAST_SOC_FRESH_SECONDS,
                     "price": 600,
                     "number": 600,
                 }.get(kind, 600)
-                if status == "valid" and kind != "odometer" and age is not None and age > max_age:
+                if (status == "valid" and kind != "odometer"
+                        and not (kind == "target_soc" and entity_id.startswith("input_number."))
+                        and age is not None and age > max_age):
                     status = "stale"
             result[entity_id] = {
                 "role": role,
@@ -645,6 +648,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "tariff_breakdown": (current or latest or {}).get("tariff_breakdown", {}),
             "tariff_estimated": (current or latest or {}).get("tariff_estimated", False),
             "configured_source_diagnostics": self._configured_source_diagnostics(),
+            "forecast_freshness": {"soc_seconds": FORECAST_SOC_FRESH_SECONDS, "target_seconds": FORECAST_TARGET_FRESH_SECONDS},
             "finalization_mode": self.coordinator.config.get(CONF_FINALIZATION),
             "power_source_mode": self.coordinator.config.get("power_source_mode", "automatic"),
             "manual_power_kw": self.coordinator.config.get("manual_power_kw", 7.4),

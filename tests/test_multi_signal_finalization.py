@@ -124,6 +124,16 @@ class MultiSignalFinalizationTests(unittest.TestCase):
             self.assertIsNone(self.coordinator._read_target_soc())
 
 
+    def test_local_target_helper_remains_valid_without_periodic_updates(self):
+        self.states["input_number.target"] = SimpleNamespace(
+            state="85", last_updated=self.now - timedelta(days=7), attributes={}
+        )
+        self.coordinator.config[CONF_SOC_TARGET_ENTITY] = "input_number.target"
+        with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
+            self.assertEqual(self.coordinator._read_target_soc(), 85.0)
+            self.states["input_number.target"].state = "unavailable"
+            self.assertIsNone(self.coordinator._read_target_soc())
+
     def test_target_soc_is_not_an_alternative_charger_end_signal(self):
         with patch.object(coordinator_module.dt_util, "utcnow", return_value=self.now):
             self.coordinator._try_finalize()

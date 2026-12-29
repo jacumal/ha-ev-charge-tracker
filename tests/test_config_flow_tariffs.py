@@ -546,3 +546,94 @@ def test_profile_options_reject_using_same_entity_for_ac_and_dc_energy():
 
     assert result["errors"]["base"] == "dc_energy_source_conflict"
 
+
+
+def _section_flow(data=None, options=None):
+    """Provide an isolated config entry with representative shared sources."""
+    from types import SimpleNamespace
+    entry = SimpleNamespace(data={
+        "charging_entity": "binary_sensor.charging",
+        "energy_entity": "sensor.energy",
+        "power_entity": "sensor.power",
+        "plugged_entity": "binary_sensor.plugged",
+        "soc_entity": "sensor.battery",
+        "odometer_entity": "sensor.odometer",
+        "range_entity": "sensor.range",
+        "range_cltc_entity": "sensor.cltc",
+        "finalization": "odometer",
+        **(data or {}),
+    }, options=dict(options or {}))
+
+    class TestOptionsFlow(EVChargeTrackerOptionsFlow):
+        @property
+        def config_entry(self):
+            return entry
+
+    flow = TestOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    return flow, entry
+
+
+def test_function_sections_are_disjoint_and_cover_all_profile_fields():
+    flow, entry = _section_flow()
+    full = _field_names(flow._profile_schema(entry.data))
+    fields = [key for group in flow.PROFILE_SECTIONS.values() for key in group]
+    assert set(fields) == full
+    assert len(fields) == len(set(fields))
+    for section, keys in flow.PROFILE_SECTIONS.items():
+        result = asyncio.run(getattr(flow, "async_step_" + section)())
+        assert result["step_id"] == section
+        assert _field_names(result["data_schema"]) == set(keys)
+    menu = asyncio.run(flow.async_step_init())
+    assert set(menu["menu_options"]) == set(flow.PROFILE_SECTIONS) | {"tariffs", "units", "public_sensors"}
+
+
+def test_group_saves_only_its_fields_and_clears_omitted_optional_source():
+    flow, entry = _section_flow(options={
+        "parked_entity": "binary_sensor.parked",
+        "soc_target": 88,
+        "public_charging_entity": "binary_sensor.public",
+        "range_cltc_entity": "sensor.saved_cltc",
+        "tariff_periods": [{"name": "Custom"}],
+    })
+    result = asyncio.run(flow.async_step_range_analytics({"range_entity": "sensor.new_range"}))
+    assert result["data"] == {
+        **entry.options, "range_entity": "sensor.new_range", "range_cltc_entity": None,
+    }
+    assert entry.data["soc_entity"] == "sensor.battery"
+    assert entry.data["odometer_entity"] == "sensor.odometer"
+
+
+def test_group_cross_dependencies_and_clearing_validation():
+    flow, _ = _section_flow(options={"power_source_mode": "sensor"})
+    result = asyncio.run(flow.async_step_charge_detection({
+        "charging_entity": "binary_sensor.charging", "energy_entity": "sensor.energy",
+        "finalization": "odometer", "power_entity": None,
+    }))
+    assert result["errors"]["base"] == "power_sensor_required"
+    result = asyncio.run(flow.async_step_battery_forecast({"soc_entity": None}))
+    assert result["errors"]["base"] == "odometer_soc_required"
+    result = asyncio.run(flow.async_step_consumption_analytics({"odometer_entity": None}))
+    assert result["errors"]["base"] == "odometer_soc_required"
+    result = asyncio.run(flow.async_step_battery_health({"dc_energy_entity": "sensor.energy"}))
+    assert result["errors"]["base"] == "dc_energy_source_conflict"
+    # The current battery-side meter also cannot equal a newly selected AC meter.
+    other, _ = _section_flow(options={"dc_energy_entity": "sensor.dc_energy"})
+    result = asyncio.run(other.async_step_charge_detection({"energy_entity": "sensor.dc_energy"}))
+    assert result["errors"]["base"] == "dc_energy_source_conflict"
+
+
+def test_group_clear_soc_is_permitted_in_non_odometer_mode():
+    flow, _ = _section_flow(options={"finalization": "manual", "soc_entity": "sensor.old_soc"})
+    result = asyncio.run(flow.async_step_battery_forecast({"soc_entity": None, "soc_target": 85}))
+    assert result["data"]["soc_entity"] is None
+    assert result["data"]["soc_target"] == 85
+    assert result["data"]["finalization"] == "manual"
+
+
+def test_soc_target_helper_types_can_be_selected_in_integration():
+    flow, _ = _section_flow()
+    result = asyncio.run(flow.async_step_battery_forecast())
+    schema = result["data_schema"]
+    for entity in ("sensor.target", "number.target", "input_number.target"):
+        assert schema({"soc_target_entity": entity})["soc_target_entity"] == entity

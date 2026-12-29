@@ -85,6 +85,7 @@ from .const import (
     STORAGE_VERSION,
     UPDATE_INTERVAL,
     POWER_SAMPLE_INTERVAL_SECONDS,
+    FORECAST_SOC_FRESH_SECONDS, FORECAST_TARGET_FRESH_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -1224,13 +1225,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if power_kw > 0.05:
             add_public_power_sample(session, power_kw, started_at)
 
-    def _public_curve_observation(self, key: str, dimension: str, now: datetime):
-        """Return a fresh public-source value and its real report time."""
+    def _public_curve_observation(self, key: str, dimension: str, now: datetime, *, require_fresh: bool = True):
+        """Return a valid public observation; stale values are display-only."""
         entity_id = self.config.get(key)
         state = self.hass.states.get(entity_id) if entity_id else None
-        if not _state_is_fresh(state, now, 600):
+        if state is None or (require_fresh and not _state_is_fresh(state, now, FORECAST_SOC_FRESH_SECONDS)):
             return None, None
         at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+        if at is None or at > now:
+            return None, None
         if dimension == "soc":
             value = _soc_from_state(state)
         else:
@@ -1340,7 +1343,13 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         soc, soc_at = self._public_curve_observation(CONF_PUBLIC_SOC_ENTITY, "soc", now)
         indicated_range, range_at = self._public_curve_observation(CONF_PUBLIC_RANGE_ENTITY, "distance", now)
         cltc_range, cltc_at = self._public_curve_observation(CONF_PUBLIC_RANGE_CLTC_ENTITY, "distance", now)
+        # Separate informational snapshots from operational live samples.
+        # Neither the curve, energy accumulator nor finalization reads these.
+        display_soc, display_soc_at = self._public_curve_observation(CONF_PUBLIC_SOC_ENTITY, "soc", now, require_fresh=False)
+        display_range, display_range_at = self._public_curve_observation(CONF_PUBLIC_RANGE_ENTITY, "distance", now, require_fresh=False)
         values = {
+            "public_display_soc_pct": display_soc, "public_display_soc_at": display_soc_at,
+            "public_display_range_km": display_range, "public_display_range_at": display_range_at,
             "public_vehicle_cable_connected": connected,
             "public_live_power_kw": power_kw, "public_live_power_at": power_at,
             "public_live_soc_pct": soc, "public_live_soc_at": soc_at,
@@ -2891,7 +2900,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if observed_at is None:
             return None
         age = (dt_util.utcnow() - observed_at).total_seconds()
-        if age < 0 or age > 600:
+        if age < 0 or age > FORECAST_SOC_FRESH_SECONDS:
             return None
         return value
 
@@ -3160,7 +3169,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         entity_id = self.config.get(CONF_SOC_TARGET_ENTITY)
         if entity_id:
             state = self.hass.states.get(entity_id)
-            if not _state_is_fresh(state, dt_util.utcnow(), 300):
+            if state is None or (not entity_id.startswith("input_number.") and (state.attributes.get("restored") is True or not _state_is_fresh(state, dt_util.utcnow(), FORECAST_TARGET_FRESH_SECONDS))):
                 return None
             value = _number(state.state)
             unit = (state.attributes.get("unit_of_measurement") or "%").strip()

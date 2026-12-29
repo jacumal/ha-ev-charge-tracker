@@ -140,3 +140,31 @@ def test_public_range_conversion_and_bounded_curve(monkeypatch):
     assert _publish(c,now,[("sensor.car_soc",41,"%")],"sensor.car_soc")
     assert len(session["curve_samples"]) == 1500
     assert session["curve_samples"][-1]["soc_pct"] == 41
+
+
+def test_old_public_values_are_display_only_and_invalid_values_are_cleared(monkeypatch):
+    now = [datetime(2026, 12, 28, 17, 51, tzinfo=timezone.utc)]
+    c = _coordinator(monkeypatch, now)
+    c._test_states["sensor.car_soc"] = _state("40", now[0], "%")
+    c._test_states["sensor.car_range"] = _state("160", now[0], "km")
+    assert c._handle_public_state_change("binary_sensor.car_charging", c._test_states["binary_sensor.car_charging"])
+    session = c.data["session"]
+    observed = now[0].isoformat()
+    now[0] += timedelta(minutes=45)
+    c._refresh_public_live_telemetry(session)
+    assert session["public_live_soc_pct"] is None
+    assert session["public_live_range_km"] is None
+    assert session["public_display_soc_pct"] == 40
+    assert session["public_display_soc_at"] == observed
+    assert session["public_display_range_km"] == 160
+    assert session["public_display_range_at"] == observed
+    assert _sensor(EVChargeSocIncreaseSensor, c).native_value is None
+    c._capture_public_curve_sample(session)
+    assert "soc_pct" not in session["curve_samples"][-1]
+    assert "range_km" not in session["curve_samples"][-1]
+    assert session["soc_start"] == 40 and session["soc_end"] is None
+    c._test_states["sensor.car_soc"] = _state("unavailable", now[0], "%")
+    c._test_states["sensor.car_range"] = _state("unknown", now[0], "km")
+    c._refresh_public_live_telemetry(session)
+    assert session["public_display_soc_pct"] is None
+    assert session["public_display_range_km"] is None
