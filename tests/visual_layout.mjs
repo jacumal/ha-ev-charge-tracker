@@ -278,6 +278,8 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
           cost:text(".last-session-metrics .session-energy-reading:nth-child(2) strong"),
           locationControls:root.querySelectorAll(".session-location-select").length,
           publicCostControls:root.querySelectorAll(".public-cost-input").length,
+          publicReceiptControls:root.querySelectorAll(".public-receipt-input").length,
+          receiptOverflow:[...root.querySelectorAll(".public-receipt-control")].some(el=>el.scrollWidth>el.clientWidth+1),
           forecast:text(".forecast-panel .forecast-time"),
           curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
           estimatedCurve:root.querySelector(".charging-curve-chart")?.textContent.includes("Energía batería estimada"),
@@ -295,6 +297,8 @@ test("real HA charge-cycle snapshots render the public AC/DC and home AC card wi
         assert.equal(result.cost,pub?"4,25 €":"0,08 €",file);
         assert.equal(result.locationControls,1,file+" legacy history profile");
         assert.equal(result.publicCostControls,pub?1:0,file+" public cost input");
+        assert.equal(result.publicReceiptControls,pub?1:0,file+" public receipt input");
+        assert.equal(result.receiptOverflow,false,file+" receipt field overflows");
         if (result.forecast.includes("restantes")) assert.doesNotMatch(result.forecast,/No se puede calcular la previsión/);
         assert.equal(result.rings[1],dc?"45,0%":pub?"21,8%":"20,8%",file);
       } else {

@@ -1372,3 +1372,46 @@ def test_public_start_retries_on_unchanged_vehicle_cable_report_and_upgrades_dc(
     assert coordinator._handle_public_state_change("sensor.car_dc_cable", report)
     assert session["charging_type"] == "dc"
     assert coordinator.data["history"] == []
+
+
+@pytest.mark.asyncio
+async def test_manual_public_receipt_edit_and_clear_updates_only_completed_session(monkeypatch):
+    from copy import deepcopy
+    from custom_components.ev_charge_tracker.charging_analytics import build_charging_analytics
+    now = [datetime(2026, 12, 29, 20, 0, tzinfo=timezone.utc)]
+    c = _coordinator(monkeypatch, now)
+    c.config[CONF_BATTERY_REFERENCE_CAPACITY_KWH] = 81.9
+    public = {"session_id":"public-1","location_type":"public","charging_type":"dc","status":"completed",
+        "started_at":"2026-12-29T18:32:00+00:00","ended_at":"2026-12-29T19:00:00+00:00",
+        "soc_start":73,"soc_end":90,"energy_kwh":0,"energy_valid":False,"public_cost_eur":6}
+    domestic = {**public,"session_id":"domestic-1","location_type":"domestic"}
+    active = {**public,"session_id":"active-1","ended_at":None,"status":"charging"}
+    c.data.update(history=[public,domestic,active],latest=dict(public))
+    persisted=[]
+    async def save(): persisted.append(deepcopy(c.data))
+    c._async_save=save
+    c.async_set_updated_data=lambda data: None
+    for invalid in [0,-5,True,float("inf"),float("nan"),"invalid"]:
+        with pytest.raises(ValueError):
+            await c.async_set_public_session_receipt_energy("public-1",invalid)
+    assert not await c.async_set_public_session_receipt_energy("missing",15)
+    assert not await c.async_set_public_session_receipt_energy("domestic-1",15)
+    assert not await c.async_set_public_session_receipt_energy("active-1",15)
+    assert not persisted
+    assert await c.async_set_public_session_receipt_energy("public-1",15)
+    assert public["public_receipt_energy_kwh"] == 15
+    assert public["public_receipt_energy_entered_at"] == now[0].isoformat()
+    assert c.data["latest"]["categorized_energy_efficiency"]["efficiency_pct"] == pytest.approx(92.82)
+    stats=build_charging_analytics(c.data["history"])["charging_breakdown"]["public_dc"]
+    assert stats["average_cost_per_kwh_eur"] == pytest.approx(.4)
+    assert stats["efficiency_pct"] == pytest.approx(92.8)
+    assert public["energy_valid"] is False and public["energy_kwh"] == 0
+    assert "public_receipt_energy_kwh" not in domestic
+    assert await c.async_set_public_session_receipt_energy("public-1",15)
+    assert len(persisted)==1
+    assert persisted[0]["latest"]["public_receipt_energy_kwh"]==15
+    assert await c.async_set_public_session_receipt_energy("public-1",None)
+    assert c.data["latest"]["public_receipt_energy_kwh"] is None
+    assert "public_receipt_energy_entered_at" not in c.data["latest"]
+    assert public["categorized_energy_efficiency"]["efficiency_pct"] is None
+    assert build_charging_analytics(c.data["history"])["charging_breakdown"]["public_dc"]["average_cost_per_kwh_eur"] is None

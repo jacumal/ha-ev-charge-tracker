@@ -364,6 +364,10 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         assert 29.8 <= float(dc["energy_kwh"]) <= 30.3
         assert dc["categorized_energy_efficiency"]["status"] != "available"
         assert await s.coordinator.async_set_public_session_cost(dc["session_id"], 9.75)
+        assert await s.coordinator.async_set_public_session_receipt_energy(dc["session_id"], 32)
+        assert s.record()["categorized_energy_efficiency"]["input_energy_method"] == "manual_public_charger_receipt"
+        assert s.record()["categorized_energy_efficiency"]["status"] == "available"
+        assert s.record()["energy_kwh"] == dc["energy_kwh"]
         # AC: new charge, stale/unavailable vehicle read during the session.
         await s.report(
             3600,
@@ -440,6 +444,9 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         )
         assert 1.55 <= float(ac["energy_kwh"]) <= 1.8
         assert await s.coordinator.async_set_public_session_cost(ac["session_id"], 3.25)
+        assert await s.coordinator.async_set_public_session_receipt_energy(ac["session_id"], 3)
+        assert s.record()["categorized_energy_efficiency"]["input_energy_method"] == "manual_public_charger_receipt"
+        assert s.record()["categorized_energy_efficiency"]["status"] == "available"
         # Domestic: wallbox meter, vehicle-side power differs, pause/reload and odometer closure.
         await s.report(
             3600,
@@ -553,6 +560,8 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         assert [
             r.get("public_cost_eur") for r in s.history().attributes["sessions"][1:]
         ] == [3.25, 9.75]
+        assert [r["public_receipt_energy_kwh"] for r in s.history().attributes["sessions"][1:]] == [3,32]
+        assert all(r["categorized_energy_efficiency"]["measurement_quality"] == "user_reported" for r in s.history().attributes["sessions"][1:])
         if shutil.which("node"):
             # The card receives the real HA entity platform's published state payload,
             # not values reconstructed by the test. The legacy config has no profile id.

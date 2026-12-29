@@ -1885,6 +1885,50 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self._async_save()
         return True
 
+    async def async_set_public_session_receipt_energy(self, session_id: str, energy_kwh: float | None) -> bool:
+        """Set or clear a completed public charge's independent ticket kWh."""
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("session_id is required")
+        if energy_kwh is not None:
+            if isinstance(energy_kwh, bool):
+                raise ValueError("energy_kwh must be a positive number or None")
+            value = _number(energy_kwh)
+            if value is None or value <= 0:
+                raise ValueError("energy_kwh must be a finite positive number")
+            energy_kwh = value
+        record = next((
+            item for item in self.data.get("history", [])
+            if isinstance(item, dict) and (item.get("session_id") or item.get("started_at")) == session_id
+        ), None)
+        if (record is None or record.get("location_type") != "public"
+                or record.get("status") != "completed" or not record.get("ended_at")):
+            return False
+        if record.get("public_receipt_energy_kwh") == energy_kwh:
+            return True
+
+        record["public_receipt_energy_kwh"] = energy_kwh
+        if energy_kwh is None:
+            record.pop("public_receipt_energy_entered_at", None)
+        else:
+            record["public_receipt_energy_entered_at"] = dt_util.utcnow().isoformat()
+        result = calculate_categorized_session_efficiency(
+            record, self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
+        record["categorized_energy_efficiency"] = result
+        latest = self.data.get("latest")
+        if isinstance(latest, dict) and (latest.get("session_id") or latest.get("started_at")) == session_id:
+            latest["public_receipt_energy_kwh"] = energy_kwh
+            if energy_kwh is None:
+                latest.pop("public_receipt_energy_entered_at", None)
+            else:
+                latest["public_receipt_energy_entered_at"] = record["public_receipt_energy_entered_at"]
+            latest["categorized_energy_efficiency"] = result
+            if not self.data.get("session"):
+                self.data["categorized_energy_efficiency"] = result
+        self.async_set_updated_data(self.data)
+        await self._async_save()
+        return True
+
     def _domestic_efficiency_metadata(self) -> dict:
         """Capture domestic environment and connector classification without guessing.
 

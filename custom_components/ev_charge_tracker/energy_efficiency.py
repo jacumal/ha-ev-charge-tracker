@@ -107,6 +107,30 @@ _EFFICIENCY_CATEGORY = {
 }
 
 
+
+def public_receipt_energy_kwh(record: dict) -> float | None:
+    """Optional user-entered charger delivery total, only for closed public sessions."""
+    if record.get("location_type") != "public" or record.get("status") != "completed" or not record.get("ended_at"):
+        return None
+    raw = record.get("public_receipt_energy_kwh")
+    if isinstance(raw, bool):
+        return None
+    value = _finite(raw)
+    return value if value is not None and value > 0 else None
+
+
+def public_charger_input_kwh(record: dict) -> float | None:
+    """Valid charger counter first; otherwise independently entered receipt total."""
+    if record.get("location_type") != "public":
+        return None
+    value = _finite(record.get("energy_input_kwh"))
+    if (value is not None and value > 0 and record.get("energy_input_valid") is True
+            and record.get("energy_measurement_point_verified") is True
+            and record.get("measurement_quality") == "validated"):
+        return value
+    return public_receipt_energy_kwh(record)
+
+
 def calculate_categorized_session_efficiency(
     record: dict | None,
     reference_capacity_kwh: float | None,
@@ -146,17 +170,29 @@ def calculate_categorized_session_efficiency(
     category, expected_point = classification
     result["category"] = category
     point = record.get("energy_measurement_point")
-    result["measurement_point"] = point
-    if point != expected_point:
-        result["status"] = "unknown_measurement_point"
-        return result
-    # A matching label alone is not proof that the configured sensor measures
-    # at this physical boundary. Require the persisted verification flag.
-    if record.get("energy_measurement_point_verified") is not True:
-        result["status"] = "unverified_measurement_point"
-        return result
+    receipt = public_receipt_energy_kwh(record)
+    auto_value = _finite(record.get("energy_input_kwh"))
+    auto_valid = (
+        point == expected_point and record.get("energy_measurement_point_verified") is True
+        and record.get("energy_input_valid") is True and auto_value is not None and auto_value > 0
+        and record.get("measurement_quality") == "validated"
+    )
+    manual_receipt = receipt is not None and not auto_valid
+    # A receipt is user-reported, not an automatically validated meter.
+    # It identifies the charger output by the already established AC/DC category;
+    # never write it into the original meter fields.
+    result["measurement_point"] = expected_point if manual_receipt else point
+    if not manual_receipt:
+        if point != expected_point:
+            result["status"] = "unknown_measurement_point"
+            return result
+        if record.get("energy_measurement_point_verified") is not True:
+            result["status"] = "unverified_measurement_point"
+            return result
 
-    if category == "domestic_ac":
+    if manual_receipt:
+        input_energy, input_valid, input_method = receipt, True, "manual_public_charger_receipt"
+    elif category == "domestic_ac":
         input_energy = _finite(record.get("energy_input_kwh"))
         if input_energy is None:
             input_energy = _finite(record.get("energy_kwh"))
@@ -177,9 +213,9 @@ def calculate_categorized_session_efficiency(
     result["input_energy_kwh"] = round(input_energy, 4)
     result["input_energy_method"] = input_method
 
-    quality = record.get("measurement_quality")
+    quality = "user_reported" if manual_receipt else record.get("measurement_quality")
     result["measurement_quality"] = quality
-    if category != "domestic_ac" and quality != "validated":
+    if category != "domestic_ac" and quality != "validated" and not manual_receipt:
         result["status"] = "incomplete_measurement"
         return result
 
@@ -201,7 +237,7 @@ def calculate_categorized_session_efficiency(
         if delta < 0.5:
             result["status"] = "below_resolution" if delta >= 0 else "invalid_soc_delta"
             return result
-        capacity = _finite(reference_capacity_kwh)
+        capacity = _finite(record.get("public_estimate_capacity_kwh", reference_capacity_kwh) if location == "public" else reference_capacity_kwh)
         if capacity is None or capacity <= 0 or capacity > 500:
             result["status"] = "capacity_not_configured"
             return result

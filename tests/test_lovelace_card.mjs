@@ -3837,3 +3837,43 @@ test("dashes sparse public observations, retains real points, and never bridges 
   assert.match(html,/Línea discontinua: más de 10 min sin lecturas/);
   assert.match(html,/La energía integrada no se extrapola/);
 });
+
+test("completed public receipt kWh is a separate optional input and labels estimated efficiency", () => {
+  const receipt={location_type:"public",charging_type:"dc",status:"completed",session_id:"ticket",
+    started_at:"2026-12-29T18:32:00Z",ended_at:"2026-12-29T19:00:00Z",soc_start:73,soc_end:90,
+    energy_valid:false,energy_kwh:0,public_cost_eur:6,public_receipt_energy_kwh:15,
+    categorized_energy_efficiency:{category:"public_dc",status:"available",input_energy_method:"manual_public_charger_receipt",
+      measurement_quality:"user_reported",input_energy_kwh:15,battery_energy_kwh:13.923,losses_kwh:1.077,efficiency_pct:92.82,estimated:true}};
+  const make=record=>createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"owner",latest_session:record,sessions:[record]}}});
+  const html=make(receipt);
+  assert.match(html,/class="public-receipt-input"[^>]*value="15"/);
+  assert.match(html,/TICKET MANUAL/);
+  assert.match(html,/15 kWh · TICKET DEL CARGADOR/);
+  assert.match(html,/92[.,]8%/);
+  assert.match(html,/ENERGÍA EN BATERÍA · ESTIMADA/);
+  assert.doesNotMatch(make({...receipt,location_type:"domestic"}),/class="public-receipt-input"/);
+  assert.doesNotMatch(make({...receipt,status:"charging",ended_at:null}),/class="public-receipt-input"/);
+});
+
+test("receipt save action targets the history profile and supports clearing", async () => {
+  const registry=new Map(), listeners=[], requests=[];
+  const input={value:"15.2",dataset:{sessionId:"same-id"},setCustomValidity:()=>{},addEventListener:()=>{}};
+  const button={dataset:{sessionId:"same-id"},disabled:false,closest:()=>({querySelector:()=>input}),
+    addEventListener:(event,fn)=>listeners.push(fn)};
+  class HTMLElement {
+    attachShadow(){this.shadowRoot={innerHTML:"",querySelectorAll:s=>s===".public-receipt-save"?[button]:s===".public-receipt-input"?[input]:[],querySelector:()=>null};return this.shadowRoot;}
+  }
+  runInNewContext(source,{HTMLElement,customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card=new (registry.get("ev-charge-tracker-card"))();
+  card.setConfig({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",profile_entry_id:"wrong"}});
+  card.hass={states:{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"actual-owner",sessions:[{session_id:"same-id",status:"completed",location_type:"public",ended_at:"2026-12-29T19:00:00Z"}]}}},
+    callWS:async message=>{requests.push(message);return {success:true}}};
+  await listeners[0]();
+  input.value="";
+  await listeners.at(-1)();
+  assert.equal(requests.length,2);
+  assert.ok(requests.every(x=>x.type==="ev_charge_tracker/set_public_session_receipt_energy" && x.entry_id==="actual-owner" && x.session_id==="same-id"));
+  assert.equal(requests[0].energy_kwh,15.2);
+  assert.equal(requests[1].energy_kwh,null);
+});
