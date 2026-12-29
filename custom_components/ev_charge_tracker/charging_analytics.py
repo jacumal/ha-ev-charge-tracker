@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import datetime
 import math
 
-from .energy_efficiency import public_charger_input_kwh
+from .energy_efficiency import public_charger_input_kwh, session_reported_energy
 
 
 def _number(value):
@@ -86,8 +86,12 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         if local_timezone is not None and started.tzinfo is not None:
             started = started.astimezone(local_timezone)
 
-        energy_value = _number(record.get("energy_kwh"))
-        energy = energy_value if record.get("energy_valid") and energy_value is not None and energy_value >= 0 else None
+        raw_energy = _number(record.get("energy_kwh"))
+        energy, reported_source = session_reported_energy(record)
+        # Historical aggregates require an explicit validity flag for raw
+        # readings. Validated charger meters/tickets are independent of it.
+        if reported_source in ("session_meter", "vehicle_telemetry") and not record.get("energy_valid"):
+            energy = reported_source = None
         known_cost = _number(record.get("known_cost"))
         if known_cost is None:
             known_cost = _number(record.get("cost"))
@@ -145,6 +149,8 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         normalized = {
             "started_at": record.get("started_at"),
             "energy_kwh": energy,
+            "reported_energy_source": reported_source,
+            "vehicle_telemetry_energy_kwh": raw_energy if location_type == "public" and record.get("energy_valid") else None,
             "known_cost": known_cost,
             "currency": currency,
             "priced_energy_kwh": priced_energy,
@@ -244,6 +250,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             output[key] = {
                 "sessions": len(items),
                 "energy_sessions": len(energies),
+                "vehicle_telemetry_energy_sessions": sum(x["reported_energy_source"] == "vehicle_telemetry" for x in items),
                 "energy_kwh": round(sum(energies), 3),
                 "average_energy_per_session_kwh": round(sum(energies) / len(energies), 3) if energies else None,
                 "known_cost": single["known_cost"] if single else None,
@@ -299,6 +306,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             return {
                 "sessions": len(items),
                 "energy_sessions": len(energies),
+                "vehicle_telemetry_energy_sessions": sum(x["reported_energy_source"] == "vehicle_telemetry" for x in items),
                 "energy_kwh": round(sum(energies), 3),
                 "known_cost_sessions": len(priced),
                 "sessions_with_cost_pct": round(len(priced) / len(items) * 100, 1) if items else None,

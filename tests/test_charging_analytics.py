@@ -548,3 +548,43 @@ def test_multiple_legacy_percentages_without_energy_pairs_are_not_averaged():
     assert domestic["efficiency_weighted_sessions"] == 0
     assert domestic["efficiency_sessions_without_energy_pair"] == 2
     assert domestic["average_efficiency_pct"] is None
+
+
+def test_receipt_replaces_ota_in_all_energy_statistics_without_mutating_records():
+    public = _session(
+        "2026-12-10T08:00:00+00:00", location_type="public", charging_type="dc",
+        energy_kwh=12, energy_measurement_status="partial", public_receipt_energy_kwh=25.5,
+        public_cost_eur=10, known_cost=None, priced_energy_kwh=None,
+    )
+    unknown = _session(
+        "2026-12-11T08:00:00+00:00", location_type="public", charging_type="unknown",
+        energy_valid=False, energy_kwh=0, public_receipt_energy_kwh=16,
+        public_cost_eur=4, known_cost=None, priced_energy_kwh=None,
+    )
+    home = _session("2026-12-12T08:00:00+00:00", location_type="domestic", charging_type="ac",
+                    energy_kwh=8, public_receipt_energy_kwh=99, priced_energy_kwh=8)
+    records = [public, unknown, home]
+    def check(total, public_total, source, value):
+        result = build_charging_analytics(records)
+        assert result["monthly"]["2026-12"]["energy_kwh"] == total
+        assert result["yearly"]["2026"]["energy_kwh"] == total
+        assert result["charging_breakdown"]["public"]["energy_kwh"] == public_total
+        assert result["charging_breakdown"]["domestic"]["energy_kwh"] == 8
+        comparison = result["session_comparisons"][-1]
+        assert comparison["energy_kwh"] == value
+        assert comparison["reported_energy_source"] == source
+        assert comparison["vehicle_telemetry_energy_kwh"] == 12
+        assert public["energy_kwh"] == 12
+        return result
+    initial = check(49.5, 41.5, "charger_receipt", 25.5)
+    assert initial["monthly"]["2026-12"]["public_priced_energy_kwh"] == 41.5
+    assert initial["charging_breakdown"]["public_unknown"]["energy_kwh"] == 16
+    public["public_receipt_energy_kwh"] = 20
+    check(44, 36, "charger_receipt", 20)
+    public.update(energy_input_kwh=27, energy_input_valid=True,
+                  energy_measurement_point_verified=True, measurement_quality="validated")
+    check(51, 43, "charger_meter", 27)
+    public.update(energy_input_valid=False, public_receipt_energy_kwh=None)
+    fallback = check(36, 28, "vehicle_telemetry", 12)
+    assert fallback["monthly"]["2026-12"]["vehicle_telemetry_energy_sessions"] == 1
+    assert fallback["monthly"]["2026-12"]["public_priced_energy_kwh"] == 16

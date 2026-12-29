@@ -368,6 +368,14 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         assert s.record()["categorized_energy_efficiency"]["input_energy_method"] == "manual_public_charger_receipt"
         assert s.record()["categorized_energy_efficiency"]["status"] == "available"
         assert s.record()["energy_kwh"] == dc["energy_kwh"]
+        await s.hass.async_block_till_done()
+        assert float(s.state("energy").state) == 32
+        assert s.state("energy").attributes["reported_energy_source"] == "charger_receipt"
+        assert s.history().attributes["charging_analytics"]["charging_breakdown"]["public"]["energy_kwh"] == 32
+        assert await s.coordinator.async_set_public_session_receipt_energy(dc["session_id"], None)
+        await s.hass.async_block_till_done()
+        assert float(s.state("energy").state) == pytest.approx(dc["energy_kwh"], abs=0.01)
+        assert await s.coordinator.async_set_public_session_receipt_energy(dc["session_id"], 32)
         # AC: new charge, stale/unavailable vehicle read during the session.
         await s.report(
             3600,
@@ -561,6 +569,7 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
             r.get("public_cost_eur") for r in s.history().attributes["sessions"][1:]
         ] == [3.25, 9.75]
         assert [r["public_receipt_energy_kwh"] for r in s.history().attributes["sessions"][1:]] == [3,32]
+        assert s.history().attributes["charging_analytics"]["charging_breakdown"]["public"]["energy_kwh"] == 35
         assert all(r["categorized_energy_efficiency"]["measurement_quality"] == "user_reported" for r in s.history().attributes["sessions"][1:])
         if shutil.which("node"):
             # The card receives the real HA entity platform's published state payload,

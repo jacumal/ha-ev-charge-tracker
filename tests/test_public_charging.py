@@ -120,3 +120,34 @@ def test_stop_boundary_preserves_evidence_of_valid_power_samples():
     assert session["public_power_sample_count"] == 2
     assert result["energy_measurement_status"] == "complete"
     assert result["energy_coverage_pct"] == 100.0
+
+
+def test_public_observed_end_survives_reload_and_does_not_move_with_repeated_zero():
+    import json
+    from datetime import datetime, timedelta, timezone
+    from custom_components.ev_charge_tracker.public_charging import (
+        update_public_end_observation, observed_public_end,
+    )
+    start=datetime(2026,1,1,tzinfo=timezone.utc)
+    record={"started_at":start.isoformat()}
+    def observe(record, at, power, charging, soc):
+        update_public_end_observation(record, now=at, power=power, power_at=at,
+            charging=charging, charging_at=at, soc=soc, soc_at=at)
+    observe(record,start,100,True,54)
+    stop=start+timedelta(minutes=13)
+    observe(record,stop,0,False,80)
+    record["public_finish_refresh_attempts"]=2
+    restored=json.loads(json.dumps(record))
+    observe(restored,stop+timedelta(minutes=15),0,False,78)
+    assert observed_public_end(restored,stop+timedelta(minutes=15))==stop
+    assert restored["public_end_soc"]==80
+    assert restored["public_finish_refresh_attempts"]==2
+    resumed=stop+timedelta(minutes=16)
+    observe(restored,resumed,None,True,78)
+    assert observed_public_end(restored,resumed) is None
+    assert "public_finish_refresh_attempts" not in restored
+    # A cached pre-resume zero cannot re-arm a stop just because HA ticks.
+    update_public_end_observation(restored,now=resumed+timedelta(seconds=30),
+        power=0,power_at=stop+timedelta(minutes=15),charging=True,charging_at=resumed,
+        soc=78,soc_at=resumed)
+    assert observed_public_end(restored,resumed+timedelta(seconds=30)) is None

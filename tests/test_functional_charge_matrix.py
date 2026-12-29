@@ -394,3 +394,109 @@ async def test_public_refresh_no_response_backs_off_and_stops_after_three_attemp
     finally:
         await c.async_shutdown()
         await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_public_delayed_disconnect_refresh_uses_observed_end_and_preserves_soc(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    hass,c,entry,report,now = await _make_hass(tmp_path,monkeypatch,False)
+    monkeypatch.setattr(coordinator_module.er,"async_get",lambda _hass: SimpleNamespace(async_get=lambda _entity:None))
+    m=_mapping()
+    calls=[]
+    async def refresh(service_call):
+        calls.append(service_call.data["entity_id"])
+        # Cloud finally reports the unplug and a later driving SOC, not
+        # the SOC from the end of energy transfer.
+        for role, value, attrs in (("car_charging","off",{}),("car_cable","off",{}),
+                                   ("car_dc_cable","off",{}),("soc","78",{"unit_of_measurement":"%"})):
+            hass.states.async_set(m[role],value,attrs,timestamp=now[0].timestamp())
+    hass.services.async_register("homeassistant","update_entity",refresh)
+    try:
+        await report([("soc",54,"%"),("car_power",130,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)])
+        start=now[0]
+        await report([("soc",70,"%"),("car_power",100,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)],seconds=360)
+        await report([("soc",80,"%"),("car_power",0,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)],seconds=420)
+        observed_end=now[0]
+        active=c.data["session"]
+        assert active["public_end_observed_at"] == observed_end.isoformat()
+        assert active["public_end_soc"] == 80
+        assert active["soc_end"] is None
+        assert c.data["history"] == []
+        measured=active["public_energy_kwh"]
+        c.config[C.CONF_PUBLIC_REFRESH_ENABLED]=True
+        c.config[C.CONF_PUBLIC_REFRESH_INTERVAL_MIN]=3
+        await report([("car_power",0,"kW")],seconds=120)
+        await c._async_update_data()
+        assert not calls
+        assert c.data["session"]["public_energy_kwh"] == measured
+        now[0]+=timedelta(minutes=1,seconds=1)
+        await c._async_update_data()
+        await c._public_refresh_task
+        await hass.async_block_till_done()
+        assert len(calls)==1 and calls[0] in (m["car_charging"],m["car_cable"],m["car_dc_cable"])
+        assert c.data["session"] is not None  # stability window, not immediate close
+        now[0]+=timedelta(seconds=31)
+        await c._async_update_data()
+        assert c.data["session"] is None
+        record=c.data["latest"]
+        assert record["ended_at"] == observed_end.isoformat()
+        assert record["completed_at"] == now[0].isoformat()
+        assert record["soc_end"] == 80
+        assert record["public_energy_kwh"] == measured
+        assert record["public_consolidation_delay_seconds"] == 212
+        assert EVChargeDurationSensor(c,entry).native_value == 13
+        assert record["energy_elapsed_seconds"] == (observed_end-start).total_seconds()
+        assert all(sample.get("soc_pct") != 78 for sample in record["curve_samples"])
+        assert len(c.data["history"])==1
+        await c._async_update_data()
+        assert len(c.data["history"])==1 and len(calls)==1
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_public_genuine_pause_has_bounded_refresh_and_resume_clears_end(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import custom_components.ev_charge_tracker.coordinator as coordinator_module
+    hass,c,entry,report,now=await _make_hass(tmp_path,monkeypatch,True)
+    monkeypatch.setattr(coordinator_module.er,"async_get",lambda _hass: SimpleNamespace(async_get=lambda _entity:None))
+    m=_mapping(True)
+    calls=[]
+    async def refresh(service_call):
+        calls.append(service_call.data["entity_id"])
+        # Valid reports repeat the cable-present pause, never fake a disconnect.
+        for role,val in (("car_charging","off"),("car_cable","on"),("car_dc_cable","off")):
+            hass.states.async_set(m[role],val,timestamp=now[0].timestamp())
+    hass.services.async_register("homeassistant","update_entity",refresh)
+    try:
+        await report([("soc",40,"%"),("car_power",9.6,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","off",None)])
+        await report([("soc",41,"%"),("car_power",0,"kW"),("car_charging","off",None),("car_cable","on",None),("car_dc_cable","off",None)],seconds=300)
+        end=now[0]
+        c.config[C.CONF_PUBLIC_REFRESH_ENABLED]=True
+        c.config[C.CONF_PUBLIC_REFRESH_INTERVAL_MIN]=3
+        for _ in range(3):
+            now[0]+=timedelta(minutes=3,seconds=1)
+            await c._async_update_data()
+            await c._public_refresh_task
+            await hass.async_block_till_done()
+        assert len(calls)==3
+        assert c.data["session"]["public_finish_refresh_attempts"]==3
+        assert c.data["session"]["public_end_observed_at"]==end.isoformat()
+        now[0]+=timedelta(minutes=15)
+        await c._async_update_data()
+        assert len(calls)==3 and c.data["history"]==[]
+        await report([("car_charging","on",None),("car_cable","on",None),("car_dc_cable","off",None),("car_power",9.6,"kW"),("soc",42,"%")])
+        assert c.data["session"].get("public_end_observed_at") is None
+        assert c.data["session"].get("public_finish_refresh_attempts") is None
+        await report([("car_charging","off",None),("car_cable","off",None),("car_dc_cable","off",None),("car_power",0,"kW"),("soc",43,"%")],seconds=300)
+        second_end=now[0]
+        now[0]+=timedelta(seconds=31)
+        await c._async_update_data()
+        assert c.data["latest"]["ended_at"]==second_end.isoformat()
+        assert c.data["latest"]["soc_end"]==43
+        assert len(c.data["history"])==1
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)
