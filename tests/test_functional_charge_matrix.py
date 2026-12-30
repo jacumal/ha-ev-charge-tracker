@@ -500,3 +500,53 @@ async def test_public_genuine_pause_has_bounded_refresh_and_resume_clears_end(tm
     finally:
         await c.async_shutdown()
         await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other", [False, True])
+async def test_domestic_delayed_soc_endpoints_keep_one_session(tmp_path, monkeypatch, other):
+    hass, c, entry, report, now = await _make_hass(tmp_path, monkeypatch, other)
+    baseline = 100 if other else 0
+    try:
+        await report([("soc", 31, "%")])
+        await report([("cable", "on", None), ("energy", baseline, "kWh"),
+                      ("power", 4.5, "kW"), ("charging", "on", None)], 1200)
+        session = c.data["session"]
+        assert session["soc_start"] == 31
+        assert session["soc_start_quality"] == "provisional"
+        await report([("energy", baseline + .60, "kWh"), ("power", 4.5, "kW")], 480)
+        await report([("soc", 25, "%")])
+        assert session["soc_start"] == 25
+        assert session["soc_start_original"] == 31
+        assert session["soc_start_quality"] == "early_observation"
+        assert session["soc_start_energy_at_observation_kwh"] == pytest.approx(.60)
+        await report([("soc", 70, "%"), ("energy", baseline + 40, "kWh"), ("power", 4.5, "kW")], 9 * 3600)
+        await report([("power", 0, "kW"), ("energy", baseline + 40.5, "kWh")], 300)
+        assert c.data["session"] is session  # a connected pause is not a new session
+        await report([("power", 4.5, "kW"), ("energy", baseline + 41.16, "kWh")], 480)
+        await report([("power", 0, "kW"), ("charging", "off", None), ("cable", "off", None)], 60)
+        await report([("odometer", 10001, "km")], 1)
+        assert c.data["session"] is None
+        record = c.data["latest"]
+        assert record["soc_end"] == 70
+        assert record["soc_end_quality"] == "provisional"
+        assert record["categorized_energy_efficiency"]["status"] == "provisional_soc"
+        ended_at = record["ended_at"]
+        await report([("soc", 71, "%")], 88)
+        assert c.data["session"] is None
+        assert len(c.data["history"]) == 1
+        assert record["soc_end"] == 71
+        assert record["soc_end_original"] == 70
+        assert record["soc_end_quality"] == "late_observation"
+        assert record["ended_at"] == ended_at
+        assert record["energy_kwh"] == pytest.approx(41.16)
+        assert record["categorized_energy_efficiency"]["efficiency_pct"] == pytest.approx(91.53, abs=.05)
+        assert record["curve_samples"][-1]["soc_pct"] == 71
+        await report([("odometer", 10002, "km"), ("soc", 69, "%")], 60)
+        assert record["soc_end"] == 71
+        await c.async_shutdown()
+        persisted = await c.store.async_load()
+        assert persisted["history"][0]["soc_end"] == 71
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)

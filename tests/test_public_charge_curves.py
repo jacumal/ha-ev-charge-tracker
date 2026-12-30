@@ -138,7 +138,9 @@ def test_public_range_conversion_and_bounded_curve(monkeypatch):
     session["curve_samples"] *= 1500
     now[0] += timedelta(minutes=1)
     assert _publish(c,now,[("sensor.car_soc",41,"%")],"sensor.car_soc")
-    assert len(session["curve_samples"]) == 1500
+    assert len(session["curve_samples"]) <= 1500
+    assert session["curve_samples"][0]["soc_pct"] == 40
+    assert session["curve_compacted"]
     assert session["curve_samples"][-1]["soc_pct"] == 41
 
 

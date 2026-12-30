@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.37.
+**Current release:** 0.2.38.
 
 ## Features
 
@@ -31,7 +31,7 @@ ChargeTrack reports three independent efficiency categories:
 | Public AC | Validated public charger meter or manually entered charging receipt | Separate charger-side AC energy. |
 | Public DC | Validated public charger meter or manually entered charging receipt | Separate charger-side DC energy. |
 
-Battery-side energy is measured when a trustworthy battery-energy sensor is configured; otherwise it can be estimated from the SOC change and the configured reference battery capacity. The card identifies estimated battery energy as an estimate.
+Battery-side energy is measured when a trustworthy battery-energy sensor is configured; otherwise it can be estimated from the SOC change and the configured reference battery capacity. The card identifies estimated battery energy as an estimate. For domestic sessions, a retained SOC older than five minutes is shown as provisional. An early valid report within 15 minutes, corroborated by a small measured energy intake, can correct an implausibly high starting SOC; the original observation and timestamp remain recorded. A provisional endpoint may accept a small upward SOC update within three minutes of physical completion when charging is stopped and no further odometer movement is recorded. Energy, cost, duration and history identity do not change. Unresolved provisional SOC is excluded from SOC-derived efficiencies and battery-health samples. Long curves retain their original time span using bounded original-sample compaction (no synthetic measurements).
 
 **Vehicle OTA power is not a public charger energy meter.** It is retained for vehicle-side telemetry and power analysis, but it is not used as public input energy, public efficiency denominator or public charger cost-per-kWh. If a public charger meter is not configured or its reading is invalid, enter the actual session kWh from the charger's receipt in the completed public history row. This is a user-reported charger measurement, not an automatically validated meter. A valid configured meter takes precedence. The charger meter or saved ticket is the reported total in the session sensor, history, charts and aggregate statistics, replacing rather than adding to OTA energy. Without either, the recorded vehicle energy remains visible as telemetry (potentially partial); SOC estimates and raw curve samples remain separate. Without either input, public efficiency remains unavailable.
 

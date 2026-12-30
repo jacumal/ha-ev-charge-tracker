@@ -36,6 +36,8 @@ def session_capacity_sample_diagnostic(record: dict, efficiency: float = DEFAULT
         return None, "registro_no_valido"
     if record.get("status") != "completed":
         return None, "sesion_no_completada"
+    if record.get("soc_start_quality") == "provisional" or record.get("soc_end_quality") == "provisional":
+        return None, "soc_provisional"
     energy = _finite_number(record.get("energy_kwh"))
     soc_start = _finite_number(record.get("soc_start"))
     soc_end = _finite_number(record.get("soc_end"))

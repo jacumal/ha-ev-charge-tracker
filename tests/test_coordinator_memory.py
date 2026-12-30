@@ -118,7 +118,9 @@ class CoordinatorMemoryTests(unittest.TestCase):
 
         self.assertTrue(changed)
         # Active telemetry remains available after a restart, but is bounded.
-        self.assertEqual(len(self.coordinator.data["session"]["curve_samples"]), 1500)
+        self.assertLessEqual(len(self.coordinator.data["session"]["curve_samples"]), 1500)
+        self.assertEqual(self.coordinator.data["session"]["curve_samples"][0], active_samples[0])
+        self.assertTrue(self.coordinator.data["session"]["curve_compacted"])
         self.assertEqual(
             self.coordinator.data["session"]["curve_samples"][-1]["soc_pct"],
             active_samples[-1]["soc_pct"],
@@ -926,3 +928,23 @@ class CoordinatorMemoryTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+def test_curve_compaction_keeps_entire_long_session_and_actual_pause():
+    from custom_components.ev_charge_tracker.coordinator import _compact_curve
+    start = datetime(2026, 12, 30, tzinfo=timezone.utc)
+    samples = []
+    originals = []
+    for i in range(4200):
+        point = {"at": (start + timedelta(seconds=i * 10)).isoformat(),
+                 "soc_pct": 25 + i / 100, "energy_kwh": i / 100,
+                 "power_kw": 0 if i == 150 else 4.5}
+        originals.append(point)
+        samples.append(point)
+        samples = _compact_curve(samples)
+    assert len(samples) <= 1500
+    assert samples[0] == originals[0]
+    assert samples[-1] == originals[-1]
+    assert originals[150] in samples
+    assert all(point in originals for point in samples)
+    assert samples == sorted(samples, key=lambda point: point["at"])
