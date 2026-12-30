@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.38";
+const CARD_VERSION = "0.2.39";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -873,6 +873,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const previousStateSceneImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".state-scene-image") : null;
     const previousStateSceneImageSrc = previousStateSceneImage?.getAttribute?.("src") || previousStateSceneImage?.src || null;
+    const previousCurvePick = this._curvePicked;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display:block; color:var(--primary-text-color); }
@@ -1100,6 +1101,18 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-axis{margin:8px 0 0;font-size:10px;gap:6px;font-variant-numeric:tabular-nums}
         .curve-end-marker{stroke:var(--secondary-text-color);stroke-dasharray:3 3;stroke-width:1.3;vector-effect:non-scaling-stroke}
         .curve-axis-title{font-size:10px;color:var(--secondary-text-color);margin:8px 0 0}
+        .curve-plot{position:relative;grid-column:1/-1;grid-row:2;min-width:0;touch-action:pan-y}
+        .curve-plot svg{cursor:crosshair;touch-action:pan-y;outline-offset:3px}
+        .curve-missing-region{fill:var(--secondary-text-color);opacity:.09;pointer-events:none}
+        .curve-hover-line{stroke:var(--curve-color);stroke-width:1;opacity:.7;vector-effect:non-scaling-stroke;pointer-events:none}
+        .curve-hover-point{fill:var(--card-background-color);stroke:var(--curve-color);stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+        .curve-selection[hidden],.curve-tooltip[hidden]{display:none}
+        .curve-tooltip{position:absolute;z-index:5;pointer-events:none;bottom:calc(100% + 4px);left:0;box-sizing:border-box;max-width:100%;width:max-content;padding:7px 9px;border-radius:8px;border:1px solid var(--divider-color,#aaa);background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 2px 9px #0003;font-size:11px;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+        .curve-tooltip strong,.curve-tooltip span{display:block}.curve-tooltip span{color:var(--secondary-text-color)}
+        .curve-legend{display:flex;gap:6px 12px;flex-wrap:wrap;margin-top:8px;color:var(--secondary-text-color);font-size:10px;line-height:1.4}
+        .curve-legend-item{display:flex;align-items:center;gap:5px}.curve-legend-end{display:inline-block;height:12px;border-left:2px dashed var(--secondary-text-color)}.curve-legend-missing{width:12px;height:9px;display:inline-block;background:var(--secondary-text-color);opacity:.22;border-radius:2px}
+        .curve-coverage-note{font-size:10px;line-height:1.35;color:var(--secondary-text-color);margin-top:5px}
+
         @container chargetrack (max-width:640px){
           .charts{grid-template-columns:minmax(0,1fr);gap:10px}
           .energy-efficiency-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -1313,6 +1326,8 @@ class EVChargeTrackerCard extends HTMLElement {
     }
     this._bindRangeChartInteractions();
     this._bindConsumptionChartInteractions();
+    if(previousCurvePick?.session === this._curveSession) this._curvePicked = previousCurvePick;
+    this._bindChargingCurveInteractions();
     if (editingField) {
       const field = [...this.shadowRoot.querySelectorAll(".public-cost-input,.public-receipt-input")].find(el =>
         el.className === editingField.className && el.dataset.sessionId === editingField.sessionId &&
@@ -1646,6 +1661,9 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   _chargingCurveMarkup(record) {
+    this._curveSeries = new Map();
+    this._curveSession = record?.session_id || record?.started_at || null;
+    if(this._curvePicked?.session !== this._curveSession) this._curvePicked = null;
     const isPublicRecord = record?.location_type === "public";
     const samples = Array.isArray(record?.curve_samples) ? record.curve_samples
       .filter(sample => sample && Number.isFinite(Date.parse(sample.at || "")) && (!isPublicRecord || "public_curve_segment" in sample))
@@ -1668,9 +1686,9 @@ class EVChargeTrackerCard extends HTMLElement {
     );
     const sessionStart = Date.parse(record?.started_at || "");
     const firstAt = Number.isFinite(sessionStart) ? Math.min(sessionStart, Date.parse(samples[0].at)) : Date.parse(samples[0].at);
-    const observationTimes = publicCurve ? samples.flatMap(sample => definitions.map(definition =>
+    const observationTimes = samples.flatMap(sample => definitions.map(definition =>
       sample[definition.key] != null && sample[definition.key] !== "" && Number.isFinite(Number(sample[definition.key]))
-        ? Date.parse(sample[definition.timeKey] || "") : NaN)).filter(Number.isFinite) : samples.map(sample => Date.parse(sample.at));
+        ? Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at) : NaN)).filter(Number.isFinite);
     const endObservedValue = Date.parse((publicCurve ? record?.public_end_observed_at : record?.ended_at) || "");
     const endObservedAt = Number.isFinite(endObservedValue) && endObservedValue >= firstAt ? endObservedValue : null;
     const lastAt = Math.max(firstAt, ...observationTimes, endObservedAt ?? firstAt);
@@ -1678,17 +1696,23 @@ class EVChargeTrackerCard extends HTMLElement {
     let hasSparseObservationGap = false;
     let hasSegmentBreak = false;
     const endMarkerX = endObservedAt === null ? null : ((endObservedAt-firstAt)/span*320).toFixed(1);
+    let hasMissingRegion = false;
+    let hasDomesticGap = false;
+    const timeLabel = value => new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+    const earliestObservation = observationTimes.length ? Math.min(...observationTimes) : firstAt;
     const endMarker = endMarkerX === null ? "" : '<line class="curve-end-marker" x1="'+endMarkerX+'" x2="'+endMarkerX+'" y1="0" y2="48"><title>Fin observado</title></line>';
     const rows = definitions.map(definition => {
       let points = samples.filter(sample => sample[definition.key] != null && sample[definition.key] !== "")
-        .map(sample => ({ at: Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at), value: Number(sample[definition.key]), segment: sample.public_curve_segment ?? 0 }))
+        .map(sample => ({ at: Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at), value: Number(sample[definition.key]), sourceAt: Date.parse(sample[definition.timeKey] || ""), segment: sample.public_curve_segment ?? 0 }))
         .filter(point => Number.isFinite(point.at) && Number.isFinite(point.value));
       if (publicCurve) {
         // Repeated snapshots may contain an unchanged last report. Plot the
         // actual report only once, and never extend it beyond a missed interval.
         points = [...new Map(points.map(point => [point.at, point])).values()].sort((a,b) => a.at-b.at);
       }
-      if (points.length < (publicCurve ? 1 : 2)) return "";
+      if (points.length < 1) return "";
+      points.sort((a,b) => a.at - b.at);
+
       const values = points.map(point => point.value);
       const min = Math.min(...values), max = Math.max(...values);
       const range = max - min || 1;
@@ -1697,9 +1721,10 @@ class EVChargeTrackerCard extends HTMLElement {
         const y = 44 - ((point.value - min) / range) * 36;
         return [x.toFixed(1),y.toFixed(1)];
       };
-      const breaks = (point, previous) => !previous || (publicCurve && (point.segment !== previous.segment || point.at - previous.at > 600000));
+      const breaks = (point, previous) => !previous || point.at - previous.at > 600000 || (publicCurve && point.segment !== previous.segment);
       const path = points.map((point, index) => {
         if (index && publicCurve && point.segment !== points[index-1].segment) hasSegmentBreak = true;
+        if (index && !publicCurve && point.at - points[index-1].at > 600000) hasDomesticGap = true;
         const [x,y] = plotPoint(point);
         return (breaks(point, points[index-1]) ? "M" : "L") + x + " " + y;
       }).join(" ");
@@ -1718,20 +1743,27 @@ class EVChargeTrackerCard extends HTMLElement {
       // Mark actual reports, including all sparse points and gap endpoints.
       // Bound the number of DOM markers when an unusually dense session is displayed.
       const markerStride = Math.max(1,Math.ceil(points.length / 80));
-      const dots = publicCurve ? points.filter((point,index) => index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point))
-        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("") : "";
+      const dots = points.filter((point,index) => publicCurve ? (index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point)) : (points.length === 1 || (index > 0 && breaks(point,points[index-1])) || (index < points.length - 1 && breaks(points[index+1],point))))
+        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("");
       const latestValue = values[values.length - 1];
+      const xFor = at => Math.max(0, Math.min(320, (at-firstAt)/span*320));
+      const missing = [];
+      if (points[0].at - firstAt > 60000) missing.push([firstAt, points[0].at]);
+      if (lastAt - points[points.length-1].at > 60000) missing.push([points[points.length-1].at, lastAt]);
+      if (missing.length) hasMissingRegion = true;
+      const regions = missing.map(([a,b]) => '<rect class="curve-missing-region" x="'+xFor(a).toFixed(2)+'" y="0" width="'+(xFor(b)-xFor(a)).toFixed(2)+'" height="48" aria-label="Datos sin muestra conservada"></rect>').join("");
+      this._curveSeries.set(definition.key, {definition, firstAt, span, points: points.map(point => {
+        const [x,y] = plotPoint(point); return {...point,x:Number(x),y:Number(y)};
+      })});
       return '<div class="curve-series" style="--curve-color:' + definition.color + '">' +
         '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit +
           '<small class="curve-series-range">' + this._fmt(min, definition.digits) + '–' + this._fmt(max, definition.digits) + ' ' + definition.unit + '</small></span>' +
-         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + gaps + dots + endMarker + '</svg>' +
+         '<div class="curve-plot" data-curve-series="'+definition.key+'"><svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" tabindex="0" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + regions + gaps + dots + endMarker + '<g class="curve-selection" hidden><line class="curve-hover-line" y1="0" y2="48"></line><circle class="curve-hover-point" r="3"></circle></g></svg><div class="curve-tooltip" role="status" aria-live="polite" hidden></div></div>' +
         '<strong class="curve-series-value">' + this._fmt(latestValue, definition.digits) + ' ' + definition.unit + '</strong></div>';
     }).filter(Boolean);
     if (!rows.length) {
       return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga"><div class="chart-title">Curva de carga <span class="chart-subtitle">Telemetría de sesión</span></div><div class="chart-empty">Recopilando datos suficientes para dibujar la curva.</div></section>';
     }
-    const locale = this._hass?.locale?.language || "es-ES";
-    const timeLabel = value => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
     const elapsedLabel = value => this._fmt(value / 60000, value < 60000 ? 1 : 0) + " min";
     const axisLabels = span >= 120000 ? [0, span / 2, span] : [0,span];
     return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga multivariable">' +
@@ -1739,8 +1771,72 @@ class EVChargeTrackerCard extends HTMLElement {
       '<div class="curve-series-list">' + rows.join("") + '</div>' +
       '<div class="curve-axis" aria-label="Tiempo transcurrido">' + axisLabels.map(value=>'<span>'+elapsedLabel(value)+'</span>').join("") + '</div>' +
       '<div class="curve-axis-title">Inicio '+timeLabel(firstAt)+' · Última observación '+timeLabel(lastAt)+(endObservedAt === null ? "" : " · Fin observado "+timeLabel(endObservedAt))+'</div>' +
-      (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "") +
+      '<div class="curve-legend">'+(endObservedAt !== null ? '<span class="curve-legend-item"><i class="curve-legend-end"></i>Línea vertical discontinua: fin de carga observado</span>' : '')+(hasMissingRegion ? '<span class="curve-legend-item"><i class="curve-legend-missing"></i>Datos sin muestra conservada</span>' : '')+'</div>' +
+      (earliestObservation-firstAt > 60000 ? '<div class="curve-coverage-note">'+(record?.status === "completed" ? 'Datos históricos no disponibles' : 'Sin lecturas registradas')+' · '+timeLabel(firstAt)+'–'+timeLabel(earliestObservation)+'. No se reconstruyen valores.</div>' : '') +
+      '<div class="curve-gap-note">Toca la gráfica o pasa el cursor para consultar la hora y el valor de cada muestra. Usa las flechas del teclado para recorrerlas.</div>' +
+      (hasDomesticGap ? '<div class="curve-gap-note">Los cortes entre puntos indican más de 10 min sin una muestra conservada.</div>' : '') + (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "") +
       '</section>';
+  }
+  _bindChargingCurveInteractions() {
+    if (typeof this.shadowRoot?.querySelectorAll !== "function" || !this._curveSeries) return;
+    const locale = this._hass?.locale?.language || "es-ES";
+    const formatTime = value => new Intl.DateTimeFormat(locale,{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date(value));
+    let activePlot = null;
+    for (const plot of this.shadowRoot.querySelectorAll(".curve-plot")) {
+      const series = this._curveSeries.get(plot.dataset.curveSeries);
+      const svg = plot.querySelector("svg"), tooltip = plot.querySelector(".curve-tooltip"), selection = plot.querySelector(".curve-selection");
+      if (!series || !svg || !tooltip || !selection) continue;
+      const line = selection.querySelector("line"), dot = selection.querySelector("circle");
+      const {definition,firstAt,span,points} = series;
+      let selected = -1;
+      const hide = () => { tooltip.hidden = true; selection.setAttribute("hidden",""); if(this._curvePicked?.series===definition.key) this._curvePicked=null; };
+      const place = (x) => {
+        if (activePlot && activePlot !== hide) activePlot();
+        activePlot = hide;
+        tooltip.hidden = false;
+        const width = plot.clientWidth;
+        tooltip.style.left = Math.max(0,Math.min(width-tooltip.offsetWidth, x/320*width-tooltip.offsetWidth/2))+"px";
+      };
+      const show = index => {
+        const point = points[index]; if (!point || (selected===index && !tooltip.hidden)) return;
+        selected = index;
+        const elapsed = this._fmt((point.at-firstAt)/60000,1);
+        const source = Number.isFinite(point.sourceAt) && Math.abs(point.sourceAt-point.at)>2000 ? '<span>Último informe: '+this._escape(formatTime(point.sourceAt))+'</span>' : '';
+        tooltip.innerHTML = '<strong>'+this._escape(definition.label)+': '+this._escape(this._fmt(point.value,definition.digits))+' '+this._escape(definition.unit)+'</strong><span>'+this._escape(formatTime(point.at))+' · '+this._escape(elapsed)+' min</span>'+source;
+        line.setAttribute("x1",point.x);line.setAttribute("x2",point.x);
+        dot.setAttribute("cx",point.x);dot.setAttribute("cy",point.y);selection.removeAttribute("hidden");
+        place(point.x);
+        this._curvePicked={session:this._curveSession,series:definition.key,at:point.at};
+      };
+      const gap = x => { selected=-1; selection.setAttribute("hidden","");tooltip.textContent="Sin muestra conservada en este tramo";place(x);this._curvePicked=null; };
+      const inspect = event => {
+        const bounds=svg.getBoundingClientRect(); if (!bounds.width) return;
+        const x=Math.max(0,Math.min(320,(event.clientX-bounds.left)/bounds.width*320));
+        const at=firstAt+x/320*span;
+        let lo=0, hi=points.length;
+        while(lo<hi){const mid=(lo+hi)>>1;if(points[mid].at<at)lo=mid+1;else hi=mid;}
+        const left=points[lo-1],right=points[lo];
+        const index=!left?lo:!right?lo-1:Math.abs(left.at-at)<=Math.abs(right.at-at)?lo-1:lo;
+        const distancePx=Math.abs(points[index].x-x)*bounds.width/320;
+        const outside=at<points[0].at || at>points[points.length-1].at;
+        const sparse=left&&right&&(right.at-left.at>600000||right.segment!==left.segment);
+        if((outside||sparse)&&distancePx>8)gap(x);else show(index);
+      };
+      svg.addEventListener("pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
+      svg.addEventListener("pointerdown",inspect);
+      svg.addEventListener("pointerleave",event=>{if(event.pointerType!=="touch")hide();});
+      svg.addEventListener("pointercancel",hide);
+      svg.addEventListener("focusout",hide);
+      const picked=this._curvePicked;
+      if(picked?.session===this._curveSession&&picked.series===definition.key){const index=points.findIndex(point=>point.at===picked.at);if(index>=0)show(index);else this._curvePicked=null;}
+      svg.addEventListener("keydown",event=>{
+        if(event.key==="Escape"){hide();selected=-1;return;}
+        if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+        event.preventDefault();
+        const index=event.key==="Home"?0:event.key==="End"?points.length-1:selected<0?(event.key==="ArrowLeft"?points.length-1:0):Math.max(0,Math.min(points.length-1,selected+(event.key==="ArrowLeft"?-1:1)));
+        show(index);
+      });
+    }
   }
   _consumptionChartMarkup(entities, period) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};

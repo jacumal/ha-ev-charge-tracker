@@ -3995,3 +3995,18 @@ test("long domestic curve retains full elapsed time and labels delayed SOC estim
   assert.match(axis,/584 min/);
   assert.match(html,/Fin observado/);
 });
+
+test("legacy truncated curve explains missing historical samples and the vertical end marker", () => {
+  const start="2026-12-30T00:48:00Z", first="2026-12-30T05:26:00Z", end="2026-12-30T10:30:00Z";
+  const record={status:"completed",location_type:"domestic",started_at:start,ended_at:end,curve_samples:[{at:first,soc_pct:49,power_kw:4.5,energy_kwh:21.02},{at:end,soc_pct:70,power_kw:0,energy_kwh:41.16}]};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}}, {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}}});
+  assert.match(html,/Datos históricos no disponibles/);
+  assert.match(html,/Línea vertical discontinua: fin de carga observado/);
+  assert.match(html,/class="curve-missing-region"/);
+  assert.match(html,/data-curve-series="soc_pct"/);
+  assert.match(html,/class="curve-tooltip" role="status"/);
+  assert.match(html,/Toca la gráfica o pasa el cursor/);
+  const path=html.match(/aria-label="Potencia"><path d="([^"]+)"/)[1];
+  assert.equal((path.match(/M/g)||[]).length,2,"no solid line across unavailable interval");
+  assert.doesNotMatch(path,/L/);
+});
