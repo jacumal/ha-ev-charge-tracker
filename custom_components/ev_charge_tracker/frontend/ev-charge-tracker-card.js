@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.39";
+const CARD_VERSION = "0.2.40";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -132,6 +132,9 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._renderListeners?.abort();
+    this._renderListeners = null;
+    this._lastRenderedEntityStates = null;
     if (this._telemetryRefreshTimer && typeof window?.clearInterval === "function") {
       window.clearInterval(this._telemetryRefreshTimer);
       this._telemetryRefreshTimer = null;
@@ -308,18 +311,122 @@ class EVChargeTrackerCard extends HTMLElement {
       if(rect.top<=probe&&rect.bottom>probe&&rect.top>=best){anchor=element;best=rect.top;}
     }
     const key=anchor?keyOf(anchor):null;
-    return {container,scrollTop:container.scrollTop,key,keyOf,
+    return {container,scrollTop:container.scrollTop,anchor,key,keyOf,
       occurrence:anchor?candidates.filter(element=>keyOf(element)===key).indexOf(anchor):-1,anchorTop:best};
   }
 
   _restoreReadingPosition(snapshot) {
     if(!snapshot||!snapshot.container.isConnected)return;
     const {container,key,keyOf,occurrence,anchorTop}=snapshot;
-    const anchor=key?[...this.shadowRoot.querySelectorAll(".wrap > *, .row")].filter(element=>keyOf(element)===key)[occurrence]:null;
+    const anchor=snapshot.anchor?.isConnected ? snapshot.anchor : key?[...this.shadowRoot.querySelectorAll(".wrap > *, .row")].filter(element=>keyOf(element)===key)[occurrence]:null;
     const target=anchor?container.scrollTop+anchor.getBoundingClientRect().top-anchorTop:snapshot.scrollTop;
     const bounded=Math.max(0,Math.min(container.scrollHeight-container.clientHeight,target));
     // Synchronous restoration: never override later user-driven scrolling.
     if(Math.abs(container.scrollTop-bounded)>1)container.scrollTop=bounded;
+  }
+
+  // Keep the HA custom card and its scrolling descendants mounted. Compare
+  // against the previous *generated* template, not runtime tooltip/field
+  // markup, so unchanged sections do not lose their focus, animation or state.
+  _applyCardMarkup(markup) {
+    const doc = this.ownerDocument;
+    if (!doc?.createElement || !this.shadowRoot.querySelector) {
+      this.shadowRoot.innerHTML = markup;
+      return;
+    }
+    if (this._lastCardMarkup === markup && this.shadowRoot.querySelector(".wrap")) return;
+    const template = doc.createElement("template");
+    template.innerHTML = markup;
+    const next = template.content;
+    const nextWrap = next.querySelector(".wrap");
+    const wrap = this.shadowRoot.querySelector(".wrap");
+    const previous = this._renderedTemplate;
+    const previousWrap = previous?.querySelector(".wrap");
+    if (!wrap || !previousWrap || !nextWrap) {
+      this.shadowRoot.innerHTML = markup;
+      this._renderedTemplate = next;
+      this._lastCardMarkup = markup;
+      return;
+    }
+
+    const compatible = (a,b) => a && b && a.nodeType === b.nodeType && a.nodeName === b.nodeName;
+    const syncAttributes = (live,before,after) => {
+      for (const attr of before.attributes) if (!after.hasAttribute(attr.name)) live.removeAttribute(attr.name);
+      for (const attr of after.attributes) {
+        if (before.getAttribute(attr.name) !== attr.value) live.setAttribute(attr.name,attr.value);
+      }
+    };
+    const patch = (live,before,after) => {
+      if (before.isEqualNode(after)) return;
+      if (!compatible(live,after) || !compatible(before,after)) {
+        live.replaceWith(after.cloneNode(true));
+        return;
+      }
+      if (live.nodeType !== 1) {
+        if (live.nodeValue !== after.nodeValue) live.nodeValue = after.nodeValue;
+        return;
+      }
+      syncAttributes(live,before,after);
+      // The form's rendered value may change after a ticket is saved. Avoid
+      // replacing an active input or disturbing an unfinished decimal entry.
+      if (live.localName === "input" && before.getAttribute("value") !== after.getAttribute("value") && live.value !== after.value) live.value = after.value;
+      const b = [...before.childNodes], a = [...after.childNodes], l = [...live.childNodes];
+      if (b.length === a.length && l.length === b.length && a.every((node,i) => compatible(b[i],node) && compatible(l[i],node))) {
+        a.forEach((node,i) => patch(l[i],b[i],node));
+      } else {
+        // Only this changed subtree is substituted, never the card or wrap.
+        live.replaceChildren(...a.map(node => node.cloneNode(true)));
+      }
+      if (live.localName === "select" && before.value !== after.value && live.value !== after.value) live.value = after.value;
+    };
+    const keyOf = element => {
+      const sessionKey = element.matches(".row") ? element.querySelector(".history-editor")?.dataset.editorKey : null;
+      return sessionKey ? "row:"+sessionKey : element.tagName+":"+(element.getAttribute("aria-label") || element.classList[0] || "");
+    };
+    const keyed = parent => {
+      const occurrences = new Map();
+      return [...parent.children].map(element => {
+        const base = keyOf(element), n = occurrences.get(base) || 0;
+        occurrences.set(base,n+1);
+        return [base+":"+n,element];
+      });
+    };
+    // Top-level sections are keyed by role (history by profile/session), not
+    // by their index. Inserting a new panel cannot remount the later panels.
+    const before = new Map(keyed(previousWrap));
+    const existing = new Map(keyed(wrap));
+    const existingKeys = new Map([...existing].map(([key,node])=>[node,key]));
+    const desired = keyed(nextWrap);
+    const wanted = new Set(desired.map(([key]) => key));
+    syncAttributes(wrap,previousWrap,nextWrap);
+    const style = this.shadowRoot.querySelector("style");
+    const previousStyle = previous.querySelector("style"), nextStyle = next.querySelector("style");
+    if (style && previousStyle && nextStyle && !previousStyle.isEqualNode(nextStyle)) patch(style,previousStyle,nextStyle);
+    let cursor = wrap.firstElementChild;
+    for (const [key,newNode] of desired) {
+      let live = existing.get(key);
+      if (live && before.has(key) && compatible(live,newNode)) {
+        patch(live,before.get(key),newNode);
+      } else {
+        live = newNode.cloneNode(true);
+      }
+      // Obsolete preceding sections can be removed without moving unchanged
+      // ones across the DOM, keeping their focus and native scroll anchors.
+      while (cursor && cursor !== live && !wanted.has(existingKeys.get(cursor))) {
+        const obsolete = cursor;
+        cursor = cursor.nextElementSibling;
+        obsolete.remove();
+      }
+      if (live !== cursor) wrap.insertBefore(live,cursor);
+      cursor = live.nextElementSibling;
+    }
+    for (const [key,node] of existing) if (!wanted.has(key) && node.parentElement===wrap) node.remove();
+    this._renderedTemplate = next;
+    this._lastCardMarkup = markup;
+  }
+
+  _listenRender(target,event,listener,options = {}) {
+    target.addEventListener(event,listener,this._renderListeners ? {...options,signal:this._renderListeners.signal} : options);
   }
 
   _chartInfo(key, label, content) {
@@ -492,61 +599,10 @@ class EVChargeTrackerCard extends HTMLElement {
       ? historyOwner
       : (typeof e.profile_entry_id === "string" && e.profile_entry_id ? e.profile_entry_id : null);
     const analytics = this._attr(e.history, "charging_analytics", {}) || {};
-    const analyticsMonthly = analytics.monthly && typeof analytics.monthly === "object" ? Object.entries(analytics.monthly).sort((a,b) => b[0].localeCompare(a[0])).slice(0,6).reverse() : [];
-    const analyticsYearly = analytics.yearly && typeof analytics.yearly === "object" ? Object.entries(analytics.yearly).sort((a,b) => b[0].localeCompare(a[0])).slice(0,5).reverse() : [];
-    const analyticsCurrency = item => {
-      const breakdown = item?.currency_breakdown && typeof item.currency_breakdown === "object" ? Object.entries(item.currency_breakdown) : [];
-      if (breakdown.length === 1) return breakdown[0][0];
-      if (breakdown.length > 1) return "Varias divisas";
-      return item?.currency || "EUR";
-    };
-    const analyticsCost = item => {
-      const code = analyticsCurrency(item);
-      if (code === "Varias divisas") return "Separado por divisa";
-      const amount = item?.known_cost;
-      return amount === null || amount === undefined ? "—" : this._fmt(amount,2) + " " + (code === "EUR" ? "€" : code);
-    };
-    const chargingAnalyticsMarkup = displayMode !== "compact" && (analyticsMonthly.length || analyticsYearly.length || (displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length)) ? `<section class="history-summary" aria-label="Estadísticas mensuales y anuales">
-      <div class="history-head"><h3>Análisis de cargas</h3><span class="count">${Number(analytics.session_count) || 0} sesiones</span></div>
-      <div class="history-summary-stats">
-        <div><span>Energía · últimos 6 meses</span><strong>${this._fmt(analyticsMonthly.reduce((sum, pair) => sum + (Number(pair[1].energy_kwh) || 0),0),1)} kWh</strong></div>
-        <div><span>Media por carga · último mes</span><strong>${analyticsMonthly.length && analyticsMonthly[0][1].average_energy_per_session_kwh != null ? this._fmt(analyticsMonthly[0][1].average_energy_per_session_kwh,1) + " kWh" : "—"}</strong></div><div><span>Duración media · último mes</span><strong>${analyticsMonthly.length && analyticsMonthly[0][1].average_duration_minutes != null ? this._duration(analyticsMonthly[0][1].average_duration_minutes) : "—"}</strong></div>
-        <div><span>Eficiencia doméstica AC media · último mes</span><strong>${analyticsMonthly.length && analyticsMonthly[0][1].average_efficiency_pct != null ? this._fmt(analyticsMonthly[0][1].average_efficiency_pct,1) + "%" : "—"}</strong></div>
-      </div>
-      ${analyticsMonthly.length ? `<div class="chart-title">Evolución mensual <span class="chart-subtitle">Últimos meses disponibles</span></div>
-      <div class="analytics-table costs"><div class="analytics-row analytics-header costs"><span>Mes</span><span>Cargas</span><span>Energía</span><span>Otros costes conocidos</span><span>Coste público</span></div>${analyticsMonthly.map(([key,item]) => `<div class="analytics-row costs"><span>${this._escape(key)}</span><span>${Number(item.sessions)||0}</span><span>${this._fmt(item.energy_kwh,1)} kWh</span><span>${this._escape(analyticsCost(item))}</span><span>${item.public_cost_eur == null ? "—" : this._fmt(item.public_cost_eur,2) + " €"}</span></div>`).join("")}</div>
-      <div class="chart-title" style="margin-top:10px">Eficiencia mensual por categoría</div><div class="analytics-table"><div class="analytics-row analytics-header"><span>Mes</span><span>Dom. AC</span><span>Púb. AC</span><span>Púb. DC</span></div>${analyticsMonthly.map(([key,item]) => { const by=item.efficiency_by_category || {}; const value=category => by[category]?.efficiency_pct == null ? "—" : this._fmt(by[category].efficiency_pct,1)+"%"; return `<div class="analytics-row"><span>${this._escape(key)}</span><span>${value("domestic_ac")}</span><span>${value("public_ac")}</span><span>${value("public_dc")}</span></div>`; }).join("")}</div>` : ""}
-      ${analyticsYearly.length ? `<div class="chart-title" style="margin-top:14px">Resumen anual</div><div class="analytics-table costs"><div class="analytics-row analytics-header costs"><span>Año</span><span>Cargas</span><span>Energía</span><span>Otros costes conocidos</span><span>Coste público</span></div>${analyticsYearly.map(([key,item]) => `<div class="analytics-row costs"><span>${this._escape(key)}</span><span>${Number(item.sessions)||0}</span><span>${this._fmt(item.energy_kwh,1)} kWh</span><span>${this._escape(analyticsCost(item))}</span><span>${item.public_cost_eur == null ? "—" : this._fmt(item.public_cost_eur,2) + " €"}</span></div>`).join("")}</div>
-      <div class="chart-title" style="margin-top:10px">Eficiencia anual por categoría</div><div class="analytics-table"><div class="analytics-row analytics-header"><span>Año</span><span>Dom. AC</span><span>Púb. AC</span><span>Púb. DC</span></div>${analyticsYearly.map(([key,item]) => { const by=item.efficiency_by_category || {}; const value=category => by[category]?.efficiency_pct == null ? "—" : this._fmt(by[category].efficiency_pct,1)+"%"; return `<div class="analytics-row"><span>${this._escape(key)}</span><span>${value("domestic_ac")}</span><span>${value("public_ac")}</span><span>${value("public_dc")}</span></div>`; }).join("")}</div>` : ""}
-      ${displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length ? `<div class="chart-title" style="margin-top:14px">Comparativa de sesiones recientes</div><div class="analytics-table"><div class="analytics-row analytics-header compare"><span>Fecha</span><span>Energía</span><span>Coste</span><span>Duración</span><span>SOC</span><span>Eficiencia</span></div>${analytics.session_comparisons.slice(0,10).map(item => `<div class="analytics-row compare"><span data-label="Fecha">${this._escape(this._date(item.started_at))}</span><span data-label="Energía">${item.energy_kwh == null ? "—" : this._fmt(item.energy_kwh,1) + " kWh"}${item.reported_energy_source && item.location_type === "public" ? `<small>${({charger_meter:"Contador",charger_receipt:"Ticket",vehicle_telemetry:"Telemetría"})[item.reported_energy_source] || ""}</small>` : ""}</span><span data-label="Coste">${item.location_type === "public" ? (item.public_cost_eur == null ? "—" : this._fmt(item.public_cost_eur,2) + " €") : (item.known_cost == null ? "—" : this._fmt(item.known_cost,2) + " " + (item.currency === "EUR" ? "€" : this._escape(item.currency || "")))}</span><span data-label="Duración">${item.duration_seconds == null ? "—" : this._duration(item.duration_seconds/60)}</span><span data-label="SOC">${item.soc_delta == null ? "—" : "+" + this._fmt(item.soc_delta,1) + "%"}</span><span data-label="Eficiencia">${item.efficiency_pct == null ? "—" : `${this._fmt(item.efficiency_pct,1)}%<small>${({ domestic_ac: "Doméstica AC", public_ac: "Pública AC", public_dc: "Pública DC" })[item.efficiency_category] || "Categoría sin clasificar"}</small>` }</span></div>`).join("")}</div>` : ""}
-      ${this._chartInfo("charging-analytics","Información sobre análisis de cargas",`<p>Las tablas incluyen sesiones consolidadas; la energía procede del contador validado o ticket y puede ser parcial cuando sólo existe telemetría del vehículo.</p><p>Los costes muestran importes conocidos. Las eficiencias se calculan separadas por tipo de carga.</p>`)}
-    </section>` : "";
-
+    const analyticsMonthly = analytics.monthly && typeof analytics.monthly === "object" ? Object.entries(analytics.monthly).sort((a,b) => a[0].localeCompare(b[0])) : [];
+    const analyticsYearly = analytics.yearly && typeof analytics.yearly === "object" ? Object.entries(analytics.yearly).sort((a,b) => a[0].localeCompare(b[0])) : [];
     const chargingBreakdown = analytics.charging_breakdown && typeof analytics.charging_breakdown === "object" ? analytics.charging_breakdown : {};
-    const domesticStats = chargingBreakdown.domestic || {};
-    const publicStats = chargingBreakdown.public || {};
-    const publicAcStats = chargingBreakdown.public_ac || {};
-    const publicDcStats = chargingBreakdown.public_dc || {};
-    const publicUnknownStats = chargingBreakdown.public_unknown || {};
-    const publicCostValue = item => item.known_cost_eur == null ? "—" : this._fmt(item.known_cost_eur,2) + " €";
-    const publicCostKwhValue = item => item.average_cost_per_kwh_eur == null ? "—" : this._fmt(item.average_cost_per_kwh_eur,3) + " €/kWh";
-    const segmentedAnalyticsMarkup = displayMode !== "compact" && (Number(domesticStats.sessions) > 0 || Number(publicStats.sessions) > 0) ? `<section class="history-summary" aria-label="Comparativa doméstica y pública">
-      <div class="history-head"><h3>Doméstica y pública</h3><span class="count">${Number(domesticStats.sessions || 0) + Number(publicStats.sessions || 0)} sesiones clasificadas</span></div>
-      <div class="history-summary-stats">
-        <div><span>Eficiencia doméstica AC</span><strong>${domesticStats.average_efficiency_pct == null ? "—" : this._fmt(domesticStats.average_efficiency_pct,1) + "%"}</strong></div>
-        <div><span>Eficiencia pública AC</span><strong>${publicAcStats.efficiency_pct == null ? "—" : this._fmt(publicAcStats.efficiency_pct,1) + "%"}</strong></div>
-        <div><span>Eficiencia pública DC</span><strong>${publicDcStats.efficiency_pct == null ? "—" : this._fmt(publicDcStats.efficiency_pct,1) + "%"}</strong></div>
-        <div><span>Coste público conocido</span><strong>${publicCostValue(publicStats)}</strong></div>
-      </div>
-      <div class="analytics-table">
-        <div class="analytics-row analytics-header"><span>Tipo</span><span>Cargas</span><span>Eficiencia</span><span>Coste/kWh</span></div>
-        <div class="analytics-row"><span>Doméstica AC</span><span>${Number(domesticStats.sessions) || 0}</span><span>${domesticStats.average_efficiency_pct == null ? "—" : this._fmt(domesticStats.average_efficiency_pct,1) + "%"}</span><span>—</span></div>
-        <div class="analytics-row"><span>Pública AC</span><span>${Number(publicAcStats.sessions) || 0}</span><span>${publicAcStats.efficiency_pct == null ? "—" : this._fmt(publicAcStats.efficiency_pct,1) + "%"}</span><span>${publicCostKwhValue(publicAcStats)}</span></div>
-        <div class="analytics-row"><span>Pública DC</span><span>${Number(publicDcStats.sessions) || 0}</span><span>${publicDcStats.efficiency_pct == null ? "—" : this._fmt(publicDcStats.efficiency_pct,1) + "%"}</span><span>${publicCostKwhValue(publicDcStats)}</span></div>
-        ${Number(publicUnknownStats.sessions) ? `<div class="analytics-row"><span>Pública · tipo pendiente</span><span>${Number(publicUnknownStats.sessions)}</span><span>—</span><span>—</span></div>` : ""}
-      </div>
-      ${this._chartInfo("charging-comparison","Información sobre cargas domésticas y públicas",`<div class="chart-subtitle" style="margin-top:9px">La eficiencia se muestra sólo cuando existe una medición válida e independiente de energía de entrada del cargador y energía transferida a la batería. Costes públicos calculados sólo con importes introducidos. Cobertura de coste: ${publicStats.sessions_with_cost_pct == null ? "—" : this._fmt(publicStats.sessions_with_cost_pct,1) + "%" }.</div>`)}
-    </section>` : "";
+    const comparisons = Array.isArray(analytics.session_comparisons) ? analytics.session_comparisons : [];
 
     const batteryHealthSoh = this._number(e.battery_health_soh);
     const socRate = this._number(e.soc_rate);
@@ -760,34 +816,219 @@ class EVChargeTrackerCard extends HTMLElement {
     const needsHistory = displayMode !== "compact";
     const maxHistory = Math.min(50, Math.max(1, Math.trunc(Number(this.config.max_history) || 8)));
     const allSessions = needsHistory && Array.isArray(history) ? history : [];
-    const rows = needsHistory ? allSessions.slice(0, maxHistory) : [];
     const completedSessions = allSessions;
-    const totalHistoryEnergy = needsHistory ? completedSessions.reduce((sum, item) => {
-      return sum + (reportedEnergy(item) ?? 0);
-    }, 0) : 0;
+    // Keep the period/category selections local to this card and profile.
+    const historyIdentity = String(historyProfileId || e.history || "");
+    if (this._historyIdentity !== historyIdentity) {
+      this._historyIdentity=historyIdentity;
+      this._analyticsPeriod="all";this._analyticsMetric="energy";
+      this._analyticsMonth=null;this._analyticsYear=null;
+      this._historyPeriod="all";this._historyType="all";this._historyVisible=maxHistory;
+    }
+    if(this._historyPageSize!==maxHistory){this._historyPageSize=maxHistory;this._historyVisible=maxHistory;}
+    const categoryOf = item => item.location_type === "domestic" ? "domestic_ac" : item.location_type === "public" ?
+      (["ac","dc"].includes(item.charging_type) ? "public_"+item.charging_type : "public_unknown") : "unknown";
+    const categoryLabels = {domestic_ac:"Doméstica AC",public_ac:"Pública AC",public_dc:"Pública DC",public_unknown:"Pública · tipo pendiente",unknown:"Sin clasificar"};
+    const categorySymbols = {domestic_ac:"⌂",public_ac:"AC",public_dc:"⚡",public_unknown:"?",unknown:"?"};
+    const categoryClass = key => "kind-"+key;
+    let calendar;
+    try {
+      calendar = new Intl.DateTimeFormat("en-CA",{timeZone:this._hass?.config?.time_zone,year:"numeric",month:"2-digit",day:"2-digit"});
+    } catch {calendar = new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit"});}
+    const dateKeys=new Map();
+    const dateKey = item => {
+      const ms=Date.parse(item?.started_at || "");
+      if(!Number.isFinite(ms))return "";
+      if(dateKeys.has(ms))return dateKeys.get(ms);
+      const parts=Object.fromEntries(calendar.formatToParts(new Date(ms)).map(part=>[part.type,part.value]));
+      const key=parts.year+"-"+parts.month+"-"+parts.day;dateKeys.set(ms,key);return key;
+    };
+    const months=[...new Set([...analyticsMonthly.map(([key])=>key),...completedSessions.map(item=>dateKey(item).slice(0,7)).filter(Boolean)])].sort().reverse();
+    const years=[...new Set([...analyticsYearly.map(([key])=>key),...months.map(key=>key.slice(0,4))])].sort().reverse();
+    const monthName=key=>{
+      const ms=Date.parse(key+"-01T12:00:00Z");
+      return Number.isFinite(ms) ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(ms)) : key;
+    };
+    const periodLabel=key=>key==="all"?"Todo el histórico":key.length===7?monthName(key):key;
+    const belongsTo=(item,key)=>key==="all"||dateKey(item).slice(0,key.length)===key;
+    if (!months.includes(this._analyticsMonth))this._analyticsMonth=months[0]||null;
+    if (!years.includes(this._analyticsYear))this._analyticsYear=years[0]||null;
+    if(this._analyticsPeriod==="month"&&!this._analyticsMonth||this._analyticsPeriod==="year"&&!this._analyticsYear)this._analyticsPeriod="all";
+    if(this._historyPeriod!=="all"&&![...months,...years].includes(this._historyPeriod))this._historyPeriod="all";
+    const scopeKey=this._analyticsPeriod==="month"?this._analyticsMonth:this._analyticsPeriod==="year"?this._analyticsYear:"all";
+    const scopeSessions=completedSessions.filter(item=>belongsTo(item,scopeKey));
+    const filteredRows=completedSessions.filter(item=>belongsTo(item,this._historyPeriod||"all")&&(this._historyType==="all"||!this._historyType||categoryOf(item)===this._historyType));
+    const rows=needsHistory?filteredRows.slice(0,Math.max(maxHistory,this._historyVisible||maxHistory)):[];
+    const comparisonsByStart = new Map();
+    for(const entry of comparisons) {
+      const key=Date.parse(entry.started_at||"");
+      if(Number.isFinite(key))comparisonsByStart.set(key,comparisonsByStart.has(key)?null:entry);
+    }
+    const matchingComparison = item => {
+      const matches=comparisonsByStart.get(Date.parse(item.started_at||""));
+      return matches && (!matches.location_type || matches.location_type===item.location_type) && (!matches.charging_type || matches.charging_type===item.charging_type) ? matches : null;
+    };
+    const sessionDuration = item => {
+      const seconds=nonnegative(item.duration_seconds);
+      if(seconds!==null)return seconds/60;
+      const comparison=nonnegative(matchingComparison(item)?.duration_seconds);
+      if(comparison!==null)return comparison/60;
+      const start=Date.parse(item.started_at||""),end=Date.parse(item.ended_at||"");
+      return Number.isFinite(start)&&Number.isFinite(end)&&end>=start?(end-start)/60000:null;
+    };
+    const sessionEfficiency = item => {
+      const category=categoryOf(item),categorized=item.categorized_energy_efficiency;
+      if((item.soc_start_quality==="provisional"||item.soc_end_quality==="provisional")&&categorized?.estimated!==false)return null;
+      // Use independently validated category values; legacy percentages are
+      // permitted for domestic AC only, never inferred for a public charge.
+      let pct=null,input=null,battery=null;
+      if(categorized?.status==="available"&&categorized.category===category){
+        pct=nonnegative(categorized.efficiency_pct);
+        input=nonnegative(categorized.input_energy_kwh);
+        battery=nonnegative(categorized.battery_energy_kwh);
+      }else if(category==="domestic_ac"&&!categorized?.status){
+        pct=nonnegative(item.energy_efficiency?.efficiency_pct);
+        input=nonnegative(item.energy_input_kwh??item.energy_kwh);
+        battery=nonnegative(item.energy_efficiency?.dc_energy_kwh);
+      }
+      const cmp=matchingComparison(item);
+      if(pct===null&&cmp?.efficiency_category===category&&(!categorized?.status||categorized.status==="available")){
+        pct=nonnegative(cmp.efficiency_pct);
+        input=nonnegative(cmp.efficiency_input_energy_kwh);
+        battery=nonnegative(cmp.efficiency_battery_energy_kwh);
+      }
+      if(!(pct>0&&pct<=100))return null;
+      const paired=input>0&&battery>0&&battery<=input;
+      return {pct,input:paired?input:null,battery:paired?battery:null,estimated:categorized?.status==="available"?categorized.estimated===true:item.energy_efficiency?.estimated===true};
+    };
+    const weightedEfficiency = items => {
+      const values=items.map(sessionEfficiency).filter(Boolean);
+      const pairs=values.filter(x=>x.input!==null&&x.battery!==null);
+      return pairs.length ? 100*pairs.reduce((sum,x)=>sum+x.battery,0)/pairs.reduce((sum,x)=>sum+x.input,0) : values.length===1?values[0].pct:null;
+    };
     // A public manual price is always EUR and independent of domestic tariffs.
     // Never mix currencies or divide a public price by vehicle-side OTA energy.
     const historyCostCurrency = item => item.location_type === "public" ? "EUR" : (item.currency || currency);
     const historyCost = item => item.location_type === "public" ? nonnegative(item.public_cost_eur) : nonnegative(item.cost ?? item.known_cost);
     const historyCostPartial = item => item.location_type !== "public" && (item.cost_status === "partial" || (item.cost == null && item.known_cost != null));
-    const fullyPricedSessions = needsHistory ? completedSessions.filter(item =>
-      historyCostCurrency(item) === currency && historyCost(item) !== null &&
-      (item.location_type === "public" || (item.cost != null && item.cost_status !== "partial" && item.cost_status !== "unknown"))
-    ) : [];
-    const knownCostSessions = completedSessions.filter(item => historyCostCurrency(item) === currency && historyCost(item) !== null);
-    const totalHistoryCost = fullyPricedSessions.reduce((sum, item) => sum + historyCost(item), 0);
-    const partlyPricedSessions = knownCostSessions.filter(item => !fullyPricedSessions.includes(item));
-    const partialHistoryCost = partlyPricedSessions.reduce((sum, item) => sum + historyCost(item), 0);
-    const totalKnownHistoryCost = totalHistoryCost + partialHistoryCost;
-    const mixedHistoryCurrency = completedSessions.some(item => historyCost(item) !== null && historyCostCurrency(item) !== currency);
-    const pricedPairs = fullyPricedSessions.map(item => ({
-      cost: historyCost(item),
-      energy: item.location_type === "public"
-        ? (validPublicMeter(item) ? nonnegative(item.energy_input_kwh) : publicReceiptEnergy(item))
-        : (item.energy_valid === false ? null : nonnegative(item.energy_kwh)),
-    })).filter(pair => pair.energy !== null && pair.energy > 0);
-    const pricedHistoryEnergy = pricedPairs.reduce((sum, pair) => sum + pair.energy, 0);
-    const averageHistoryCost = pricedHistoryEnergy > 0 ? pricedPairs.reduce((sum, pair) => sum + pair.cost, 0) / pricedHistoryEnergy : null;
+    const summarize = (items,code=currency) => {
+      const energies=items.map(reportedEnergy).filter(v=>v!==null);
+      const energy=energies.reduce((sum,v)=>sum+v,0);
+      const known=items.filter(item=>historyCostCurrency(item)===code&&historyCost(item)!==null);
+      const full=known.filter(item=>item.location_type==="public"||item.cost!=null&&item.cost_status!=="partial"&&item.cost_status!=="unknown");
+      const fullSet=new Set(full);const partial=known.filter(item=>!fullSet.has(item));
+      const total=full.reduce((sum,item)=>sum+historyCost(item),0);
+      const partialTotal=partial.reduce((sum,item)=>sum+historyCost(item),0);
+      const pairs=full.map(item=>({cost:historyCost(item),energy:item.location_type==="public"?deliveredEnergy(item):item.energy_valid===false?null:nonnegative(item.energy_kwh)})).filter(pair=>pair.energy!==null&&pair.energy>0);
+      const pricedEnergy=pairs.reduce((sum,pair)=>sum+pair.energy,0);
+      const durations=items.map(sessionDuration).filter(v=>v!==null);
+      const publicKnown=items.filter(item=>item.location_type==="public"&&historyCost(item)!==null);
+      const otherKnown=known.filter(item=>item.location_type!=="public");
+      return {count:items.length,energy,energyCount:energies.length,energyAverage:energies.length?energy/energies.length:null,
+        knownCount:known.length,total:full.length?total:null,partial:partial.length?partialTotal:null,cost:known.length?total+partialTotal:null,
+        priceAverage:pricedEnergy>0?pairs.reduce((sum,pair)=>sum+pair.cost,0)/pricedEnergy:null,pricedCount:pairs.length,
+        publicCost:publicKnown.length?publicKnown.reduce((sum,item)=>sum+historyCost(item),0):null,
+        otherCost:otherKnown.length?otherKnown.reduce((sum,item)=>sum+historyCost(item),0):null,
+        mixed:items.some(item=>historyCost(item)!==null&&historyCostCurrency(item)!==code),
+        currencies:[...new Set(items.filter(item=>historyCost(item)!==null).map(historyCostCurrency))].map(code=>({code,value:items.filter(i=>historyCost(i)!==null&&historyCostCurrency(i)===code).reduce((sum,i)=>sum+historyCost(i),0)})),
+        hasTelemetry:items.some(item=>item.location_type==="public"&&deliveredEnergy(item)===null&&rawSessionEnergy(item)!==null),
+        durationAverage:durations.length?durations.reduce((sum,v)=>sum+v,0)/durations.length:null};
+    };
+    const scope = summarize(scopeSessions);
+    const lastSixMonths=months.slice(0,6);
+    const recentSixSummary=summarize(completedSessions.filter(item=>lastSixMonths.includes(dateKey(item).slice(0,7))));
+    const money=(value,code=currency)=>value===null||value===undefined?"—":this._fmt(value,2)+" "+this._escape(code==="EUR"?"€":code);
+    const metric=(value,unit,digits=1)=>value===null||value===undefined?"—":this._fmt(value,digits)+" "+unit;
+    const pct=value=>value===null||value===undefined?"—":this._fmt(value,1)+"%";
+    const selectedAnalytics=scopeKey==="all"?null:scopeKey.length===7?analytics.monthly?.[scopeKey]:analytics.yearly?.[scopeKey];
+    // Modern session records provide full detail. Support old statistics-only
+    // snapshots without silently mixing independent money amounts or inventing
+    // missing records; the raw sessions remain the source of editable rows.
+    const backendOnly=scopeSessions.length===0&&Boolean(scopeKey==="all"?(analyticsMonthly.length||analyticsYearly.length||analytics.session_count||Object.keys(chargingBreakdown).length):selectedAnalytics);
+    const backendBuckets=scopeKey==="all"?(analyticsYearly.length?analyticsYearly:analyticsMonthly):selectedAnalytics?[[scopeKey,selectedAnalytics]]:[];
+    if(backendOnly){
+      scope.count=backendBuckets.length?backendBuckets.reduce((sum,[,v])=>sum+(Number(v.sessions)||0),0):Number(analytics.session_count)||0;
+      const validEnergy=backendBuckets.map(([,v])=>nonnegative(v.energy_kwh)).filter(v=>v!==null);
+      scope.energy=validEnergy.length?validEnergy.reduce((sum,v)=>sum+v,0):null;
+      scope.energyCount=backendBuckets.reduce((sum,[,v])=>sum+(Number(v.energy_sessions)||0),0);
+      scope.publicCost=backendBuckets.some(([,v])=>v.public_cost_eur!=null)?backendBuckets.reduce((sum,[,v])=>sum+(nonnegative(v.public_cost_eur)??0),0):null;
+    }
+    const periodButtons = [["month","Mes"],["year","Año"],["all","Total"]].map(([key,label])=>`<button type="button" class="period-choice" data-analytics-period="${key}" aria-pressed="${this._analyticsPeriod===key}" ${key==="month"&&!months.length||key==="year"&&!years.length?"disabled":""}>${label}</button>`).join("");
+    const periodSelect = scopeKey==="all"?"":`<label class="period-select-label">Periodo <select class="analytics-bucket-select" aria-label="Periodo de análisis">${(this._analyticsPeriod==="month"?months:years).map(key=>`<option value="${this._escape(key)}" ${key===scopeKey?"selected":""}>${this._escape(periodLabel(key))}</option>`).join("")}</select></label>`;
+    // A compact horizontal-bar chart, with week groups in a month, months in
+    // a year and years in the full history. A tap opens the real breakdown.
+    const groupMap=new Map();
+    for(const item of scopeSessions){
+      const day=dateKey(item);if(!day)continue;
+      const key=scopeKey==="all"?day.slice(0,4):scopeKey.length===4?day.slice(0,7):day.slice(0,7)+":"+Math.ceil(Number(day.slice(8))/7);
+      if(!groupMap.has(key))groupMap.set(key,[]);
+      groupMap.get(key).push(item);
+    }
+    const groupLabel=key=>{
+      if(!key.includes(":"))return periodLabel(key);
+      const [month,week]=key.split(":");const w=Number(week);
+      const [year,m]=month.split("-").map(Number);const days=new Date(Date.UTC(year,m,0)).getUTCDate();
+      return String((w-1)*7+1)+"–"+Math.min(w*7,days)+" · "+monthName(month);
+    };
+    const groupItems=[...groupMap.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([key,items])=>({key,label:groupLabel(key),stats:summarize(items),items,
+      backend:key.length===4?analytics.yearly?.[key]:key.length===7?analytics.monthly?.[key]:null}));
+    if(backendOnly){
+      const fallback=scopeKey==="all"?analyticsYearly:scopeKey.length===4?analyticsMonthly.filter(([key])=>key.startsWith(scopeKey)):backendBuckets;
+      for(const [key,item] of fallback)groupItems.push({key,label:periodLabel(key),stats:{energy:nonnegative(item.energy_kwh),cost:null,count:Number(item.sessions)||0,publicCost:nonnegative(item.public_cost_eur)},items:[],backend:item});
+    }
+    const graphCost=this._analyticsMetric==="cost";
+    const graphValue=entry=>graphCost?entry.stats.cost:(entry.stats.energyCount||backendOnly?entry.stats.energy:null);
+    const graphMax=Math.max(1,...groupItems.map(entry=>graphValue(entry)??0));
+    const openPeriods = new Set([...this.shadowRoot.querySelectorAll(".period-bucket[open]")].map(el=>el.dataset.periodKey));
+    const groupDetails = entry => {
+      const st=entry.stats,by=entry.backend?.efficiency_by_category||{};
+      const other=st.currencies?.filter(c=>c.code!==currency)||[];
+      const eff=key=>by[key]&&"efficiency_pct" in by[key]?by[key].efficiency_pct:weightedEfficiency(entry.items.filter(item=>categoryOf(item)===key));
+      return `<div class="period-detail-grid"><div><span>Cargas</span><strong>${st.count}</strong></div><div><span>Energía</span><strong>${metric(st.energyCount||backendOnly?st.energy:null,"kWh",1)}</strong></div><div><span>Coste conocido</span><strong>${money(st.cost)}</strong></div><div><span>Coste público conocido</span><strong>${money(st.publicCost,"EUR")}</strong></div><div><span>Otros costes conocidos</span><strong>${money(st.otherCost)}</strong></div><div><span>Coste consolidado</span><strong>${money(st.total)}</strong></div><div><span>Coste parcial conocido</span><strong>${money(st.partial)}</strong></div></div><div class="period-efficiency"><span>Eficiencia por categoría</span>${["domestic_ac","public_ac","public_dc"].map(key=>`<div><span>${categoryLabels[key]}</span><b>${pct(eff(key))}</b></div>`).join("")}</div>${other.length?`<div class="history-coverage">Otras divisas: ${other.map(item=>money(item.value,item.code)).join(" · ")}</div>`:""}${entry.backend&&!entry.items.length?`<div class="history-coverage">Otros costes conocidos de estadísticas: ${money(entry.backend.known_cost,entry.backend.currency||currency)}</div>`:""}`;
+    };
+    const chargingAnalyticsMarkup = needsHistory&&(completedSessions.length||backendOnly)?`<section class="history-summary analytics-overview" aria-label="Estadísticas mensuales y anuales">
+      <div class="analytics-heading"><div><div class="eyebrow">Resumen y evolución</div><h3>Análisis de cargas</h3></div></div>
+      <div class="period-options" role="group" aria-label="Periodo de análisis">${periodButtons}</div>${periodSelect}
+      <div class="scope-label">${this._escape(periodLabel(scopeKey))}</div>
+      <div class="overview-grid history-summary-stats">
+        <div><span title="Contador validado o ticket; sin ellos, telemetría registrada">Energía total${scope.hasTelemetry?" registrada":""}</span><strong>${scope.energyCount||backendOnly?metric(scope.energy,"kWh",1):"—"}</strong></div>
+        <div><span>Coste total conocido</span><strong>${money(scope.cost)}</strong></div>
+        <div><span>Cargas</span><strong>${scope.count}</strong></div>
+        <div title="Sólo sesiones con coste completo y energía de entrada válida"><span>Coste medio</span><strong>${scope.priceAverage===null?"—":this._fmt(scope.priceAverage,3)+" "+this._escape(currencyLabel)+"/kWh"}</strong></div>
+      </div>
+      <small class="history-coverage">${scope.pricedCount} de ${scope.count} cargas con coste y energía válidos${scope.knownCount<scope.count||scope.partial!==null?" · Cobertura parcial":""}</small>
+      ${this._chartInfo("history-summary","Información sobre resumen del histórico",`<div class="period-detail-grid"><div><span>Coste consolidado</span><strong>${money(scope.total)}</strong></div><div><span>Coste parcial conocido</span><strong>${money(scope.partial)}</strong></div><div><span>Media por carga</span><strong>${metric(scope.energyAverage,"kWh")}</strong></div><div><span>Duración media</span><strong>${scope.durationAverage===null?"—":this._duration(scope.durationAverage)}</strong></div>${scopeKey==="all"&&recentSixSummary.energyCount?`<div><span>Energía · últimos 6 meses con datos</span><strong>${metric(recentSixSummary.energy,"kWh",1)}</strong></div>`:""}</div>${scope.mixed?`<p>Las sesiones en otras monedas no se suman al total: ${scope.currencies.map(item=>money(item.value,item.code)).join(" · ")}</p>`:""}<p>El coste medio incluye sólo sesiones con coste completo y energía de entrada válida. La energía de telemetría pública puede ser parcial.</p>`)}
+      <div class="analytics-chart-heading"><div><strong>Evolución ${scopeKey==="all"?"anual":scopeKey.length===4?"mensual":"semanal"}</strong><small>Selecciona una barra para ver el detalle</small></div><div class="period-metric" role="group" aria-label="Métrica de evolución"><button type="button" data-analytics-metric="energy" aria-pressed="${!graphCost}">kWh</button><button type="button" data-analytics-metric="cost" aria-pressed="${graphCost}">${this._escape(currencyLabel)}</button></div></div>
+      <div class="period-bars">${groupItems.length?groupItems.map(entry=>{const val=graphValue(entry),key=scopeKey+":"+entry.key;return `<details class="period-bucket" data-period-key="${this._escape(key)}" ${openPeriods.has(key)?"open":""}><summary><span class="period-bar-label">${this._escape(entry.label)}</span><span class="period-bar-track"><span class="period-bar-fill ${graphCost?"cost":""}" style="width:${val===null?0:Math.min(100,val/graphMax*100)}%"></span></span><strong title="${this._escape(graphCost?money(val):metric(val,"kWh",2))}">${graphCost?money(val):metric(val,"kWh",2)}</strong></summary>${groupDetails(entry)}</details>`;}).join(""):'<div class="chart-empty">No hay periodos con fecha registrada.</div>'}</div>
+      ${scopeKey==="all"&&scopeSessions.some(item=>!dateKey(item))?'<small class="history-coverage">Las cargas sin fecha válida sólo figuran en el total y en el histórico.</small>':""}
+      ${this._chartInfo("charging-analytics","Información sobre análisis de cargas","<p>Selecciona Mes, Año o Total para cambiar el periodo de los dos bloques superiores según el calendario de Home Assistant. Las barras no inventan lecturas. El coste conocido puede ser parcial; el detalle muestra los importes y la eficiencia separada por tipo.</p>")}
+    </section>`:"";
+    const allTypeStats=key=>({domestic_ac:chargingBreakdown.domestic,public_ac:chargingBreakdown.public_ac,public_dc:chargingBreakdown.public_dc,public_unknown:chargingBreakdown.public_unknown})[key];
+    const cachedTypeStats=new Map();
+    const typeStats=key=>{
+      if(cachedTypeStats.has(key))return cachedTypeStats.get(key);
+      const items=scopeSessions.filter(item=>categoryOf(item)===key),st=summarize(items,key==="domestic_ac"?currency:"EUR"),backend=scopeKey==="all"?allTypeStats(key):null;
+      const bucket=selectedAnalytics?.efficiency_by_category?.[key];
+      const efficiency=backend&&("efficiency_pct" in backend||"average_efficiency_pct" in backend)?(backend.efficiency_pct??backend.average_efficiency_pct??null):bucket&&"efficiency_pct" in bucket?bucket.efficiency_pct:weightedEfficiency(items);
+      const stats={count:backendOnly?(backend?.sessions??null):st.count,efficiency,price:backend?.average_cost_per_kwh_eur??st.priceAverage,publicCost:backend?.known_cost_eur??st.publicCost};
+      cachedTypeStats.set(key,stats);return stats;
+    };
+    const classifiedCount=["domestic_ac","public_ac","public_dc","public_unknown"].reduce((sum,key)=>sum+(Number(typeStats(key).count)||0),0);
+    const unknownCount=scopeSessions.filter(item=>categoryOf(item)==="unknown").length;
+    const publicStats=chargingBreakdown.public||{};
+    const segmentedAnalyticsMarkup=needsHistory&&(scope.count||classifiedCount)?`<section class="history-summary category-overview" aria-label="Comparativa doméstica y pública">
+      <div class="analytics-heading"><div><div class="eyebrow">${this._escape(periodLabel(scopeKey))}</div><h3>Doméstica y pública</h3></div><span class="count">${backendOnly&&!classifiedCount?"Sin desglose":classifiedCount+" clasificadas"}</span></div>
+      <div class="charge-type-grid">${["domestic_ac","public_ac","public_dc"].map(key=>{const st=typeStats(key);return `<div class="charge-type-card ${categoryClass(key)}"><div class="charge-type-name"><span aria-hidden="true" class="type-symbol">${categorySymbols[key]}</span><strong>${categoryLabels[key]}</strong><small>${st.count===null?"—":st.count} ${st.count===1?"carga":"cargas"}</small></div><div class="charge-type-values"><div><span>Eficiencia</span><strong>${pct(st.efficiency)}</strong></div><div><span>Coste/kWh</span><strong>${st.price==null?"—":this._fmt(st.price,3)+" "+this._escape(key==="domestic_ac"?currencyLabel:"€")+"/kWh"}</strong></div></div></div>`;}).join("")}</div>
+      <div class="category-footer"><span>Coste público conocido</span><strong>${money(scopeKey==="all"?publicStats.known_cost_eur??scope.publicCost:scope.publicCost,"EUR")}</strong></div>
+      ${typeStats("public_unknown").count?`<div class="category-pending"><b>${typeStats("public_unknown").count}</b> Pública · tipo pendiente</div>`:""}${unknownCount?`<div class="category-pending"><b>${unknownCount}</b> Sin clasificar</div>`:""}
+      ${this._chartInfo("charging-comparison","Información sobre cargas domésticas y públicas",`<p>La eficiencia se muestra sólo cuando existe una medición válida e independiente de energía de entrada del cargador y energía transferida a la batería. No se combinan AC y DC.</p><p>El coste/kWh usa pares válidos de coste completo y energía. Los costes públicos se calculan con importes introducidos.${scopeKey==="all"&&publicStats.sessions_with_cost_pct!=null?" Cobertura de coste público: "+pct(publicStats.sessions_with_cost_pct)+".":""}</p>`)}
+    </section>`:"";
+    const historyFilterMarkup=displayMode==="complete"?`<section class="history-filter-panel" aria-label="Filtros del histórico"><div class="analytics-heading"><h3>Histórico de cargas</h3><span class="count">${filteredRows.length===completedSessions.length?(rows.length<filteredRows.length?rows.length+" de "+filteredRows.length:completedSessions.length+" registros"):filteredRows.length+" de "+completedSessions.length}</span></div>${displayMode==="complete"?`<div class="history-filters"><label>Tipo<select class="history-type-filter" aria-label="Filtrar por tipo de carga"><option value="all" ${this._historyType==="all"?"selected":""}>Todas</option>${Object.entries(categoryLabels).map(([key,label])=>`<option value="${key}" ${key===this._historyType?"selected":""}>${label}</option>`).join("")}</select></label><label>Periodo<select class="history-period-filter" aria-label="Filtrar histórico por periodo"><option value="all" ${this._historyPeriod==="all"?"selected":""}>Todos</option>${years.map(key=>`<option value="${key}" ${this._historyPeriod===key?"selected":""}>${this._escape(key)}</option>`).join("")}${months.map(key=>`<option value="${key}" ${this._historyPeriod===key?"selected":""}>${this._escape(monthName(key))}</option>`).join("")}</select></label></div>`:""}</section>`:"";
+    // Only statistics that have no matching raw record are exposed read-only,
+    // rather than duplicating the normal recent-history list.
+    const rawStarts=new Set(completedSessions.map(item=>Date.parse(item.started_at||"")).filter(Number.isFinite));
+    const orphanComparisons=comparisons.filter(item=>!rawStarts.has(Date.parse(item.started_at||""))&&belongsTo(item,this._historyPeriod||"all")&&(this._historyType==="all"||categoryOf(item)===this._historyType));
+    const legacyComparisonMarkup=displayMode==="complete"&&orphanComparisons.length?`<section class="history-summary" aria-label="Sesiones sólo en estadísticas"><div class="history-coverage">${orphanComparisons.length} sesiones sólo disponibles en estadísticas; consulta los datos conservados.</div>${this._chartInfo("legacy-comparisons","Sesiones disponibles sólo en estadísticas",orphanComparisons.map(item=>`<div class="legacy-comparison"><b>${this._escape(this._date(item.started_at))}</b><span>${metric(nonnegative(item.energy_kwh),"kWh")} · ${money(nonnegative(item.public_cost_eur??item.known_cost),item.location_type==="public"||item.public_cost_eur!=null?"EUR":item.currency||currency)} · ${item.duration_seconds==null?"—":this._duration(item.duration_seconds/60)} · SOC ${item.soc_delta==null?"—":this._fmt(item.soc_delta,1)+"%"} · Eficiencia ${pct(item.efficiency_pct)} ${categoryLabels[item.efficiency_category]||""} ${({charger_meter:"· Contador",charger_receipt:"· Ticket",vehicle_telemetry:"· Telemetría"})[item.reported_energy_source]||""}</span></div>`).join(""))}</section>`:"";
     const recentRows = needsHistory ? allSessions.slice(0, 8).slice().reverse() : [];
     const chartRows = recentRows.filter(item => reportedEnergy(item) !== null);
     const niceChartMax = value => { const safe = Math.max(0, Number(value) || 0); if (safe === 0) return 1; const magnitude = 10 ** Math.floor(Math.log10(safe)); const normalized = safe / magnitude; const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10; return step * magnitude; };
@@ -928,7 +1169,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const previousCurvePick = this._curvePicked;
     const previousBarPick = this._barPicked;
     const readingPosition = this._captureReadingPosition();
-    this.shadowRoot.innerHTML = `
+    this._renderListeners?.abort();
+    this._renderListeners = typeof AbortController === "function" ? new AbortController() : null;
+    this._applyCardMarkup(`
       <style>
         :host { display:block; color:var(--primary-text-color); }
         ha-card { overflow:hidden; border-radius:var(--ha-card-border-radius, 22px); }
@@ -1081,7 +1324,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-series-label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--secondary-text-color);font-weight:650}.curve-series-range{font-size:9px;font-weight:500;opacity:.8}
         .curve-series svg{display:block;width:100%;height:42px;overflow:visible}
         .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-        .curve-series .curve-gap{stroke-dasharray:5 5;stroke-width:2;opacity:.65;vector-effect:non-scaling-stroke}
+        .curve-series .curve-gap{stroke-dasharray:3 2;stroke-width:2;opacity:.8;vector-effect:non-scaling-stroke}
         .curve-series .curve-point{stroke:var(--curve-color);stroke-width:1.6;vector-effect:non-scaling-stroke}
         .curve-gap-note{margin-top:8px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
 
@@ -1195,6 +1438,26 @@ class EVChargeTrackerCard extends HTMLElement {
           .last-session-telemetry{font-size:11px}
           .curve-series svg{height:56px}
         }
+        .analytics-overview,.category-overview{padding:14px;margin-top:16px}
+        .analytics-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px}.analytics-heading h3{margin:2px 0 0;font-size:16px;line-height:1.2}.analytics-heading .count{flex:none;font-size:10px}
+        .period-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;background:var(--card-background-color)}
+        .period-options button,.period-metric button{border:0;border-radius:8px;background:transparent;color:var(--secondary-text-color);font:inherit;font-weight:650;font-size:12px;min-height:40px;cursor:pointer}
+        .period-options button[aria-pressed=true],.period-metric button[aria-pressed=true]{background:color-mix(in srgb,var(--primary-color) 17%,var(--card-background-color));color:var(--primary-text-color);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary-color) 45%,transparent)}
+        .period-options button:disabled{opacity:.5;cursor:default}
+        .scope-label{font-size:11px;color:var(--secondary-text-color);margin:10px 0 7px;font-weight:650}
+        .overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.overview-grid>div{background:var(--card-background-color);border-radius:11px;padding:9px 10px;min-width:0}.overview-grid strong{font-size:18px;line-height:1.15;overflow-wrap:anywhere}.overview-grid span{font-size:10px}
+        .period-select-label,.history-filters label{display:grid;gap:4px;min-width:0;color:var(--secondary-text-color);font-size:11px;font-weight:600}.period-select-label{margin-top:9px}.analytics-bucket-select,.history-filters select{box-sizing:border-box;width:100%;min-width:0;min-height:38px;border:1px solid var(--divider-color);border-radius:9px;padding:7px 8px;font:inherit;font-size:12px;background:var(--card-background-color);color:var(--primary-text-color)}
+        .analytics-chart-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 7px}.analytics-chart-heading strong{font-size:13px}.analytics-chart-heading small{display:block;color:var(--secondary-text-color);font-size:10px;margin-top:3px}
+        .period-metric{display:flex;flex:none;gap:2px;background:var(--card-background-color);padding:3px;border-radius:10px}.period-metric button{min-width:38px;min-height:32px}
+        .period-bars{display:grid;gap:4px}.period-bucket{min-width:0;border-radius:8px;background:color-mix(in srgb,var(--card-background-color) 60%,transparent)}.period-bucket>summary{list-style:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.9fr) 8px;align-items:center;gap:5px;min-height:37px;padding:5px 8px;cursor:pointer;box-sizing:border-box}.period-bucket>summary::-webkit-details-marker{display:none}.period-bucket>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--secondary-text-color);border-bottom:1.5px solid var(--secondary-text-color);transform:rotate(-45deg)}.period-bucket[open]>summary::after{transform:rotate(45deg)}.period-bucket>summary:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}.period-bar-label{font-size:11px;overflow-wrap:anywhere}.period-bucket>summary strong{font-size:11px;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.period-bar-track{height:10px;background:var(--divider-color);border-radius:5px;overflow:hidden}.period-bar-fill{display:block;background:linear-gradient(90deg,#0a84ff,var(--primary-color));height:100%;border-radius:5px}.period-bar-fill.cost{background:var(--success-color,#30d158)}.period-bucket[open]>summary{box-shadow:inset 0 -1px var(--divider-color)}
+        .period-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:9px 8px}.period-detail-grid span,.period-efficiency>span{display:block;font-size:10px;color:var(--secondary-text-color);line-height:1.25}.period-detail-grid strong{font-size:12px;display:block;margin-top:3px;overflow-wrap:anywhere}.period-efficiency{padding:0 8px 8px;display:grid;gap:3px;font-size:11px}.period-efficiency>div{display:flex;justify-content:space-between}
+        .charge-type-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.charge-type-card{min-width:0;background:var(--card-background-color);border-radius:10px;padding:9px;border-left:3px solid var(--type-color,var(--divider-color))}.kind-domestic_ac{--type-color:#30d158}.kind-public_ac{--type-color:#0a84ff}.kind-public_dc{--type-color:#e5aa3b}.kind-public_unknown,.kind-unknown{--type-color:var(--secondary-text-color)}
+        .charge-type-name{display:grid;grid-template-columns:23px minmax(0,1fr);gap:2px 6px;align-items:center;min-width:0}.charge-type-name strong{font-size:12px}.charge-type-name small{font-size:10px;color:var(--secondary-text-color);grid-column:2}.type-symbol{grid-row:1/3;display:inline-grid;place-items:center;min-width:23px;height:23px;border-radius:7px;background:color-mix(in srgb,var(--type-color) 18%,var(--card-background-color));color:var(--type-color);font-size:12px;font-weight:800}.charge-type-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:8px}.charge-type-values span{display:block;font-size:10px;color:var(--secondary-text-color)}.charge-type-values strong{display:block;font-size:14px;line-height:1.2;overflow-wrap:anywhere;margin-top:3px}.category-footer{display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:10px 2px 5px;color:var(--secondary-text-color)}.category-footer strong{color:var(--primary-text-color)}.category-pending{background:var(--card-background-color);border-radius:8px;padding:7px 9px;margin-top:5px;color:var(--secondary-text-color);font-size:11px}
+        .history-filter-panel{margin-top:18px}.history-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.row .row-type{display:inline-flex;width:fit-content;border-radius:7px;background:color-mix(in srgb,var(--type-color) 13%,var(--card-background-color));padding:3px 6px;border-left:2px solid var(--type-color);font-size:10px}
+        .row-secondary-metrics{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;color:var(--secondary-text-color)}.row-secondary-metrics span{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;font-size:11px}.row-secondary-metrics small{font-size:10px}.row-secondary-metrics b{color:var(--primary-text-color);font-size:12px;white-space:normal}.history-more{display:block;margin:10px auto 0;border:1px solid var(--divider-color);border-radius:9px;color:var(--primary-text-color);background:var(--card-background-color);padding:9px 14px;min-height:40px;font:inherit;font-size:12px;cursor:pointer}
+        .legacy-comparison{display:grid;gap:4px;padding:6px 0;border-bottom:1px solid var(--divider-color);font-size:11px}
+        @container chargetrack (max-width:640px){.charge-type-grid{grid-template-columns:1fr}.charge-type-card{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr);gap:7px;align-items:center}.charge-type-values{margin:0}.charge-type-name{column-gap:5px}.charge-type-name small{grid-column:2}.row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.row-stats{gap:6px}.row-value{font-size:14px}.row-date{font-size:11px}}
+        @container chargetrack (max-width:420px){.analytics-overview,.category-overview{padding:11px}.charge-type-name strong{font-size:11px}.charge-type-values strong{font-size:13px}.overview-grid strong{font-size:16px}.row{grid-template-columns:1fr}.row-main{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;align-items:center}.row-main .row-type{justify-self:end;margin-top:0;white-space:normal}.row-main .row-sub{grid-column:1/-1}.row{padding:10px;gap:6px}.row-stats{gap:8px}.row-value{font-size:17px}.row-energy-label{margin:0}.history-editor summary{min-height:30px}}
       </style>
       <ha-card>
         <div class="wrap" data-theme="${themeMode}">
@@ -1304,18 +1567,7 @@ class EVChargeTrackerCard extends HTMLElement {
           </div>` : ""}
           ${chargingAnalyticsMarkup}
           ${segmentedAnalyticsMarkup}
-          ${displayMode !== "compact" ? `<div class="history-head"><h3>Histórico de cargas</h3><span class="count">${rows.length} registros</span></div>
-          ${completedSessions.length ? `<section class="history-summary" aria-label="Resumen del histórico">
-            <div class="history-summary-stats">
-              <div><span title="Contador validado o ticket; sin ellos, telemetría registrada">Energía total${completedSessions.some(item => item.location_type === "public" && deliveredEnergy(item) === null && rawSessionEnergy(item) !== null) ? " registrada" : ""}</span><strong>${this._fmt(totalHistoryEnergy,1)} kWh</strong></div>
-              <div><span>Coste total conocido</span><strong>${knownCostSessions.length ? this._fmt(totalKnownHistoryCost,2) + " " + currencyLabel : "—"}</strong></div>
-              <div><span>Coste consolidado</span><strong>${fullyPricedSessions.length ? this._fmt(totalHistoryCost,2) + " " + currencyLabel : "—"}</strong></div>
-              <div><span>Coste parcial conocido</span><strong>${partlyPricedSessions.length ? this._fmt(partialHistoryCost,2) + " " + currencyLabel : "—"}</strong></div>
-              <div title="Sólo sesiones con coste completo y energía de entrada válida"><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currencyLabel + "/kWh"}</strong><small class="history-coverage">${pricedPairs.length} de ${completedSessions.length} cargas con coste y energía válidos</small></div>
-            </div>
-            ${this._chartInfo("history-summary","Información sobre resumen del histórico",`${partlyPricedSessions.length || knownCostSessions.length < completedSessions.length ? '<div class="history-coverage">El coste conocido puede ser incompleto; no se imputan importes desconocidos.</div>' : ""}
-            ${mixedHistoryCurrency ? '<div class="history-coverage">Las sesiones en otras monedas no se suman al total.</div>' : ""}<p>El coste medio incluye sólo sesiones con coste completo y energía de entrada válida.</p>`)}
-          </section>` : ""}
+          ${historyFilterMarkup}
           ${displayMode === "complete" && rows.length ? rows.map(item => {
             const itemEnergy = reportedEnergy(item);
             const itemRawEnergy = rawSessionEnergy(item);
@@ -1341,6 +1593,9 @@ class EVChargeTrackerCard extends HTMLElement {
             const locationType = ["domestic", "public"].includes(item.location_type) ? item.location_type : "unknown";
             const locationLabel = locationType === "domestic" ? "Doméstica" : locationType === "public" ? "Pública" : "Sin clasificar";
             const typeLabel = locationType === "unknown" ? locationLabel : locationLabel + (["ac","dc"].includes(item.charging_type) ? " · " + item.charging_type.toUpperCase() : " · Tipo pendiente");
+            const itemDuration = sessionDuration(item);
+            const itemEfficiency = sessionEfficiency(item);
+            const itemCategory = categoryOf(item);
             const receiptKey = String(historyProfileId) + ":" + String(sessionId);
             const locationControl = historyProfileId && sessionId ? `<label class="session-location-control">Tipo de carga · ${locationLabel}${item.location_manually_corrected ? " · Corregida manualmente" : ""}<select class="session-location-select" data-session-id="${this._escape(String(sessionId))}" data-location-type="${locationType}" aria-label="Corregir tipo de carga">${locationType === "unknown" ? '<option value="unknown" selected disabled>Sin clasificar</option>' : ""}<option value="domestic" ${locationType === "domestic" ? "selected" : ""}>Doméstica</option><option value="public" ${locationType === "public" ? "selected" : ""}>Pública</option></select></label>` : "";
             const publicCostControl = historyProfileId && sessionId && isPublicSession
@@ -1353,8 +1608,9 @@ class EVChargeTrackerCard extends HTMLElement {
               : "";
             return `
             <div class="row">
-              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-type">${this._escape(typeLabel)}${item.location_manually_corrected ? " · Corregida" : ""}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}${item.soc_start_quality === "provisional" || item.soc_end_quality === "provisional" ? " · SOC provisional" : item.soc_start_quality === "early_observation" ? " · SOC inicial aproximado" : ""}</div></div>
+              <div class="row-main"><div class="row-date">${this._date(item.started_at)}</div><div class="row-type ${categoryClass(itemCategory)}">${this._escape(typeLabel)}${item.location_manually_corrected ? " · Corregida" : ""}</div><div class="row-sub">${socValid ? this._fmt(item.soc_start,1,true)+"% → "+this._fmt(item.soc_end,1,true) + "%" : "SOC no registrado"}${item.soc_start_quality === "provisional" || item.soc_end_quality === "provisional" ? " · SOC provisional" : item.soc_start_quality === "early_observation" ? " · SOC inicial aproximado" : ""}</div></div>
               <div class="row-stats"><div class="row-value">${energyValid ? this._fmt(itemEnergy,2)+" kWh" : itemEstimateFallback ? "≈ "+this._fmt(itemEstimate,2)+" kWh" : "—"}<small>${itemEstimateFallback ? "Est. batería" : energySourceLabel(item)}</small></div><div class="row-value">${costValid ? this._fmt(itemCost,2)+" "+this._escape(historyCostCurrency(item) === "EUR" ? "€" : historyCostCurrency(item)) : "—"}<small class="${historyCostPartial(item) ? "cost-partial" : ""}">${historyCostPartial(item) ? "Coste parcial" : (costValid ? "Coste" : "Sin coste")}</small></div></div>
+              <div class="row-secondary-metrics"><span><small>Duración</small><b>${itemDuration===null?"—":this._duration(itemDuration)}</b></span><span><small>Eficiencia${itemEfficiency?.estimated?" est.":""}</small><b>${pct(itemEfficiency?.pct)}</b></span></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
               <details class="history-editor" data-editor-key="${this._escape(receiptKey)}" ${openHistoryEditors.has(receiptKey) ? "open" : ""}>
                 <summary>${isPublicSession && historyProfileId ? "Detalles y editar ticket" : "Detalles de la carga"}</summary>
@@ -1366,19 +1622,21 @@ class EVChargeTrackerCard extends HTMLElement {
                 </div>
               </details>
             </div>`;
-          }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
-          ${diagnostic ? `<div class="diagnostic">${this._escape(diagnostic)}</div>` : ""}
-        </div>` : ""}
-      </ha-card>`;
+          }).join("") : (displayMode === "complete" ? (orphanComparisons.length?'<div class="history-empty">Consulta las sesiones disponibles sólo en estadísticas.</div>':completedSessions.length?'<div class="history-empty">No hay cargas que coincidan con los filtros.</div>':'<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>') : "")}
+          ${displayMode==="complete"&&rows.length<filteredRows.length?`<button class="history-more" type="button">Mostrar más · ${rows.length} de ${filteredRows.length}</button>`:""}
+          ${legacyComparisonMarkup}
+          ${displayMode !== "compact" && diagnostic ? `<div class="diagnostic">${this._escape(diagnostic)}</div>` : ""}
+        </div>
+      </ha-card>`);
     const stateSceneImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".state-scene-image") : null;
-    if (previousStateSceneImage && stateSceneImage &&
+    if (previousStateSceneImage && stateSceneImage && previousStateSceneImage !== stateSceneImage &&
         previousStateSceneImageSrc === (stateSceneImage.getAttribute?.("src") || stateSceneImage.src)) {
       stateSceneImage.replaceWith(previousStateSceneImage);
     }
     let customVehicleImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".vehicle-image.custom") : null;
-    if (previousVehicleImage && customVehicleImage &&
+    if (previousVehicleImage && customVehicleImage && previousVehicleImage !== customVehicleImage &&
         previousVehicleImageSrc === (customVehicleImage.getAttribute?.("src") || customVehicleImage.src)) {
       customVehicleImage.replaceWith(previousVehicleImage);
       customVehicleImage = previousVehicleImage;
@@ -1389,28 +1647,52 @@ class EVChargeTrackerCard extends HTMLElement {
     this._bindChargingCurveInteractions();
     this._barPicked=previousBarPick;
     this._bindSessionBarInteractions();
-    if(focusedInfoKey){const info=[...this.shadowRoot.querySelectorAll(".chart-info")].find(el=>el.dataset.infoKey===focusedInfoKey);info?.querySelector("summary")?.focus({preventScroll:true});}
+    if(focusedInfoKey){const info=[...this.shadowRoot.querySelectorAll(".chart-info")].find(el=>el.dataset.infoKey===focusedInfoKey);const summary=info?.querySelector("summary");if(summary && this.shadowRoot.activeElement!==summary) summary.focus({preventScroll:true});}
     if (editingField) {
       const field = [...this.shadowRoot.querySelectorAll(".public-cost-input,.public-receipt-input")].find(el =>
         el.className === editingField.className && el.dataset.sessionId === editingField.sessionId &&
         el.closest?.(".history-editor")?.dataset.editorKey === editingField.editorKey);
       if (field && field.closest?.(".history-editor")?.open) {
-        field.focus({preventScroll:true});
+        if(this.shadowRoot.activeElement!==field) field.focus({preventScroll:true});
         field.setSelectionRange?.(editingField.selectionStart, editingField.selectionEnd);
       }
     }
+    this.shadowRoot.querySelectorAll("[data-analytics-period]").forEach(button=>this._listenRender(button,"click",()=>{
+      this._analyticsPeriod=button.dataset.analyticsPeriod;this._render();
+    }));
+    this.shadowRoot.querySelectorAll("[data-analytics-metric]").forEach(button=>this._listenRender(button,"click",()=>{
+      this._analyticsMetric=button.dataset.analyticsMetric;this._render();
+    }));
+    const analyticsBucket=this.shadowRoot.querySelector(".analytics-bucket-select");
+    if(analyticsBucket)this._listenRender(analyticsBucket,"change",()=>{
+      if(this._analyticsPeriod==="month")this._analyticsMonth=analyticsBucket.value;
+      else this._analyticsYear=analyticsBucket.value;
+      this._render();
+    });
+    const historyTypeFilter=this.shadowRoot.querySelector(".history-type-filter");
+    if(historyTypeFilter)this._listenRender(historyTypeFilter,"change",()=>{
+      this._historyType=historyTypeFilter.value;this._historyVisible=maxHistory;this._render();
+    });
+    const historyPeriodFilter=this.shadowRoot.querySelector(".history-period-filter");
+    if(historyPeriodFilter)this._listenRender(historyPeriodFilter,"change",()=>{
+      this._historyPeriod=historyPeriodFilter.value;this._historyVisible=maxHistory;this._render();
+    });
+    const historyMore=this.shadowRoot.querySelector(".history-more");
+    if(historyMore)this._listenRender(historyMore,"click",()=>{
+      this._historyVisible=Math.max(maxHistory,this._historyVisible||maxHistory)+maxHistory;this._render();
+    });
     this.shadowRoot.querySelectorAll(".public-cost-input").forEach(input => {
-      input.addEventListener("input", () => {
+      this._listenRender(input,"input", () => {
         this._publicCostDrafts ??= new Map();
         this._publicCostDrafts.set(String(historyProfileId) + ":" + input.dataset.sessionId, input.value);
         input.setCustomValidity("");
       });
     });
     this.shadowRoot.querySelectorAll(".public-cost-save").forEach(button => {
-      if (button.dataset.chargeTrackBound) return;
+      if (!this._renderListeners && button.dataset.chargeTrackBound) return;
       button.dataset.chargeTrackBound = "true";
-      button.addEventListener("click", async () => {
-        if (!this._hass || typeof this._hass.callWS !== "function") return;
+      this._listenRender(button,"click", async () => {
+        if (button.disabled || !this._hass || typeof this._hass.callWS !== "function") return;
         const sessionId = button.dataset.sessionId;
         const input = this.shadowRoot.querySelector(`.public-cost-input[data-session-id="${sessionId}"]`);
         if (!input) return;
@@ -1431,6 +1713,7 @@ class EVChargeTrackerCard extends HTMLElement {
             cost_eur: cost,
           });
           this._publicCostDrafts?.delete(String(historyProfileId) + ":" + sessionId);
+          button.disabled = false;
           this._render();
         } catch (_) {
           button.disabled = false;
@@ -1438,15 +1721,15 @@ class EVChargeTrackerCard extends HTMLElement {
       });
     });
     this.shadowRoot.querySelectorAll(".public-receipt-input").forEach(input => {
-      input.addEventListener("input", () => {
+      this._listenRender(input,"input", () => {
         this._publicReceiptDrafts ??= new Map();
         this._publicReceiptDrafts.set(String(historyProfileId) + ":" + input.dataset.sessionId, input.value);
         input.setCustomValidity("");
       });
     });
     this.shadowRoot.querySelectorAll(".public-receipt-save").forEach(button => {
-      button.addEventListener("click", async () => {
-        if (!this._hass || typeof this._hass.callWS !== "function") return;
+      this._listenRender(button,"click", async () => {
+        if (button.disabled || !this._hass || typeof this._hass.callWS !== "function") return;
         const sessionId = button.dataset.sessionId;
         const input = button.closest?.(".public-receipt-control")?.querySelector(".public-receipt-input");
         if (!input) return;
@@ -1465,6 +1748,7 @@ class EVChargeTrackerCard extends HTMLElement {
             session_id:sessionId, energy_kwh:value,
           });
           this._publicReceiptDrafts?.delete(String(historyProfileId) + ":" + sessionId);
+          button.disabled = false;
           this._render();
         } catch (_) {
           button.disabled = false;
@@ -1474,9 +1758,9 @@ class EVChargeTrackerCard extends HTMLElement {
       });
     });
     this.shadowRoot.querySelectorAll(".session-location-select").forEach(select => {
-      if (select.dataset.chargeTrackBound) return;
+      if (!this._renderListeners && select.dataset.chargeTrackBound) return;
       select.dataset.chargeTrackBound = "true";
-      select.addEventListener("change", async () => {
+      this._listenRender(select,"change", async () => {
         if (!this._hass || typeof this._hass.callWS !== "function") return;
         const previous = select.dataset.locationType || "";
         select.disabled = true;
@@ -1488,6 +1772,7 @@ class EVChargeTrackerCard extends HTMLElement {
             location_type: select.value,
           });
           select.dataset.locationType = select.value;
+          select.disabled = false;
           this._render();
         } catch (_) {
           select.value = previous;
@@ -1498,8 +1783,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const manualFinalizeButton = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".manual-finalize-button") : null;
     if (manualFinalizeButton && canManualFinalize) {
-      manualFinalizeButton.addEventListener("click", async () => {
-        if (!this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
+      this._listenRender(manualFinalizeButton,"click", async () => {
+        if (manualFinalizeButton.disabled || !this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
         manualFinalizeButton.disabled = true;
         manualFinalizeButton.textContent = "Guardando carga…";
         try {
@@ -1794,9 +2079,9 @@ class EVChargeTrackerCard extends HTMLElement {
       // Long report gaps in a continuous session can have a dashed visual
       // guide between observed endpoints, never a new intermediate sample.
       // Keep genuine pause/restart boundaries and measured energy gaps open.
-      const gapPath = publicCurve && definition.key !== "energy_kwh" ? points.map((point,index) => {
+      const gapPath = (publicCurve && definition.key !== "energy_kwh" || !publicCurve && definition.key === "soc_pct") ? points.map((point,index) => {
         const previous = points[index-1];
-        if (!previous || point.segment !== previous.segment || point.at - previous.at <= 600000) return "";
+        if (!previous || point.segment !== previous.segment || point.at - previous.at <= 600000 || (!publicCurve && point.at - previous.at > 1800000)) return "";
         hasSparseObservationGap = true;
         const [x0,y0] = plotPoint(previous);
         const [x,y] = plotPoint(point);
@@ -1807,7 +2092,7 @@ class EVChargeTrackerCard extends HTMLElement {
       // Bound the number of DOM markers when an unusually dense session is displayed.
       const markerStride = Math.max(1,Math.ceil(points.length / 80));
       const dots = points.filter((point,index) => publicCurve ? (index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point)) : (points.length === 1 || (index > 0 && breaks(point,points[index-1])) || (index < points.length - 1 && breaks(points[index+1],point))))
-        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("");
+        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="'+(publicCurve ? 2.5 : 1.5)+'" fill="'+definition.color+'"></circle>'; }).join("");
       const latestValue = values[values.length - 1];
       const xFor = at => Math.max(0, Math.min(320, (at-firstAt)/span*320));
       const missing = [];
@@ -1837,7 +2122,7 @@ class EVChargeTrackerCard extends HTMLElement {
       '<div class="curve-legend">'+(endObservedAt !== null ? '<span class="curve-legend-item"><i class="curve-legend-end"></i>Línea vertical discontinua: fin de carga observado</span>' : '')+(hasMissingRegion ? '<span class="curve-legend-item"><i class="curve-legend-missing"></i>Datos sin muestra conservada</span>' : '')+(hasSparseObservationGap ? '<span class="curve-legend-item"><i class="curve-legend-guide"></i>Guía entre muestras</span>' : '')+'</div>' +
       (earliestObservation-firstAt > 60000 ? '<div class="curve-coverage-note">'+(record?.status === "completed" ? 'Datos históricos no disponibles' : 'Sin lecturas registradas')+' · '+timeLabel(firstAt)+'–'+timeLabel(earliestObservation)+'. No se reconstruyen valores.</div>' : '') +
       this._chartInfo("charging-curve","Información sobre curva de carga", '<div class="curve-gap-note">Toca la gráfica o pasa el cursor para consultar la hora y el valor de cada muestra. Usa las flechas del teclado para recorrerlas.</div>' +
-      (hasDomesticGap ? '<div class="curve-gap-note">Los cortes entre puntos indican más de 10 min sin una muestra conservada.</div>' : '') + (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "")) +
+      (hasDomesticGap ? '<div class="curve-gap-note">Las guías discontinuas entre lecturas de batería unen muestras separadas entre 10 y 30 min; no son mediciones intermedias. Los huecos mayores o los de potencia y energía se conservan.</div>' : '') + (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "")) +
       '</section>';
   }
   _bindSessionBarInteractions() {
@@ -1846,6 +2131,8 @@ class EVChargeTrackerCard extends HTMLElement {
     for(const plot of this.shadowRoot.querySelectorAll(".bars[data-bar-chart]")){
       const bars=[...plot.querySelectorAll(".bar-wrap")],tooltip=plot.querySelector(".bar-chart-tooltip"),chart=plot.dataset.barChart;
       if(!bars.length||!tooltip)continue;
+      for(const bar of bars)delete bar.dataset.selected;
+      tooltip.hidden=true;
       let selected=null;
       const hide=()=>{if(selected)delete selected.dataset.selected;selected=null;tooltip.hidden=true;if(this._barPicked?.chart===chart)this._barPicked=null;};
       const show=bar=>{
@@ -1867,14 +2154,14 @@ class EVChargeTrackerCard extends HTMLElement {
         if(event.pointerType==="touch"||!bar){bar=bars.find(candidate=>{const r=candidate.getBoundingClientRect();return event.clientX>=r.left&&event.clientX<=r.right;});}
         if(bar)show(bar);
       };
-      plot.addEventListener("pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
-      plot.addEventListener("pointerdown",inspect);
-      plot.addEventListener("click",event=>show(event.target.closest?.(".bar-wrap")));
-      plot.addEventListener("pointerleave",event=>{if(event.pointerType!=="touch")hide();});
-      plot.addEventListener("pointercancel",hide);
-      plot.addEventListener("focusin",event=>show(event.target.closest?.(".bar-wrap")));
-      plot.addEventListener("focusout",event=>{if(!plot.contains(event.relatedTarget))hide();});
-      plot.addEventListener("keydown",event=>{
+      this._listenRender(plot,"pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
+      this._listenRender(plot,"pointerdown",inspect);
+      this._listenRender(plot,"click",event=>show(event.target.closest?.(".bar-wrap")));
+      this._listenRender(plot,"pointerleave",event=>{if(event.pointerType!=="touch")hide();});
+      this._listenRender(plot,"pointercancel",hide);
+      this._listenRender(plot,"focusin",event=>show(event.target.closest?.(".bar-wrap")));
+      this._listenRender(plot,"focusout",event=>{if(!plot.contains(event.relatedTarget))hide();});
+      this._listenRender(plot,"keydown",event=>{
         if(event.key==="Escape"){hide();return;}
         const bar=event.target.closest?.(".bar-wrap");if(!bar)return;
         if(["Enter"," "].includes(event.key)){event.preventDefault();show(bar);return;}
@@ -1896,6 +2183,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const series = this._curveSeries.get(plot.dataset.curveSeries);
       const svg = plot.querySelector("svg"), tooltip = plot.querySelector(".curve-tooltip"), selection = plot.querySelector(".curve-selection");
       if (!series || !svg || !tooltip || !selection) continue;
+      tooltip.hidden=true;selection.setAttribute("hidden","");
       const line = selection.querySelector("line"), dot = selection.querySelector("circle");
       const {definition,firstAt,span,points} = series;
       let selected = -1;
@@ -1932,14 +2220,14 @@ class EVChargeTrackerCard extends HTMLElement {
         const sparse=left&&right&&(right.at-left.at>600000||right.segment!==left.segment);
         if((outside||sparse)&&distancePx>8)gap(x);else show(index);
       };
-      svg.addEventListener("pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
-      svg.addEventListener("pointerdown",inspect);
-      svg.addEventListener("pointerleave",event=>{if(event.pointerType!=="touch")hide();});
-      svg.addEventListener("pointercancel",hide);
-      svg.addEventListener("focusout",hide);
+      this._listenRender(svg,"pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
+      this._listenRender(svg,"pointerdown",inspect);
+      this._listenRender(svg,"pointerleave",event=>{if(event.pointerType!=="touch")hide();});
+      this._listenRender(svg,"pointercancel",hide);
+      this._listenRender(svg,"focusout",hide);
       const picked=this._curvePicked;
       if(picked?.session===this._curveSession&&picked.series===definition.key){const index=points.findIndex(point=>point.at===picked.at);if(index>=0)show(index);else this._curvePicked=null;}
-      svg.addEventListener("keydown",event=>{
+      this._listenRender(svg,"keydown",event=>{
         if(event.key==="Escape"){hide();selected=-1;return;}
         if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
         event.preventDefault();
@@ -2056,11 +2344,11 @@ class EVChargeTrackerCard extends HTMLElement {
       tooltip.style.left=Math.max(min,Math.min(max,x+12+w<=viewport.scrollLeft+viewport.clientWidth-4?x+12:x-w-12))+"px";
       tooltip.style.top=Math.max(viewport.scrollTop+4,Math.min(viewport.scrollTop+viewport.clientHeight-h-4,y-h-8))+"px";
     };
-    svg.addEventListener("pointerover",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
-    svg.addEventListener("pointermove",e=>{const p=e.target.closest?.(".consumption-data-point");if(p&&e.pointerType!=="touch")show(p);});
-    svg.addEventListener("pointerdown",e=>{const p=e.target.closest?.(".consumption-data-point");if(p){e.preventDefault();show(p);}});
-    svg.addEventListener("focusin",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
-    svg.addEventListener("pointerleave",hide);svg.addEventListener("focusout",hide);
+    this._listenRender(svg,"pointerover",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
+    this._listenRender(svg,"pointermove",e=>{const p=e.target.closest?.(".consumption-data-point");if(p&&e.pointerType!=="touch")show(p);});
+    this._listenRender(svg,"pointerdown",e=>{const p=e.target.closest?.(".consumption-data-point");if(p){e.preventDefault();show(p);}});
+    this._listenRender(svg,"focusin",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
+    this._listenRender(svg,"pointerleave",hide);this._listenRender(svg,"focusout",hide);
   }
 
   _rangeChartMarkup(entities, period, sessions, currentRange = null, currentRangeUnit = "km") {
@@ -2210,24 +2498,24 @@ class EVChargeTrackerCard extends HTMLElement {
       const maxTop = Math.max(minTop, viewport.scrollTop + viewport.clientHeight - tooltipHeight - 4);
       tooltip.style.top = Math.max(minTop, Math.min(maxTop, y - tooltipHeight - 8)) + "px";
     };
-    svg.addEventListener("pointerover", event => {
+    this._listenRender(svg,"pointerover", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point) show(point);
     });
-    svg.addEventListener("pointermove", event => {
+    this._listenRender(svg,"pointermove", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point && event.pointerType !== "touch") show(point);
     });
-    svg.addEventListener("pointerdown", event => {
+    this._listenRender(svg,"pointerdown", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point) { event.preventDefault(); show(point); }
     });
-    svg.addEventListener("focusin", event => {
+    this._listenRender(svg,"focusin", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point) show(point);
     });
-    svg.addEventListener("pointerleave", hide);
-    svg.addEventListener("focusout", hide);
+    this._listenRender(svg,"pointerleave", hide);
+    this._listenRender(svg,"focusout", hide);
   }
 
   _createFallbackVehicle(markup) {

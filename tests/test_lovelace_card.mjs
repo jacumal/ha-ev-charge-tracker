@@ -507,7 +507,7 @@ test("does not plot null energy or unknown cost as zero", () => {
   assert.match(html, /Sin costes calculables todavía/);
 });
 
-test("clamps the history display to at most 50 records", () => {
+test("clamps the initial history page to at most 50 records", () => {
   const sessions = Array.from({ length: 60 }, (_, index) => ({
     started_at: `2026-01-${String((index % 28) + 1).padStart(2, "0")}T10:00:00Z`,
     energy_kwh: 10,
@@ -518,7 +518,8 @@ test("clamps the history display to at most 50 records", () => {
     { max_history: 1000, display_mode: "complete", entities: { history: "sensor.history" } },
     { "sensor.history": { state: "60", attributes: { sessions } } },
   );
-  assert.match(html, /50 registros/);
+  assert.equal((html.match(/<div class="row">/g)||[]).length,50);
+  assert.match(html,/Mostrar más · 50 de 60/);
 });
 
 test("linked cards are profile-owned and the editor exposes only visual settings", () => {
@@ -558,7 +559,7 @@ test("shows estimated tariff allocation and missing tariff data distinctly", () 
   assert.match(missing, /Tarifa no disponible/);
 });
 
-test("clamps the history display to at most 50 records", () => {
+test("clamps the initial history page to at most 50 records", () => {
   const sessions = Array.from({ length: 60 }, (_, index) => ({
     started_at: `2026-01-${String((index % 28) + 1).padStart(2, "0")}T10:00:00Z`,
     energy_kwh: 10,
@@ -569,7 +570,8 @@ test("clamps the history display to at most 50 records", () => {
     { max_history: 1000, display_mode: "complete", entities: { history: "sensor.history" } },
     { "sensor.history": { state: "60", attributes: { sessions } } },
   );
-  assert.match(html, /50 registros/);
+  assert.equal((html.match(/<div class="row">/g)||[]).length,50);
+  assert.match(html,/Mostrar más · 50 de 60/);
 });
 
 test("renders energy and cost history charts from stored sessions", () => {
@@ -1430,7 +1432,7 @@ test("keeps chart explanations optional in accessible information disclosures", 
 
 test("preserves the active animated state GIF across Home Assistant telemetry rerenders", () => {
   assert.match(source, /previousStateSceneImage[\s\S]*?querySelector\("\.state-scene-image"\)/);
-  assert.match(source, /previousStateSceneImageSrc[\s\S]*?this\.shadowRoot\.innerHTML/);
+  assert.match(source, /previousStateSceneImageSrc[\s\S]*?this\._applyCardMarkup/);
   assert.match(source, /stateSceneImage\.replaceWith\(previousStateSceneImage\)/);
   assert.match(source, /previousStateSceneImageSrc === \(stateSceneImage\.getAttribute\?\.\("src"\) \|\| stateSceneImage\.src\)/);
 });
@@ -3216,17 +3218,19 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
     } },
   });
   assert.match(html, /Doméstica y pública/);
-  assert.match(html, /Eficiencia doméstica AC/);
-  assert.match(html, /Eficiencia pública AC/);
-  assert.match(html, /Eficiencia pública DC/);
-  assert.match(html, /Eficiencia doméstica AC media · último mes/);
-  assert.match(html, /Eficiencia mensual por categoría/);
-  assert.match(html, /Eficiencia anual por categoría/);
+  assert.match(html, /charge-type-card kind-domestic_ac/);
+  assert.match(html, /charge-type-card kind-public_ac/);
+  assert.match(html, /charge-type-card kind-public_dc/);
+  assert.match(html, /Eficiencia por categoría/);
+  assert.match(html, /Evolución anual/);
+  assert.match(html, /data-analytics-period="month"/);
+  assert.match(html, /data-analytics-period="year"/);
   assert.match(html, /91,2%/);
   assert.match(html, /Pública AC/);
   assert.match(html, /Pública DC/);
-  assert.match(html, /90%<small>Pública AC<\/small>/);
-  assert.match(html, /75%<small>Pública DC<\/small>/);
+  assert.match(html, /Eficiencia 90% Pública AC/);
+  assert.match(html, /Eficiencia 75% Pública DC/);
+  assert.doesNotMatch(html, /Comparativa de sesiones recientes/);
   assert.ok(html.includes("0,4 €/kWh"));
   assert.ok(html.includes("0,5 €/kWh"));
   assert.match(html, /medición válida e independiente de energía de entrada del cargador/);
@@ -4009,4 +4013,48 @@ test("legacy truncated curve explains missing historical samples and the vertica
   const path=html.match(/aria-label="Potencia"><path d="([^"]+)"/)[1];
   assert.equal((path.match(/M/g)||[]).length,2,"no solid line across unavailable interval");
   assert.doesNotMatch(path,/L/);
+});
+
+test("domestic SOC draws visual guides for slow reports but leaves missing history and meter gaps open", () => {
+  const start = "2026-12-30T00:48:00Z", end = "2026-12-30T10:30:00Z";
+  const record={status:"completed",location_type:"domestic",started_at:start,ended_at:end,curve_samples:[
+    {at:"2026-12-30T05:26:00Z",soc_pct:49,power_kw:4.57,energy_kwh:21.02},
+    {at:"2026-12-30T05:44:00Z",soc_pct:50,power_kw:4.55,energy_kwh:22.3},
+    {at:"2026-12-30T06:06:00Z",soc_pct:52,power_kw:4.55,energy_kwh:24.0},
+    {at:"2026-12-30T08:30:00Z",soc_pct:61,power_kw:4.5,energy_kwh:34.0},
+    {at:end,soc_pct:70,power_kw:0,energy_kwh:41.16}
+  ]};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}}});
+  const series=key=>html.match(new RegExp('data-curve-series="'+key+'"[\\s\\S]*?</svg>'))[0];
+  const soc=series("soc_pct"), guide=soc.match(/class="curve-gap" d="([^"]+)"/)[1];
+  assert.equal((guide.match(/M/g)||[]).length,2,"only the 18- and 22-minute bounded SOC gaps get guides");
+  assert.doesNotMatch(series("power_kw"),/class="curve-gap"/);
+  assert.doesNotMatch(series("energy_kwh"),/class="curve-gap"/);
+  assert.match(soc,/class="curve-missing-region"/);
+  assert.match(html,/Guía entre muestras/);
+  assert.match(html,/no son mediciones intermedias/);
+});
+
+test("unified history retains cost/receipt provenance and never publishes provisional estimated efficiency", () => {
+  const domestic={session_id:"d",status:"completed",location_type:"domestic",charging_type:"ac",
+    started_at:"2026-12-30T00:48:00Z",ended_at:"2026-12-30T10:30:00Z",duration_seconds:34920,
+    energy_kwh:41.16,energy_valid:true,cost:8.26,cost_status:"complete",currency:"EUR",soc_start:31,soc_end:70,
+    soc_start_quality:"provisional",categorized_energy_efficiency:{category:"domestic_ac",status:"available",estimated:true,efficiency_pct:77.6,input_energy_kwh:41.16,battery_energy_kwh:31.94}};
+  const publicDC={session_id:"p",status:"completed",location_type:"public",charging_type:"dc",
+    started_at:"2026-12-29T22:05:00Z",ended_at:"2026-12-29T22:18:00Z",duration_seconds:780,
+    energy_kwh:17.29,energy_valid:true,public_receipt_energy_kwh:28.49,public_cost_eur:11.12,soc_start:54,soc_end:80,
+    categorized_energy_efficiency:{category:"public_dc",status:"available",estimated:true,efficiency_pct:74.7,input_energy_kwh:28.49,battery_energy_kwh:21.29}};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"2",attributes:{profile_entry_id:"profile",sessions:[domestic,publicDC],latest_session:domestic,
+      charging_analytics:{session_count:2,session_comparisons:[{started_at:domestic.started_at,location_type:"domestic",charging_type:"ac",efficiency_pct:77.6,efficiency_category:"domestic_ac"},{started_at:publicDC.started_at,location_type:"public",charging_type:"dc",efficiency_pct:74.7,efficiency_category:"public_dc"}]}}}});
+  assert.equal((html.match(/<div class="row">/g)||[]).length,2);
+  assert.doesNotMatch(html,/Comparativa de sesiones recientes/);
+  const rows=html.split('<div class="row">').slice(1);
+  assert.match(rows[0],/9 h 42 min/);assert.match(rows[0],/SOC provisional/);
+  assert.match(rows[0],/<small>Eficiencia<\/small><b>—<\/b>/);
+  assert.match(rows[1],/28,49 kWh/);assert.match(rows[1],/Ticket del cargador/);
+  assert.match(rows[1],/<small>Eficiencia est\.<\/small><b>74,7%<\/b>/);
+  assert.match(rows[1],/13 min/);assert.match(rows[1],/Guardado: 28,49 kWh/);
+  assert.match(html,/data-analytics-period="month"/);
+  assert.match(html,/Filtrar histórico por periodo/);
 });
