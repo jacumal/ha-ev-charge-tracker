@@ -696,3 +696,49 @@ for (const touch of [false,true]) test(`unified chart information and energy/cos
   await inspect("cost","ticket",/11,12 €/,/Coste público introducido/);
   if(!touch){const bar=card.locator('[data-bar-chart="cost"] [data-bar-key="test-profile:domestic"]');await bar.focus();assert.match(await tip.innerText(),/8,26 €/);await bar.press("Escape");assert.equal(await tip.isVisible(),false);}
 });
+
+test("ordinary HA updates never detach the card or its unchanged sections, even after paint", async t => {
+  const page=await startBrowser(t,1353);
+  const result=await page.evaluate(async ()=>{
+    const card=document.querySelector("ev-charge-tracker-card"), host=document.getElementById("host");
+    host.style.cssText="width:500px;overflow-anchor:auto";
+    const start="2026-12-30T00:48:00Z",end="2026-12-30T10:30:00Z";
+    const record={status:"completed",location_type:"public",charging_type:"dc",session_id:"ticket-test",started_at:start,ended_at:end,energy_kwh:17.29,energy_valid:true,public_receipt_energy_kwh:28.49,public_cost_eur:11.12,soc_start:54,soc_end:80};
+    const states={"sensor.ct_status":{state:"idle",attributes:{}},"sensor.ct_soc":{state:"55",attributes:{unit_of_measurement:"%"},last_updated:new Date().toISOString()},"sensor.ct_history":{state:"1",attributes:{profile_entry_id:"profile",sessions:[record],latest_session:record}}};
+    const requests=[];
+    const hass={locale:{language:"es-ES"},states,callWS:async req=>{if(req.type==="ev_charge_tracker/set_public_session_receipt_energy")requests.push(req);return {};}};
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",current_soc:"sensor.ct_soc",history:"sensor.ct_history"}});
+    card.hass=hass;
+    const root=card.shadowRoot, shell=root.querySelector("ha-card"), wrap=root.querySelector(".wrap"), img=root.querySelector(".state-scene-image"), history=root.querySelector(".row"), plot=root.querySelector('[data-bar-chart="energy"]');
+    const details=history.querySelector("details");details.open=true;
+    const input=history.querySelector(".public-receipt-input");
+    input.value="28,50";input.dispatchEvent(new Event("input",{bubbles:true}));
+    input.focus({preventScroll:true});input.setSelectionRange(2,4);
+    const scroller=document.scrollingElement;scroller.scrollTop=scroller.scrollTop+history.getBoundingClientRect().top+20;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const before=scroller.scrollTop, top=history.getBoundingClientRect().top;
+    const changes=[];const observer=new MutationObserver(records=>changes.push(...records));observer.observe(root,{childList:true,subtree:true});
+    const results=[];
+    for(const soc of [56,57,58]){
+      card.hass={...hass,states:{...states,"sensor.ct_soc":{...states["sensor.ct_soc"],state:String(soc),last_updated:new Date().toISOString()}}};
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      results.push({scroll:scroller.scrollTop,top:history.getBoundingClientRect().top,soc:root.querySelector(".live-reading").textContent,focus:root.activeElement===input});
+    }
+    // Same renderer is also called by the minute freshness timer and history promises.
+    card._render();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const stayedMounted=[shell,wrap,img,history,plot,input].every(node=>node.isConnected)&&root.querySelector("ha-card")===shell&&root.querySelector(".wrap")===wrap&&root.querySelector(".row")===history;
+    const removed=changes.flatMap(m=>[...m.removedNodes]).some(node=>node===shell||node===wrap||node===history||node===plot||node===input||node===img);
+    const saved={value:input.value,selection:[input.selectionStart,input.selectionEnd],open:details.open};
+    const button=history.querySelector(".public-receipt-save");
+    button.click();await new Promise(resolve=>setTimeout(resolve,30));
+    observer.disconnect();
+    return {before,top,results,stayedMounted,removed,after:scroller.scrollTop,saved,requests};
+  });
+  assert.ok(result.before>200);
+  assert.ok(result.stayedMounted&&!result.removed,JSON.stringify(result));
+  assert.ok(result.results.every((r,i)=>Math.abs(r.scroll-result.before)<=2&&Math.abs(r.top-result.top)<=2&&r.soc===String(56+i)+"%"&&r.focus),JSON.stringify(result));
+  assert.deepEqual(result.saved,{value:"28,50",selection:[2,4],open:true});
+  assert.equal(result.requests.length,1,"repeated renders must not duplicate save listeners");
+  assert.equal(result.requests[0].energy_kwh,28.5);
+});

@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.39";
+const CARD_VERSION = "0.2.40";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -132,6 +132,9 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._renderListeners?.abort();
+    this._renderListeners = null;
+    this._lastRenderedEntityStates = null;
     if (this._telemetryRefreshTimer && typeof window?.clearInterval === "function") {
       window.clearInterval(this._telemetryRefreshTimer);
       this._telemetryRefreshTimer = null;
@@ -308,18 +311,122 @@ class EVChargeTrackerCard extends HTMLElement {
       if(rect.top<=probe&&rect.bottom>probe&&rect.top>=best){anchor=element;best=rect.top;}
     }
     const key=anchor?keyOf(anchor):null;
-    return {container,scrollTop:container.scrollTop,key,keyOf,
+    return {container,scrollTop:container.scrollTop,anchor,key,keyOf,
       occurrence:anchor?candidates.filter(element=>keyOf(element)===key).indexOf(anchor):-1,anchorTop:best};
   }
 
   _restoreReadingPosition(snapshot) {
     if(!snapshot||!snapshot.container.isConnected)return;
     const {container,key,keyOf,occurrence,anchorTop}=snapshot;
-    const anchor=key?[...this.shadowRoot.querySelectorAll(".wrap > *, .row")].filter(element=>keyOf(element)===key)[occurrence]:null;
+    const anchor=snapshot.anchor?.isConnected ? snapshot.anchor : key?[...this.shadowRoot.querySelectorAll(".wrap > *, .row")].filter(element=>keyOf(element)===key)[occurrence]:null;
     const target=anchor?container.scrollTop+anchor.getBoundingClientRect().top-anchorTop:snapshot.scrollTop;
     const bounded=Math.max(0,Math.min(container.scrollHeight-container.clientHeight,target));
     // Synchronous restoration: never override later user-driven scrolling.
     if(Math.abs(container.scrollTop-bounded)>1)container.scrollTop=bounded;
+  }
+
+  // Keep the HA custom card and its scrolling descendants mounted. Compare
+  // against the previous *generated* template, not runtime tooltip/field
+  // markup, so unchanged sections do not lose their focus, animation or state.
+  _applyCardMarkup(markup) {
+    const doc = this.ownerDocument;
+    if (!doc?.createElement || !this.shadowRoot.querySelector) {
+      this.shadowRoot.innerHTML = markup;
+      return;
+    }
+    if (this._lastCardMarkup === markup && this.shadowRoot.querySelector(".wrap")) return;
+    const template = doc.createElement("template");
+    template.innerHTML = markup;
+    const next = template.content;
+    const nextWrap = next.querySelector(".wrap");
+    const wrap = this.shadowRoot.querySelector(".wrap");
+    const previous = this._renderedTemplate;
+    const previousWrap = previous?.querySelector(".wrap");
+    if (!wrap || !previousWrap || !nextWrap) {
+      this.shadowRoot.innerHTML = markup;
+      this._renderedTemplate = next;
+      this._lastCardMarkup = markup;
+      return;
+    }
+
+    const compatible = (a,b) => a && b && a.nodeType === b.nodeType && a.nodeName === b.nodeName;
+    const syncAttributes = (live,before,after) => {
+      for (const attr of before.attributes) if (!after.hasAttribute(attr.name)) live.removeAttribute(attr.name);
+      for (const attr of after.attributes) {
+        if (before.getAttribute(attr.name) !== attr.value) live.setAttribute(attr.name,attr.value);
+      }
+    };
+    const patch = (live,before,after) => {
+      if (before.isEqualNode(after)) return;
+      if (!compatible(live,after) || !compatible(before,after)) {
+        live.replaceWith(after.cloneNode(true));
+        return;
+      }
+      if (live.nodeType !== 1) {
+        if (live.nodeValue !== after.nodeValue) live.nodeValue = after.nodeValue;
+        return;
+      }
+      syncAttributes(live,before,after);
+      // The form's rendered value may change after a ticket is saved. Avoid
+      // replacing an active input or disturbing an unfinished decimal entry.
+      if (live.localName === "input" && before.getAttribute("value") !== after.getAttribute("value") && live.value !== after.value) live.value = after.value;
+      const b = [...before.childNodes], a = [...after.childNodes], l = [...live.childNodes];
+      if (b.length === a.length && l.length === b.length && a.every((node,i) => compatible(b[i],node) && compatible(l[i],node))) {
+        a.forEach((node,i) => patch(l[i],b[i],node));
+      } else {
+        // Only this changed subtree is substituted, never the card or wrap.
+        live.replaceChildren(...a.map(node => node.cloneNode(true)));
+      }
+      if (live.localName === "select" && before.value !== after.value && live.value !== after.value) live.value = after.value;
+    };
+    const keyOf = element => {
+      const sessionKey = element.matches(".row") ? element.querySelector(".history-editor")?.dataset.editorKey : null;
+      return sessionKey ? "row:"+sessionKey : element.tagName+":"+(element.getAttribute("aria-label") || element.classList[0] || "");
+    };
+    const keyed = parent => {
+      const occurrences = new Map();
+      return [...parent.children].map(element => {
+        const base = keyOf(element), n = occurrences.get(base) || 0;
+        occurrences.set(base,n+1);
+        return [base+":"+n,element];
+      });
+    };
+    // Top-level sections are keyed by role (history by profile/session), not
+    // by their index. Inserting a new panel cannot remount the later panels.
+    const before = new Map(keyed(previousWrap));
+    const existing = new Map(keyed(wrap));
+    const existingKeys = new Map([...existing].map(([key,node])=>[node,key]));
+    const desired = keyed(nextWrap);
+    const wanted = new Set(desired.map(([key]) => key));
+    syncAttributes(wrap,previousWrap,nextWrap);
+    const style = this.shadowRoot.querySelector("style");
+    const previousStyle = previous.querySelector("style"), nextStyle = next.querySelector("style");
+    if (style && previousStyle && nextStyle && !previousStyle.isEqualNode(nextStyle)) patch(style,previousStyle,nextStyle);
+    let cursor = wrap.firstElementChild;
+    for (const [key,newNode] of desired) {
+      let live = existing.get(key);
+      if (live && before.has(key) && compatible(live,newNode)) {
+        patch(live,before.get(key),newNode);
+      } else {
+        live = newNode.cloneNode(true);
+      }
+      // Obsolete preceding sections can be removed without moving unchanged
+      // ones across the DOM, keeping their focus and native scroll anchors.
+      while (cursor && cursor !== live && !wanted.has(existingKeys.get(cursor))) {
+        const obsolete = cursor;
+        cursor = cursor.nextElementSibling;
+        obsolete.remove();
+      }
+      if (live !== cursor) wrap.insertBefore(live,cursor);
+      cursor = live.nextElementSibling;
+    }
+    for (const [key,node] of existing) if (!wanted.has(key) && node.parentElement===wrap) node.remove();
+    this._renderedTemplate = next;
+    this._lastCardMarkup = markup;
+  }
+
+  _listenRender(target,event,listener,options = {}) {
+    target.addEventListener(event,listener,this._renderListeners ? {...options,signal:this._renderListeners.signal} : options);
   }
 
   _chartInfo(key, label, content) {
@@ -928,7 +1035,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const previousCurvePick = this._curvePicked;
     const previousBarPick = this._barPicked;
     const readingPosition = this._captureReadingPosition();
-    this.shadowRoot.innerHTML = `
+    this._renderListeners?.abort();
+    this._renderListeners = typeof AbortController === "function" ? new AbortController() : null;
+    this._applyCardMarkup(`
       <style>
         :host { display:block; color:var(--primary-text-color); }
         ha-card { overflow:hidden; border-radius:var(--ha-card-border-radius, 22px); }
@@ -1081,7 +1190,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-series-label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--secondary-text-color);font-weight:650}.curve-series-range{font-size:9px;font-weight:500;opacity:.8}
         .curve-series svg{display:block;width:100%;height:42px;overflow:visible}
         .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-        .curve-series .curve-gap{stroke-dasharray:5 5;stroke-width:2;opacity:.65;vector-effect:non-scaling-stroke}
+        .curve-series .curve-gap{stroke-dasharray:3 2;stroke-width:2;opacity:.8;vector-effect:non-scaling-stroke}
         .curve-series .curve-point{stroke:var(--curve-color);stroke-width:1.6;vector-effect:non-scaling-stroke}
         .curve-gap-note{margin-top:8px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
 
@@ -1369,16 +1478,16 @@ class EVChargeTrackerCard extends HTMLElement {
           }).join("") : (displayMode === "complete" ? '<div class="history-empty">Aún no hay cargas consolidadas.<br>Cuando finalice tu primera sesión, aparecerá aquí el resumen.</div>' : "")}
           ${diagnostic ? `<div class="diagnostic">${this._escape(diagnostic)}</div>` : ""}
         </div>` : ""}
-      </ha-card>`;
+      </ha-card>`);
     const stateSceneImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".state-scene-image") : null;
-    if (previousStateSceneImage && stateSceneImage &&
+    if (previousStateSceneImage && stateSceneImage && previousStateSceneImage !== stateSceneImage &&
         previousStateSceneImageSrc === (stateSceneImage.getAttribute?.("src") || stateSceneImage.src)) {
       stateSceneImage.replaceWith(previousStateSceneImage);
     }
     let customVehicleImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".vehicle-image.custom") : null;
-    if (previousVehicleImage && customVehicleImage &&
+    if (previousVehicleImage && customVehicleImage && previousVehicleImage !== customVehicleImage &&
         previousVehicleImageSrc === (customVehicleImage.getAttribute?.("src") || customVehicleImage.src)) {
       customVehicleImage.replaceWith(previousVehicleImage);
       customVehicleImage = previousVehicleImage;
@@ -1389,28 +1498,28 @@ class EVChargeTrackerCard extends HTMLElement {
     this._bindChargingCurveInteractions();
     this._barPicked=previousBarPick;
     this._bindSessionBarInteractions();
-    if(focusedInfoKey){const info=[...this.shadowRoot.querySelectorAll(".chart-info")].find(el=>el.dataset.infoKey===focusedInfoKey);info?.querySelector("summary")?.focus({preventScroll:true});}
+    if(focusedInfoKey){const info=[...this.shadowRoot.querySelectorAll(".chart-info")].find(el=>el.dataset.infoKey===focusedInfoKey);const summary=info?.querySelector("summary");if(summary && this.shadowRoot.activeElement!==summary) summary.focus({preventScroll:true});}
     if (editingField) {
       const field = [...this.shadowRoot.querySelectorAll(".public-cost-input,.public-receipt-input")].find(el =>
         el.className === editingField.className && el.dataset.sessionId === editingField.sessionId &&
         el.closest?.(".history-editor")?.dataset.editorKey === editingField.editorKey);
       if (field && field.closest?.(".history-editor")?.open) {
-        field.focus({preventScroll:true});
+        if(this.shadowRoot.activeElement!==field) field.focus({preventScroll:true});
         field.setSelectionRange?.(editingField.selectionStart, editingField.selectionEnd);
       }
     }
     this.shadowRoot.querySelectorAll(".public-cost-input").forEach(input => {
-      input.addEventListener("input", () => {
+      this._listenRender(input,"input", () => {
         this._publicCostDrafts ??= new Map();
         this._publicCostDrafts.set(String(historyProfileId) + ":" + input.dataset.sessionId, input.value);
         input.setCustomValidity("");
       });
     });
     this.shadowRoot.querySelectorAll(".public-cost-save").forEach(button => {
-      if (button.dataset.chargeTrackBound) return;
+      if (!this._renderListeners && button.dataset.chargeTrackBound) return;
       button.dataset.chargeTrackBound = "true";
-      button.addEventListener("click", async () => {
-        if (!this._hass || typeof this._hass.callWS !== "function") return;
+      this._listenRender(button,"click", async () => {
+        if (button.disabled || !this._hass || typeof this._hass.callWS !== "function") return;
         const sessionId = button.dataset.sessionId;
         const input = this.shadowRoot.querySelector(`.public-cost-input[data-session-id="${sessionId}"]`);
         if (!input) return;
@@ -1431,6 +1540,7 @@ class EVChargeTrackerCard extends HTMLElement {
             cost_eur: cost,
           });
           this._publicCostDrafts?.delete(String(historyProfileId) + ":" + sessionId);
+          button.disabled = false;
           this._render();
         } catch (_) {
           button.disabled = false;
@@ -1438,15 +1548,15 @@ class EVChargeTrackerCard extends HTMLElement {
       });
     });
     this.shadowRoot.querySelectorAll(".public-receipt-input").forEach(input => {
-      input.addEventListener("input", () => {
+      this._listenRender(input,"input", () => {
         this._publicReceiptDrafts ??= new Map();
         this._publicReceiptDrafts.set(String(historyProfileId) + ":" + input.dataset.sessionId, input.value);
         input.setCustomValidity("");
       });
     });
     this.shadowRoot.querySelectorAll(".public-receipt-save").forEach(button => {
-      button.addEventListener("click", async () => {
-        if (!this._hass || typeof this._hass.callWS !== "function") return;
+      this._listenRender(button,"click", async () => {
+        if (button.disabled || !this._hass || typeof this._hass.callWS !== "function") return;
         const sessionId = button.dataset.sessionId;
         const input = button.closest?.(".public-receipt-control")?.querySelector(".public-receipt-input");
         if (!input) return;
@@ -1465,6 +1575,7 @@ class EVChargeTrackerCard extends HTMLElement {
             session_id:sessionId, energy_kwh:value,
           });
           this._publicReceiptDrafts?.delete(String(historyProfileId) + ":" + sessionId);
+          button.disabled = false;
           this._render();
         } catch (_) {
           button.disabled = false;
@@ -1474,9 +1585,9 @@ class EVChargeTrackerCard extends HTMLElement {
       });
     });
     this.shadowRoot.querySelectorAll(".session-location-select").forEach(select => {
-      if (select.dataset.chargeTrackBound) return;
+      if (!this._renderListeners && select.dataset.chargeTrackBound) return;
       select.dataset.chargeTrackBound = "true";
-      select.addEventListener("change", async () => {
+      this._listenRender(select,"change", async () => {
         if (!this._hass || typeof this._hass.callWS !== "function") return;
         const previous = select.dataset.locationType || "";
         select.disabled = true;
@@ -1488,6 +1599,7 @@ class EVChargeTrackerCard extends HTMLElement {
             location_type: select.value,
           });
           select.dataset.locationType = select.value;
+          select.disabled = false;
           this._render();
         } catch (_) {
           select.value = previous;
@@ -1498,8 +1610,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const manualFinalizeButton = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".manual-finalize-button") : null;
     if (manualFinalizeButton && canManualFinalize) {
-      manualFinalizeButton.addEventListener("click", async () => {
-        if (!this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
+      this._listenRender(manualFinalizeButton,"click", async () => {
+        if (manualFinalizeButton.disabled || !this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
         manualFinalizeButton.disabled = true;
         manualFinalizeButton.textContent = "Guardando carga…";
         try {
@@ -1794,9 +1906,9 @@ class EVChargeTrackerCard extends HTMLElement {
       // Long report gaps in a continuous session can have a dashed visual
       // guide between observed endpoints, never a new intermediate sample.
       // Keep genuine pause/restart boundaries and measured energy gaps open.
-      const gapPath = publicCurve && definition.key !== "energy_kwh" ? points.map((point,index) => {
+      const gapPath = (publicCurve && definition.key !== "energy_kwh" || !publicCurve && definition.key === "soc_pct") ? points.map((point,index) => {
         const previous = points[index-1];
-        if (!previous || point.segment !== previous.segment || point.at - previous.at <= 600000) return "";
+        if (!previous || point.segment !== previous.segment || point.at - previous.at <= 600000 || (!publicCurve && point.at - previous.at > 1800000)) return "";
         hasSparseObservationGap = true;
         const [x0,y0] = plotPoint(previous);
         const [x,y] = plotPoint(point);
@@ -1807,7 +1919,7 @@ class EVChargeTrackerCard extends HTMLElement {
       // Bound the number of DOM markers when an unusually dense session is displayed.
       const markerStride = Math.max(1,Math.ceil(points.length / 80));
       const dots = points.filter((point,index) => publicCurve ? (index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point)) : (points.length === 1 || (index > 0 && breaks(point,points[index-1])) || (index < points.length - 1 && breaks(points[index+1],point))))
-        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("");
+        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="'+(publicCurve ? 2.5 : 1.5)+'" fill="'+definition.color+'"></circle>'; }).join("");
       const latestValue = values[values.length - 1];
       const xFor = at => Math.max(0, Math.min(320, (at-firstAt)/span*320));
       const missing = [];
@@ -1837,7 +1949,7 @@ class EVChargeTrackerCard extends HTMLElement {
       '<div class="curve-legend">'+(endObservedAt !== null ? '<span class="curve-legend-item"><i class="curve-legend-end"></i>Línea vertical discontinua: fin de carga observado</span>' : '')+(hasMissingRegion ? '<span class="curve-legend-item"><i class="curve-legend-missing"></i>Datos sin muestra conservada</span>' : '')+(hasSparseObservationGap ? '<span class="curve-legend-item"><i class="curve-legend-guide"></i>Guía entre muestras</span>' : '')+'</div>' +
       (earliestObservation-firstAt > 60000 ? '<div class="curve-coverage-note">'+(record?.status === "completed" ? 'Datos históricos no disponibles' : 'Sin lecturas registradas')+' · '+timeLabel(firstAt)+'–'+timeLabel(earliestObservation)+'. No se reconstruyen valores.</div>' : '') +
       this._chartInfo("charging-curve","Información sobre curva de carga", '<div class="curve-gap-note">Toca la gráfica o pasa el cursor para consultar la hora y el valor de cada muestra. Usa las flechas del teclado para recorrerlas.</div>' +
-      (hasDomesticGap ? '<div class="curve-gap-note">Los cortes entre puntos indican más de 10 min sin una muestra conservada.</div>' : '') + (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "")) +
+      (hasDomesticGap ? '<div class="curve-gap-note">Las guías discontinuas entre lecturas de batería unen muestras separadas entre 10 y 30 min; no son mediciones intermedias. Los huecos mayores o los de potencia y energía se conservan.</div>' : '') + (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "")) +
       '</section>';
   }
   _bindSessionBarInteractions() {
@@ -1846,6 +1958,8 @@ class EVChargeTrackerCard extends HTMLElement {
     for(const plot of this.shadowRoot.querySelectorAll(".bars[data-bar-chart]")){
       const bars=[...plot.querySelectorAll(".bar-wrap")],tooltip=plot.querySelector(".bar-chart-tooltip"),chart=plot.dataset.barChart;
       if(!bars.length||!tooltip)continue;
+      for(const bar of bars)delete bar.dataset.selected;
+      tooltip.hidden=true;
       let selected=null;
       const hide=()=>{if(selected)delete selected.dataset.selected;selected=null;tooltip.hidden=true;if(this._barPicked?.chart===chart)this._barPicked=null;};
       const show=bar=>{
@@ -1867,14 +1981,14 @@ class EVChargeTrackerCard extends HTMLElement {
         if(event.pointerType==="touch"||!bar){bar=bars.find(candidate=>{const r=candidate.getBoundingClientRect();return event.clientX>=r.left&&event.clientX<=r.right;});}
         if(bar)show(bar);
       };
-      plot.addEventListener("pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
-      plot.addEventListener("pointerdown",inspect);
-      plot.addEventListener("click",event=>show(event.target.closest?.(".bar-wrap")));
-      plot.addEventListener("pointerleave",event=>{if(event.pointerType!=="touch")hide();});
-      plot.addEventListener("pointercancel",hide);
-      plot.addEventListener("focusin",event=>show(event.target.closest?.(".bar-wrap")));
-      plot.addEventListener("focusout",event=>{if(!plot.contains(event.relatedTarget))hide();});
-      plot.addEventListener("keydown",event=>{
+      this._listenRender(plot,"pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
+      this._listenRender(plot,"pointerdown",inspect);
+      this._listenRender(plot,"click",event=>show(event.target.closest?.(".bar-wrap")));
+      this._listenRender(plot,"pointerleave",event=>{if(event.pointerType!=="touch")hide();});
+      this._listenRender(plot,"pointercancel",hide);
+      this._listenRender(plot,"focusin",event=>show(event.target.closest?.(".bar-wrap")));
+      this._listenRender(plot,"focusout",event=>{if(!plot.contains(event.relatedTarget))hide();});
+      this._listenRender(plot,"keydown",event=>{
         if(event.key==="Escape"){hide();return;}
         const bar=event.target.closest?.(".bar-wrap");if(!bar)return;
         if(["Enter"," "].includes(event.key)){event.preventDefault();show(bar);return;}
@@ -1896,6 +2010,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const series = this._curveSeries.get(plot.dataset.curveSeries);
       const svg = plot.querySelector("svg"), tooltip = plot.querySelector(".curve-tooltip"), selection = plot.querySelector(".curve-selection");
       if (!series || !svg || !tooltip || !selection) continue;
+      tooltip.hidden=true;selection.setAttribute("hidden","");
       const line = selection.querySelector("line"), dot = selection.querySelector("circle");
       const {definition,firstAt,span,points} = series;
       let selected = -1;
@@ -1932,14 +2047,14 @@ class EVChargeTrackerCard extends HTMLElement {
         const sparse=left&&right&&(right.at-left.at>600000||right.segment!==left.segment);
         if((outside||sparse)&&distancePx>8)gap(x);else show(index);
       };
-      svg.addEventListener("pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
-      svg.addEventListener("pointerdown",inspect);
-      svg.addEventListener("pointerleave",event=>{if(event.pointerType!=="touch")hide();});
-      svg.addEventListener("pointercancel",hide);
-      svg.addEventListener("focusout",hide);
+      this._listenRender(svg,"pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
+      this._listenRender(svg,"pointerdown",inspect);
+      this._listenRender(svg,"pointerleave",event=>{if(event.pointerType!=="touch")hide();});
+      this._listenRender(svg,"pointercancel",hide);
+      this._listenRender(svg,"focusout",hide);
       const picked=this._curvePicked;
       if(picked?.session===this._curveSession&&picked.series===definition.key){const index=points.findIndex(point=>point.at===picked.at);if(index>=0)show(index);else this._curvePicked=null;}
-      svg.addEventListener("keydown",event=>{
+      this._listenRender(svg,"keydown",event=>{
         if(event.key==="Escape"){hide();selected=-1;return;}
         if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
         event.preventDefault();
@@ -2056,11 +2171,11 @@ class EVChargeTrackerCard extends HTMLElement {
       tooltip.style.left=Math.max(min,Math.min(max,x+12+w<=viewport.scrollLeft+viewport.clientWidth-4?x+12:x-w-12))+"px";
       tooltip.style.top=Math.max(viewport.scrollTop+4,Math.min(viewport.scrollTop+viewport.clientHeight-h-4,y-h-8))+"px";
     };
-    svg.addEventListener("pointerover",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
-    svg.addEventListener("pointermove",e=>{const p=e.target.closest?.(".consumption-data-point");if(p&&e.pointerType!=="touch")show(p);});
-    svg.addEventListener("pointerdown",e=>{const p=e.target.closest?.(".consumption-data-point");if(p){e.preventDefault();show(p);}});
-    svg.addEventListener("focusin",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
-    svg.addEventListener("pointerleave",hide);svg.addEventListener("focusout",hide);
+    this._listenRender(svg,"pointerover",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
+    this._listenRender(svg,"pointermove",e=>{const p=e.target.closest?.(".consumption-data-point");if(p&&e.pointerType!=="touch")show(p);});
+    this._listenRender(svg,"pointerdown",e=>{const p=e.target.closest?.(".consumption-data-point");if(p){e.preventDefault();show(p);}});
+    this._listenRender(svg,"focusin",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
+    this._listenRender(svg,"pointerleave",hide);this._listenRender(svg,"focusout",hide);
   }
 
   _rangeChartMarkup(entities, period, sessions, currentRange = null, currentRangeUnit = "km") {
@@ -2210,24 +2325,24 @@ class EVChargeTrackerCard extends HTMLElement {
       const maxTop = Math.max(minTop, viewport.scrollTop + viewport.clientHeight - tooltipHeight - 4);
       tooltip.style.top = Math.max(minTop, Math.min(maxTop, y - tooltipHeight - 8)) + "px";
     };
-    svg.addEventListener("pointerover", event => {
+    this._listenRender(svg,"pointerover", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point) show(point);
     });
-    svg.addEventListener("pointermove", event => {
+    this._listenRender(svg,"pointermove", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point && event.pointerType !== "touch") show(point);
     });
-    svg.addEventListener("pointerdown", event => {
+    this._listenRender(svg,"pointerdown", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point) { event.preventDefault(); show(point); }
     });
-    svg.addEventListener("focusin", event => {
+    this._listenRender(svg,"focusin", event => {
       const point = event.target.closest?.(".range-data-point");
       if (point) show(point);
     });
-    svg.addEventListener("pointerleave", hide);
-    svg.addEventListener("focusout", hide);
+    this._listenRender(svg,"pointerleave", hide);
+    this._listenRender(svg,"focusout", hide);
   }
 
   _createFallbackVehicle(markup) {

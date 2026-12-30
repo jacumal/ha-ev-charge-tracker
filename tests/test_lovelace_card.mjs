@@ -1430,7 +1430,7 @@ test("keeps chart explanations optional in accessible information disclosures", 
 
 test("preserves the active animated state GIF across Home Assistant telemetry rerenders", () => {
   assert.match(source, /previousStateSceneImage[\s\S]*?querySelector\("\.state-scene-image"\)/);
-  assert.match(source, /previousStateSceneImageSrc[\s\S]*?this\.shadowRoot\.innerHTML/);
+  assert.match(source, /previousStateSceneImageSrc[\s\S]*?this\._applyCardMarkup/);
   assert.match(source, /stateSceneImage\.replaceWith\(previousStateSceneImage\)/);
   assert.match(source, /previousStateSceneImageSrc === \(stateSceneImage\.getAttribute\?\.\("src"\) \|\| stateSceneImage\.src\)/);
 });
@@ -4009,4 +4009,24 @@ test("legacy truncated curve explains missing historical samples and the vertica
   const path=html.match(/aria-label="Potencia"><path d="([^"]+)"/)[1];
   assert.equal((path.match(/M/g)||[]).length,2,"no solid line across unavailable interval");
   assert.doesNotMatch(path,/L/);
+});
+
+test("domestic SOC draws visual guides for slow reports but leaves missing history and meter gaps open", () => {
+  const start = "2026-12-30T00:48:00Z", end = "2026-12-30T10:30:00Z";
+  const record={status:"completed",location_type:"domestic",started_at:start,ended_at:end,curve_samples:[
+    {at:"2026-12-30T05:26:00Z",soc_pct:49,power_kw:4.57,energy_kwh:21.02},
+    {at:"2026-12-30T05:44:00Z",soc_pct:50,power_kw:4.55,energy_kwh:22.3},
+    {at:"2026-12-30T06:06:00Z",soc_pct:52,power_kw:4.55,energy_kwh:24.0},
+    {at:"2026-12-30T08:30:00Z",soc_pct:61,power_kw:4.5,energy_kwh:34.0},
+    {at:end,soc_pct:70,power_kw:0,energy_kwh:41.16}
+  ]};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}}});
+  const series=key=>html.match(new RegExp('data-curve-series="'+key+'"[\\s\\S]*?</svg>'))[0];
+  const soc=series("soc_pct"), guide=soc.match(/class="curve-gap" d="([^"]+)"/)[1];
+  assert.equal((guide.match(/M/g)||[]).length,2,"only the 18- and 22-minute bounded SOC gaps get guides");
+  assert.doesNotMatch(series("power_kw"),/class="curve-gap"/);
+  assert.doesNotMatch(series("energy_kwh"),/class="curve-gap"/);
+  assert.match(soc,/class="curve-missing-region"/);
+  assert.match(html,/Guía entre muestras/);
+  assert.match(html,/no son mediciones intermedias/);
 });
