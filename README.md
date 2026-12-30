@@ -18,7 +18,7 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 - Review monthly and yearly charging analytics, including energy, cost and session summaries.
 - Recover active or pending sessions after a Home Assistant restart.
 - Configure manual, sensor-based and time-of-use electricity prices.
-- Use the bundled Lovelace card with responsive layouts and light/dark themes.
+- Use the bundled Lovelace card with responsive layouts and light/dark themes. The reading position inside the card is preserved when a telemetry refresh changes panel heights.
 - Keep data local to Home Assistant; no cloud account or external image service is required.
 
 ## Charging efficiency

@@ -623,3 +623,32 @@ for (const touch of [false,true]) test(`charging curve exposes original points, 
   }
   await page.screenshot({path:join(artifacts,`charging-curve-${touch?'touch':'mouse'}.png`)});
 });
+
+for(const nested of [true,false]) test(`telemetry refresh preserves visible history in a ${nested?"nested":"document"} scrolling dashboard`, async t=>{
+  const page=await startBrowser(t,1353);
+  const before=await page.evaluate(nested=>{
+    const host=document.getElementById("host"),card=document.querySelector("ev-charge-tracker-card");
+    host.style.cssText=nested?"width:500px;height:600px;overflow-y:auto;overflow-anchor:none":"width:500px;overflow-anchor:none";
+    document.documentElement.style.overflowAnchor="none";
+    const scroller=nested?host:document.scrollingElement;
+    const spacer=document.createElement("div");spacer.style.height="1600px";host.append(spacer);
+    const record={status:"completed",location_type:"domestic",charging_type:"ac",session_id:"scroll-session",started_at:"2026-12-30T00:48:00Z",ended_at:"2026-12-30T10:30:00Z",soc_start:25,soc_end:71,energy_kwh:41.16,energy_valid:true};
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history",current_soc:"sensor.ct_soc"}});
+    card.hass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}},"sensor.ct_soc":{state:"60",attributes:{unit_of_measurement:"%"},last_updated:new Date().toISOString()},"sensor.ct_history":{state:"1",attributes:{latest_session:record,sessions:[record]}}}};
+    const row=card.shadowRoot.querySelector(".row");
+    scroller.scrollTop=scroller.scrollTop+row.getBoundingClientRect().top+20;
+    return {top:row.getBoundingClientRect().top,scroll:scroller.scrollTop};
+  },nested);
+  assert.ok(before.scroll>200);
+  const after=await page.evaluate(nested=>{
+    const card=document.querySelector("ev-charge-tracker-card"),host=document.getElementById("host");
+    const scroller=nested?host:document.scrollingElement;
+    const state=card._hass.states["sensor.ct_history"],record={...state.attributes.latest_session,categorized_energy_efficiency:{category:"domestic_ac",status:"available",input_energy_kwh:41.16,battery_energy_kwh:37.67,losses_kwh:3.49,efficiency_pct:91.5,estimated:true}};
+    card.hass={...card._hass,states:{...card._hass.states,"sensor.ct_history":{...state,attributes:{...state.attributes,latest_session:record,sessions:[record],categorized_energy_efficiency:record.categorized_energy_efficiency}}}};
+    return {top:card.shadowRoot.querySelector(".row").getBoundingClientRect().top,scroll:scroller.scrollTop};
+  },nested);
+  assert.ok(Math.abs(after.top-before.top)<=2,`reading position changed: ${JSON.stringify({before,after})}`);
+  // After manually scrolling to the top, a refresh must not yank the user back.
+  const top=await page.evaluate(nested=>{const card=document.querySelector("ev-charge-tracker-card"),scroller=nested?document.getElementById("host"):document.scrollingElement;scroller.scrollTop=0;card._render();return scroller.scrollTop;},nested);
+  assert.equal(top,0);
+});

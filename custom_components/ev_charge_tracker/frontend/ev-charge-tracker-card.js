@@ -277,6 +277,51 @@ class EVChargeTrackerCard extends HTMLElement {
     </div>`;
   }
 
+  // Home Assistant may use either the document or a shadow-DOM dashboard
+  // as its scrolling surface. Preserve the reading position only when the
+  // visible top of that surface is inside this card, never other cards.
+  _captureReadingPosition() {
+    if (!this.isConnected || typeof this.getBoundingClientRect !== "function" || typeof getComputedStyle !== "function") return null;
+    let cardRect=null;
+    const docScroller=this.ownerDocument?.scrollingElement;
+    let container=null,viewportTop=0;
+    let parent=this.parentElement || this.getRootNode()?.host;
+    while(parent && parent!==docScroller){
+      if(parent.scrollTop>0 && parent.scrollHeight>parent.clientHeight+1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(parent).overflowY)){
+        cardRect??=this.getBoundingClientRect();
+        const top=parent.getBoundingClientRect().top+parent.clientTop;
+        if(cardRect.top<top+1 && cardRect.bottom>top+1){container=parent;viewportTop=top;break;}
+      }
+      parent=parent.parentElement || parent.getRootNode()?.host;
+    }
+    if(!container && docScroller?.scrollTop>0){cardRect??=this.getBoundingClientRect();if(cardRect.top<1&&cardRect.bottom>1)container=docScroller;}
+    if(!container)return null;
+    const keyOf=element=>{
+      const editor=element.matches?.(".row")?element.querySelector(".history-editor"):null;
+      return editor?.dataset.editorKey ? "row:"+editor.dataset.editorKey : (element.getAttribute("aria-label") || element.classList[0] || element.tagName);
+    };
+    const candidates=[...this.shadowRoot.querySelectorAll(".wrap > *, .row")];
+    const probe=viewportTop+12;
+    let anchor=null, best=-Infinity;
+    for(const element of candidates){
+      const rect=element.getBoundingClientRect();
+      if(rect.top<=probe&&rect.bottom>probe&&rect.top>=best){anchor=element;best=rect.top;}
+    }
+    const key=anchor?keyOf(anchor):null;
+    return {container,scrollTop:container.scrollTop,key,keyOf,
+      occurrence:anchor?candidates.filter(element=>keyOf(element)===key).indexOf(anchor):-1,anchorTop:best};
+  }
+
+  _restoreReadingPosition(snapshot) {
+    if(!snapshot||!snapshot.container.isConnected)return;
+    const {container,key,keyOf,occurrence,anchorTop}=snapshot;
+    const anchor=key?[...this.shadowRoot.querySelectorAll(".wrap > *, .row")].filter(element=>keyOf(element)===key)[occurrence]:null;
+    const target=anchor?container.scrollTop+anchor.getBoundingClientRect().top-anchorTop:snapshot.scrollTop;
+    const bounded=Math.max(0,Math.min(container.scrollHeight-container.clientHeight,target));
+    // Synchronous restoration: never override later user-driven scrolling.
+    if(Math.abs(container.scrollTop-bounded)>1)container.scrollTop=bounded;
+  }
+
   _render() {
     if (!this.config || !this._hass) return;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -874,6 +919,7 @@ class EVChargeTrackerCard extends HTMLElement {
       ? this.shadowRoot.querySelector(".state-scene-image") : null;
     const previousStateSceneImageSrc = previousStateSceneImage?.getAttribute?.("src") || previousStateSceneImage?.src || null;
     const previousCurvePick = this._curvePicked;
+    const readingPosition = this._captureReadingPosition();
     this.shadowRoot.innerHTML = `
       <style>
         :host { display:block; color:var(--primary-text-color); }
@@ -1454,6 +1500,7 @@ class EVChargeTrackerCard extends HTMLElement {
         customVehicleImage.replaceWith(this._createFallbackVehicle(fallbackMarkup));
       }, { once: true });
     }
+    this._restoreReadingPosition(readingPosition);
   }
 
   async _loadRangeHistory(entities, period) {
