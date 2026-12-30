@@ -1375,22 +1375,22 @@ test("Beta 19.34 autonomy chart exposes accessible pointer and touch tooltips wi
   assert.match(source, /class="range-data-point"/);
   assert.match(source, /tabindex="0" role="button"/);
   assert.match(source, /pointerdown/);
-  assert.match(source, /pointerover/);
+  assert.match(source, /pointermove/);
   assert.match(source, /focusin/);
-  assert.match(source, /querySelectorAll\("\.range-data-point"\)/);
+  assert.match(source, /_bindHistoricalChartInteractions\("\.range-history-chart", "\.range-data-point", false\)/);
   assert.match(source, /range-chart-tooltip/);
 });
 
-test("autonomy chart tooltip measures itself and stays inside the visible scroll viewport", () => {
-  const interactionStart = source.indexOf("  _bindRangeChartInteractions() {");
+test("historical chart tooltips rebind after incremental renders and stay outside the clipped plot", () => {
+  const interactionStart = source.indexOf("  _bindHistoricalChartInteractions(chartSelector");
   const interactionEnd = source.indexOf("  _createFallbackVehicle(", interactionStart);
-  assert.ok(interactionStart >= 0 && interactionEnd > interactionStart, "tooltip interaction method must be present");
   const interaction = source.slice(interactionStart, interactionEnd);
-  assert.ok(interaction.indexOf('tooltip.classList.add("visible")') < interaction.indexOf("const tooltipWidth = tooltip.offsetWidth"));
-  assert.match(interaction, /viewport\.clientWidth - tooltipWidth/);
-  assert.match(interaction, /viewport\.clientHeight - tooltipHeight/);
-  assert.match(interaction, /const leftCandidate = x - tooltipWidth - 12/);
-  assert.match(interaction, /const rightCandidate = x \+ 12/);
+  assert.match(interaction, /!this\._renderListeners && svg\.dataset\.interactionsBound/);
+  assert.match(interaction, /svg\.querySelectorAll\(pointSelector\)/);
+  assert.ok(interaction.indexOf('tooltip.classList.add("visible")') < interaction.indexOf("const tooltipWidth=tooltip.offsetWidth"));
+  assert.match(interaction, /viewport\.clientWidth-tooltipWidth/);
+  assert.match(interaction, /chart\.clientHeight-tooltipHeight/);
+  assert.match(interaction, /_historicalChartSelections\.set\(svg,group.time\)/);
 });
 
 test("Beta 19.34 autonomy explanation only describes series that are configured and available", () => {

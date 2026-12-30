@@ -823,3 +823,65 @@ for(const mobile of [true,false]) test(`unified analytics and filtered history i
   await c.locator(".row").first().scrollIntoViewIfNeeded();
   await page.screenshot({path:join(artifacts,`history-${mobile?"mobile-dark":"desktop-light"}.png`)});
 });
+
+for(const touch of [false,true]) test(`range and consumption tooltips survive repeated HA updates on ${touch?"touch":"mouse and keyboard"}`,async t=>{
+  const page=await startBrowser(t,touch?350:1353,touch);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card"),host=document.getElementById("host");
+    host.style.setProperty("--fixture-card-width",innerWidth>600?"500px":"100%");
+    const days=[6,5,4,3].map(d=>new Date(Date.now()-d*86400000).toISOString().slice(0,10)+"T00:00:00Z");
+    const statistics={
+      "sensor.ct_range":days.map((start,i)=>({start,mean:220+i*10})),
+      "sensor.ct_estimated":days.map((start,i)=>({start,mean:400+i*5})),
+      "sensor.ct_cltc":days.map((start,i)=>({start,mean:260+i*10})),
+      "sensor.ct_cltc_estimated":days.map((start,i)=>({start,mean:480+i*5})),
+      "sensor.ct_energy":days.map((start,i)=>({start,state:1000+10*i})),
+      "sensor.ct_mileage":days.map((start,i)=>({start,state:5000+50*i})),
+      "sensor.ct_average":days.map((start,i)=>({start,mean:19+i/10}))
+    };
+    // These are Recorder responses, not fabricated rendered tooltip values.
+    const states=Object.fromEntries(Object.keys(statistics).map(id=>[id,{state:"250",attributes:{unit_of_measurement:id==="sensor.ct_energy"?"kWh":id==="sensor.ct_average"?"kWh/100 km":"km"}}]));
+    states["sensor.ct_status"]={state:"idle",attributes:{}};
+    states["sensor.ct_soc"]={state:"55",attributes:{unit_of_measurement:"%"}};
+    const session={status:"completed",location_type:"domestic",charging_type:"ac",started_at:days[0],ended_at:days[1],curve_samples:[{at:days[0],soc_pct:40,power_kw:4.5},{at:days[1],soc_pct:60,power_kw:0}]};
+    states["sensor.ct_history"]={state:"1",attributes:{latest_session:session,sessions:[session]}};
+    card.setConfig({display_mode:"complete",show_range_history:true,show_consumption_history:true,range_history_period:"30d",entities:{status:"sensor.ct_status",current_soc:"sensor.ct_soc",history:"sensor.ct_history",range:"sensor.ct_range",range_estimated:"sensor.ct_estimated",range_cltc:"sensor.ct_cltc",range_cltc_estimated:"sensor.ct_cltc_estimated",consumption_total_energy:"sensor.ct_energy",consumption_total_mileage:"sensor.ct_mileage",consumption_six_week_average:"sensor.ct_average"}});
+    card.hass={locale:{language:"es-ES"},states,callWS:async req=>Object.fromEntries((req.statistic_ids||[]).map(id=>[id,statistics[id]||[]]))};
+  });
+  const card=page.locator("ev-charge-tracker-card");
+  await card.locator(".range-data-point").first().waitFor();
+  await card.locator(".consumption-data-point").first().waitFor();
+  const firstCurve=card.locator(".curve-series").first();
+  const styles=await firstCurve.evaluate(el=>({line:parseFloat(getComputedStyle(el.querySelector("path")).strokeWidth),marker:parseFloat(el.querySelector(".curve-point").getAttribute("r")),outline:parseFloat(getComputedStyle(el.querySelector(".curve-point")).strokeWidth)}));
+  assert.ok(styles.line<1.6&&styles.marker<=1.15&&styles.outline<=.5, JSON.stringify(styles));
+  for(const [selector,pointSelector,first,last] of [
+    [".range-history-chart",".range-data-point",/220 km/,/250 km/],
+    [".consumption-history-chart",".consumption-data-point",/19 kWh\/100 km/,/19,3 kWh\/100 km/]
+  ]){
+    const chart=card.locator(selector),svg=chart.locator("svg"),tip=chart.locator(".range-chart-tooltip");
+    await svg.scrollIntoViewIfNeeded();
+    const positions=await svg.evaluate((el,sel)=>{
+      const points=[...el.querySelectorAll(sel)].sort((a,b)=>+a.dataset.time-+b.dataset.time);
+      const center=p=>{const r=p.getBoundingClientRect();return r.x+r.width/2;};
+      return {first:center(points[0]),last:center(points.at(-1)),y:el.getBoundingClientRect().top+el.getBoundingClientRect().height*.5};
+    },pointSelector);
+    const inspect=async x=>touch?page.touchscreen.tap(x,positions.y):page.mouse.move(x,positions.y);
+    // Hover/tap by x, far from at least one of the plotted series' actual dots.
+    await inspect(positions.first);
+    assert.equal(await tip.isVisible(),true);assert.match(await tip.innerText(),first);
+    await page.evaluate(sel=>{
+      const c=document.querySelector("ev-charge-tracker-card");
+      c._testHistoricalSvg=c.shadowRoot.querySelector(sel+" svg");
+      for(const soc of [56,57,58])c.hass={...c._hass,states:{...c._hass.states,"sensor.ct_soc":{state:String(soc),attributes:{unit_of_measurement:"%"}}}};
+      c._render();
+      if(c._testHistoricalSvg!==c.shadowRoot.querySelector(sel+" svg"))throw Error("the unchanged SVG was detached");
+    },selector);
+    assert.equal(await tip.isVisible(),true,"selection survives refresh");assert.match(await tip.innerText(),first);
+    await inspect(positions.last);
+    assert.match(await tip.innerText(),last,"listeners still work on retained SVG after abort/rebind");
+    if(selector.includes("range")){assert.match(await tip.innerText(),/415 km/);assert.match(await tip.innerText(),/495 km/);}
+    else{assert.match(await tip.innerText(),/20 kWh\/100 km/);assert.match(await tip.innerText(),/50 km/);}
+    assert.ok(await tip.evaluate(el=>{const r=el.getBoundingClientRect(),v=el.parentElement.querySelector(".range-chart-scroll").getBoundingClientRect(),c=el.parentElement.getBoundingClientRect();return r.left>=v.left-1&&r.right<=v.right+1&&r.top>=c.top-1&&r.bottom<=c.bottom+1&&el.scrollWidth<=el.clientWidth+1;}));
+    if(!touch){await svg.focus();await svg.press("Home");assert.match(await tip.innerText(),first);await svg.press("End");assert.match(await tip.innerText(),last);await svg.press("Escape");assert.equal(await tip.isVisible(),false);}
+  }
+});

@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.40";
+const CARD_VERSION = "0.2.41";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -1246,7 +1246,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .history-head { margin-top:22px; padding-top:16px; border-top:1px solid var(--divider-color); }
         .latest { margin-top:20px; padding:18px; border-radius:20px; background:var(--secondary-background-color); }
         .charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:18px; }
-        .range-history-chart{grid-column:1/-1;margin-top:14px}.range-chart-heading{margin-bottom:7px}.range-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:2px 0 10px;padding:9px 10px;border-radius:12px;background:color-mix(in srgb,var(--card-background-color) 55%,transparent)}.range-summary-item{display:flex;align-items:center;gap:6px;min-width:0}.range-summary-item i{width:7px;height:7px;flex:none;border-radius:50%}.range-summary-item strong{min-width:0;font-size:16px;line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}.range-summary-item strong small{font-size:9px;color:var(--secondary-text-color);font-weight:500}.consumption-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.consumption-summary-item{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 9px;border-radius:10px;background:var(--card-background-color)}.consumption-summary-item i{width:8px;height:8px;flex:none;border-radius:50%}.consumption-summary-item strong{min-width:0;font-size:clamp(13px,3.8vw,16px);line-height:1.2;font-weight:750;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}.consumption-summary-item strong small{display:block;margin-top:3px;font-size:10px;color:var(--secondary-text-color);font-weight:500}.consumption-summary-item:last-child:nth-child(odd){grid-column:1/-1}.range-chart-scroll{position:relative;width:100%;overflow-x:auto;touch-action:pan-y}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.consumption-history-chart .range-chart-legend{flex-wrap:nowrap;justify-content:space-between;gap:6px;font-size:clamp(8px,1.35vw,10px)}.consumption-history-chart .range-chart-legend span{gap:4px}.consumption-history-chart .range-chart-legend i{width:7px;height:7px;flex:none}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}.range-chart-tooltip{position:absolute;z-index:5;display:none;min-width:145px;max-width:min(230px,80%);padding:9px 11px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);box-shadow:0 5px 18px rgba(0,0,0,.16);font-size:11px;line-height:1.45;pointer-events:none}.range-chart-tooltip.visible{display:block}.range-chart-tooltip strong{display:block;margin-bottom:5px;font-size:11px}.range-tooltip-row{display:flex;justify-content:space-between;gap:10px;white-space:nowrap}.range-tooltip-name{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}.range-tooltip-dot{width:7px;height:7px;border-radius:50%;flex:none}.chart-info{display:block;margin-top:8px;min-width:0}.chart-info>summary{list-style:none;display:flex;margin-inline:auto;align-items:center;justify-content:center;width:25px;height:25px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:50%;color:var(--secondary-text-color);font-size:13px;font-weight:700;line-height:1;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease,border-color .18s ease}.chart-info>summary::-webkit-details-marker{display:none}.chart-info>summary:hover,.chart-info[open]>summary{background:var(--secondary-background-color);color:var(--primary-text-color);border-color:var(--primary-color)}.chart-info-popup{margin-top:7px;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);color:var(--secondary-text-color);font-size:11px;line-height:1.5;text-align:left;overflow-wrap:anywhere}.chart-info-popup p{margin:5px 0}.chart-info-popup b{color:var(--primary-text-color);font-weight:650}
+        .range-history-chart{grid-column:1/-1;margin-top:14px}.range-chart-heading{margin-bottom:7px}.range-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:2px 0 10px;padding:9px 10px;border-radius:12px;background:color-mix(in srgb,var(--card-background-color) 55%,transparent)}.range-summary-item{display:flex;align-items:center;gap:6px;min-width:0}.range-summary-item i{width:7px;height:7px;flex:none;border-radius:50%}.range-summary-item strong{min-width:0;font-size:16px;line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}.range-summary-item strong small{font-size:9px;color:var(--secondary-text-color);font-weight:500}.consumption-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.consumption-summary-item{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 9px;border-radius:10px;background:var(--card-background-color)}.consumption-summary-item i{width:8px;height:8px;flex:none;border-radius:50%}.consumption-summary-item strong{min-width:0;font-size:clamp(13px,3.8vw,16px);line-height:1.2;font-weight:750;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}.consumption-summary-item strong small{display:block;margin-top:3px;font-size:10px;color:var(--secondary-text-color);font-weight:500}.consumption-summary-item:last-child:nth-child(odd){grid-column:1/-1}.range-chart-scroll{position:relative;width:100%;overflow-x:auto;touch-action:pan-y}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.consumption-history-chart .range-chart-legend{flex-wrap:nowrap;justify-content:space-between;gap:6px;font-size:clamp(8px,1.35vw,10px)}.consumption-history-chart .range-chart-legend span{gap:4px}.consumption-history-chart .range-chart-legend i{width:7px;height:7px;flex:none}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}.range-history-chart,.consumption-history-chart{position:relative}.range-chart-scroll svg{cursor:crosshair}.range-chart-tooltip{box-sizing:border-box;position:absolute;z-index:5;display:none;min-width:145px;max-width:min(280px,90%);padding:9px 11px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);box-shadow:0 5px 18px rgba(0,0,0,.16);font-size:11px;line-height:1.45;pointer-events:none}.range-chart-tooltip.visible{display:block}.range-chart-tooltip strong{display:block;margin-bottom:5px;font-size:11px}.range-tooltip-row{display:flex;justify-content:space-between;gap:8px;align-items:start}.range-tooltip-row b{flex:none;white-space:nowrap}.range-tooltip-name{display:flex;align-items:baseline;gap:5px;min-width:0;overflow-wrap:anywhere}.range-tooltip-dot{width:7px;height:7px;border-radius:50%;flex:none}.chart-info{display:block;margin-top:8px;min-width:0}.chart-info>summary{list-style:none;display:flex;margin-inline:auto;align-items:center;justify-content:center;width:25px;height:25px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:50%;color:var(--secondary-text-color);font-size:13px;font-weight:700;line-height:1;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease,border-color .18s ease}.chart-info>summary::-webkit-details-marker{display:none}.chart-info>summary:hover,.chart-info[open]>summary{background:var(--secondary-background-color);color:var(--primary-text-color);border-color:var(--primary-color)}.chart-info-popup{margin-top:7px;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);color:var(--secondary-text-color);font-size:11px;line-height:1.5;text-align:left;overflow-wrap:anywhere}.chart-info-popup p{margin:5px 0}.chart-info-popup b{color:var(--primary-text-color);font-weight:650}
         .chart-card { min-width:0; padding:14px; border-radius:17px; background:var(--secondary-background-color); }
         .chart-title { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:12px; font-weight:700; }
         .chart-subtitle { color:var(--secondary-text-color); font-size:10px; font-weight:400; }
@@ -1323,9 +1323,9 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-series{display:grid;grid-template-columns:88px minmax(0,1fr) 76px;align-items:center;gap:9px;min-width:0}
         .curve-series-label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--secondary-text-color);font-weight:650}.curve-series-range{font-size:9px;font-weight:500;opacity:.8}
         .curve-series svg{display:block;width:100%;height:42px;overflow:visible}
-        .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-        .curve-series .curve-gap{stroke-dasharray:3 2;stroke-width:2;opacity:.8;vector-effect:non-scaling-stroke}
-        .curve-series .curve-point{stroke:var(--curve-color);stroke-width:1.6;vector-effect:non-scaling-stroke}
+        .curve-series path{fill:none;stroke:var(--curve-color);stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+        .curve-series .curve-gap{stroke-dasharray:3 2;stroke-width:1.1;opacity:.8;vector-effect:non-scaling-stroke}
+        .curve-series .curve-point{stroke:var(--card-background-color);stroke-width:.4;vector-effect:non-scaling-stroke}
         .curve-gap-note{margin-top:8px;color:var(--secondary-text-color);font-size:10px;line-height:1.35}
 
         .curve-series-value{text-align:right;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -1407,7 +1407,7 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-plot svg{cursor:crosshair;touch-action:pan-y;outline-offset:3px}
         .curve-missing-region{fill:var(--secondary-text-color);opacity:.09;pointer-events:none}
         .curve-hover-line{stroke:var(--curve-color);stroke-width:1;opacity:.7;vector-effect:non-scaling-stroke;pointer-events:none}
-        .curve-hover-point{fill:var(--card-background-color);stroke:var(--curve-color);stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+        .curve-hover-point{fill:var(--card-background-color);stroke:var(--curve-color);stroke-width:1.4;vector-effect:non-scaling-stroke;pointer-events:none}
         .curve-selection[hidden],.curve-tooltip[hidden]{display:none}
         .curve-tooltip{position:absolute;z-index:5;pointer-events:none;bottom:calc(100% + 4px);left:0;box-sizing:border-box;max-width:100%;width:max-content;padding:7px 9px;border-radius:8px;border:1px solid var(--divider-color,#aaa);background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 2px 9px #0003;font-size:11px;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
         .curve-tooltip strong,.curve-tooltip span{display:block}.curve-tooltip span{color:var(--secondary-text-color)}
@@ -2092,7 +2092,7 @@ class EVChargeTrackerCard extends HTMLElement {
       // Bound the number of DOM markers when an unusually dense session is displayed.
       const markerStride = Math.max(1,Math.ceil(points.length / 80));
       const dots = points.filter((point,index) => publicCurve ? (index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point)) : (points.length === 1 || (index > 0 && breaks(point,points[index-1])) || (index < points.length - 1 && breaks(points[index+1],point))))
-        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="'+(publicCurve ? 2.5 : 1.5)+'" fill="'+definition.color+'"></circle>'; }).join("");
+        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="1.15" fill="'+definition.color+'"></circle>'; }).join("");
       const latestValue = values[values.length - 1];
       const xFor = at => Math.max(0, Math.min(320, (at-firstAt)/span*320));
       const missing = [];
@@ -2323,32 +2323,11 @@ class EVChargeTrackerCard extends HTMLElement {
      const summary=[["#2196F3",latestConsumption,"kWh/100 km"],["#FF9800",latestAverage,"kWh/100 km"],["#4CAF50",latestKm,"km"]]
        .filter(item=>item[1]!==null)
        .map(([color,value,unit])=>"<div class='consumption-summary-item'><i style='background:"+color+"' aria-hidden='true'></i><strong>"+this._fmt(value,unit==="km"?0:1)+"<small> "+unit+"</small></strong></div>").join("");
-     return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div>"+(summary?"<div class='range-summary consumption-summary'>"+summary+"</div>":"")+"<div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+(averageId?line("average","Media 6 semanas","#FF9800"):"")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span>"+(averageId?"<span><i style='background:#FF9800'></i>Media 6 semanas</span>":"")+"<span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros (escala visual propia)</span></div>"+this._chartInfo("consumption-history","Información sobre la gráfica de consumo",`<b>Qué muestra cada serie</b><p><b>Consumo real:</b> energía acumulada / kilómetros acumulados × 100, suavizado mediante una ventana móvil de 7 días (3 meses en la vista de todo el histórico). Solo se muestra cuando la ventana acumula al menos 20 km; así se evitan picos engañosos en días con muy poco recorrido.</p><p><b>Media 6 semanas (opcional):</b> estadística media diaria del sensor del vehículo, si está configurado.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo. Utilizan una escala visual independiente de las líneas de consumo.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p>`)+"</section>";
+     return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div>"+(summary?"<div class='range-summary consumption-summary'>"+summary+"</div>":"")+"<div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' tabindex='0' aria-label='Evolución del consumo real y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+(averageId?line("average","Media 6 semanas","#FF9800"):"")+xlabels+"</svg></div><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span>"+(averageId?"<span><i style='background:#FF9800'></i>Media 6 semanas</span>":"")+"<span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros (escala visual propia)</span></div>"+this._chartInfo("consumption-history","Información sobre la gráfica de consumo",`<b>Qué muestra cada serie</b><p><b>Consumo real:</b> energía acumulada / kilómetros acumulados × 100, suavizado mediante una ventana móvil de 7 días (3 meses en la vista de todo el histórico). Solo se muestra cuando la ventana acumula al menos 20 km; así se evitan picos engañosos en días con muy poco recorrido.</p><p><b>Media 6 semanas (opcional):</b> estadística media diaria del sensor del vehículo, si está configurado.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo. Utilizan una escala visual independiente de las líneas de consumo.</p><p>Toca la gráfica o pasa el ratón por encima para consultar la lectura más cercana. Usa las flechas del teclado para recorrer las muestras.</p>`)+"</section>";
   }
 
   _bindConsumptionChartInteractions() {
-    // The card is also rendered in lightweight test/configuration hosts whose
-    // shadowRoot stub only exposes innerHTML. Bind interactions only when the
-    // real DOM query API is available; this must never interrupt card render.
-    if (typeof this.shadowRoot?.querySelector !== "function") return;
-    const chart=this.shadowRoot.querySelector(".consumption-history-chart"), svg=chart?.querySelector("svg"), tooltip=chart?.querySelector(".consumption-chart-tooltip"), viewport=chart?.querySelector(".range-chart-scroll");
-    if(!svg||!tooltip||!viewport||svg.dataset.interactionsBound==="true")return;
-    svg.dataset.interactionsBound="true";
-    const hide=()=>tooltip.classList.remove("visible");
-    const show=point=>{
-      const time=Number(point.dataset.time), date=new Date(time).toLocaleDateString(this._hass?.locale?.language||"es-ES",{day:"2-digit",month:"short",year:"numeric"});
-      const same=[...svg.querySelectorAll(".consumption-data-point")].filter(item=>Number(item.dataset.time)===time);
-      const rows=same.map(item=>"<div class='range-tooltip-row'><span class='range-tooltip-name'><i class='range-tooltip-dot' style='background:"+item.dataset.color+"'></i>"+this._escape(item.dataset.series)+"</span><b>"+this._escape(item.dataset.value)+" "+this._escape(item.dataset.unit)+"</b></div>").join("");
-      tooltip.innerHTML="<strong>"+this._escape(date)+"</strong>"+rows;tooltip.classList.add("visible");
-      const rect=viewport.getBoundingClientRect(),pr=point.getBoundingClientRect(),x=pr.left-rect.left+pr.width/2+viewport.scrollLeft,y=pr.top-rect.top+pr.height/2+viewport.scrollTop,w=tooltip.offsetWidth,h=tooltip.offsetHeight,min=viewport.scrollLeft+4,max=Math.max(min,viewport.scrollLeft+viewport.clientWidth-w-4);
-      tooltip.style.left=Math.max(min,Math.min(max,x+12+w<=viewport.scrollLeft+viewport.clientWidth-4?x+12:x-w-12))+"px";
-      tooltip.style.top=Math.max(viewport.scrollTop+4,Math.min(viewport.scrollTop+viewport.clientHeight-h-4,y-h-8))+"px";
-    };
-    this._listenRender(svg,"pointerover",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
-    this._listenRender(svg,"pointermove",e=>{const p=e.target.closest?.(".consumption-data-point");if(p&&e.pointerType!=="touch")show(p);});
-    this._listenRender(svg,"pointerdown",e=>{const p=e.target.closest?.(".consumption-data-point");if(p){e.preventDefault();show(p);}});
-    this._listenRender(svg,"focusin",e=>{const p=e.target.closest?.(".consumption-data-point");if(p)show(p);});
-    this._listenRender(svg,"pointerleave",hide);this._listenRender(svg,"focusout",hide);
+    this._bindHistoricalChartInteractions(".consumption-history-chart", ".consumption-data-point", true);
   }
 
   _rangeChartMarkup(entities, period, sessions, currentRange = null, currentRangeUnit = "km") {
@@ -2421,7 +2400,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const points=visible.map(p=>px(p.time).toFixed(1)+","+py(p.value).toFixed(1)).join(" ");
       const dots=visible.map(p=>{
         const x=px(p.time), y=py(p.value), date=new Date(p.time).toLocaleString("es-ES");
-        return `<g><circle cx="${x}" cy="${y}" r="2.7" fill="${row.color}" pointer-events="none"/><circle class="range-data-point" data-time="${p.time}" data-series="${this._escape(row.name)}" data-value="${this._fmt(p.value,1)}" data-color="${row.color}" cx="${x}" cy="${y}" r="9" fill="${row.color}" fill-opacity=".001" tabindex="0" role="button" aria-label="${this._escape(row.name)} · ${date}: ${this._fmt(p.value,1)} km"><title>${this._escape(row.name)} · ${date}: ${this._fmt(p.value,1)} km</title></circle></g>`;
+        return `<g><circle cx="${x}" cy="${y}" r="2.7" fill="${row.color}" pointer-events="none"/><circle class="range-data-point" data-time="${p.time}" data-series="${this._escape(row.name)}" data-value="${this._fmt(p.value,1)}" data-color="${row.color}" cx="${x}" cy="${y}" r="9" fill="${row.color}" fill-opacity=".001" tabindex="0" role="button" aria-label="${this._escape(row.name)} · ${date}: ${this._fmt(p.value,1)} km"></circle></g>`;
       }).join("");
       return `<polyline points="${points}" fill="none" stroke="${row.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
     }).join("");
@@ -2452,70 +2431,100 @@ class EVChargeTrackerCard extends HTMLElement {
       <div class="range-chart-heading"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]} · km</span></div></div>
       <div class="range-summary">${summary}</div>
       <div class="range-chart-scroll">
-        <svg viewBox="0 0 710 216" role="img" aria-label="Evolución histórica de autonomía en kilómetros">
+        <svg viewBox="0 0 710 216" role="img" tabindex="0" aria-label="Evolución histórica de autonomía en kilómetros">
           ${yGrid}
           <line x1="${left}" y1="${bottom}" x2="${right}" y2="${bottom}" stroke="var(--divider-color)"/>
           ${markers}${lines}${xLabels}
         </svg>
-        <div class="range-chart-tooltip" role="status" aria-live="polite"></div>
       </div>
+      <div class="range-chart-tooltip" role="status" aria-live="polite"></div>
       <div class="range-chart-legend">${legend}${chargingLegend}</div>
-      ${this._chartInfo("range-history","Información sobre la gráfica de autonomía",`<b>Qué muestra cada línea</b>${rows.some(row=>row.key==="range") ? "<p><b>Autonomía indicada:</b> kilómetros que estima el vehículo con la batería actual.</p>" : ""}${rows.some(row=>row.key==="range_estimated") ? "<p><b>Proyección real al 100 %:</b> autonomía estimada por ChargeTrack si la batería estuviera al 100 %, según el consumo real registrado.</p>" : ""}${rows.some(row=>row.key==="range_cltc") ? "<p><b>Autonomía en condiciones favorables:</b> kilómetros restantes según la estimación optimista del vehículo.</p>" : ""}${rows.some(row=>row.key==="range_cltc_estimated") ? "<p><b>Autonomía en condiciones favorables al 100 %:</b> autonomía calculada a partir de la referencia favorable del vehículo y del SOC.</p>" : ""}${chargingLegend ? "<p><b>Marcas verticales:</b> indican cuándo comenzó una sesión de carga.</p>" : ""}<p>Toca un punto (o pasa el ratón por encima) para consultar sus valores.</p>`)}
+      ${this._chartInfo("range-history","Información sobre la gráfica de autonomía",`<b>Qué muestra cada línea</b>${rows.some(row=>row.key==="range") ? "<p><b>Autonomía indicada:</b> kilómetros que estima el vehículo con la batería actual.</p>" : ""}${rows.some(row=>row.key==="range_estimated") ? "<p><b>Proyección real al 100 %:</b> autonomía estimada por ChargeTrack si la batería estuviera al 100 %, según el consumo real registrado.</p>" : ""}${rows.some(row=>row.key==="range_cltc") ? "<p><b>Autonomía en condiciones favorables:</b> kilómetros restantes según la estimación optimista del vehículo.</p>" : ""}${rows.some(row=>row.key==="range_cltc_estimated") ? "<p><b>Autonomía en condiciones favorables al 100 %:</b> autonomía calculada a partir de la referencia favorable del vehículo y del SOC.</p>" : ""}${chargingLegend ? "<p><b>Marcas verticales:</b> indican cuándo comenzó una sesión de carga.</p>" : ""}<p>Toca la gráfica o pasa el ratón por encima para consultar la lectura más cercana. Usa las flechas del teclado para recorrer las muestras.</p>`)}
     </section>`;
   }
   _bindRangeChartInteractions() {
+    this._bindHistoricalChartInteractions(".range-history-chart", ".range-data-point", false);
+  }
+
+  _bindHistoricalChartInteractions(chartSelector, pointSelector, dateOnly) {
     if (typeof this.shadowRoot?.querySelector !== "function") return;
-    const chart = this.shadowRoot.querySelector(".range-history-chart");
-    const svg = chart?.querySelector("svg");
-    const tooltip = chart?.querySelector(".range-chart-tooltip");
+    const chart = this.shadowRoot.querySelector(chartSelector);
+    const svg = chart?.querySelector("svg"), tooltip = chart?.querySelector(".range-chart-tooltip");
     const viewport = chart?.querySelector(".range-chart-scroll");
-    if (!svg || !tooltip || !viewport || svg.dataset.interactionsBound === "true") return;
+    if (!svg || !tooltip || !viewport) return;
+    // The incremental renderer keeps this SVG mounted but aborts all old
+    // render listeners. A DOM flag alone would permanently disable inspection
+    // after the first sensor update. Rebind once per render generation.
+    if (!this._renderListeners && svg.dataset.interactionsBound === "true") return;
     svg.dataset.interactionsBound = "true";
-    const hide = () => tooltip.classList.remove("visible");
-    const show = point => {
-      if (!point) return hide();
-      const time = Number(point.dataset.time);
-      const points = [...svg.querySelectorAll(".range-data-point")].filter(item => Number(item.dataset.time) === time);
-      const date = new Date(time).toLocaleString(this._hass?.locale?.language || "es-ES", {day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
-      const rows = points.map(item => `<div class="range-tooltip-row"><span class="range-tooltip-name"><i class="range-tooltip-dot" style="background:${item.dataset.color}"></i>${this._escape(item.dataset.series)}</span><b>${this._escape(item.dataset.value)} km</b></div>`).join("");
-      tooltip.innerHTML = `<strong>${this._escape(date)}</strong>${rows}`;
-      // Make the tooltip measurable before positioning it; display:none reports a zero size.
-      tooltip.classList.add("visible");
-      const rect = viewport.getBoundingClientRect();
-      const pointRect = point.getBoundingClientRect();
-      const x = pointRect.left - rect.left + pointRect.width / 2 + viewport.scrollLeft;
-      const y = pointRect.top - rect.top + pointRect.height / 2 + viewport.scrollTop;
-      const tooltipWidth = tooltip.offsetWidth;
-      const tooltipHeight = tooltip.offsetHeight;
-      const minLeft = viewport.scrollLeft + 4;
-      const maxLeft = Math.max(minLeft, viewport.scrollLeft + viewport.clientWidth - tooltipWidth - 4);
-      const rightCandidate = x + 12;
-      const leftCandidate = x - tooltipWidth - 12;
-      const preferredLeft = rightCandidate + tooltipWidth <= viewport.scrollLeft + viewport.clientWidth - 4
-        ? rightCandidate : leftCandidate;
-      tooltip.style.left = Math.max(minLeft, Math.min(maxLeft, preferredLeft)) + "px";
-      const minTop = viewport.scrollTop + 4;
-      const maxTop = Math.max(minTop, viewport.scrollTop + viewport.clientHeight - tooltipHeight - 4);
-      tooltip.style.top = Math.max(minTop, Math.min(maxTop, y - tooltipHeight - 8)) + "px";
+    this._historicalChartSelections ||= new WeakMap();
+    const groups = new Map();
+    for (const point of svg.querySelectorAll(pointSelector)) {
+      const time = Number(point.dataset.time), x = Number(point.getAttribute("cx"));
+      if (!Number.isFinite(time) || !Number.isFinite(x)) continue;
+      if (!groups.has(time)) groups.set(time, {time,x,points:[]});
+      groups.get(time).points.push(point);
+    }
+    const dates = [...groups.values()].sort((a,b)=>a.x-b.x);
+    if (!dates.length) return;
+    dates.forEach((group,index)=>group.index=index);
+    const priorTime = this._historicalChartSelections.get(svg);
+    let selected = -1;
+    const hide = () => {
+      tooltip.classList.remove("visible");
+      this._historicalChartSelections.delete(svg);
+      selected = -1;
     };
-    this._listenRender(svg,"pointerover", event => {
-      const point = event.target.closest?.(".range-data-point");
-      if (point) show(point);
+    const show = group => {
+      if (!group) return hide();
+      if (selected===group.index && tooltip.classList.contains("visible")) return;
+      selected = group.index;
+      const options = {day:"2-digit",month:"short",year:"numeric",...(dateOnly?{}:{hour:"2-digit",minute:"2-digit"})};
+      const date = new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES",options).format(new Date(group.time));
+      const rows = group.points.map(item => '<div class="range-tooltip-row"><span class="range-tooltip-name"><i class="range-tooltip-dot" style="background:'+item.dataset.color+'"></i>'+this._escape(item.dataset.series)+'</span><b>'+this._escape(item.dataset.value)+' '+this._escape(item.dataset.unit || "km")+'</b></div>').join("");
+      tooltip.innerHTML = '<strong>'+this._escape(date)+'</strong>'+rows;
+      tooltip.classList.add("visible");
+      // The tooltip is a sibling of the horizontal scroller, so its rows
+      // cannot be clipped by the very short SVG on a narrow phone.
+      const rect=chart.getBoundingClientRect(), view=viewport.getBoundingClientRect(), point=group.points[0].getBoundingClientRect();
+      const x=point.left+point.width/2-rect.left, y=point.top+point.height/2-rect.top;
+      const tooltipWidth=tooltip.offsetWidth, tooltipHeight=tooltip.offsetHeight;
+      const minLeft=view.left-rect.left+4, maxLeft=Math.max(minLeft, minLeft+viewport.clientWidth-tooltipWidth-8);
+      const rightCandidate=x+12, leftCandidate=x-tooltipWidth-12;
+      tooltip.style.left=Math.max(minLeft,Math.min(maxLeft,rightCandidate<=maxLeft?rightCandidate:leftCandidate))+"px";
+      tooltip.style.top=Math.max(4,Math.min(Math.max(4,chart.clientHeight-tooltipHeight-4),y-tooltipHeight-8))+"px";
+      this._historicalChartSelections.set(svg,group.time);
+    };
+    const inspect = event => {
+      const target = event.target.closest?.(pointSelector);
+      if (target) { show(groups.get(Number(target.dataset.time))); return; }
+      // A fingertip need not hit a tiny SVG circle. Choose the closest
+      // actual observation in time within the plotted observations, never
+      // interpolate a value or substitute a different series' missing data.
+      const bounds = svg.getBoundingClientRect();
+      if (!bounds.width) return;
+      const x=(event.clientX-bounds.left)*svg.viewBox.baseVal.width/bounds.width;
+      const tolerance=10*svg.viewBox.baseVal.width/bounds.width;
+      if(x<dates[0].x-tolerance||x>dates[dates.length-1].x+tolerance) return hide();
+      let lo=0, hi=dates.length;
+      while(lo<hi){const mid=(lo+hi)>>1;if(dates[mid].x<x)lo=mid+1;else hi=mid;}
+      const left=dates[lo-1],right=dates[lo];
+      show(!left?right:!right?left:Math.abs(left.x-x)<=Math.abs(right.x-x)?left:right);
+    };
+    this._listenRender(svg,"pointermove",e=>{if(e.pointerType!=="touch"||e.buttons)inspect(e);});
+    this._listenRender(svg,"pointerdown",inspect);
+    this._listenRender(svg,"pointerleave",e=>{if(e.pointerType!=="touch")hide();});
+    this._listenRender(svg,"pointercancel",hide);
+    this._listenRender(svg,"focusin",e=>{const p=e.target.closest?.(pointSelector);if(p)show(groups.get(Number(p.dataset.time)));});
+    this._listenRender(svg,"focusout",e=>{if(!svg.contains(e.relatedTarget))hide();});
+    this._listenRender(svg,"keydown",e=>{
+      if(e.key==="Escape"){hide();return;}
+      if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
+      e.preventDefault();
+      const index=e.key==="Home"?0:e.key==="End"?dates.length-1:selected<0?(e.key==="ArrowLeft"?dates.length-1:0):Math.max(0,Math.min(dates.length-1,selected+(e.key==="ArrowLeft"?-1:1)));
+      show(dates[index]);
     });
-    this._listenRender(svg,"pointermove", event => {
-      const point = event.target.closest?.(".range-data-point");
-      if (point && event.pointerType !== "touch") show(point);
-    });
-    this._listenRender(svg,"pointerdown", event => {
-      const point = event.target.closest?.(".range-data-point");
-      if (point) { event.preventDefault(); show(point); }
-    });
-    this._listenRender(svg,"focusin", event => {
-      const point = event.target.closest?.(".range-data-point");
-      if (point) show(point);
-    });
-    this._listenRender(svg,"pointerleave", hide);
-    this._listenRender(svg,"focusout", hide);
+    if(groups.has(priorTime))show(groups.get(priorTime));else hide();
   }
 
   _createFallbackVehicle(markup) {
