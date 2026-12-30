@@ -3981,3 +3981,17 @@ test("public curve uses elapsed time of real observations and separate observed 
   assert.equal((html.match(/class="curve-point"/g)||[]).length,4);
   assert.match(html,/Fin observado/);
 });
+
+test("long domestic curve retains full elapsed time and labels delayed SOC estimates", () => {
+  const start="2026-12-30T00:48:00Z", end="2026-12-30T10:30:00Z", delayed="2026-12-30T10:31:30Z";
+  const record={status:"completed",location_type:"domestic",charging_type:"ac",session_id:start,started_at:start,ended_at:end,soc_start:25,soc_end:71,
+    soc_start_quality:"early_observation",soc_end_quality:"late_observation",curve_compacted:true,energy_kwh:41.16,energy_valid:true,
+    curve_samples:[{at:"2026-12-30T00:56:00Z",soc_pct:25,power_kw:4.5,energy_kwh:.6},{at:end,soc_pct:70,power_kw:0,energy_kwh:41.16},{at:delayed,soc_pct:71}]};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}}});
+  assert.match(html,/Batería inicial · aproximada/);
+  assert.match(html,/Curva resumida/);
+  const axis=html.match(/<div class="curve-axis" aria-label="Tiempo transcurrido">([^]*?)<\/div>/)[1];
+  assert.match(axis,/584 min/);
+  assert.match(html,/Fin observado/);
+});

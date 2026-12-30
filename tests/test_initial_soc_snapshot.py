@@ -185,3 +185,21 @@ class InitialSocSnapshotTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_provisional_start_requires_small_measured_intake_and_fresh_report():
+    now = coordinator_module.dt_util.utcnow()
+    c = object.__new__(EVChargeCoordinator)
+    c.config = {"battery_reference_capacity_kwh": 81.9}
+    for overrides in ({"soc_start_quality": "confirmed"}, {"energy_valid": False}, {"energy_kwh": 4.0},
+                      {"started_at": (now - timedelta(minutes=20)).isoformat()}):
+        session = {"started_at": (now - timedelta(minutes=8)).isoformat(), "soc_start": 31.,
+                   "soc_start_quality": "provisional", "energy_valid": True, "energy_kwh": .6, **overrides}
+        assert not c._reconcile_initial_soc(session, 25., now)
+        assert session["soc_start"] == 31.
+    session = {"started_at": (now - timedelta(minutes=8)).isoformat(), "soc_start": 31.,
+               "soc_start_quality": "provisional", "energy_valid": True, "energy_kwh": .6}
+    assert c._reconcile_initial_soc(session, 25., now)
+    assert session["soc_start_quality"] == "early_observation"
+    assert not c._reconcile_initial_soc(session, 24., now)
+    assert session["soc_start"] == 25.

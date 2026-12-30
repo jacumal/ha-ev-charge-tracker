@@ -154,6 +154,41 @@ def _state_is_fresh(state, now: datetime, max_age_seconds: int = 600) -> bool:
     return 0 <= age <= max_age_seconds
 
 
+# Session curve storage is bounded without dropping the beginning of a long charge.
+# Limit compaction to occasional batches; retain recent samples at full resolution.
+_CURVE_LIMIT = 1500
+
+
+def _compact_curve(samples: list) -> list:
+    if len(samples) <= _CURVE_LIMIT:
+        return samples
+    recent = samples[-300:]
+    older = samples[:-300]
+    stride = max(8, (len(older) + 149) // 150)
+    selected = []
+    for offset in range(0, len(older), stride):
+        bucket = older[offset:offset + stride]
+        indices = {0, len(bucket) - 1}
+        # Preserve local power extremes (especially zero-power pauses), SOC
+        # extremes and energy endpoints using original, not synthetic samples.
+        for field in ("power_kw", "soc_pct", "energy_kwh"):
+            valid = [(i, _number(point.get(field))) for i, point in enumerate(bucket) if isinstance(point, dict)]
+            valid = [(i, value) for i, value in valid if value is not None]
+            if valid:
+                indices.add(min(valid, key=lambda pair: pair[1])[0])
+                indices.add(max(valid, key=lambda pair: pair[1])[0])
+        selected.extend(bucket[i] for i in sorted(indices))
+    return selected + recent
+
+
+def _timestamp(value):
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(value)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
 def _state_updated_at_or_after(state, moment: datetime) -> bool:
     """Return whether the entity's state value changed at/after a lifecycle boundary.
 
@@ -484,7 +519,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     record.pop("curve_samples", None)
                     changed = True
                 elif isinstance(samples, list) and len(samples) > 1500:
-                    record["curve_samples"] = samples[-1500:]
+                    record["curve_samples"] = _compact_curve(samples)
+                    record["curve_compacted"] = True
                     changed = True
 
         seen = set()
@@ -494,7 +530,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             seen.add(id(record))
             curve_samples = record.get("curve_samples")
             if isinstance(curve_samples, list) and len(curve_samples) > 1500:
-                record["curve_samples"] = curve_samples[-1500:]
+                record["curve_samples"] = _compact_curve(curve_samples)
+                record["curve_compacted"] = True
                 changed = True
 
             if record is not self.data.get("session"):
@@ -594,6 +631,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return self.data
 
         soc_updated = self._capture_soc_observation()
+        soc_updated = self._reconcile_recent_domestic_end_soc() or soc_updated
         curve_updated = self._capture_curve_sample()
         drain_updated = self._capture_vampire_drain_observation()
         self._try_finalize()
@@ -802,6 +840,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session = self.data.get("session")
         self._capture_curve_sample(force=bool(session and session.get("ended_at")))
         self._try_finalize()
+        if entity_id == self.config.get(CONF_SOC_ENTITY):
+            self._reconcile_recent_domestic_end_soc()
         self._refresh_energy_efficiency()
         self._update_normalized_session_state()
         self._refresh_source_diagnostic()
@@ -1515,7 +1555,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if {k: v for k, v in previous.items() if k != "at"} == {k: v for k, v in sample.items() if k != "at"}:
                 return False
         samples.append(sample)
-        session["curve_samples"] = samples[-1500:]
+        session["curve_samples"] = _compact_curve(samples)
+        if len(samples) > _CURVE_LIMIT:
+            session["curve_compacted"] = True
         return True
 
     def _refresh_public_live_telemetry(self, session: dict) -> bool:
@@ -2194,6 +2236,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # even if the vehicle has not refreshed it recently. Freshness remains
         # relevant for live/final observations, but must not erase a known start.
         soc = self._read_soc(require_fresh=False)
+        soc_entity = self.config.get(CONF_SOC_ENTITY)
+        soc_state = self.hass.states.get(soc_entity) if soc_entity else None
+        soc_at = _timestamp(getattr(soc_state, "last_reported", None) or getattr(soc_state, "last_updated", None))
+        fresh_start = bool(soc_at and 0 <= (datetime.fromisoformat(now) - soc_at).total_seconds() <= 300
+                           and not soc_state.attributes.get("restored"))
         # Capture the last-known odometer even if the vehicle has not recently
         # reported it. Mileage entities commonly remain unchanged while parked;
         # rejecting a retained numeric value leaves odometer_start_km unset and
@@ -2211,6 +2258,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "ended_at": None,
             **self._domestic_efficiency_metadata(),
             "soc_start": soc if _valid_soc(soc) else None,
+            "soc_start_quality": ("confirmed" if fresh_start else "provisional") if _valid_soc(soc) else "missing",
+            "soc_start_observed_at": soc_at.isoformat() if soc_at and _valid_soc(soc) else None,
             "soc_max": soc if _valid_soc(soc) else None,
             "soc_last": None,
             "soc_last_at": None,
@@ -2298,6 +2347,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if initial_curve and _valid_soc(initial_curve[0].get("soc_pct")):
                 initial_soc = initial_curve[0]["soc_pct"]
                 self.data["session"]["soc_start"] = initial_soc
+                self.data["session"]["soc_start_quality"] = "confirmed"
                 self.data["session"]["soc_max"] = initial_soc
         self._refresh_energy_efficiency()
 
@@ -2472,8 +2522,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     )
                     session["soc_last"] = value
                     session["soc_last_at"] = observed_at.isoformat()
-                    # soc_start is an immutable trigger-time snapshot. Later
-                    # vehicle refreshes update soc_last/soc_max only.
+                    # Only an explicitly provisional trigger-time baseline can be
+                    # reconciled with an early, physically plausible report.
+                    if not state.attributes.get("restored"):
+                        self._reconcile_initial_soc(session, value, observed_at)
                     previous = session.get("soc_max")
                     # Preserve a timestamp for the maximum so it can be used as a
                     # final SOC fallback only when it was observed near session end.
@@ -3190,6 +3242,44 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return None
         return value
 
+    def _reconcile_initial_soc(self, session, value, observed_at) -> bool:
+        """Resolve an old trigger-time baseline only with early, metered evidence."""
+        if session.get("soc_start_quality") != "provisional" or session.get("ended_at"):
+            return False
+        start = _timestamp(session.get("started_at"))
+        observed_at = _timestamp(observed_at)
+        original = _number(session.get("soc_start"))
+        if not start or not observed_at or original is None:
+            return False
+        elapsed = (observed_at - start).total_seconds()
+        if not 0 < elapsed <= 900 or not 0 <= (dt_util.utcnow() - observed_at).total_seconds() <= 600:
+            return False
+        capacity = _number(self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
+        energy = _number(session.get("energy_kwh"))
+        if not session.get("energy_valid") or energy is None or capacity is None or not 0 < capacity <= 500:
+            return False
+        # Early observation is usable only before meaningful energy has been
+        # delivered. Do not silently backfill missing SOC or replace fresh SOC.
+        if not 0 <= energy <= min(2.0, capacity * .025):
+            return False
+        if value < original - 1:
+            session["soc_start_original"] = original
+            session["soc_start_original_at"] = session.get("soc_start_observed_at")
+            session["soc_start"] = value
+            session["soc_start_observed_at"] = observed_at.isoformat()
+            session["soc_start_energy_at_observation_kwh"] = energy
+            session["soc_start_quality"] = "early_observation"
+            # This observation is an estimate for the initial SOC, not a
+            # measurement at the trigger; retain the raw curve and timestamps.
+            if session.get("soc_max") == original:
+                session["soc_max"] = value
+                session["soc_max_at"] = observed_at.isoformat()
+            return True
+        if original - 1 <= value <= original + energy / capacity * 100 + 1:
+            session["soc_start_quality"] = "corroborated"
+            return True
+        return False
+
     def _capture_soc_observation(self) -> bool:
         """Capture a fresh SOC report during a session, including unchanged reports."""
         session = self.data.get("session")
@@ -3197,7 +3287,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         state = self.hass.states.get(entity_id) if entity_id else None
         if session is None or state is None:
             return False
-        if _soc_from_state(state) is None:
+        if _soc_from_state(state) is None or state.attributes.get("restored"):
             return False
         observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
         if observed_at is None:
@@ -3223,6 +3313,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     return False
             except (TypeError, ValueError):
                 pass
+        baseline_changed = self._reconcile_initial_soc(session, value, observed_at)
         previous_value = session.get("soc_last")
         previous_max = session.get("soc_max")
         value_changed = previous_value != value
@@ -3232,7 +3323,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # re-reports an unchanged SOC. The finalizer re-reads last_reported so
         # it can still use a fresh end-of-session observation.
         if not value_changed and not max_changed:
-            return False
+            return baseline_changed
         session["soc_last"] = value
         session["soc_last_at"] = observed_at.isoformat()
         if previous_max is None or value >= previous_max:
@@ -3306,8 +3397,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if len(sample) == 1:
             return False
         samples.append(sample)
-        if len(samples) > 1500:
-            del samples[:-1500]
+        if len(samples) > _CURVE_LIMIT:
+            session["curve_samples"] = _compact_curve(samples)
+            session["curve_compacted"] = True
         return True
 
     def _currency_code(self) -> str:
@@ -3773,6 +3865,72 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 "samples": 0, "confidence": "insufficient",
             }
 
+    def _reconcile_recent_domestic_end_soc(self) -> bool:
+        """Accept a bounded delayed endpoint without reopening or duplicating a charge."""
+        if self.data.get("session") is not None:
+            return False
+        record = self.data.get("latest")
+        if not isinstance(record, dict) or record.get("location_type") != "domestic" or record.get("soc_end_quality") != "provisional":
+            return False
+        end = _timestamp(record.get("ended_at"))
+        now = dt_util.utcnow()
+        if not end or not 0 <= (now - end).total_seconds() <= 180:
+            return False
+        entity_id = self.config.get(CONF_SOC_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        value = _soc_from_state(state)
+        observed = _timestamp(getattr(state, "last_reported", None) or getattr(state, "last_updated", None))
+        previous = _number(record.get("soc_end"))
+        if (value is None or previous is None or not observed or state.attributes.get("restored")
+                or not end < observed <= now or (now - observed).total_seconds() > 180
+                or not 0 <= value - previous <= 2):
+            return False
+        # An increasing SOC within the short window can be the delayed final
+        # report, but never accept it during a new charge or after further travel.
+        charger_id = self.config.get(CONF_CHARGING_ENTITY)
+        cable_id = self.config.get(CONF_PLUGGED_ENTITY)
+        for device in (charger_id, cable_id):
+            if device:
+                signal = self.hass.states.get(device)
+                if signal is None or signal.state != "off" or signal.attributes.get("restored"):
+                    return False
+        if not charger_id or self._power_is_active(now):
+            return False
+        power_id = self.config.get(CONF_POWER_ENTITY)
+        if power_id:
+            power_state = self.hass.states.get(power_id)
+            if not _state_is_fresh(power_state, now, 180) or self._read_power_kw() is None:
+                return False
+        if self.config.get(CONF_ODOMETER_ENTITY):
+            odometer = self._read_odometer(require_fresh=False)
+            if odometer is None or odometer != record.get("soc_end_odometer_snapshot"):
+                return False
+        capacity = _number(self.config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH))
+        initial = _number(record.get("soc_start"))
+        energy = _number(record.get("energy_kwh"))
+        if not capacity or initial is None or not energy or not record.get("energy_valid"):
+            return False
+        if (value - initial) * capacity / 100 > energy + capacity / 100:
+            return False
+        record.update(soc_end_original=previous, soc_end=value, soc_end_quality="late_observation",
+                      soc_end_observed_at=observed.isoformat())
+        samples = record.get("curve_samples") or []
+        samples = [*samples, {"at": observed.isoformat(), "soc_at": observed.isoformat(), "soc_pct": value}]
+        if len(samples) > _CURVE_LIMIT:
+            record["curve_compacted"] = True
+        record["curve_samples"] = _compact_curve(samples)
+        record["energy_efficiency"] = calculate_session_efficiency(record, capacity)
+        record["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(record, capacity)
+        self.data["energy_efficiency"] = record["energy_efficiency"]
+        self.data["categorized_energy_efficiency"] = record["categorized_energy_efficiency"]
+        # The authoritative history entry may be a separate object after a restart.
+        for item in self.data.get("history", []):
+            if item.get("session_id") == record.get("session_id"):
+                item.update(record)
+                break
+        self._refresh_battery_health()
+        return True
+
     def _finalize(self) -> None:
         """Commit an immutable summary to history."""
         session = self.data.get("session")
@@ -3848,6 +4006,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         session["soc_end"] = (
             soc_end if _valid_soc(soc_end) else None
         )
+        if "soc_start_quality" in session and _valid_soc(soc_end):
+            endpoint_at = _timestamp(session.get("soc_max_at") if soc_end == session.get("soc_max") else session.get("soc_last_at"))
+            end_boundary = _timestamp(ended_at)
+            session["soc_end_observed_at"] = endpoint_at.isoformat() if endpoint_at else None
+            session["soc_end_quality"] = ("confirmed" if endpoint_at and end_boundary and
+                                          abs((end_boundary - endpoint_at).total_seconds()) <= 120 else "provisional")
+            if session["soc_end_quality"] == "provisional" and self.config.get(CONF_ODOMETER_ENTITY):
+                session["soc_end_odometer_snapshot"] = self._read_odometer(require_fresh=False)
         price = session.get("price_per_kwh")
         energy = session.get("energy_kwh")
         buckets = session.get("tariff_breakdown") or {}

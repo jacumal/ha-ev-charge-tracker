@@ -58,6 +58,9 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
             "dc_energy_source_entity": record.get("dc_energy_source_entity"),
         })
     else:
+        if record.get("soc_start_quality") == "provisional" or (completed and record.get("soc_end_quality") == "provisional"):
+            result["status"] = "provisional_soc"
+            return result
         capacity = _finite(reference_capacity_kwh)
         if capacity is None or capacity <= 0 or capacity > 500:
             result["status"] = "capacity_not_configured"
@@ -250,6 +253,9 @@ def calculate_categorized_session_efficiency(
         battery_method = record.get("battery_energy_method", "direct_battery_measurement")
         estimated = False
     else:
+        if record.get("soc_start_quality") == "provisional" or (record.get("status") == "completed" and record.get("soc_end_quality") == "provisional"):
+            result["status"] = "provisional_soc"
+            return result
         start = _finite(record.get("soc_start"))
         completed = record.get("status") == "completed"
         end = _finite(record.get("soc_end")) if completed else _finite(record.get("soc_last"))
