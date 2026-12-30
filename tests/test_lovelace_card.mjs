@@ -1415,11 +1415,11 @@ test("Beta 19.34 historical sessions use concise wording when SOC is unavailable
   assert.match(source, /SOC no registrado/);
   assert.match(source, /Incremento no calculable/);
 });
-test("Beta 19.35 keeps chart explanations optional in accessible info popovers", () => {
-  assert.match(source, /<details class="chart-info range-chart-info">/);
-  assert.match(source, /aria-label="Información sobre la gráfica de autonomía"/);
-  assert.match(source, /aria-label="Información sobre energía por carga"/);
-  assert.match(source, /aria-label="Información sobre coste por carga"/);
+test("keeps chart explanations optional in accessible information disclosures", () => {
+  assert.match(source, /<details class="chart-info" data-info-key=/);
+  assert.match(source, /_chartInfo\("range-history","Información sobre la gráfica de autonomía"/);
+  assert.match(source, /_chartInfo\("energy-per-charge","Información sobre energía por carga"/);
+  assert.match(source, /_chartInfo\("cost-per-charge","Información sobre coste por carga"/);
   assert.match(source, /class="chart-info-popup"/);
   assert.match(source, /Qué muestra cada línea/);
   assert.match(source, /Energía de cada sesión: contador validado o ticket/);
@@ -3656,7 +3656,7 @@ test("public manual cost is consistent in latest summary, history, chart and tot
   assert.match(html,/4,25 €<\/strong><span>COSTE CONSOLIDADO/);
   assert.match(html,/ENERGÍA REGISTRADA · VEHÍCULO/);
   assert.match(html,/Coste por carga <span class="chart-subtitle">€ · últimas 1/);
-  assert.match(html,/title="4,25 €"/);
+  assert.match(html,/data-bar-value="4,25 €" data-bar-source="Coste público introducido"/);
   assert.match(html,/Coste total conocido<\/span><strong>4,25 €/);
   assert.match(html,/Coste medio<\/span><strong>—/);
   assert.match(html,/4,25 €<small class="">Coste<\/small>/);
@@ -3919,7 +3919,7 @@ test("ticket replaces partial or absent public energy in history, latest and cha
   assert.match(html,/class="row-value">16 kWh<small>Ticket del cargador/);
   assert.match(html,/class="row-value">8 kWh<small>Energía/);
   assert.match(html,/Energía total<\/span><strong>49[.,]5 kWh/);
-  assert.match(html,/title="25[.,]5 kWh · Ticket del cargador"/);
+  assert.match(html,/data-bar-value="25[.,]5 kWh" data-bar-source="Ticket del cargador"/);
   assert.match(html,/12 kWh · TELEMETRÍA DEL VEHÍCULO \(PARCIAL\)/);
   assert.match(make({...base,energy_input_kwh:27,energy_input_valid:true,energy_measurement_point_verified:true,measurement_quality:"validated"}),/27 <small>kWh<\/small><\/strong><span>CONTADOR DEL CARGADOR/);
   const cleared=make({...base,public_receipt_energy_kwh:null});

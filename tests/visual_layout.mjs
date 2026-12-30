@@ -652,3 +652,47 @@ for(const nested of [true,false]) test(`telemetry refresh preserves visible hist
   const top=await page.evaluate(nested=>{const card=document.querySelector("ev-charge-tracker-card"),scroller=nested?document.getElementById("host"):document.scrollingElement;scroller.scrollTop=0;card._render();return scroller.scrollTop;},nested);
   assert.equal(top,0);
 });
+
+for (const touch of [false,true]) test(`unified chart information and energy/cost bar inspection on ${touch?"phone":"desktop"}`,async t=>{
+  const page=await startBrowser(t,touch?390:1353,touch);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card"),host=document.getElementById("host");host.style.setProperty("--fixture-card-width",innerWidth>600?"500px":"100%");
+    const start="2026-12-30T00:48:00Z",end="2026-12-30T10:30:00Z";
+    const efficiency={status:"available",category:"domestic_ac",estimated:true,input_energy_kwh:41.16,battery_energy_kwh:37.67,losses_kwh:3.49,efficiency_pct:91.5};
+    const latest={status:"completed",location_type:"domestic",charging_type:"ac",session_id:"domestic",started_at:start,ended_at:end,soc_start:25,soc_end:71,energy_kwh:41.16,energy_valid:true,cost_status:"partial",known_cost:8.26,categorized_energy_efficiency:efficiency,curve_samples:[{at:"2026-12-30T05:26:00Z",soc_pct:49,power_kw:4.57,energy_kwh:21.02},{at:end,soc_pct:71,power_kw:0,energy_kwh:41.16}]};
+    const receipt={status:"completed",location_type:"public",charging_type:"dc",session_id:"ticket",started_at:"2026-12-29T22:05:00Z",ended_at:"2026-12-29T22:18:00Z",energy_kwh:17.29,energy_valid:true,public_receipt_energy_kwh:28.49,public_cost_eur:11.12};
+    const partial={...receipt,session_id:"partial",started_at:"2026-12-28T18:51:00Z",ended_at:"2026-12-28T23:21:00Z",public_receipt_energy_kwh:null,public_cost_eur:null,energy_measurement_status:"partial"};
+    card.setConfig({display_mode:"complete",show_consumption_history:true,show_range_history:true,entities:{status:"sensor.ct_status",history:"sensor.ct_history",vampire_drain:"sensor.ct_drain",parked:"binary_sensor.ct_parked",plugged:"binary_sensor.ct_plugged",range:"sensor.ct_range",consumption_total_energy:"sensor.ct_total",consumption_total_mileage:"sensor.ct_mileage"}});
+    card.hass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}},"sensor.ct_drain":{state:"0",attributes:{unit_of_measurement:"kWh/d"}},"binary_sensor.ct_parked":{state:"on",attributes:{}},"binary_sensor.ct_plugged":{state:"off",attributes:{}},"sensor.ct_range":{state:"222",attributes:{unit_of_measurement:"km"}},"sensor.ct_total":{state:"1000",attributes:{unit_of_measurement:"kWh"}},"sensor.ct_mileage":{state:"10000",attributes:{unit_of_measurement:"km"}},
+      "sensor.ct_history":{state:"3",attributes:{profile_entry_id:"test-profile",latest_session:latest,sessions:[latest,receipt,partial],categorized_energy_efficiency:efficiency,vampire_drain:{status:"no_detectable_drain",energy_kwh_per_day:0,soc_percent_per_day:0,average_power_w:0,window_hours:24,sample_count:24,windows:{}},charging_analytics:{session_count:3,monthly:{"2026-12":{sessions:3,energy_kwh:86.94,known_cost:19.38,currency:"EUR"}},charging_breakdown:{domestic:{sessions:1},public:{sessions:2,sessions_with_cost_pct:50}}}}}}};
+  });
+  const card=page.locator("ev-charge-tracker-card");
+  const allKeys=await card.locator(".chart-info").evaluateAll(els=>els.map(el=>el.dataset.infoKey));
+  for(const key of ["battery-health","charging-curve","vampire-drain","efficiency","range-history","consumption-history","energy-per-charge","cost-per-charge","charging-analytics","charging-comparison","history-summary"]){assert.ok(allKeys.includes(key),`missing information control ${key}`);}
+  assert.equal(new Set(allKeys).size,allKeys.length);
+  assert.equal(await card.locator(".chart-info[open]").count(),0);
+  const info=card.locator('[data-info-key="vampire-drain"]');
+  assert.equal(await info.locator(".chart-info-popup").isVisible(),false);
+  assert.equal(await card.locator(".vampire-drain-grid").isVisible(),true);
+  await info.locator("summary").click();
+  assert.equal(await info.locator(".chart-info-popup").isVisible(),true);
+  assert.match(await info.locator(".chart-info-popup").innerText(),/Ventana observada/);
+  assert.ok(await info.locator(".chart-info-popup").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.evaluate(()=>document.querySelector("ev-charge-tracker-card")._render());
+  assert.equal(await info.locator(".chart-info-popup").isVisible(),true);
+  await info.locator("summary").click();assert.equal(await info.locator(".chart-info-popup").isVisible(),false);
+  assert.match(await card.locator(".curve-coverage-note").innerText(),/Datos históricos no disponibles/);
+  const inspect=async (chart,key,value,source)=>{
+    const bars=card.locator(`[data-bar-chart="${chart}"]`);const bar=bars.locator(`[data-bar-key="test-profile:${key}"]`);await bar.scrollIntoViewIfNeeded();const r=await bar.boundingBox();
+    if(touch)await page.touchscreen.tap(r.x+r.width/2,r.y+r.height/2);else await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+    const tooltip=bars.locator(".bar-chart-tooltip");assert.equal(await tooltip.isVisible(),true);assert.match(await tooltip.innerText(),value);assert.match(await tooltip.innerText(),source);assert.ok(await tooltip.evaluate(el=>{const r=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return r.left>=b.left-1&&r.right<=b.right+1;}));
+    return tooltip;
+  };
+  await inspect("energy","ticket",/28,49 kWh/,/Ticket del cargador/);
+  await inspect("energy","partial",/17,29 kWh/,/Telemetría del vehículo · parcial/);
+  const tip=await inspect("cost","domestic",/8,26 €/,/Coste parcial/);
+  await page.evaluate(()=>document.querySelector("ev-charge-tracker-card")._render());
+  assert.match(await tip.innerText(),/8,26 €/);
+  await inspect("cost","ticket",/11,12 €/,/Coste público introducido/);
+  if(!touch){const bar=card.locator('[data-bar-chart="cost"] [data-bar-key="test-profile:domestic"]');await bar.focus();assert.match(await tip.innerText(),/8,26 €/);await bar.press("Escape");assert.equal(await tip.isVisible(),false);}
+});
