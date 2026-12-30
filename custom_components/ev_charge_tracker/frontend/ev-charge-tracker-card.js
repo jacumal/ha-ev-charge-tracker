@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.38";
+const CARD_VERSION = "0.2.39";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -277,11 +277,62 @@ class EVChargeTrackerCard extends HTMLElement {
     </div>`;
   }
 
+  // Home Assistant may use either the document or a shadow-DOM dashboard
+  // as its scrolling surface. Preserve the reading position only when the
+  // visible top of that surface is inside this card, never other cards.
+  _captureReadingPosition() {
+    if (!this.isConnected || typeof this.getBoundingClientRect !== "function" || typeof getComputedStyle !== "function") return null;
+    let cardRect=null;
+    const docScroller=this.ownerDocument?.scrollingElement;
+    let container=null,viewportTop=0;
+    let parent=this.parentElement || this.getRootNode()?.host;
+    while(parent && parent!==docScroller){
+      if(parent.scrollTop>0 && parent.scrollHeight>parent.clientHeight+1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(parent).overflowY)){
+        cardRect??=this.getBoundingClientRect();
+        const top=parent.getBoundingClientRect().top+parent.clientTop;
+        if(cardRect.top<top+1 && cardRect.bottom>top+1){container=parent;viewportTop=top;break;}
+      }
+      parent=parent.parentElement || parent.getRootNode()?.host;
+    }
+    if(!container && docScroller?.scrollTop>0){cardRect??=this.getBoundingClientRect();if(cardRect.top<1&&cardRect.bottom>1)container=docScroller;}
+    if(!container)return null;
+    const keyOf=element=>{
+      const editor=element.matches?.(".row")?element.querySelector(".history-editor"):null;
+      return editor?.dataset.editorKey ? "row:"+editor.dataset.editorKey : (element.getAttribute("aria-label") || element.classList[0] || element.tagName);
+    };
+    const candidates=[...this.shadowRoot.querySelectorAll(".wrap > *, .row")];
+    const probe=viewportTop+12;
+    let anchor=null, best=-Infinity;
+    for(const element of candidates){
+      const rect=element.getBoundingClientRect();
+      if(rect.top<=probe&&rect.bottom>probe&&rect.top>=best){anchor=element;best=rect.top;}
+    }
+    const key=anchor?keyOf(anchor):null;
+    return {container,scrollTop:container.scrollTop,key,keyOf,
+      occurrence:anchor?candidates.filter(element=>keyOf(element)===key).indexOf(anchor):-1,anchorTop:best};
+  }
+
+  _restoreReadingPosition(snapshot) {
+    if(!snapshot||!snapshot.container.isConnected)return;
+    const {container,key,keyOf,occurrence,anchorTop}=snapshot;
+    const anchor=key?[...this.shadowRoot.querySelectorAll(".wrap > *, .row")].filter(element=>keyOf(element)===key)[occurrence]:null;
+    const target=anchor?container.scrollTop+anchor.getBoundingClientRect().top-anchorTop:snapshot.scrollTop;
+    const bounded=Math.max(0,Math.min(container.scrollHeight-container.clientHeight,target));
+    // Synchronous restoration: never override later user-driven scrolling.
+    if(Math.abs(container.scrollTop-bounded)>1)container.scrollTop=bounded;
+  }
+
+  _chartInfo(key, label, content) {
+    return `<details class="chart-info" data-info-key="${this._escape(key)}" ${this._openChartInfo?.has(key) ? "open" : ""}><summary aria-label="${this._escape(label)}" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup">${content}</div></details>`;
+  }
+
   _render() {
     if (!this.config || !this._hass) return;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._openChartInfo = new Set([...this.shadowRoot.querySelectorAll(".chart-info[open]")].map(el=>el.dataset.infoKey));
     const openHistoryEditors = new Set([...this.shadowRoot.querySelectorAll(".history-editor[open]")].map(el => el.dataset.editorKey));
     const activeEditor = this.shadowRoot.activeElement;
+    const focusedInfoKey=activeEditor?.matches?.(".chart-info summary") ? activeEditor.closest(".chart-info")?.dataset.infoKey : null;
     const editingField = activeEditor?.matches?.(".public-cost-input,.public-receipt-input") ? {
       className: activeEditor.className, sessionId: activeEditor.dataset.sessionId,
       editorKey: activeEditor.closest(".history-editor")?.dataset.editorKey,
@@ -468,6 +519,7 @@ class EVChargeTrackerCard extends HTMLElement {
       ${analyticsYearly.length ? `<div class="chart-title" style="margin-top:14px">Resumen anual</div><div class="analytics-table costs"><div class="analytics-row analytics-header costs"><span>Año</span><span>Cargas</span><span>Energía</span><span>Otros costes conocidos</span><span>Coste público</span></div>${analyticsYearly.map(([key,item]) => `<div class="analytics-row costs"><span>${this._escape(key)}</span><span>${Number(item.sessions)||0}</span><span>${this._fmt(item.energy_kwh,1)} kWh</span><span>${this._escape(analyticsCost(item))}</span><span>${item.public_cost_eur == null ? "—" : this._fmt(item.public_cost_eur,2) + " €"}</span></div>`).join("")}</div>
       <div class="chart-title" style="margin-top:10px">Eficiencia anual por categoría</div><div class="analytics-table"><div class="analytics-row analytics-header"><span>Año</span><span>Dom. AC</span><span>Púb. AC</span><span>Púb. DC</span></div>${analyticsYearly.map(([key,item]) => { const by=item.efficiency_by_category || {}; const value=category => by[category]?.efficiency_pct == null ? "—" : this._fmt(by[category].efficiency_pct,1)+"%"; return `<div class="analytics-row"><span>${this._escape(key)}</span><span>${value("domestic_ac")}</span><span>${value("public_ac")}</span><span>${value("public_dc")}</span></div>`; }).join("")}</div>` : ""}
       ${displayMode === "complete" && Array.isArray(analytics.session_comparisons) && analytics.session_comparisons.length ? `<div class="chart-title" style="margin-top:14px">Comparativa de sesiones recientes</div><div class="analytics-table"><div class="analytics-row analytics-header compare"><span>Fecha</span><span>Energía</span><span>Coste</span><span>Duración</span><span>SOC</span><span>Eficiencia</span></div>${analytics.session_comparisons.slice(0,10).map(item => `<div class="analytics-row compare"><span data-label="Fecha">${this._escape(this._date(item.started_at))}</span><span data-label="Energía">${item.energy_kwh == null ? "—" : this._fmt(item.energy_kwh,1) + " kWh"}${item.reported_energy_source && item.location_type === "public" ? `<small>${({charger_meter:"Contador",charger_receipt:"Ticket",vehicle_telemetry:"Telemetría"})[item.reported_energy_source] || ""}</small>` : ""}</span><span data-label="Coste">${item.location_type === "public" ? (item.public_cost_eur == null ? "—" : this._fmt(item.public_cost_eur,2) + " €") : (item.known_cost == null ? "—" : this._fmt(item.known_cost,2) + " " + (item.currency === "EUR" ? "€" : this._escape(item.currency || "")))}</span><span data-label="Duración">${item.duration_seconds == null ? "—" : this._duration(item.duration_seconds/60)}</span><span data-label="SOC">${item.soc_delta == null ? "—" : "+" + this._fmt(item.soc_delta,1) + "%"}</span><span data-label="Eficiencia">${item.efficiency_pct == null ? "—" : `${this._fmt(item.efficiency_pct,1)}%<small>${({ domestic_ac: "Doméstica AC", public_ac: "Pública AC", public_dc: "Pública DC" })[item.efficiency_category] || "Categoría sin clasificar"}</small>` }</span></div>`).join("")}</div>` : ""}
+      ${this._chartInfo("charging-analytics","Información sobre análisis de cargas",`<p>Las tablas incluyen sesiones consolidadas; la energía procede del contador validado o ticket y puede ser parcial cuando sólo existe telemetría del vehículo.</p><p>Los costes muestran importes conocidos. Las eficiencias se calculan separadas por tipo de carga.</p>`)}
     </section>` : "";
 
     const chargingBreakdown = analytics.charging_breakdown && typeof analytics.charging_breakdown === "object" ? analytics.charging_breakdown : {};
@@ -493,7 +545,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="analytics-row"><span>Pública DC</span><span>${Number(publicDcStats.sessions) || 0}</span><span>${publicDcStats.efficiency_pct == null ? "—" : this._fmt(publicDcStats.efficiency_pct,1) + "%"}</span><span>${publicCostKwhValue(publicDcStats)}</span></div>
         ${Number(publicUnknownStats.sessions) ? `<div class="analytics-row"><span>Pública · tipo pendiente</span><span>${Number(publicUnknownStats.sessions)}</span><span>—</span><span>—</span></div>` : ""}
       </div>
-      <div class="chart-subtitle" style="margin-top:9px">La eficiencia se muestra sólo cuando existe una medición válida e independiente de energía de entrada del cargador y energía transferida a la batería. Costes públicos calculados sólo con importes introducidos. Cobertura de coste: ${publicStats.sessions_with_cost_pct == null ? "—" : this._fmt(publicStats.sessions_with_cost_pct,1) + "%" }.</div>
+      ${this._chartInfo("charging-comparison","Información sobre cargas domésticas y públicas",`<div class="chart-subtitle" style="margin-top:9px">La eficiencia se muestra sólo cuando existe una medición válida e independiente de energía de entrada del cargador y energía transferida a la batería. Costes públicos calculados sólo con importes introducidos. Cobertura de coste: ${publicStats.sessions_with_cost_pct == null ? "—" : this._fmt(publicStats.sessions_with_cost_pct,1) + "%" }.</div>`)}
     </section>` : "";
 
     const batteryHealthSoh = this._number(e.battery_health_soh);
@@ -613,8 +665,8 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="energy-efficiency-item"><strong>${energyEfficiency.dc_energy_kwh == null ? "—" : this._fmt(energyEfficiency.dc_energy_kwh,2) + " kWh"}</strong><span>ENERGÍA EN BATERÍA · ${energyEfficiency.estimated === false ? "MEDIDA" : "ESTIMADA"}</span></div>
             <div class="energy-efficiency-item"><strong>${energyEfficiency.losses_kwh == null ? "—" : this._fmt(energyEfficiency.losses_kwh,2) + " kWh"}</strong><span>PÉRDIDAS CALCULADAS</span></div>
             <div class="energy-efficiency-item"><strong>${energyEfficiency.efficiency_pct == null ? "—" : this._fmt(energyEfficiency.efficiency_pct,1) + "%"}</strong><span>EFICIENCIA</span></div>
-          </div>` : `<div class="energy-efficiency-note">${energyEfficiencyStatus === "capacity_not_configured" ? "Configura la capacidad de referencia de la batería para estimar la energía almacenada." : energyEfficiencyStatus === "below_resolution" ? "El cambio de SOC es demasiado pequeño para estimar la energía almacenada con fiabilidad." : energyEfficiencyStatus === "inconsistent_energy" ? "La energía de batería supera la energía de entrada del cargador. Se oculta el porcentaje por inconsistencia física." : energyEfficiencyStatus === "missing_input_energy" ? "Configura un contador de salida del cargador o introduce los kWh del ticket tras consolidar la sesión. La potencia OTA del coche no sustituye esa medida." : energyEfficiencyStatus === "incomplete_measurement" ? "La medición del cargador tiene huecos o no cubre toda la sesión; no se calcula eficiencia." : energyEfficiencyStatus === "unknown_measurement_point" ? "No se ha verificado el punto físico de medida del cargador. En una carga pública consolidada puedes introducir los kWh del ticket." : energyEfficiencyStatus === "unknown_category" ? "No se puede determinar si la carga es doméstica AC, pública AC o pública DC. No se calcula una eficiencia categorizada." : energyEfficiencyStatus === "provisional_soc" ? "El SOC inicial o final aún no está corroborado; no se publica una eficiencia estimada con ese dato." : energyEfficiencyStatus === "missing_soc" ? "Se necesita SOC inicial y final para estimar la energía almacenada." : "No hay datos suficientes para calcular la eficiencia."}</div>`}
-          <div class="energy-efficiency-note">${showCategorizedState ? "La energía de entrada procede del contador del lado del cargador o de los kWh del ticket introducidos manualmente. La energía de batería puede ser una lectura directa o una estimación por capacidad × variación de SOC." : "AC procede del contador del cargador. DC se estima con capacidad de referencia × variación real del SOC."} No se aplica un porcentaje fijo de pérdidas ni se presenta una estimación como lectura del BMS.</div>
+          </div>` : ""}
+          ${this._chartInfo("efficiency","Información sobre eficiencia de carga",(efficiencyValuesAvailable ? "" : `<div class="energy-efficiency-note">${energyEfficiencyStatus === "capacity_not_configured" ? "Configura la capacidad de referencia de la batería para estimar la energía almacenada." : energyEfficiencyStatus === "below_resolution" ? "El cambio de SOC es demasiado pequeño para estimar la energía almacenada con fiabilidad." : energyEfficiencyStatus === "inconsistent_energy" ? "La energía de batería supera la energía de entrada del cargador. Se oculta el porcentaje por inconsistencia física." : energyEfficiencyStatus === "missing_input_energy" ? "Configura un contador de salida del cargador o introduce los kWh del ticket tras consolidar la sesión. La potencia OTA del coche no sustituye esa medida." : energyEfficiencyStatus === "incomplete_measurement" ? "La medición del cargador tiene huecos o no cubre toda la sesión; no se calcula eficiencia." : energyEfficiencyStatus === "unknown_measurement_point" ? "No se ha verificado el punto físico de medida del cargador. En una carga pública consolidada puedes introducir los kWh del ticket." : energyEfficiencyStatus === "unknown_category" ? "No se puede determinar si la carga es doméstica AC, pública AC o pública DC. No se calcula una eficiencia categorizada." : energyEfficiencyStatus === "provisional_soc" ? "El SOC inicial o final aún no está corroborado; no se publica una eficiencia estimada con ese dato." : energyEfficiencyStatus === "missing_soc" ? "Se necesita SOC inicial y final para estimar la energía almacenada." : "No hay datos suficientes para calcular la eficiencia."}</div>`) + `<div class="energy-efficiency-note">${showCategorizedState ? "La energía de entrada procede del contador del lado del cargador o de los kWh del ticket introducidos manualmente. La energía de batería puede ser una lectura directa o una estimación por capacidad × variación de SOC." : "AC procede del contador del cargador. DC se estima con capacidad de referencia × variación real del SOC."} No se aplica un porcentaje fijo de pérdidas ni se presenta una estimación como lectura del BMS.</div>`)}
         </section>`
       : "";
     const energyUnit = this._attr(e.energy, "unit_of_measurement", "kWh");
@@ -626,8 +678,8 @@ class EVChargeTrackerCard extends HTMLElement {
     const vampireDrainMarkup = displayMode !== "compact" && e.parked && e.plugged
       ? `<section class="vampire-drain ${vampireDrainNoDetectable ? "is-ok" : ""}" aria-label="Consumo de batería en reposo">
           <div class="vampire-drain-head"><strong>Consumo de batería en reposo</strong><span class="vampire-drain-state">${vampireDrainRefreshing ? "ÚLTIMA ESTIMACIÓN · ACTUALIZANDO" : vampireDrainStatus === "available" ? "ESTIMACIÓN DISPONIBLE" : vampireDrainNoDetectable ? "TODO OK · SIN CONSUMO DETECTABLE" : vampireDrainStatus === "collecting" ? "RECOPILANDO DATOS" : vampireDrainStatus === "below_resolution" ? "POR DEBAJO DE RESOLUCIÓN" : vampireDrainStatus === "invalid_or_unconfigured_capacity" ? "CONFIGURA CAPACIDAD" : vampireDrainStatus === "implausible_rate" ? "DATOS INCONSISTENTES" : "SIN DATOS"}</span></div>
-          ${vampireDrainStatus === "available" || vampireDrainNoDetectable ? `<div class="vampire-drain-grid">${vampireDrainValue !== null ? `<div class="vampire-drain-item"><strong>${this._fmt(vampireDrainValue ?? 0,3)} kWh</strong><span>${vampireDrainNoDetectable ? "CONSUMO DETECTABLE / DÍA" : "ENERGÍA ESTIMADA / DÍA"}</span></div>` : ""}<div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.soc_percent_per_day ?? 0,2)} %</strong><span>BATERÍA / DÍA</span></div>${(vampireDrain.average_power_w !== null || vampireDrainNoDetectable) ? `<div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.average_power_w ?? 0,1)} W</strong><span>POTENCIA MEDIA EQUIVALENTE</span></div>` : ""}</div><div class="vampire-drain-note">Ventana observada: ${this._fmt(vampireDrain.window_hours,1)} h · ${vampireDrain.sample_count || 0} observaciones.${vampireDrainRefreshing ? ` Último valor válido conservado desde ${this._date(vampireDrain.last_valid_at)}; recopilando una nueva muestra.` : ""}</div><div class="vampire-drain-note">Últimas 24 h: ${["available","no_detectable_drain"].includes(vampireDrain.windows?.["24h"]?.status) ? this._fmt(vampireDrain.windows["24h"].energy_kwh_per_day,3) + " kWh/día · " + this._fmt(vampireDrain.windows["24h"].soc_percent_per_day,2) + " %/día" : "recopilando datos"} · 7 días: ${["available","no_detectable_drain"].includes(vampireDrain.windows?.["7d"]?.status) ? this._fmt(vampireDrain.windows["7d"].energy_kwh_per_day,3) + " kWh/día · " + this._fmt(vampireDrain.windows["7d"].soc_percent_per_day,2) + " %/día" : "recopilando datos"}.</div>` : `<div class="vampire-drain-note">${vampireDrainStatus === "collecting" ? "Necesitamos al menos 6 horas de observaciones fiables con el vehículo aparcado y desconectado." : vampireDrainStatus === "below_resolution" ? "La variación del SOC está por debajo de 0,5 puntos porcentuales. No se detecta consumo por encima de la resolución de medida." : vampireDrainStatus === "invalid_or_unconfigured_capacity" ? "Configura la capacidad de referencia de la batería para convertir la variación de SOC en kWh." : vampireDrainStatus === "implausible_rate" ? "La variación observada supera el límite de plausibilidad; se descarta para evitar mostrar un falso consumo." : "Configura un sensor binario de vehículo aparcado y otro de cable desconectado para activar el análisis."}</div>`}
-          <div class="vampire-drain-note">${vampireDrainNoDetectable ? "La variación del SOC está por debajo de 0,5 puntos porcentuales. No se detecta consumo por encima de la resolución de medida; no implica consumo físico absolutamente nulo." : "Estimación basada en SOC y capacidad configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración."}</div>
+          ${vampireDrainStatus === "available" || vampireDrainNoDetectable ? `<div class="vampire-drain-grid">${vampireDrainValue !== null ? `<div class="vampire-drain-item"><strong>${this._fmt(vampireDrainValue ?? 0,3)} kWh</strong><span>${vampireDrainNoDetectable ? "CONSUMO DETECTABLE / DÍA" : "ENERGÍA ESTIMADA / DÍA"}</span></div>` : ""}<div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.soc_percent_per_day ?? 0,2)} %</strong><span>BATERÍA / DÍA</span></div>${(vampireDrain.average_power_w !== null || vampireDrainNoDetectable) ? `<div class="vampire-drain-item"><strong>${this._fmt(vampireDrain.average_power_w ?? 0,1)} W</strong><span>POTENCIA MEDIA EQUIVALENTE</span></div>` : ""}</div>` : ""}
+          ${this._chartInfo("vampire-drain","Información sobre consumo de batería en reposo",(vampireDrainStatus === "available" || vampireDrainNoDetectable ? `<div class="vampire-drain-note">Ventana observada: ${this._fmt(vampireDrain.window_hours,1)} h · ${vampireDrain.sample_count || 0} observaciones.${vampireDrainRefreshing ? ` Último valor válido conservado desde ${this._date(vampireDrain.last_valid_at)}; recopilando una nueva muestra.` : ""}</div><div class="vampire-drain-note">Últimas 24 h: ${["available","no_detectable_drain"].includes(vampireDrain.windows?.["24h"]?.status) ? this._fmt(vampireDrain.windows["24h"].energy_kwh_per_day,3) + " kWh/día · " + this._fmt(vampireDrain.windows["24h"].soc_percent_per_day,2) + " %/día" : "recopilando datos"} · 7 días: ${["available","no_detectable_drain"].includes(vampireDrain.windows?.["7d"]?.status) ? this._fmt(vampireDrain.windows["7d"].energy_kwh_per_day,3) + " kWh/día · " + this._fmt(vampireDrain.windows["7d"].soc_percent_per_day,2) + " %/día" : "recopilando datos"}.</div>` : `<div class="vampire-drain-note">${vampireDrainStatus === "collecting" ? "Necesitamos al menos 6 horas de observaciones fiables con el vehículo aparcado y desconectado." : vampireDrainStatus === "below_resolution" ? "La variación del SOC está por debajo de 0,5 puntos porcentuales. No se detecta consumo por encima de la resolución de medida." : vampireDrainStatus === "invalid_or_unconfigured_capacity" ? "Configura la capacidad de referencia de la batería para convertir la variación de SOC en kWh." : vampireDrainStatus === "implausible_rate" ? "La variación observada supera el límite de plausibilidad; se descarta para evitar mostrar un falso consumo." : "Configura un sensor binario de vehículo aparcado y otro de cable desconectado para activar el análisis."}</div>`) + `<div class="vampire-drain-note">${vampireDrainNoDetectable ? "La variación del SOC está por debajo de 0,5 puntos porcentuales. No se detecta consumo por encima de la resolución de medida; no implica consumo físico absolutamente nulo." : "Estimación basada en SOC y capacidad configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración."}</div>`)}
         </section>`
       : "";
     const diagnostic = this._attr(e.history, "diagnostic", "");
@@ -873,6 +925,9 @@ class EVChargeTrackerCard extends HTMLElement {
     const previousStateSceneImage = typeof this.shadowRoot.querySelector === "function"
       ? this.shadowRoot.querySelector(".state-scene-image") : null;
     const previousStateSceneImageSrc = previousStateSceneImage?.getAttribute?.("src") || previousStateSceneImage?.src || null;
+    const previousCurvePick = this._curvePicked;
+    const previousBarPick = this._barPicked;
+    const readingPosition = this._captureReadingPosition();
     this.shadowRoot.innerHTML = `
       <style>
         :host { display:block; color:var(--primary-text-color); }
@@ -948,14 +1003,19 @@ class EVChargeTrackerCard extends HTMLElement {
         .history-head { margin-top:22px; padding-top:16px; border-top:1px solid var(--divider-color); }
         .latest { margin-top:20px; padding:18px; border-radius:20px; background:var(--secondary-background-color); }
         .charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:18px; }
-        .range-history-chart{grid-column:1/-1;margin-top:14px}.range-chart-heading{margin-bottom:7px}.range-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:2px 0 10px;padding:9px 10px;border-radius:12px;background:color-mix(in srgb,var(--card-background-color) 55%,transparent)}.range-summary-item{display:flex;align-items:center;gap:6px;min-width:0}.range-summary-item i{width:7px;height:7px;flex:none;border-radius:50%}.range-summary-item strong{min-width:0;font-size:16px;line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}.range-summary-item strong small{font-size:9px;color:var(--secondary-text-color);font-weight:500}.consumption-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.consumption-summary-item{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 9px;border-radius:10px;background:var(--card-background-color)}.consumption-summary-item i{width:8px;height:8px;flex:none;border-radius:50%}.consumption-summary-item strong{min-width:0;font-size:clamp(13px,3.8vw,16px);line-height:1.2;font-weight:750;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}.consumption-summary-item strong small{display:block;margin-top:3px;font-size:10px;color:var(--secondary-text-color);font-weight:500}.consumption-summary-item:last-child:nth-child(odd){grid-column:1/-1}.range-chart-scroll{position:relative;width:100%;overflow-x:auto;touch-action:pan-y}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.consumption-history-chart .range-chart-legend{flex-wrap:nowrap;justify-content:space-between;gap:6px;font-size:clamp(8px,1.35vw,10px)}.consumption-history-chart .range-chart-legend span{gap:4px}.consumption-history-chart .range-chart-legend i{width:7px;height:7px;flex:none}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}.range-chart-tooltip{position:absolute;z-index:5;display:none;min-width:145px;max-width:min(230px,80%);padding:9px 11px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);box-shadow:0 5px 18px rgba(0,0,0,.16);font-size:11px;line-height:1.45;pointer-events:none}.range-chart-tooltip.visible{display:block}.range-chart-tooltip strong{display:block;margin-bottom:5px;font-size:11px}.range-tooltip-row{display:flex;justify-content:space-between;gap:10px;white-space:nowrap}.range-tooltip-name{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}.range-tooltip-dot{width:7px;height:7px;border-radius:50%;flex:none}.chart-info{position:relative;display:flex;justify-content:center;margin-top:8px;z-index:4}.chart-info>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:25px;height:25px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:50%;color:var(--secondary-text-color);font-size:13px;font-weight:700;line-height:1;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease,border-color .18s ease}.chart-info>summary::-webkit-details-marker{display:none}.chart-info>summary:hover,.chart-info[open]>summary{background:var(--secondary-background-color);color:var(--primary-text-color);border-color:var(--primary-color)}.chart-info-popup{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);width:min(330px,calc(100vw - 64px));box-sizing:border-box;padding:12px 14px;border:1px solid var(--divider-color);border-radius:13px;background:var(--card-background-color);color:var(--secondary-text-color);box-shadow:0 8px 26px rgba(0,0,0,.24);font-size:11px;line-height:1.5;z-index:20;text-align:left}.chart-info-popup p{margin:5px 0}.chart-info-popup b{color:var(--primary-text-color);font-weight:650}.range-chart-info .chart-info-popup{width:min(390px,calc(100vw - 64px))}
+        .range-history-chart{grid-column:1/-1;margin-top:14px}.range-chart-heading{margin-bottom:7px}.range-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:2px 0 10px;padding:9px 10px;border-radius:12px;background:color-mix(in srgb,var(--card-background-color) 55%,transparent)}.range-summary-item{display:flex;align-items:center;gap:6px;min-width:0}.range-summary-item i{width:7px;height:7px;flex:none;border-radius:50%}.range-summary-item strong{min-width:0;font-size:16px;line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}.range-summary-item strong small{font-size:9px;color:var(--secondary-text-color);font-weight:500}.consumption-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.consumption-summary-item{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 9px;border-radius:10px;background:var(--card-background-color)}.consumption-summary-item i{width:8px;height:8px;flex:none;border-radius:50%}.consumption-summary-item strong{min-width:0;font-size:clamp(13px,3.8vw,16px);line-height:1.2;font-weight:750;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}.consumption-summary-item strong small{display:block;margin-top:3px;font-size:10px;color:var(--secondary-text-color);font-weight:500}.consumption-summary-item:last-child:nth-child(odd){grid-column:1/-1}.range-chart-scroll{position:relative;width:100%;overflow-x:auto;touch-action:pan-y}.range-chart-scroll svg{display:block;width:100%;min-width:320px;height:auto}.range-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px}.range-chart-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.consumption-history-chart .range-chart-legend{flex-wrap:nowrap;justify-content:space-between;gap:6px;font-size:clamp(8px,1.35vw,10px)}.consumption-history-chart .range-chart-legend span{gap:4px}.consumption-history-chart .range-chart-legend i{width:7px;height:7px;flex:none}.range-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}.range-chart-legend .charge-marker{width:2px;height:11px;border-radius:0;background:var(--warning-color)}.range-chart-tooltip{position:absolute;z-index:5;display:none;min-width:145px;max-width:min(230px,80%);padding:9px 11px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);box-shadow:0 5px 18px rgba(0,0,0,.16);font-size:11px;line-height:1.45;pointer-events:none}.range-chart-tooltip.visible{display:block}.range-chart-tooltip strong{display:block;margin-bottom:5px;font-size:11px}.range-tooltip-row{display:flex;justify-content:space-between;gap:10px;white-space:nowrap}.range-tooltip-name{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}.range-tooltip-dot{width:7px;height:7px;border-radius:50%;flex:none}.chart-info{display:block;margin-top:8px;min-width:0}.chart-info>summary{list-style:none;display:flex;margin-inline:auto;align-items:center;justify-content:center;width:25px;height:25px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:50%;color:var(--secondary-text-color);font-size:13px;font-weight:700;line-height:1;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease,border-color .18s ease}.chart-info>summary::-webkit-details-marker{display:none}.chart-info>summary:hover,.chart-info[open]>summary{background:var(--secondary-background-color);color:var(--primary-text-color);border-color:var(--primary-color)}.chart-info-popup{margin-top:7px;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--divider-color);border-radius:11px;background:var(--card-background-color);color:var(--secondary-text-color);font-size:11px;line-height:1.5;text-align:left;overflow-wrap:anywhere}.chart-info-popup p{margin:5px 0}.chart-info-popup b{color:var(--primary-text-color);font-weight:650}
         .chart-card { min-width:0; padding:14px; border-radius:17px; background:var(--secondary-background-color); }
         .chart-title { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:12px; font-weight:700; }
         .chart-subtitle { color:var(--secondary-text-color); font-size:10px; font-weight:400; }
         .chart-plot{display:grid;grid-template-columns:34px minmax(0,1fr);gap:5px;margin-top:12px;align-items:stretch}.chart-y-axis{height:94px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:var(--secondary-text-color);font-size:9px;font-variant-numeric:tabular-nums;padding:0 0 16px}.bars { position:relative; display:flex; align-items:flex-end; gap:6px; height:94px; margin:0; padding:0 2px; border-bottom:1px solid var(--divider-color); }
         .chart-trendline{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:3}.chart-trendline line{stroke:var(--trendline-color,#0a84ff);stroke-width:2.8;stroke-dasharray:5 3;stroke-linecap:round;opacity:1;vector-effect:non-scaling-stroke}
-        .bar-wrap { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:5px; }
+        .bar-wrap { flex:1; min-width:0;cursor:pointer;touch-action:pan-y; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:5px; }
         .bar { width:min(100%,22px); min-height:3px; border-radius:6px 6px 2px 2px; background:var(--primary-color); opacity:.82; }
+        .bars[data-bar-chart]{touch-action:pan-y}
+        .bar-wrap:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px;border-radius:4px}
+        .bar-wrap[data-selected="true"] .bar{outline:2px solid var(--primary-text-color);outline-offset:1px;opacity:1!important}
+        .bar-chart-tooltip{position:absolute;z-index:5;pointer-events:none;top:0;left:0;box-sizing:border-box;max-width:100%;width:max-content;padding:7px 9px;border-radius:8px;border:1px solid var(--divider-color,#aaa);background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 2px 9px #0003;font-size:11px;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+        .bar-chart-tooltip[hidden]{display:none}.bar-chart-tooltip strong,.bar-chart-tooltip span{display:block}.bar-chart-tooltip span{color:var(--secondary-text-color)}
         .bar.cost { background:var(--success-color,var(--primary-color)); }
         .bar-label { max-width:100%; overflow:hidden; color:var(--secondary-text-color); font-size:9px; white-space:nowrap; text-overflow:ellipsis; }
         .chart-empty { display:flex; align-items:center; justify-content:center; height:94px; color:var(--secondary-text-color); font-size:12px; text-align:center; }
@@ -1100,6 +1160,18 @@ class EVChargeTrackerCard extends HTMLElement {
         .curve-axis{margin:8px 0 0;font-size:10px;gap:6px;font-variant-numeric:tabular-nums}
         .curve-end-marker{stroke:var(--secondary-text-color);stroke-dasharray:3 3;stroke-width:1.3;vector-effect:non-scaling-stroke}
         .curve-axis-title{font-size:10px;color:var(--secondary-text-color);margin:8px 0 0}
+        .curve-plot{position:relative;grid-column:1/-1;grid-row:2;min-width:0;touch-action:pan-y}
+        .curve-plot svg{cursor:crosshair;touch-action:pan-y;outline-offset:3px}
+        .curve-missing-region{fill:var(--secondary-text-color);opacity:.09;pointer-events:none}
+        .curve-hover-line{stroke:var(--curve-color);stroke-width:1;opacity:.7;vector-effect:non-scaling-stroke;pointer-events:none}
+        .curve-hover-point{fill:var(--card-background-color);stroke:var(--curve-color);stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+        .curve-selection[hidden],.curve-tooltip[hidden]{display:none}
+        .curve-tooltip{position:absolute;z-index:5;pointer-events:none;bottom:calc(100% + 4px);left:0;box-sizing:border-box;max-width:100%;width:max-content;padding:7px 9px;border-radius:8px;border:1px solid var(--divider-color,#aaa);background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 2px 9px #0003;font-size:11px;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+        .curve-tooltip strong,.curve-tooltip span{display:block}.curve-tooltip span{color:var(--secondary-text-color)}
+        .curve-legend{display:flex;gap:6px 12px;flex-wrap:wrap;margin-top:8px;color:var(--secondary-text-color);font-size:10px;line-height:1.4}
+        .curve-legend-item{display:flex;align-items:center;gap:5px}.curve-legend-end{display:inline-block;height:12px;border-left:2px dashed var(--secondary-text-color)}.curve-legend-guide{width:15px;display:inline-block;border-top:2px dashed var(--secondary-text-color)}.curve-legend-missing{width:12px;height:9px;display:inline-block;background:var(--secondary-text-color);opacity:.22;border-radius:2px}
+        .curve-coverage-note{font-size:10px;line-height:1.35;color:var(--secondary-text-color);margin-top:5px}
+
         @container chargetrack (max-width:640px){
           .charts{grid-template-columns:minmax(0,1fr);gap:10px}
           .energy-efficiency-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -1200,7 +1272,7 @@ class EVChargeTrackerCard extends HTMLElement {
             ${showManualFinalize ? '<div class="manual-finalize"><button class="manual-finalize-button" type="button"' + (canManualFinalize ? "" : " disabled") + '>Confirmar y guardar carga</button><span>' + (canManualFinalize ? "La carga está detenida. Confirma para guardar esta sesión en el histórico." : "Esperando señales de carga en OFF y una lectura válida de potencia igual a 0 W.") + '</span></div>' : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>`}
-          ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(batteryHealthConfidence === "insufficient" ? "Recopilando datos" : batteryHealthConfidence === "low" ? "Confianza baja" : batteryHealthConfidence === "medium" ? "Confianza media" : "Confianza alta")}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : this._fmt(batteryHealthSoh,1) + "%"}</strong><span>SOH estimado</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>Pérdida estimada</span></div></div><div class="battery-health-note">${batteryHealthSamples} de ${batteryHealthTotalSessions} sesiones analizadas válidas · Se requieren al menos 3 muestras para estimar SOH. La eficiencia es una hipótesis configurable, no una lectura del BMS.</div>${Object.keys(batteryHealthRejected).length ? `<div class="battery-health-note">Sesiones descartadas: ${Object.entries(batteryHealthRejected).map(([reason,count]) => `${Number(count)} × ${this._escape(String(reason).replaceAll("_"," "))}`).join(" · ")}</div>` : ""}${batteryHealthCapacityAboveReference ? `<div class="battery-health-warning" role="status">La capacidad estimada supera la referencia configurada${batteryHealthReferenceCapacity !== null ? ` (${this._fmt(batteryHealthReferenceCapacity,2)} kWh)` : ""}. Comprueba la eficiencia y las lecturas; el SOH se limita al 100 % y esta estimación no debe interpretarse como una medición del BMS.</div>` : ""}</section>` : ""}
+          ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(batteryHealthConfidence === "insufficient" ? "Recopilando datos" : batteryHealthConfidence === "low" ? "Confianza baja" : batteryHealthConfidence === "medium" ? "Confianza media" : "Confianza alta")}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : this._fmt(batteryHealthSoh,1) + "%"}</strong><span>SOH estimado</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>Pérdida estimada</span></div></div>${this._chartInfo("battery-health","Información sobre salud de batería",`<div class="battery-health-note">${batteryHealthSamples} de ${batteryHealthTotalSessions} sesiones analizadas válidas · Se requieren al menos 3 muestras para estimar SOH. La eficiencia es una hipótesis configurable, no una lectura del BMS.</div>${Object.keys(batteryHealthRejected).length ? `<div class="battery-health-note">Sesiones descartadas: ${Object.entries(batteryHealthRejected).map(([reason,count]) => `${Number(count)} × ${this._escape(String(reason).replaceAll("_"," "))}`).join(" · ")}</div>` : ""}`)}${batteryHealthCapacityAboveReference ? `<div class="battery-health-warning" role="status">La capacidad estimada supera la referencia configurada${batteryHealthReferenceCapacity !== null ? ` (${this._fmt(batteryHealthReferenceCapacity,2)} kWh)` : ""}. Comprueba la eficiencia y las lecturas; el SOH se limita al 100 % y esta estimación no debe interpretarse como una medición del BMS.</div>` : ""}</section>` : ""}
           ${chargingCurveMarkup}
           ${vampireDrainMarkup}
           ${energyEfficiencyMarkup}
@@ -1209,24 +1281,25 @@ class EVChargeTrackerCard extends HTMLElement {
           ${displayMode !== "compact" ? `<div class="charts">
             <section class="chart-card" aria-label="Energía por carga">
               <div class="chart-title">Energía por carga <span class="chart-subtitle">kWh · últimas ${chartRows.length}</span></div>
-              ${chartRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxEnergy,1)}</span><span>${this._fmt(maxEnergy*0.75,1)}</span><span>${this._fmt(maxEnergy*0.5,1)}</span><span>${this._fmt(maxEnergy*0.25,1)}</span><span>0</span></div><div class="bars">${chartRows.map((item,index) => {
+              ${chartRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxEnergy,1)}</span><span>${this._fmt(maxEnergy*0.75,1)}</span><span>${this._fmt(maxEnergy*0.5,1)}</span><span>${this._fmt(maxEnergy*0.25,1)}</span><span>0</span></div><div class="bars" data-bar-chart="energy">${chartRows.map((item,index) => {
                 const value = reportedEnergy(item);
+                const sourceLabel=energySourceLabel(item)+(item.location_type === "public" && deliveredEnergy(item) === null && item.energy_measurement_status === "partial" ? " · parcial" : "");
                 const height = Math.max(4, value / maxEnergy * 88);
                 const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit" }).format(new Date(item.started_at)) : "—";
-                return `<div class="bar-wrap" aria-label="${this._escape(label + " · " + this._fmt(value,2) + " kWh · " + energySourceLabel(item))}" title="${this._escape(this._fmt(value,2) + " kWh · " + energySourceLabel(item))}"><div class="bar" style="height:${height}px"></div><span class="bar-label" data-sparse="${index === 0 || index === chartRows.length - 1 || (index % 2 === 0 && index < chartRows.length - 2) ? "show" : "hide"}">${this._escape(label)}</span></div>`;
-              }).join("")}${trendlineMarkup(chartRows, reportedEnergy, maxEnergy, "#0a84ff")}</div></div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
-              <details class="chart-info"><summary aria-label="Información sobre energía por carga" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup">Energía de cada sesión: contador validado o ticket; sin ellos, telemetría registrada (puede ser parcial)${chartRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}</div></details>
+                return `<div class="bar-wrap" role="button" tabindex="0" data-bar-key="${this._escape(String(historyProfileId||e.history||"")+":"+String(item.session_id || item.started_at || index))}" data-bar-date="${this._escape(this._date(item.started_at))}" data-bar-value="${this._escape(this._fmt(value,2)+" kWh")}" data-bar-source="${this._escape(sourceLabel)}" aria-label="${this._escape(label + " · " + this._fmt(value,2) + " kWh · " + sourceLabel)}"><div class="bar" style="height:${height}px"></div><span class="bar-label" data-sparse="${index === 0 || index === chartRows.length - 1 || (index % 2 === 0 && index < chartRows.length - 2) ? "show" : "hide"}">${this._escape(label)}</span></div>`;
+              }).join("")}${trendlineMarkup(chartRows, reportedEnergy, maxEnergy, "#0a84ff")}<div class="bar-chart-tooltip" role="status" aria-live="polite" hidden></div></div></div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
+              ${this._chartInfo("energy-per-charge","Información sobre energía por carga",`Energía de cada sesión: contador validado o ticket; sin ellos, telemetría registrada (puede ser parcial)${chartRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}. Toca una barra o pasa el cursor para ver su valor.`)}
             </section>
             <section class="chart-card" aria-label="Coste por carga">
               <div class="chart-title">Coste por carga <span class="chart-subtitle">${this._escape(currencyLabel)} · últimas ${costRows.length}</span></div>
-              ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost*0.75,2)}</span><span>${this._fmt(maxCost*0.5,2)}</span><span>${this._fmt(maxCost*0.25,2)}</span><span>0</span></div><div class="bars">${costRows.map((item,index) => {
+              ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost*0.75,2)}</span><span>${this._fmt(maxCost*0.5,2)}</span><span>${this._fmt(maxCost*0.25,2)}</span><span>0</span></div><div class="bars" data-bar-chart="cost">${costRows.map((item,index) => {
                 const value = historyCost(item);
                 const height = Math.max(4, value / maxCost * 88);
                 const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit" }).format(new Date(item.started_at)) : "—";
                 const partial = historyCostPartial(item);
-                return `<div class="bar-wrap" aria-label="${this._escape(label + " · " + this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}" title="${this._escape(this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label" data-sparse="${index === 0 || index === costRows.length - 1 || (index % 2 === 0 && index < costRows.length - 2) ? "show" : "hide"}">${this._escape(label)}</span></div>`;
-              }).join("")}${trendlineMarkup(costRows, historyCost, maxCost, "#30d158")}</div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
-              <details class="chart-info"><summary aria-label="Información sobre coste por carga" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup">Los costes parciales se muestran atenuados${costRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}</div></details>
+                return `<div class="bar-wrap" role="button" tabindex="0" data-bar-key="${this._escape(String(historyProfileId||e.history||"")+":"+String(item.session_id || item.started_at || index))}" data-bar-date="${this._escape(this._date(item.started_at))}" data-bar-value="${this._escape(this._fmt(value,2)+" "+currencyLabel)}" data-bar-source="${partial ? "Coste parcial" : item.location_type === "public" ? "Coste público introducido" : "Coste consolidado"}" aria-label="${this._escape(label + " · " + this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label" data-sparse="${index === 0 || index === costRows.length - 1 || (index % 2 === 0 && index < costRows.length - 2) ? "show" : "hide"}">${this._escape(label)}</span></div>`;
+              }).join("")}${trendlineMarkup(costRows, historyCost, maxCost, "#30d158")}<div class="bar-chart-tooltip" role="status" aria-live="polite" hidden></div></div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
+              ${this._chartInfo("cost-per-charge","Información sobre coste por carga",`Los costes parciales se muestran atenuados${costRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}. Toca una barra o pasa el cursor para ver su valor.`)}
             </section>
           </div>` : ""}
           ${chargingAnalyticsMarkup}
@@ -1240,9 +1313,8 @@ class EVChargeTrackerCard extends HTMLElement {
               <div><span>Coste parcial conocido</span><strong>${partlyPricedSessions.length ? this._fmt(partialHistoryCost,2) + " " + currencyLabel : "—"}</strong></div>
               <div title="Sólo sesiones con coste completo y energía de entrada válida"><span>Coste medio</span><strong>${averageHistoryCost === null ? "—" : this._fmt(averageHistoryCost,3) + " " + currencyLabel + "/kWh"}</strong><small class="history-coverage">${pricedPairs.length} de ${completedSessions.length} cargas con coste y energía válidos</small></div>
             </div>
-            ${partlyPricedSessions.length || knownCostSessions.length < completedSessions.length ? '<div class="history-coverage">El coste conocido puede ser incompleto; no se imputan importes desconocidos.</div>' : ""}
-            ${mixedHistoryCurrency ? '<div class="history-coverage">Las sesiones en otras monedas no se suman al total.</div>' : ""}
-            
+            ${this._chartInfo("history-summary","Información sobre resumen del histórico",`${partlyPricedSessions.length || knownCostSessions.length < completedSessions.length ? '<div class="history-coverage">El coste conocido puede ser incompleto; no se imputan importes desconocidos.</div>' : ""}
+            ${mixedHistoryCurrency ? '<div class="history-coverage">Las sesiones en otras monedas no se suman al total.</div>' : ""}<p>El coste medio incluye sólo sesiones con coste completo y energía de entrada válida.</p>`)}
           </section>` : ""}
           ${displayMode === "complete" && rows.length ? rows.map(item => {
             const itemEnergy = reportedEnergy(item);
@@ -1313,6 +1385,11 @@ class EVChargeTrackerCard extends HTMLElement {
     }
     this._bindRangeChartInteractions();
     this._bindConsumptionChartInteractions();
+    if(previousCurvePick?.session === this._curveSession) this._curvePicked = previousCurvePick;
+    this._bindChargingCurveInteractions();
+    this._barPicked=previousBarPick;
+    this._bindSessionBarInteractions();
+    if(focusedInfoKey){const info=[...this.shadowRoot.querySelectorAll(".chart-info")].find(el=>el.dataset.infoKey===focusedInfoKey);info?.querySelector("summary")?.focus({preventScroll:true});}
     if (editingField) {
       const field = [...this.shadowRoot.querySelectorAll(".public-cost-input,.public-receipt-input")].find(el =>
         el.className === editingField.className && el.dataset.sessionId === editingField.sessionId &&
@@ -1439,6 +1516,7 @@ class EVChargeTrackerCard extends HTMLElement {
         customVehicleImage.replaceWith(this._createFallbackVehicle(fallbackMarkup));
       }, { once: true });
     }
+    this._restoreReadingPosition(readingPosition);
   }
 
   async _loadRangeHistory(entities, period) {
@@ -1646,6 +1724,9 @@ class EVChargeTrackerCard extends HTMLElement {
   }
 
   _chargingCurveMarkup(record) {
+    this._curveSeries = new Map();
+    this._curveSession = record?.session_id || record?.started_at || null;
+    if(this._curvePicked?.session !== this._curveSession) this._curvePicked = null;
     const isPublicRecord = record?.location_type === "public";
     const samples = Array.isArray(record?.curve_samples) ? record.curve_samples
       .filter(sample => sample && Number.isFinite(Date.parse(sample.at || "")) && (!isPublicRecord || "public_curve_segment" in sample))
@@ -1653,7 +1734,7 @@ class EVChargeTrackerCard extends HTMLElement {
       : [];
     const publicCurve = isPublicRecord && samples.some(sample => "public_curve_segment" in sample);
     if (isPublicRecord && !publicCurve) {
-      return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga"><div class="chart-title">Curva de carga <span class="chart-subtitle">Carga pública</span></div><div class="chart-empty">' + (record.status === "completed" ? "No hay curva pública registrada para esta sesión." : "Recopilando telemetría del vehículo para la curva pública.") + '</div></section>';
+      return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga"><div class="chart-title">Curva de carga <span class="chart-subtitle">Carga pública</span></div><div class="chart-empty">' + (record.status === "completed" ? "No hay curva pública registrada para esta sesión." : "Recopilando telemetría del vehículo para la curva pública.") + '</div>' + this._chartInfo("charging-curve","Información sobre curva de carga","<p>Las curvas públicas requieren telemetría del vehículo; no se recrean muestras ausentes.</p>") + '</section>';
     }
     if (!samples.length) return "";
     const definitions = [
@@ -1668,9 +1749,9 @@ class EVChargeTrackerCard extends HTMLElement {
     );
     const sessionStart = Date.parse(record?.started_at || "");
     const firstAt = Number.isFinite(sessionStart) ? Math.min(sessionStart, Date.parse(samples[0].at)) : Date.parse(samples[0].at);
-    const observationTimes = publicCurve ? samples.flatMap(sample => definitions.map(definition =>
+    const observationTimes = samples.flatMap(sample => definitions.map(definition =>
       sample[definition.key] != null && sample[definition.key] !== "" && Number.isFinite(Number(sample[definition.key]))
-        ? Date.parse(sample[definition.timeKey] || "") : NaN)).filter(Number.isFinite) : samples.map(sample => Date.parse(sample.at));
+        ? Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at) : NaN)).filter(Number.isFinite);
     const endObservedValue = Date.parse((publicCurve ? record?.public_end_observed_at : record?.ended_at) || "");
     const endObservedAt = Number.isFinite(endObservedValue) && endObservedValue >= firstAt ? endObservedValue : null;
     const lastAt = Math.max(firstAt, ...observationTimes, endObservedAt ?? firstAt);
@@ -1678,17 +1759,23 @@ class EVChargeTrackerCard extends HTMLElement {
     let hasSparseObservationGap = false;
     let hasSegmentBreak = false;
     const endMarkerX = endObservedAt === null ? null : ((endObservedAt-firstAt)/span*320).toFixed(1);
+    let hasMissingRegion = false;
+    let hasDomesticGap = false;
+    const timeLabel = value => new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+    const earliestObservation = observationTimes.length ? Math.min(...observationTimes) : firstAt;
     const endMarker = endMarkerX === null ? "" : '<line class="curve-end-marker" x1="'+endMarkerX+'" x2="'+endMarkerX+'" y1="0" y2="48"><title>Fin observado</title></line>';
     const rows = definitions.map(definition => {
       let points = samples.filter(sample => sample[definition.key] != null && sample[definition.key] !== "")
-        .map(sample => ({ at: Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at), value: Number(sample[definition.key]), segment: sample.public_curve_segment ?? 0 }))
+        .map(sample => ({ at: Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at), value: Number(sample[definition.key]), sourceAt: Date.parse(sample[definition.timeKey] || ""), segment: sample.public_curve_segment ?? 0 }))
         .filter(point => Number.isFinite(point.at) && Number.isFinite(point.value));
       if (publicCurve) {
         // Repeated snapshots may contain an unchanged last report. Plot the
         // actual report only once, and never extend it beyond a missed interval.
         points = [...new Map(points.map(point => [point.at, point])).values()].sort((a,b) => a.at-b.at);
       }
-      if (points.length < (publicCurve ? 1 : 2)) return "";
+      if (points.length < 1) return "";
+      points.sort((a,b) => a.at - b.at);
+
       const values = points.map(point => point.value);
       const min = Math.min(...values), max = Math.max(...values);
       const range = max - min || 1;
@@ -1697,9 +1784,10 @@ class EVChargeTrackerCard extends HTMLElement {
         const y = 44 - ((point.value - min) / range) * 36;
         return [x.toFixed(1),y.toFixed(1)];
       };
-      const breaks = (point, previous) => !previous || (publicCurve && (point.segment !== previous.segment || point.at - previous.at > 600000));
+      const breaks = (point, previous) => !previous || point.at - previous.at > 600000 || (publicCurve && point.segment !== previous.segment);
       const path = points.map((point, index) => {
         if (index && publicCurve && point.segment !== points[index-1].segment) hasSegmentBreak = true;
+        if (index && !publicCurve && point.at - points[index-1].at > 600000) hasDomesticGap = true;
         const [x,y] = plotPoint(point);
         return (breaks(point, points[index-1]) ? "M" : "L") + x + " " + y;
       }).join(" ");
@@ -1718,20 +1806,27 @@ class EVChargeTrackerCard extends HTMLElement {
       // Mark actual reports, including all sparse points and gap endpoints.
       // Bound the number of DOM markers when an unusually dense session is displayed.
       const markerStride = Math.max(1,Math.ceil(points.length / 80));
-      const dots = publicCurve ? points.filter((point,index) => index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point))
-        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("") : "";
+      const dots = points.filter((point,index) => publicCurve ? (index % markerStride === 0 || index === points.length - 1 || breaks(point,points[index-1]) || breaks(points[index+1] || point,point)) : (points.length === 1 || (index > 0 && breaks(point,points[index-1])) || (index < points.length - 1 && breaks(points[index+1],point))))
+        .map(point => { const [x,y] = plotPoint(point); return '<circle class="curve-point" cx="'+x+'" cy="'+y+'" r="2.5" fill="'+definition.color+'"></circle>'; }).join("");
       const latestValue = values[values.length - 1];
+      const xFor = at => Math.max(0, Math.min(320, (at-firstAt)/span*320));
+      const missing = [];
+      if (points[0].at - firstAt > 60000) missing.push([firstAt, points[0].at]);
+      if (lastAt - points[points.length-1].at > 60000) missing.push([points[points.length-1].at, lastAt]);
+      if (missing.length) hasMissingRegion = true;
+      const regions = missing.map(([a,b]) => '<rect class="curve-missing-region" x="'+xFor(a).toFixed(2)+'" y="0" width="'+(xFor(b)-xFor(a)).toFixed(2)+'" height="48" aria-label="Datos sin muestra conservada"></rect>').join("");
+      this._curveSeries.set(definition.key, {definition, firstAt, span, points: points.map(point => {
+        const [x,y] = plotPoint(point); return {...point,x:Number(x),y:Number(y)};
+      })});
       return '<div class="curve-series" style="--curve-color:' + definition.color + '">' +
         '<span class="curve-series-label">' + definition.label + ' · ' + definition.unit +
           '<small class="curve-series-range">' + this._fmt(min, definition.digits) + '–' + this._fmt(max, definition.digits) + ' ' + definition.unit + '</small></span>' +
-         '<svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + gaps + dots + endMarker + '</svg>' +
+         '<div class="curve-plot" data-curve-series="'+definition.key+'"><svg viewBox="0 0 320 48" preserveAspectRatio="none" role="img" tabindex="0" aria-label="' + definition.label + '"><path d="' + path + '"></path>' + regions + gaps + dots + endMarker + '<g class="curve-selection" hidden><line class="curve-hover-line" y1="0" y2="48"></line><circle class="curve-hover-point" r="3"></circle></g></svg><div class="curve-tooltip" role="status" aria-live="polite" hidden></div></div>' +
         '<strong class="curve-series-value">' + this._fmt(latestValue, definition.digits) + ' ' + definition.unit + '</strong></div>';
     }).filter(Boolean);
     if (!rows.length) {
-      return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga"><div class="chart-title">Curva de carga <span class="chart-subtitle">Telemetría de sesión</span></div><div class="chart-empty">Recopilando datos suficientes para dibujar la curva.</div></section>';
+      return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga"><div class="chart-title">Curva de carga <span class="chart-subtitle">Telemetría de sesión</span></div><div class="chart-empty">Recopilando datos suficientes para dibujar la curva.</div>'+this._chartInfo("charging-curve","Información sobre curva de carga","<p>Se necesitan muestras de batería, potencia o energía de la sesión.</p>")+'</section>';
     }
-    const locale = this._hass?.locale?.language || "es-ES";
-    const timeLabel = value => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
     const elapsedLabel = value => this._fmt(value / 60000, value < 60000 ? 1 : 0) + " min";
     const axisLabels = span >= 120000 ? [0, span / 2, span] : [0,span];
     return '<section class="chart-card charging-curve-chart" aria-label="Curva de carga multivariable">' +
@@ -1739,14 +1834,125 @@ class EVChargeTrackerCard extends HTMLElement {
       '<div class="curve-series-list">' + rows.join("") + '</div>' +
       '<div class="curve-axis" aria-label="Tiempo transcurrido">' + axisLabels.map(value=>'<span>'+elapsedLabel(value)+'</span>').join("") + '</div>' +
       '<div class="curve-axis-title">Inicio '+timeLabel(firstAt)+' · Última observación '+timeLabel(lastAt)+(endObservedAt === null ? "" : " · Fin observado "+timeLabel(endObservedAt))+'</div>' +
-      (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "") +
+      '<div class="curve-legend">'+(endObservedAt !== null ? '<span class="curve-legend-item"><i class="curve-legend-end"></i>Línea vertical discontinua: fin de carga observado</span>' : '')+(hasMissingRegion ? '<span class="curve-legend-item"><i class="curve-legend-missing"></i>Datos sin muestra conservada</span>' : '')+(hasSparseObservationGap ? '<span class="curve-legend-item"><i class="curve-legend-guide"></i>Guía entre muestras</span>' : '')+'</div>' +
+      (earliestObservation-firstAt > 60000 ? '<div class="curve-coverage-note">'+(record?.status === "completed" ? 'Datos históricos no disponibles' : 'Sin lecturas registradas')+' · '+timeLabel(firstAt)+'–'+timeLabel(earliestObservation)+'. No se reconstruyen valores.</div>' : '') +
+      this._chartInfo("charging-curve","Información sobre curva de carga", '<div class="curve-gap-note">Toca la gráfica o pasa el cursor para consultar la hora y el valor de cada muestra. Usa las flechas del teclado para recorrerlas.</div>' +
+      (hasDomesticGap ? '<div class="curve-gap-note">Los cortes entre puntos indican más de 10 min sin una muestra conservada.</div>' : '') + (record?.curve_compacted ? '<div class="curve-gap-note">Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.</div>' : '') + (publicCurve ? '<div class="curve-gap-note">Puntos: lecturas reales. '+(hasSparseObservationGap ? "Línea discontinua: más de 10 min sin lecturas; guía visual, no medición. " : "")+(hasSegmentBreak ? "Separación: pausa, reinicio o interrupción de telemetría. " : "")+"La energía integrada no se extrapola.</div>" : "")) +
       '</section>';
+  }
+  _bindSessionBarInteractions() {
+    if(typeof this.shadowRoot?.querySelectorAll!=="function")return;
+    let activeHide=null,restored=false;
+    for(const plot of this.shadowRoot.querySelectorAll(".bars[data-bar-chart]")){
+      const bars=[...plot.querySelectorAll(".bar-wrap")],tooltip=plot.querySelector(".bar-chart-tooltip"),chart=plot.dataset.barChart;
+      if(!bars.length||!tooltip)continue;
+      let selected=null;
+      const hide=()=>{if(selected)delete selected.dataset.selected;selected=null;tooltip.hidden=true;if(this._barPicked?.chart===chart)this._barPicked=null;};
+      const show=bar=>{
+        if(!bar||(bar===selected&&!tooltip.hidden))return;
+        if(activeHide&&activeHide!==hide)activeHide();activeHide=hide;
+        if(selected)delete selected.dataset.selected;
+        selected=bar;bar.dataset.selected="true";
+        tooltip.innerHTML=`<strong>${this._escape(bar.dataset.barValue)}</strong><span>${this._escape(bar.dataset.barDate)}</span><span>${this._escape(bar.dataset.barSource)}</span>`;
+        tooltip.hidden=false;
+        const bounds=plot.getBoundingClientRect(),r=bar.getBoundingClientRect();
+        tooltip.style.left=Math.max(0,Math.min(plot.clientWidth-tooltip.offsetWidth,r.left-bounds.left+r.width/2-tooltip.offsetWidth/2))+"px";
+        this._barPicked={chart,key:bar.dataset.barKey};
+      };
+      const inspect=event=>{
+        const bounds=plot.getBoundingClientRect();if(event.clientY<bounds.top||event.clientY>bounds.bottom)return;
+        let bar=event.target.closest?.(".bar-wrap");
+        // A touch pointer may remain implicitly captured by the first bar, so
+        // inspect the bar under the current horizontal coordinate instead.
+        if(event.pointerType==="touch"||!bar){bar=bars.find(candidate=>{const r=candidate.getBoundingClientRect();return event.clientX>=r.left&&event.clientX<=r.right;});}
+        if(bar)show(bar);
+      };
+      plot.addEventListener("pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
+      plot.addEventListener("pointerdown",inspect);
+      plot.addEventListener("click",event=>show(event.target.closest?.(".bar-wrap")));
+      plot.addEventListener("pointerleave",event=>{if(event.pointerType!=="touch")hide();});
+      plot.addEventListener("pointercancel",hide);
+      plot.addEventListener("focusin",event=>show(event.target.closest?.(".bar-wrap")));
+      plot.addEventListener("focusout",event=>{if(!plot.contains(event.relatedTarget))hide();});
+      plot.addEventListener("keydown",event=>{
+        if(event.key==="Escape"){hide();return;}
+        const bar=event.target.closest?.(".bar-wrap");if(!bar)return;
+        if(["Enter"," "].includes(event.key)){event.preventDefault();show(bar);return;}
+        if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+        event.preventDefault();const index=event.key==="Home"?0:event.key==="End"?bars.length-1:Math.max(0,Math.min(bars.length-1,bars.indexOf(bar)+(event.key==="ArrowLeft"?-1:1)));
+        bars[index].focus({preventScroll:true});show(bars[index]);
+      });
+      const picked=this._barPicked;if(picked?.chart===chart){const bar=bars.find(candidate=>candidate.dataset.barKey===picked.key);if(bar){show(bar);restored=true;}}
+    }
+    if(!restored)this._barPicked=null;
+  }
+
+  _bindChargingCurveInteractions() {
+    if (typeof this.shadowRoot?.querySelectorAll !== "function" || !this._curveSeries) return;
+    const locale = this._hass?.locale?.language || "es-ES";
+    const formatTime = value => new Intl.DateTimeFormat(locale,{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date(value));
+    let activePlot = null;
+    for (const plot of this.shadowRoot.querySelectorAll(".curve-plot")) {
+      const series = this._curveSeries.get(plot.dataset.curveSeries);
+      const svg = plot.querySelector("svg"), tooltip = plot.querySelector(".curve-tooltip"), selection = plot.querySelector(".curve-selection");
+      if (!series || !svg || !tooltip || !selection) continue;
+      const line = selection.querySelector("line"), dot = selection.querySelector("circle");
+      const {definition,firstAt,span,points} = series;
+      let selected = -1;
+      const hide = () => { tooltip.hidden = true; selection.setAttribute("hidden",""); if(this._curvePicked?.series===definition.key) this._curvePicked=null; };
+      const place = (x) => {
+        if (activePlot && activePlot !== hide) activePlot();
+        activePlot = hide;
+        tooltip.hidden = false;
+        const width = plot.clientWidth;
+        tooltip.style.left = Math.max(0,Math.min(width-tooltip.offsetWidth, x/320*width-tooltip.offsetWidth/2))+"px";
+      };
+      const show = index => {
+        const point = points[index]; if (!point || (selected===index && !tooltip.hidden)) return;
+        selected = index;
+        const elapsed = this._fmt((point.at-firstAt)/60000,1);
+        const source = Number.isFinite(point.sourceAt) && Math.abs(point.sourceAt-point.at)>2000 ? '<span>Último informe: '+this._escape(formatTime(point.sourceAt))+'</span>' : '';
+        tooltip.innerHTML = '<strong>'+this._escape(definition.label)+': '+this._escape(this._fmt(point.value,definition.digits))+' '+this._escape(definition.unit)+'</strong><span>'+this._escape(formatTime(point.at))+' · '+this._escape(elapsed)+' min</span>'+source;
+        line.setAttribute("x1",point.x);line.setAttribute("x2",point.x);
+        dot.setAttribute("cx",point.x);dot.setAttribute("cy",point.y);selection.removeAttribute("hidden");
+        place(point.x);
+        this._curvePicked={session:this._curveSession,series:definition.key,at:point.at};
+      };
+      const gap = x => { selected=-1; selection.setAttribute("hidden","");tooltip.textContent="Sin muestra conservada en este tramo";place(x);this._curvePicked=null; };
+      const inspect = event => {
+        const bounds=svg.getBoundingClientRect(); if (!bounds.width) return;
+        const x=Math.max(0,Math.min(320,(event.clientX-bounds.left)/bounds.width*320));
+        const at=firstAt+x/320*span;
+        let lo=0, hi=points.length;
+        while(lo<hi){const mid=(lo+hi)>>1;if(points[mid].at<at)lo=mid+1;else hi=mid;}
+        const left=points[lo-1],right=points[lo];
+        const index=!left?lo:!right?lo-1:Math.abs(left.at-at)<=Math.abs(right.at-at)?lo-1:lo;
+        const distancePx=Math.abs(points[index].x-x)*bounds.width/320;
+        const outside=at<points[0].at || at>points[points.length-1].at;
+        const sparse=left&&right&&(right.at-left.at>600000||right.segment!==left.segment);
+        if((outside||sparse)&&distancePx>8)gap(x);else show(index);
+      };
+      svg.addEventListener("pointermove",event=>{if(event.pointerType!=="touch"||event.buttons)inspect(event);});
+      svg.addEventListener("pointerdown",inspect);
+      svg.addEventListener("pointerleave",event=>{if(event.pointerType!=="touch")hide();});
+      svg.addEventListener("pointercancel",hide);
+      svg.addEventListener("focusout",hide);
+      const picked=this._curvePicked;
+      if(picked?.session===this._curveSession&&picked.series===definition.key){const index=points.findIndex(point=>point.at===picked.at);if(index>=0)show(index);else this._curvePicked=null;}
+      svg.addEventListener("keydown",event=>{
+        if(event.key==="Escape"){hide();selected=-1;return;}
+        if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+        event.preventDefault();
+        const index=event.key==="Home"?0:event.key==="End"?points.length-1:selected<0?(event.key==="ArrowLeft"?points.length-1:0):Math.max(0,Math.min(points.length-1,selected+(event.key==="ArrowLeft"?-1:1)));
+        show(index);
+      });
+    }
   }
   _consumptionChartMarkup(entities, period) {
     const labels = {"30d":"30 días","3m":"3 meses","9m":"9 meses","1y":"1 año","2y":"2 años","3y":"3 años","all":"Todo el histórico"};
     const energyId=entities.consumption_total_energy, mileageId=entities.consumption_total_mileage, averageId=entities.consumption_six_week_average || null;
     if (!energyId || !mileageId) {
-      return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>Configura el sensor de energía total acumulada y utiliza el odómetro ya configurado en ChargeTrack.</div></section>";
+      return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>Faltan datos de consumo.</div>"+this._chartInfo("consumption-history","Información sobre la gráfica de consumo","<p>Configura el sensor de energía total acumulada y utiliza el odómetro ya configurado en ChargeTrack.</p>")+"</section>";
     }
     const mapFor=id=>new Map((this._consumptionHistory?.[id]||[]).map(row=>[new Date(typeof row.start==="number"?row.start:Date.parse(row.start)).toISOString().slice(0,10),row]));
     const energyMap=mapFor(energyId), mileageMap=mapFor(mileageId), averageMap=averageId?mapFor(averageId):new Map();
@@ -1815,7 +2021,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const vals=points.flatMap(p=>[p.consumption,p.average]).filter(v=>v!==null);
     if(!points.length||!vals.length) {
       const msg=!unitsValid?"Unidades no compatibles: energía en kWh o Wh, kilometraje en km o m y si está configurada, media en kWh/100 km o Wh/100 km.":(this._consumptionHistoryLoading?"Consultando estadísticas de Home Assistant…":(this._consumptionHistoryError?"No se han podido consultar las estadísticas. Se volverá a intentar automáticamente. Comprueba que los sensores obligatorios de energía y kilometraje tienen estadísticas de largo plazo; la media de seis semanas es opcional.":"La gráfica aparecerá cuando existan estadísticas de energía y kilometraje."));
-      return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>"+msg+"</div></section>";
+      return "<section class='chart-card consumption-history-chart'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+"</span></div><div class='chart-empty'>"+msg+"</div>"+this._chartInfo("consumption-history","Información sobre la gráfica de consumo","<p>El consumo real necesita variaciones válidas del contador de energía y del kilometraje.</p>")+"</section>";
     }
     const minY=Math.max(0,Math.floor(Math.min(...vals)/2)*2), max0=Math.ceil(Math.max(...vals)/2)*2, maxY=max0>minY?max0:minY+2, maxKm=Math.max(1,...points.map(p=>p.km||0));
     const left=54,right=660,top=18,bottom=184, px=t=>left+(t-start)/Math.max(1,end-start)*(right-left), py=v=>top+(maxY-v)/Math.max(1,maxY-minY)*(bottom-top), pyKm=v=>bottom-(Math.max(0,Math.min(maxKm,v))/maxKm)*(bottom-top)*.34;
@@ -1829,7 +2035,7 @@ class EVChargeTrackerCard extends HTMLElement {
      const summary=[["#2196F3",latestConsumption,"kWh/100 km"],["#FF9800",latestAverage,"kWh/100 km"],["#4CAF50",latestKm,"km"]]
        .filter(item=>item[1]!==null)
        .map(([color,value,unit])=>"<div class='consumption-summary-item'><i style='background:"+color+"' aria-hidden='true'></i><strong>"+this._fmt(value,unit==="km"?0:1)+"<small> "+unit+"</small></strong></div>").join("");
-     return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div>"+(summary?"<div class='range-summary consumption-summary'>"+summary+"</div>":"")+"<div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+(averageId?line("average","Media 6 semanas","#FF9800"):"")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span>"+(averageId?"<span><i style='background:#FF9800'></i>Media 6 semanas</span>":"")+"<span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros (escala visual propia)</span></div><details class='chart-info'><summary aria-label='Información sobre la gráfica de consumo' title='Información'><span aria-hidden='true'>i</span></summary><div class='chart-info-popup'><b>Qué muestra cada serie</b><p><b>Consumo real:</b> energía acumulada / kilómetros acumulados × 100, suavizado mediante una ventana móvil de 7 días (3 meses en la vista de todo el histórico). Solo se muestra cuando la ventana acumula al menos 20 km; así se evitan picos engañosos en días con muy poco recorrido.</p><p><b>Media 6 semanas (opcional):</b> estadística media diaria del sensor del vehículo, si está configurado.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo. Utilizan una escala visual independiente de las líneas de consumo.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p></div></details></section>";
+     return "<section class='chart-card consumption-history-chart'><div class='range-chart-heading'><div class='chart-title'>Evolución del consumo <span class='chart-subtitle'>"+labels[period]+" · kWh/100 km</span></div></div>"+(summary?"<div class='range-summary consumption-summary'>"+summary+"</div>":"")+"<div class='range-chart-scroll'><svg viewBox='0 0 710 216' role='img' aria-label='Evolución del consumo real y kilómetros diarios'>"+grid+"<line x1='"+left+"' y1='"+bottom+"' x2='"+right+"' y2='"+bottom+"' stroke='var(--divider-color)'/>"+bars+line("consumption","Consumo real","#2196F3")+(averageId?line("average","Media 6 semanas","#FF9800"):"")+xlabels+"</svg><div class='range-chart-tooltip consumption-chart-tooltip' role='status' aria-live='polite'></div></div><div class='range-chart-legend'><span><i style='background:#2196F3'></i>Consumo real</span>"+(averageId?"<span><i style='background:#FF9800'></i>Media 6 semanas</span>":"")+"<span><i style='background:#4CAF50;border-radius:1px'></i>Kilómetros (escala visual propia)</span></div>"+this._chartInfo("consumption-history","Información sobre la gráfica de consumo",`<b>Qué muestra cada serie</b><p><b>Consumo real:</b> energía acumulada / kilómetros acumulados × 100, suavizado mediante una ventana móvil de 7 días (3 meses en la vista de todo el histórico). Solo se muestra cuando la ventana acumula al menos 20 km; así se evitan picos engañosos en días con muy poco recorrido.</p><p><b>Media 6 semanas (opcional):</b> estadística media diaria del sensor del vehículo, si está configurado.</p><p><b>Barras verdes:</b> diferencia del kilometraje acumulado en cada periodo. Utilizan una escala visual independiente de las líneas de consumo.</p><p>Toca un punto o pasa el ratón por encima para consultar sus valores.</p>`)+"</section>";
   }
 
   _bindConsumptionChartInteractions() {
@@ -1884,7 +2090,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const message = this._rangeHistoryError
         ? "No se pudieron consultar las estadísticas de Home Assistant."
         : "Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo.";
-      return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="range-current"><strong>${currentRange === null ? "—" : this._fmt(currentRange,0) + " " + this._escape(currentRangeUnit)}</strong><small>Autonomía actual indicada por el vehículo</small></div><div class="chart-empty">${loading || message}</div></section>`;
+      return `<section class="chart-card range-history-chart"><div class="chart-title">Evolución de autonomía <span class="chart-subtitle">${labels[period]}</span></div><div class="range-current"><strong>${currentRange === null ? "—" : this._fmt(currentRange,0) + " " + this._escape(currentRangeUnit)}</strong><small>Autonomía actual indicada por el vehículo</small></div><div class="chart-empty">${loading || message}</div>${this._chartInfo("range-history","Información sobre la gráfica de autonomía",`<p>La autonomía se calcula a partir de las lecturas históricas disponibles; los sensores opcionales se muestran sólo si tienen datos suficientes.</p>`)}</section>`;
     }
 
     const now = Date.now();
@@ -1966,7 +2172,7 @@ class EVChargeTrackerCard extends HTMLElement {
         <div class="range-chart-tooltip" role="status" aria-live="polite"></div>
       </div>
       <div class="range-chart-legend">${legend}${chargingLegend}</div>
-      <details class="chart-info range-chart-info"><summary aria-label="Información sobre la gráfica de autonomía" title="Información"><span aria-hidden="true">i</span></summary><div class="chart-info-popup"><b>Qué muestra cada línea</b>${rows.some(row=>row.key==="range") ? "<p><b>Autonomía indicada:</b> kilómetros que estima el vehículo con la batería actual.</p>" : ""}${rows.some(row=>row.key==="range_estimated") ? "<p><b>Proyección real al 100 %:</b> autonomía estimada por ChargeTrack si la batería estuviera al 100 %, según el consumo real registrado.</p>" : ""}${rows.some(row=>row.key==="range_cltc") ? "<p><b>Autonomía en condiciones favorables:</b> kilómetros restantes según la estimación optimista del vehículo.</p>" : ""}${rows.some(row=>row.key==="range_cltc_estimated") ? "<p><b>Autonomía en condiciones favorables al 100 %:</b> autonomía calculada a partir de la referencia favorable del vehículo y del SOC.</p>" : ""}${chargingLegend ? "<p><b>Marcas verticales:</b> indican cuándo comenzó una sesión de carga.</p>" : ""}<p>Toca un punto (o pasa el ratón por encima) para consultar sus valores.</p></div></details>
+      ${this._chartInfo("range-history","Información sobre la gráfica de autonomía",`<b>Qué muestra cada línea</b>${rows.some(row=>row.key==="range") ? "<p><b>Autonomía indicada:</b> kilómetros que estima el vehículo con la batería actual.</p>" : ""}${rows.some(row=>row.key==="range_estimated") ? "<p><b>Proyección real al 100 %:</b> autonomía estimada por ChargeTrack si la batería estuviera al 100 %, según el consumo real registrado.</p>" : ""}${rows.some(row=>row.key==="range_cltc") ? "<p><b>Autonomía en condiciones favorables:</b> kilómetros restantes según la estimación optimista del vehículo.</p>" : ""}${rows.some(row=>row.key==="range_cltc_estimated") ? "<p><b>Autonomía en condiciones favorables al 100 %:</b> autonomía calculada a partir de la referencia favorable del vehículo y del SOC.</p>" : ""}${chargingLegend ? "<p><b>Marcas verticales:</b> indican cuándo comenzó una sesión de carga.</p>" : ""}<p>Toca un punto (o pasa el ratón por encima) para consultar sus valores.</p>`)}
     </section>`;
   }
   _bindRangeChartInteractions() {

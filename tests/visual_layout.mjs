@@ -38,11 +38,11 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end("Not found"); }
 });
 
-async function startBrowser(t, viewportWidth = 1664) {
+async function startBrowser(t, viewportWidth = 1664, hasTouch = false) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH } : {}) });
-  const page = await browser.newPage({ viewport: { width: viewportWidth, height: 1000 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width: viewportWidth, height: 1000 }, deviceScaleFactor: 1, hasTouch });
   await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => Boolean(document.querySelector("ev-charge-tracker-card")?.shadowRoot?.querySelector(".vehicle-stage .state-scene-image")));
   t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); });
@@ -448,6 +448,18 @@ test("public SOC energy fallback and separately measured energy remain readable 
     assert.equal(result.overlaps,false);
     assert.equal(result.clip,false);
   }
+  const powerPlot=card.locator('[data-curve-series="power_kw"]');
+  const powerSvg=powerPlot.locator("svg");
+  await powerSvg.scrollIntoViewIfNeeded();
+  const bounds=await powerSvg.boundingBox();
+  await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+  assert.match(await powerPlot.locator(".curve-tooltip").innerText(),/Sin muestra conservada/);
+  await powerSvg.focus();await powerSvg.press("End");
+  assert.match(await powerPlot.locator(".curve-tooltip").innerText(),/Potencia: 33,27 kW/);
+  const estimatedPlot=card.locator('[data-curve-series="estimated_battery_energy_kwh"]');
+  await estimatedPlot.locator("svg").focus();await estimatedPlot.locator("svg").press("End");
+  assert.match(await estimatedPlot.locator(".curve-tooltip").innerText(),/Energía batería estimada: 6,55 kWh/);
+  assert.equal(await powerPlot.locator(".curve-tooltip").isVisible(),false);
 });
 
 test("mobile public session shows stale telemetry and last power without falsely confirming charging", async t => {
@@ -566,4 +578,121 @@ test("eight history bars and public efficiency remain legible on a 500px dashboa
       for(let i=1;i<labels.length;i++) assert.ok(labels[i-1].right<=labels[i].left+1,width+"px: labels overlap "+JSON.stringify(labels));
     }
   }
+});
+
+for (const touch of [false,true]) test(`charging curve exposes original points, missing intervals and end legend by ${touch?'touch':'mouse/keyboard'}`, async t => {
+  await mkdir(artifacts,{recursive:true});
+  const page=await startBrowser(t,touch?390:1353,touch);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const start="2026-12-30T00:48:00Z", first="2026-12-30T05:26:00Z", end="2026-12-30T10:30:00Z";
+    const session={status:"completed",location_type:"domestic",charging_type:"ac",started_at:start,ended_at:end,session_id:start,soc_start:31,soc_end:70,energy_kwh:41.16,energy_valid:true,
+      curve_samples:[{at:first,soc_pct:49,soc_at:"2026-12-30T05:25:00Z",power_kw:4.57,energy_kwh:21.02},{at:"2026-12-30T05:28:00Z",soc_pct:50,power_kw:4.55,energy_kwh:21.17},{at:end,soc_pct:70,power_kw:0,energy_kwh:41.16}]};
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history"}});
+    card.hass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}},"sensor.ct_history":{state:"1",attributes:{latest_session:session,sessions:[session]}}}};
+  });
+  const card=page.locator("ev-charge-tracker-card");
+  assert.match(await card.locator(".curve-coverage-note").innerText(),/Datos históricos no disponibles/);
+  assert.match(await card.locator(".curve-legend").innerText(),/fin de carga observado/);
+  const plot=card.locator('[data-curve-series="power_kw"]');
+  const svg=plot.locator("svg"), tooltip=plot.locator(".curve-tooltip");
+  await svg.scrollIntoViewIfNeeded();
+  const rect=await svg.boundingBox(); assert.ok(rect?.width>100);
+  const atFraction=async fraction=>{const x=rect.x+rect.width*fraction,y=rect.y+rect.height/2;if(touch)await page.touchscreen.tap(x,y);else await page.mouse.move(x,y);};
+  await atFraction(.15);
+  assert.equal(await tooltip.isVisible(),true);
+  assert.match(await tooltip.innerText(),/Sin muestra conservada/);
+  assert.equal(await plot.locator(".curve-selection").isVisible(),false);
+  await atFraction(278/582);
+  assert.match(await tooltip.innerText(),/Potencia: 4,57 kW/);
+  assert.match(await tooltip.innerText(),/278 min/);
+  assert.equal(await plot.locator(".curve-selection").isVisible(),true);
+  assert.ok(await tooltip.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;}));
+  await atFraction(.997);
+  assert.match(await tooltip.innerText(),/Potencia: 0 kW/);
+  assert.match(await tooltip.innerText(),/582 min/);
+  // Re-render as Home Assistant sends an ordinary state update; the selected
+  // point stays readable as long as it is still part of the same session.
+  await page.evaluate(()=>{const card=document.querySelector("ev-charge-tracker-card");card._render();});
+  assert.match(await tooltip.innerText(),/Potencia: 0 kW/);
+  if(!touch){
+    await svg.focus();await svg.press("Home");
+    assert.match(await tooltip.innerText(),/4,57 kW/);
+    await svg.press("ArrowRight");assert.match(await tooltip.innerText(),/4,55 kW/);
+    await svg.press("Escape");assert.equal(await tooltip.isVisible(),false);
+  }
+  await page.screenshot({path:join(artifacts,`charging-curve-${touch?'touch':'mouse'}.png`)});
+});
+
+for(const nested of [true,false]) test(`telemetry refresh preserves visible history in a ${nested?"nested":"document"} scrolling dashboard`, async t=>{
+  const page=await startBrowser(t,1353);
+  const before=await page.evaluate(nested=>{
+    const host=document.getElementById("host"),card=document.querySelector("ev-charge-tracker-card");
+    host.style.cssText=nested?"width:500px;height:600px;overflow-y:auto;overflow-anchor:none":"width:500px;overflow-anchor:none";
+    document.documentElement.style.overflowAnchor="none";
+    const scroller=nested?host:document.scrollingElement;
+    const spacer=document.createElement("div");spacer.style.height="1600px";host.append(spacer);
+    const record={status:"completed",location_type:"domestic",charging_type:"ac",session_id:"scroll-session",started_at:"2026-12-30T00:48:00Z",ended_at:"2026-12-30T10:30:00Z",soc_start:25,soc_end:71,energy_kwh:41.16,energy_valid:true};
+    card.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history",current_soc:"sensor.ct_soc"}});
+    card.hass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}},"sensor.ct_soc":{state:"60",attributes:{unit_of_measurement:"%"},last_updated:new Date().toISOString()},"sensor.ct_history":{state:"1",attributes:{latest_session:record,sessions:[record]}}}};
+    const row=card.shadowRoot.querySelector(".row");
+    scroller.scrollTop=scroller.scrollTop+row.getBoundingClientRect().top+20;
+    return {top:row.getBoundingClientRect().top,scroll:scroller.scrollTop};
+  },nested);
+  assert.ok(before.scroll>200);
+  const after=await page.evaluate(nested=>{
+    const card=document.querySelector("ev-charge-tracker-card"),host=document.getElementById("host");
+    const scroller=nested?host:document.scrollingElement;
+    const state=card._hass.states["sensor.ct_history"],record={...state.attributes.latest_session,categorized_energy_efficiency:{category:"domestic_ac",status:"available",input_energy_kwh:41.16,battery_energy_kwh:37.67,losses_kwh:3.49,efficiency_pct:91.5,estimated:true}};
+    card.hass={...card._hass,states:{...card._hass.states,"sensor.ct_history":{...state,attributes:{...state.attributes,latest_session:record,sessions:[record],categorized_energy_efficiency:record.categorized_energy_efficiency}}}};
+    return {top:card.shadowRoot.querySelector(".row").getBoundingClientRect().top,scroll:scroller.scrollTop};
+  },nested);
+  assert.ok(Math.abs(after.top-before.top)<=2,`reading position changed: ${JSON.stringify({before,after})}`);
+  // After manually scrolling to the top, a refresh must not yank the user back.
+  const top=await page.evaluate(nested=>{const card=document.querySelector("ev-charge-tracker-card"),scroller=nested?document.getElementById("host"):document.scrollingElement;scroller.scrollTop=0;card._render();return scroller.scrollTop;},nested);
+  assert.equal(top,0);
+});
+
+for (const touch of [false,true]) test(`unified chart information and energy/cost bar inspection on ${touch?"phone":"desktop"}`,async t=>{
+  const page=await startBrowser(t,touch?390:1353,touch);
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card"),host=document.getElementById("host");host.style.setProperty("--fixture-card-width",innerWidth>600?"500px":"100%");
+    const start="2026-12-30T00:48:00Z",end="2026-12-30T10:30:00Z";
+    const efficiency={status:"available",category:"domestic_ac",estimated:true,input_energy_kwh:41.16,battery_energy_kwh:37.67,losses_kwh:3.49,efficiency_pct:91.5};
+    const latest={status:"completed",location_type:"domestic",charging_type:"ac",session_id:"domestic",started_at:start,ended_at:end,soc_start:25,soc_end:71,energy_kwh:41.16,energy_valid:true,cost_status:"partial",known_cost:8.26,categorized_energy_efficiency:efficiency,curve_samples:[{at:"2026-12-30T05:26:00Z",soc_pct:49,power_kw:4.57,energy_kwh:21.02},{at:end,soc_pct:71,power_kw:0,energy_kwh:41.16}]};
+    const receipt={status:"completed",location_type:"public",charging_type:"dc",session_id:"ticket",started_at:"2026-12-29T22:05:00Z",ended_at:"2026-12-29T22:18:00Z",energy_kwh:17.29,energy_valid:true,public_receipt_energy_kwh:28.49,public_cost_eur:11.12};
+    const partial={...receipt,session_id:"partial",started_at:"2026-12-28T18:51:00Z",ended_at:"2026-12-28T23:21:00Z",public_receipt_energy_kwh:null,public_cost_eur:null,energy_measurement_status:"partial"};
+    card.setConfig({display_mode:"complete",show_consumption_history:true,show_range_history:true,entities:{status:"sensor.ct_status",history:"sensor.ct_history",vampire_drain:"sensor.ct_drain",parked:"binary_sensor.ct_parked",plugged:"binary_sensor.ct_plugged",range:"sensor.ct_range",consumption_total_energy:"sensor.ct_total",consumption_total_mileage:"sensor.ct_mileage"}});
+    card.hass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:"idle",attributes:{}},"sensor.ct_drain":{state:"0",attributes:{unit_of_measurement:"kWh/d"}},"binary_sensor.ct_parked":{state:"on",attributes:{}},"binary_sensor.ct_plugged":{state:"off",attributes:{}},"sensor.ct_range":{state:"222",attributes:{unit_of_measurement:"km"}},"sensor.ct_total":{state:"1000",attributes:{unit_of_measurement:"kWh"}},"sensor.ct_mileage":{state:"10000",attributes:{unit_of_measurement:"km"}},
+      "sensor.ct_history":{state:"3",attributes:{profile_entry_id:"test-profile",latest_session:latest,sessions:[latest,receipt,partial],categorized_energy_efficiency:efficiency,vampire_drain:{status:"no_detectable_drain",energy_kwh_per_day:0,soc_percent_per_day:0,average_power_w:0,window_hours:24,sample_count:24,windows:{}},charging_analytics:{session_count:3,monthly:{"2026-12":{sessions:3,energy_kwh:86.94,known_cost:19.38,currency:"EUR"}},charging_breakdown:{domestic:{sessions:1},public:{sessions:2,sessions_with_cost_pct:50}}}}}}};
+  });
+  const card=page.locator("ev-charge-tracker-card");
+  const allKeys=await card.locator(".chart-info").evaluateAll(els=>els.map(el=>el.dataset.infoKey));
+  for(const key of ["battery-health","charging-curve","vampire-drain","efficiency","range-history","consumption-history","energy-per-charge","cost-per-charge","charging-analytics","charging-comparison","history-summary"]){assert.ok(allKeys.includes(key),`missing information control ${key}`);}
+  assert.equal(new Set(allKeys).size,allKeys.length);
+  assert.equal(await card.locator(".chart-info[open]").count(),0);
+  const info=card.locator('[data-info-key="vampire-drain"]');
+  assert.equal(await info.locator(".chart-info-popup").isVisible(),false);
+  assert.equal(await card.locator(".vampire-drain-grid").isVisible(),true);
+  await info.locator("summary").click();
+  assert.equal(await info.locator(".chart-info-popup").isVisible(),true);
+  assert.match(await info.locator(".chart-info-popup").innerText(),/Ventana observada/);
+  assert.ok(await info.locator(".chart-info-popup").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.evaluate(()=>document.querySelector("ev-charge-tracker-card")._render());
+  assert.equal(await info.locator(".chart-info-popup").isVisible(),true);
+  await info.locator("summary").click();assert.equal(await info.locator(".chart-info-popup").isVisible(),false);
+  assert.match(await card.locator(".curve-coverage-note").innerText(),/Datos históricos no disponibles/);
+  const inspect=async (chart,key,value,source)=>{
+    const bars=card.locator(`[data-bar-chart="${chart}"]`);const bar=bars.locator(`[data-bar-key="test-profile:${key}"]`);await bar.scrollIntoViewIfNeeded();const r=await bar.boundingBox();
+    if(touch)await page.touchscreen.tap(r.x+r.width/2,r.y+r.height/2);else await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+    const tooltip=bars.locator(".bar-chart-tooltip");assert.equal(await tooltip.isVisible(),true);assert.match(await tooltip.innerText(),value);assert.match(await tooltip.innerText(),source);assert.ok(await tooltip.evaluate(el=>{const r=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return r.left>=b.left-1&&r.right<=b.right+1;}));
+    return tooltip;
+  };
+  await inspect("energy","ticket",/28,49 kWh/,/Ticket del cargador/);
+  await inspect("energy","partial",/17,29 kWh/,/Telemetría del vehículo · parcial/);
+  const tip=await inspect("cost","domestic",/8,26 €/,/Coste parcial/);
+  await page.evaluate(()=>document.querySelector("ev-charge-tracker-card")._render());
+  assert.match(await tip.innerText(),/8,26 €/);
+  await inspect("cost","ticket",/11,12 €/,/Coste público introducido/);
+  if(!touch){const bar=card.locator('[data-bar-chart="cost"] [data-bar-key="test-profile:domestic"]');await bar.focus();assert.match(await tip.innerText(),/8,26 €/);await bar.press("Escape");assert.equal(await tip.isVisible(),false);}
 });

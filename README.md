@@ -4,13 +4,13 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.38.
+**Current release:** 0.2.39.
 
 ## Features
 
 - Map your own Home Assistant sensors for vehicle, charger, energy, power, SOC, range and odometer.
 - Track charging sessions, energy, costs, tariff periods and historical records.
-- Analyze charging curves across state of charge (SOC), charging power and delivered energy.
+- Analyze charging curves across state of charge (SOC), charging power and delivered energy. Touch a plot, hover or use the keyboard arrows to inspect real sample values and timestamps. Missing historical segments are identified without interpolation and a distinct vertical marker identifies the observed charge end.
 - Estimate charging speed in SOC percentage points per hour and added driving range per hour.
 - Monitor vampire drain during parked periods and distinguish standby consumption from charging activity.
 - Compare charging input energy with estimated or measured battery energy to assess charging efficiency.
@@ -18,7 +18,7 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 - Review monthly and yearly charging analytics, including energy, cost and session summaries.
 - Recover active or pending sessions after a Home Assistant restart.
 - Configure manual, sensor-based and time-of-use electricity prices.
-- Use the bundled Lovelace card with responsive layouts and light/dark themes.
+- Use the bundled Lovelace card with responsive layouts and light/dark themes. The reading position inside the card is preserved when a telemetry refresh changes panel heights. Expand the information icon on each graph to read its interpretation without cluttering the card. Energy and cost bars expose the original session value, date and source on touch, mouse or keyboard.
 - Keep data local to Home Assistant; no cloud account or external image service is required.
 
 ## Charging efficiency
