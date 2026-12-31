@@ -36,7 +36,7 @@ function createCard(config = {}, states = {}) {
 
 test("shows the latest charge date only in the session details", () => {
   assert.ok(source.includes('${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}'));
-  assert.ok(source.includes('class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">${record.public_end_observed_at && !current ? "Fin observado" : "Fin"}<b>'));
+  assert.ok(source.includes('class="dates"><div class="date session-start">Inicio<b>${start}</b></div><div class="date session-end">${record.public_end_observed_at && !current ? "Fin observado" : "Fin"}<b>'));
   assert.doesNotMatch(source, /Última carga[^\n]*record\.started_at/);
 });
 

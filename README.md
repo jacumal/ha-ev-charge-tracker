@@ -9,6 +9,7 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 ## Features
 
 - Map your own Home Assistant sensors for vehicle, charger, energy, power, SOC, range and odometer.
+- The V4-inspired Lovelace card presents telemetry before the vehicle animation, a clear SOC comparison, objective and power/energy/cost summary. Change autonomy and consumption chart periods independently from their on-card selectors without editing the saved profile.
 - Track charging sessions, energy, costs, tariff periods and historical records.
 - Analyze charging curves across state of charge (SOC), charging power and delivered energy. Touch a plot, hover or use the keyboard arrows to inspect real sample values and timestamps. Missing historical segments are identified without interpolation and a distinct vertical marker identifies the observed charge end.
 - Estimate charging speed in SOC percentage points per hour and added driving range per hour. The battery goal bar uses an absolute 0–100% scale with a distinct marker at the configured target; the SOC fill never stretches to the target.
