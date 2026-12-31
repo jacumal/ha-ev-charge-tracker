@@ -36,7 +36,7 @@ function createCard(config = {}, states = {}) {
 
 test("shows the latest charge date only in the session details", () => {
   assert.ok(source.includes('${currentPaused ? "Sesión pausada" : current ? "Sesión en curso" : "Última carga"}'));
-  assert.ok(source.includes('class="dates"><div class="date">Inicio<b>${start}</b></div><div class="date">${record.public_end_observed_at && !current ? "Fin observado" : "Fin"}<b>'));
+  assert.ok(source.includes('class="dates"><div class="date session-start">Inicio<b>${start}</b></div><div class="date session-end">${record.public_end_observed_at && !current ? "Fin observado" : "Fin"}<b>'));
   assert.doesNotMatch(source, /Última carga[^\n]*record\.started_at/);
 });
 
@@ -1072,14 +1072,15 @@ test("ready state is physically accurate after a completed session and uses neut
   assert.doesNotMatch(html, /status active/);
 });
 
-test("target SOC progress clamps at 100 percent when the vehicle exceeds its target", () => {
+test("battery progress uses the real 0–100 scale when the vehicle exceeds its target", () => {
   const html = createCard({ entities: { status: "sensor.status", current_soc: "sensor.soc", soc_start: "sensor.start", soc_target: "sensor.target" } }, {
     "sensor.status": { state: "charging", attributes: {} },
     "sensor.soc": { state: "82", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
     "sensor.start": { state: "40", attributes: {} },
     "sensor.target": { state: "80", last_reported: new Date().toISOString(), attributes: { unit_of_measurement: "%" } },
   });
-  assert.match(html, /soc-progress-fill" style="width:100%/);
+  assert.match(html, /soc-progress-fill" style="width:82%/);
+  assert.match(html, /soc-progress-marker" style="--ct-soc-target:80%/);
   assert.match(html, /Objetivo alcanzado/);
   assert.match(html, /Objetivo alcanzado/);
 });
@@ -1197,6 +1198,8 @@ test("completed-session target progress uses its final SOC, not the vehicle's la
   });
   assert.match(html, /Progreso registrado: 88%/);
   assert.match(html, /class="soc-progress-target">80%/);
+  assert.match(html, /soc-progress-fill" style="width:75%/);
+  assert.match(html, /soc-progress-marker" style="--ct-soc-target:80%/);
   assert.doesNotMatch(html, /Actual 95%/);
 });
 
@@ -1235,7 +1238,8 @@ test("manual SOC target from the selected profile drives the live progress and e
     "sensor.start": { state: "30", attributes: {} },
   });
   assert.match(html, /class="soc-progress-target">85%/);
-  assert.match(html, /soc-progress-fill" style="width:60%/);
+  assert.match(html, /soc-progress-fill" style="width:63%/);
+  assert.match(html, /soc-progress-marker" style="--ct-soc-target:85%/);
   assert.match(html, /Calculando tiempo restante…/);
 });
 
