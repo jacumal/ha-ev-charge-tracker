@@ -588,3 +588,24 @@ def test_receipt_replaces_ota_in_all_energy_statistics_without_mutating_records(
     fallback = check(36, 28, "vehicle_telemetry", 12)
     assert fallback["monthly"]["2026-12"]["vehicle_telemetry_energy_sessions"] == 1
     assert fallback["monthly"]["2026-12"]["public_priced_energy_kwh"] == 16
+
+
+def test_effective_duration_means_never_mix_legacy_or_partial_accounting():
+    records = [
+        _session("2026-12-01T08:00:00+00:00",
+                 state_last_accounted_at="2026-12-01T09:00:00+00:00",
+                 state_durations_seconds={"charging": 2400, "paused": 600, "stop": 600}),
+        _session("2026-12-02T08:00:00+00:00"),
+        _session("2026-12-03T08:00:00+00:00",
+                 state_last_accounted_at="2026-12-03T09:00:00+00:00",
+                 state_durations_seconds={"charging": 600, "paused": 600, "stop": 0}),
+    ]
+    analytics = build_charging_analytics(records)
+    month = analytics["monthly"]["2026-12"]
+    assert month["average_duration_minutes"] == 40
+    assert month["average_duration_basis"] == "effective"
+    assert month["duration_sessions"] == 1
+    assert [r["duration_basis"] for r in analytics["session_comparisons"]] == [
+        "effective_partial", "session_elapsed", "effective"
+    ]
+    assert [r["duration_seconds"] for r in analytics["session_comparisons"]] == [600, 3600, 2400]

@@ -27,6 +27,7 @@ from .coordinator import EVChargeCoordinator
 from .charging_analytics import build_charging_analytics
 from .energy_efficiency import session_reported_energy
 from .units import convert_unit
+from .session_state import session_duration_summary
 
 
 MAX_FRONTEND_CURVE_SAMPLES = 300
@@ -429,43 +430,10 @@ class EVChargeSocIncreaseSensor(EVChargeBaseSensor):
         return round(current_soc - record["soc_start"], 1)
 
 
-def _parse_datetime(value):
-    """Accept persisted ISO timestamps and in-memory datetime values."""
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, str) and value:
-        try:
-            return datetime.fromisoformat(value)
-        except ValueError:
-            return None
-    return None
-
-
 def _duration_minutes(record, now=None):
-    """Return session duration safely for active and completed sessions."""
-    if not isinstance(record, dict):
-        return None
-    start = _parse_datetime(record.get("started_at"))
-    if start is None:
-        return None
-
-    end_value = record.get("ended_at")
-    end = _parse_datetime(end_value) if end_value is not None else None
-    if end_value is not None and end is None:
-        return None
-    if end is None:
-        end = now or datetime.now(start.tzinfo)
-
-    # Persisted legacy records may mix naive and timezone-aware timestamps.
-    if start.tzinfo is None and end.tzinfo is not None:
-        start = start.replace(tzinfo=end.tzinfo)
-    elif start.tzinfo is not None and end.tzinfo is None:
-        end = end.replace(tzinfo=start.tzinfo)
-
-    seconds = (end - start).total_seconds()
-    if seconds < 0:
-        return None
-    return round(seconds / 60, 1)
+    """Report effective charge time; preserve labelled elapsed legacy values."""
+    seconds = session_duration_summary(record, now=now)["duration_seconds"]
+    return None if seconds is None else round(seconds / 60, 1)
 
 
 class EVChargeDurationSensor(EVChargeBaseSensor):
@@ -485,11 +453,16 @@ class EVChargeDurationSensor(EVChargeBaseSensor):
     @property
     def extra_state_attributes(self):
         record = self.coordinator.data.get("session") or self.coordinator.data.get("latest") or {}
-        durations = record.get("state_durations_seconds") or {}
+        summary = session_duration_summary(record, now=dt_util.utcnow())
+        def minutes(key):
+            value = summary[key]
+            return None if value is None else round(value / 60, 1)
         return {
-            "tiempo_efectivo_min": round(float(durations.get("charging", 0.0)) / 60, 1),
-            "tiempo_pausa_min": round(float(durations.get("paused", 0.0)) / 60, 1),
-            "tiempo_stop_min": round(float(durations.get("stop", 0.0)) / 60, 1),
+            "tiempo_efectivo_min": minutes("effective_duration_seconds"),
+            "tiempo_total_min": minutes("session_elapsed_seconds"),
+            "tiempo_pausa_min": minutes("paused_duration_seconds"),
+            "tiempo_stop_min": minutes("stop_duration_seconds"),
+            "duration_basis": summary["duration_basis"],
             "estado_normalizado": record.get("normalized_state", record.get("status")),
             "transiciones": record.get("state_transitions", [])[-20:],
             **({
@@ -654,6 +627,9 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
     def extra_state_attributes(self):
         current = self.coordinator.data.get("session")
         latest = self.coordinator.data.get("latest")
+        now = dt_util.utcnow()
+        def with_duration(record):
+            return {**record, **session_duration_summary(record, now=now)} if isinstance(record, dict) else record
         # HA State attributes freeze the outer mapping only. Publishing references
         # to mutable coordinator records causes the old State to change in place;
         # the websocket then omits changed nested attributes from its state diff.
@@ -663,7 +639,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             # Legacy Lovelace cards may not contain the profile selector metadata.
             "profile_entry_id": getattr(self, "_profile_entry_id", None),
             "sessions": [
-                {key: value for key, value in record.items() if key != "curve_samples"}
+                {key: value for key, value in with_duration(record).items() if key != "curve_samples"}
                 for record in self.coordinator.data.get("history", [])
                 if isinstance(record, dict)
             ],
@@ -673,8 +649,8 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             ),
             "vampire_drain": self.coordinator.data.get("vampire_drain", {}),
             "energy_efficiency": self.coordinator.data.get("energy_efficiency", {}),
-            "current_session": current,
-            "latest_session": latest,
+            "current_session": with_duration(current),
+            "latest_session": with_duration(latest),
             "diagnostic": self.coordinator.data.get("diagnostic"),
             "tariff_breakdown": (current or latest or {}).get("tariff_breakdown", {}),
             "tariff_estimated": (current or latest or {}).get("tariff_estimated", False),

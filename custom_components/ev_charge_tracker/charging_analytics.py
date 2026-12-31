@@ -7,6 +7,7 @@ from datetime import datetime
 import math
 
 from .energy_efficiency import public_charger_input_kwh, session_reported_energy
+from .session_state import session_duration_summary
 
 
 def _number(value):
@@ -17,20 +18,6 @@ def _number(value):
     return result if math.isfinite(result) else None
 
 
-def _duration_seconds(record, started):
-    duration = _number(record.get("duration_seconds"))
-    if duration is not None:
-        return duration if duration >= 0 else None
-    try:
-        ended = datetime.fromisoformat(record.get("ended_at") or "")
-    except (TypeError, ValueError):
-        return None
-    if started.tzinfo is None and ended.tzinfo is not None:
-        started = started.replace(tzinfo=ended.tzinfo)
-    elif started.tzinfo is not None and ended.tzinfo is None:
-        ended = ended.replace(tzinfo=started.tzinfo)
-    seconds = (ended - started).total_seconds()
-    return seconds if seconds >= 0 and math.isfinite(seconds) else None
 
 
 def _aggregate_efficiency(items):
@@ -114,7 +101,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             and priced_energy is not None
             and priced_energy >= energy - 0.0001
         )
-        duration = _duration_seconds(record, started)
+        duration_summary = session_duration_summary(record)
         categorized = record.get("categorized_energy_efficiency")
         if not isinstance(categorized, dict):
             categorized = {}
@@ -155,7 +142,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             "currency": currency,
             "priced_energy_kwh": priced_energy,
             "cost_per_kwh": known_cost / priced_energy if currency != "UNKNOWN" and known_cost is not None and priced_energy else None,
-            "duration_seconds": duration,
+            **duration_summary,
             "soc_delta": soc_delta,
             "efficiency_pct": efficiency,
             "efficiency_category": category or ("domestic_ac" if location_type == "domestic" and efficiency is not None else None),
@@ -182,7 +169,10 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         output = {}
         for key, items in sorted(source.items()):
             energies = [x["energy_kwh"] for x in items if x["energy_kwh"] is not None]
-            durations = [x["duration_seconds"] for x in items if x["duration_seconds"] is not None]
+            effective_durations = [x["duration_seconds"] for x in items if x["duration_basis"] == "effective"]
+            legacy_durations = [x["duration_seconds"] for x in items if x["duration_basis"] == "session_elapsed"]
+            durations = effective_durations or legacy_durations
+            duration_basis = "effective" if effective_durations else "session_elapsed" if legacy_durations else "unavailable"
             efficiency_items = [x for x in items if x["efficiency_pct"] is not None and x["efficiency_category"] == "domestic_ac"]
             efficiency_by_category = {}
             for efficiency_category in ("domestic_ac", "public_ac", "public_dc"):
@@ -263,6 +253,8 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 "public_priced_energy_kwh": round(public_priced_energy, 3) if public_priced_energy > 0 else None,
                 "public_average_cost_per_kwh_eur": round(public_priced_cost / public_priced_energy, 4) if public_priced_energy > 0 else None,
                 "average_duration_minutes": round(sum(durations) / len(durations) / 60, 1) if durations else None,
+                "average_duration_basis": duration_basis,
+                "duration_sessions": len(durations),
                 "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
                 "efficiency_by_category": efficiency_by_category,
                 "efficiency_sessions": len(efficiency_items),
