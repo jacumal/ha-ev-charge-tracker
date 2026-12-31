@@ -885,3 +885,45 @@ for(const touch of [false,true]) test(`range and consumption tooltips survive re
     if(!touch){await svg.focus();await svg.press("Home");assert.match(await tip.innerText(),first);await svg.press("End");assert.match(await tip.innerText(),last);await svg.press("Escape");assert.equal(await tip.isVisible(),false);}
   }
 });
+
+test("ten refreshed GIFs load with versioned URLs and the completed scene keeps the same stage dimensions", async t=>{
+  const page=await startBrowser(t,1353);
+  const cases=[
+    ["idle","off",null,"idle.gif",887,295],
+    ["idle","on",null,"cargador_esperando_ochentero_waiting_doc_v2.gif",887,295],
+    ["charging","on",null,"coche_carga_fondo_transparente.gif",887,295],
+    ["paused","on",{status:"paused"},"cargador_error_ochentero_pause_arcade.gif",887,295],
+    ["stop","on",{status:"stop"},"cargador_error_ochentero_stop_arcade.gif",887,295],
+    ["pending_finalization","off",{status:"pending_finalization"},"carga_completa_ochentera_charged_solid.gif",724,362],
+    ["unavailable","unavailable",null,"unavailable.gif",887,295],
+    [null,"off",null,"not_configured.gif",887,295],
+    ["charging","off",null,"alerta_anomalia_ochentera.gif",887,295],
+    ["needs_attention","on",null,"cargador_error_ochentero.gif",887,295]
+  ];
+  for (const width of [320,500,1024]){
+    let stageHeight=null;
+    for(const [status,plugged,session,name,iw,ih] of cases){
+      await page.evaluate(({width,status,plugged,session})=>{
+        const host=document.getElementById("host"),card=document.querySelector("ev-charge-tracker-card");
+        host.style.setProperty("--fixture-card-width",width+"px");
+        card.setConfig({display_mode:"complete",entities:{...(status?{status:"sensor.ct_status"}:{}),plugged:"binary_sensor.ct_plugged",history:"sensor.ct_history"}});
+        card.hass={locale:{language:"es-ES"},states:{"sensor.ct_status":{state:status||"unavailable",attributes:{}},"binary_sensor.ct_plugged":{state:plugged,attributes:{}},"sensor.ct_history":{state:"0",attributes:{current_session:session}}}};
+      },{width,status,plugged,session});
+      await page.waitForFunction(({name,iw,ih})=>{
+        const image=document.querySelector("ev-charge-tracker-card").shadowRoot.querySelector(".state-scene-image");
+        return image?.src.includes("/"+name+"?v=")&&image.complete&&image.naturalWidth===iw&&image.naturalHeight===ih;
+      },{name,iw,ih});
+      const result=await page.evaluate(()=>{
+        const root=document.querySelector("ev-charge-tracker-card").shadowRoot,stage=root.querySelector(".vehicle-stage"),img=root.querySelector(".state-scene-image");
+        const s=stage.getBoundingClientRect(),r=img.getBoundingClientRect();
+        // Completed animation has the full union of visible pixels inside y=55..320.
+        // Its tall transparent canvas can extend beyond the stage; artwork cannot.
+        return {height:s.height,visibleTop:r.top+55/362*r.height-s.top,visibleBottom:s.bottom-(r.top+320/362*r.height),src:img.getAttribute("src")};
+      });
+      if(stageHeight===null)stageHeight=result.height;
+      else assert.ok(Math.abs(result.height-stageHeight)<=1, name+" changed stage height");
+      assert.match(result.src,/\?v=0\.2\.42$/);
+      if(name.includes("charged_solid"))assert.ok(result.visibleTop>=-1&&result.visibleBottom>=-1,JSON.stringify(result));
+    }
+  }
+});

@@ -4058,3 +4058,10 @@ test("unified history retains cost/receipt provenance and never publishes provis
   assert.match(html,/data-analytics-period="month"/);
   assert.match(html,/Filtrar histórico por periodo/);
 });
+
+test("uses release-versioned GIF URLs in the active scene and all ten legend previews", () => {
+  assert.match(source, /sceneGifNames\[sceneName\] \+ "\?v=" \+ CARD_VERSION/);
+  const legend = source.slice(source.indexOf("Estados visuales del cargador (10)")).split("Actualizar perfiles")[0];
+  assert.equal((legend.match(/\.gif\?v=" \+ CARD_VERSION/g)||[]).length,10);
+  assert.match(source,/\.vehicle-stage\.state-completed \.state-scene-image\{position:absolute/);
+});
