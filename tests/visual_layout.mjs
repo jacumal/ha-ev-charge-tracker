@@ -888,6 +888,7 @@ for(const touch of [false,true]) test(`range and consumption tooltips survive re
 
 test("ten refreshed GIFs load with versioned URLs and the completed scene keeps the same stage dimensions", async t=>{
   const page=await startBrowser(t,1353);
+  const releaseVersion=JSON.parse(await readFile(join(root,"custom_components/ev_charge_tracker/manifest.json"),"utf8")).version;
   const cases=[
     ["idle","off",null,"idle.gif",887,295],
     ["idle","on",null,"cargador_esperando_ochentero_waiting_doc_v2.gif",887,295],
@@ -922,8 +923,40 @@ test("ten refreshed GIFs load with versioned URLs and the completed scene keeps 
       });
       if(stageHeight===null)stageHeight=result.height;
       else assert.ok(Math.abs(result.height-stageHeight)<=1, name+" changed stage height");
-      assert.match(result.src,/\?v=0\.2\.42$/);
+      assert.ok(result.src.endsWith("?v="+releaseVersion),result.src);
       if(name.includes("charged_solid"))assert.ok(result.visibleTop>=-1&&result.visibleBottom>=-1,JSON.stringify(result));
     }
+  }
+});
+
+test("mobile and narrow desktop show stable effective time plus total connection-session time",async t=>{
+  const page=await startBrowser(t,1353);
+  const card=page.locator("ev-charge-tracker-card");
+  await page.evaluate(()=>{
+    const c=document.querySelector("ev-charge-tracker-card");
+    c.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history",duration:"sensor.ct_duration"}});
+    c.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"paused",attributes:{}},
+      "sensor.ct_duration":{state:"618",attributes:{}},
+      "sensor.ct_history":{state:"0",attributes:{sessions:[],current_session:{
+        status:"paused",location_type:"domestic",charging_type:"ac",started_at:"2026-12-30T23:37:00Z",
+        duration_seconds:27600,duration_basis:"effective",session_elapsed_seconds:37080
+      }}}
+    }};
+  });
+  for (const width of [320,390,500]) {
+    await page.setViewportSize({width:Math.max(width,500),height:1000});
+    await page.locator("#host").evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    await card.locator(".metrics .metric").first().waitFor();
+    assert.match(await card.locator(".metrics .metric").first().innerText(),/7 h 40 min\s+Tiempo efectivo/);
+    assert.ok(await card.locator(".wrap").evaluate(el=>el.scrollWidth-el.clientWidth<=1));
+    await page.evaluate(()=>{
+      const c=document.querySelector("ev-charge-tracker-card");
+      const h=c._hass.states["sensor.ct_history"];
+      c.hass={...c._hass,states:{...c._hass.states,"sensor.ct_status":{state:"stop",attributes:{}},
+        "sensor.ct_history":{...h,attributes:{...h.attributes,current_session:{...h.attributes.current_session,status:"stop",session_elapsed_seconds:39600}}}}};
+    });
+    assert.match(await card.locator(".metrics .metric").first().innerText(),/7 h 40 min\s+Tiempo efectivo/);
+    assert.match(await card.locator(".latest").innerText(),/Tiempo de sesión \(incluidas pausas\): 11 h 0 min/);
   }
 });

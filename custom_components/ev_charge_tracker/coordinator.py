@@ -915,6 +915,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 CONF_PUBLIC_DC_CABLE_ENTITY,
             ))
             power_entity = self.config.get(CONF_PUBLIC_POWER_ENTITY)
+            charging_entity = self.config.get(CONF_PUBLIC_CHARGING_ENTITY)
+            charging_state = self.hass.states.get(charging_entity) if charging_entity else None
             charging = self._public_entity_value(CONF_PUBLIC_CHARGING_ENTITY, now) if has_public_sources else None
             has_public_cable_sources = any(self.config.get(key) for key in (
                 CONF_PUBLIC_AC_CABLE_ENTITY,
@@ -976,6 +978,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 elapsed = 0.0
 
         pause_at_before = session.get("pause_started_at")
+        # A previously confirmed public cessation remains a valid time
+        # boundary even when repeated zero/OFF telemetry becomes old. It is
+        # cleared by the existing public lifecycle only on a real resumption.
+        public_end = observed_public_end(session, now) if is_public else None
+        if public_end is not None:
+            power_at = self._report_time(power_state)
+            if power_kw is not None and power_kw > 0.05 and power_at is not None and power_at > public_end:
+                public_end = None
+            elif power_kw is None or power_kw > 0.05:
+                # A retained positive observation from before cessation is not
+                # evidence of a resume. Keep it out of normalized power.
+                power_available = False
+                power_kw = None
+                charging = False
         state, pause_at = normalize_session_state(
             now=now,
             previous_state=previous,
@@ -985,6 +1001,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             pause_started_at=pause_at_before,
             power_available=power_available,
         )
+
+        # No configured power sensor (or a new explicit charging edge after
+        # a pause) is a valid resume signal; an unchanged ON report alongside
+        # previously measured zero power is not.
+        if (charging is True and cable_connected is not False and power_kw is None
+                and public_end is None and (previous in ("paused", "stop", "pending_finalization") or pause_at_before)):
+            changed_at = _timestamp(getattr(charging_state, "last_changed", None))
+            pause_boundary = _timestamp(pause_at_before)
+            if pause_boundary is None and previous == "pending_finalization":
+                pause_boundary = _timestamp(session.get("state_last_accounted_at"))
+            if not power_entity or (changed_at and pause_boundary and changed_at > pause_boundary):
+                state, pause_at = "charging", None
 
         buckets = session.setdefault("state_durations_seconds", {
             "charging": 0.0, "paused": 0.0, "stop": 0.0,
@@ -997,12 +1025,18 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 # or clears, instead of incorrectly counting it as charging.
                 pending_pause += elapsed
             elif previous in buckets:
+                # The public stop observation can predate our callback. Do not
+                # add time after that observed end to the charging bucket.
+                active_elapsed = elapsed
+                if previous == "charging" and public_end is not None:
+                    active_elapsed = min(elapsed, max(0.0, elapsed - (now - public_end).total_seconds()))
+                    pending_pause += elapsed - active_elapsed
                 buckets[previous] = round(
-                    float(buckets.get(previous, 0.0)) + elapsed, 3
+                    float(buckets.get(previous, 0.0)) + active_elapsed, 3
                 )
 
         if previous == "charging" and pause_at_before:
-            if state in ("paused", "stop"):
+            if state in ("paused", "stop", "pending_finalization"):
                 buckets["paused"] = round(
                     float(buckets.get("paused", 0.0)) + pending_pause, 3
                 )
@@ -1014,7 +1048,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     float(buckets.get("charging", 0.0)) + pending_pause, 3
                 )
                 pending_pause = 0.0
-        elif state in ("paused", "stop") and pending_pause > 0:
+        elif state in ("paused", "stop", "pending_finalization") and pending_pause > 0:
             buckets["paused"] = round(
                 float(buckets.get("paused", 0.0)) + pending_pause, 3
             )
@@ -1286,6 +1320,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             self.data["session"] = {
                 "started_at": now,
                 "ended_at": None,
+                "state_last_accounted_at": now,
+                "state_durations_seconds": {"charging": 0.0, "paused": 0.0, "stop": 0.0},
                 "status": "charging",
                 "soc_start": soc if _valid_soc(soc) else None,
                 "soc_end": None,
@@ -1883,6 +1919,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         now = dt_util.utcnow()
         completed_at = now.isoformat()
         self._refresh_public_live_telemetry(session)
+        if session.get("state_last_accounted_at"):
+            self._update_normalized_session_state()
         observed_end = observed_public_end(session, now)
         ended_at = observed_end.isoformat() if observed_end is not None else completed_at
         # Force the final observed snapshot before clearing the OTA baseline.
@@ -2256,6 +2294,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["session"] = {
             "started_at": now,
             "ended_at": None,
+            "state_last_accounted_at": now,
+            "state_durations_seconds": {"charging": 0.0, "paused": 0.0, "stop": 0.0},
             **self._domestic_efficiency_metadata(),
             "soc_start": soc if _valid_soc(soc) else None,
             "soc_start_quality": ("confirmed" if fresh_start else "provisional") if _valid_soc(soc) else "missing",

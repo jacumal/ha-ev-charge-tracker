@@ -415,8 +415,14 @@ async def test_public_delayed_disconnect_refresh_uses_observed_end_and_preserves
     try:
         await report([("soc",54,"%"),("car_power",130,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)])
         start=now[0]
-        await report([("soc",70,"%"),("car_power",100,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)],seconds=360)
-        await report([("soc",80,"%"),("car_power",0,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)],seconds=420)
+        for _ in range(23):
+            now[0] += timedelta(seconds=15)
+            await c._async_update_data()
+        await report([("soc",70,"%"),("car_power",100,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)],seconds=15)
+        for _ in range(27):
+            now[0] += timedelta(seconds=15)
+            await c._async_update_data()
+        await report([("soc",80,"%"),("car_power",0,"kW"),("car_charging","on",None),("car_cable","on",None),("car_dc_cable","on",None)],seconds=15)
         observed_end=now[0]
         active=c.data["session"]
         assert active["public_end_observed_at"] == observed_end.isoformat()
@@ -445,7 +451,10 @@ async def test_public_delayed_disconnect_refresh_uses_observed_end_and_preserves
         assert record["soc_end"] == 80
         assert record["public_energy_kwh"] == measured
         assert record["public_consolidation_delay_seconds"] == 212
-        assert EVChargeDurationSensor(c,entry).native_value == 13
+        duration = EVChargeDurationSensor(c,entry)
+        assert duration.native_value == 13
+        assert duration.extra_state_attributes["tiempo_total_min"] > 13
+        assert duration.extra_state_attributes["duration_basis"] == "effective"
         assert record["energy_elapsed_seconds"] == (observed_end-start).total_seconds()
         assert all(sample.get("soc_pct") != 78 for sample in record["curve_samples"])
         assert len(c.data["history"])==1
@@ -547,6 +556,71 @@ async def test_domestic_delayed_soc_endpoints_keep_one_session(tmp_path, monkeyp
         await c.async_shutdown()
         persisted = await c.store.async_load()
         assert persisted["history"][0]["soc_end"] == 71
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["domestic_ac", "public_ac", "public_dc"])
+async def test_effective_clock_pause_stop_resume_and_commit(tmp_path, monkeypatch, kind):
+    """Use actual HA events and the regular 15s coordinator, not wall-clock jumps."""
+    hass,c,entry,report,now = await _make_hass(tmp_path,monkeypatch,True)
+    is_public = kind.startswith("public")
+    dc = kind == "public_dc"
+    power = 90 if dc else 7.2 if is_public else 4.5
+    power_role = "car_power" if is_public else "power"
+    charge_role = "car_charging" if is_public else "charging"
+    cable_role = "car_cable" if is_public else "cable"
+    sensor = EVChargeDurationSensor(c,entry)
+    async def ticks(seconds):
+        for _ in range(seconds // 15):
+            now[0] += timedelta(seconds=15)
+            await c._async_update_data()
+    try:
+        cable_reports = [(cable_role,"on",None)]
+        if is_public:
+            cable_reports += [("car_dc_cable","on" if dc else "off",None)]
+        await report(cable_reports + [(power_role,power,"kW"),(charge_role,"on",None)])
+        session = c.data["session"]
+        assert session and session["location_type"] == ("public" if is_public else "domestic")
+        await ticks(120)
+        assert sensor.native_value == 2.0
+        await report([(power_role,0,"kW"),(charge_role,"off",None)])
+        await ticks(30)
+        assert c.data["status"] == "paused"
+        assert sensor.native_value == 2.0
+        for _ in range(10):
+            await ticks(60)
+            await report(cable_reports+[(power_role,0,"kW"),(charge_role,"off",None)])
+        assert c.data["status"] == "stop"
+        assert sensor.native_value == 2.0
+        assert sensor.extra_state_attributes["tiempo_total_min"] == 12.5
+        assert c.data["session"] is session and len(c.data["history"])==0
+        await report(cable_reports+[(power_role,power,"kW"),(charge_role,"on",None)])
+        await ticks(90)
+        assert c.data["status"] == "charging"
+        assert sensor.native_value == 3.5
+        assert c.data["session"] is session
+        if is_public:
+            await report([(power_role,0,"kW"),(charge_role,"off",None),("car_cable","off",None),("car_dc_cable","off",None),("soc",21,"%")])
+            await ticks(45)
+        else:
+            await report([("energy",100.25,"kWh"),("soc",20.2,"%"),(power_role,0,"kW"),
+                          (charge_role,"off",None),(cable_role,"off",None)])
+            await report([("odometer",10001,"km")],60)
+        assert c.data["session"] is None
+        assert len(c.data["history"]) == 1
+        assert sensor.native_value == 3.5
+        attrs = EVChargeHistorySensor(c,entry).extra_state_attributes
+        assert attrs["sessions"][0]["duration_seconds"] == 210
+        assert attrs["sessions"][0]["duration_basis"] == "effective"
+        assert attrs["sessions"][0]["session_elapsed_seconds"] >= 840
+        assert attrs["charging_analytics"]["session_comparisons"][0]["duration_seconds"] == 210
+        await c.async_shutdown()
+        saved=await c.store.async_load()
+        assert saved["latest"]["state_durations_seconds"]["charging"] == 210
+        assert len(saved["history"])==1
     finally:
         await c.async_shutdown()
         await hass.async_stop(force=True)

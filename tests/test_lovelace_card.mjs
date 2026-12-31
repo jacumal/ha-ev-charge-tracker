@@ -4065,3 +4065,26 @@ test("uses release-versioned GIF URLs in the active scene and all ten legend pre
   assert.equal((legend.match(/\.gif\?v=" \+ CARD_VERSION/g)||[]).length,10);
   assert.match(source,/\.vehicle-stage\.state-completed \.state-scene-image\{position:absolute/);
 });
+
+test("effective charging timer remains stable across pauses, and the total session time is separate", () => {
+  const config={display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",duration:"sensor.duration"}};
+  const base={started_at:"2026-12-30T23:37:00Z",status:"paused",duration_basis:"effective",
+    duration_seconds:27600,session_elapsed_seconds:37080,location_type:"domestic",charging_type:"ac"};
+  const html=createCard(config,{"sensor.status":{state:"paused",attributes:{}},
+    "sensor.duration":{state:"618",attributes:{}},
+    "sensor.history":{state:"0",attributes:{current_session:base,sessions:[]}}});
+  assert.match(html,/<strong>7 h 40 min<\/strong><span>Tiempo efectivo<\/span>/);
+  assert.match(html,/Tiempo de sesión \(incluidas pausas\): 10 h 18 min/);
+  const later=createCard(config,{"sensor.status":{state:"stop",attributes:{}},
+    "sensor.duration":{state:"660",attributes:{}},
+    "sensor.history":{state:"0",attributes:{current_session:{...base,status:"stop",session_elapsed_seconds:39600},sessions:[]}}});
+  assert.match(later,/<strong>7 h 40 min<\/strong><span>Tiempo efectivo<\/span>/);
+  assert.match(later,/Tiempo de sesión \(incluidas pausas\): 11 h 0 min/);
+  const history={...base,status:"completed",ended_at:"2026-12-31T10:37:00Z",duration_basis:"effective_partial",session_elapsed_seconds:39600};
+  const done=createCard(config,{"sensor.status":{state:"idle",attributes:{}},
+    "sensor.duration":{state:"460",attributes:{}},
+    "sensor.history":{state:"1",attributes:{latest_session:history,sessions:[history]}}});
+  assert.match(done,/Tiempo efectivo registrado: 7 h 40 min/);
+  assert.match(done,/Registro parcial del tiempo efectivo/);
+  assert.match(done,/<small>Tiempo efectivo registrado<\/small><b>7 h 40 min<\/b>/);
+});

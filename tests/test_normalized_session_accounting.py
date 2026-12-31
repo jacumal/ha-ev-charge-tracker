@@ -551,3 +551,33 @@ def test_stale_public_off_flags_are_unknown_in_normalized_timeline(monkeypatch):
     assert session.get("pause_started_at") is None
     assert session["ended_at"] is None
     assert not session["state_transitions"]
+
+
+def test_binary_only_charger_can_resume_without_counting_a_confirmed_pause(monkeypatch):
+    from custom_components.ev_charge_tracker.sensor import _duration_minutes
+    import custom_components.ev_charge_tracker.coordinator as module
+
+    start = datetime(2026, 12, 31, 7, 0, tzinfo=timezone.utc)
+    now = start + timedelta(seconds=60)
+    c = _coordinator(now, power="unavailable", charging="off")
+    c.config.pop(CONF_POWER_ENTITY)
+    session = c.data["session"]
+    session["started_at"] = start.isoformat()
+    def observe(at, charging):
+        monkeypatch.setattr(module.dt_util,"utcnow",lambda:at)
+        states = {
+            "binary_sensor.charging":SimpleNamespace(state=charging,last_reported=at,last_updated=at,attributes={}),
+            "binary_sensor.cable":SimpleNamespace(state="on",last_reported=at,last_updated=at,attributes={}),
+        }
+        c.hass.states.get=states.get
+        c._update_normalized_session_state()
+    observe(now,"off")
+    observe(now+timedelta(seconds=30),"off")
+    assert session["normalized_state"] == "paused"
+    assert _duration_minutes(session,now+timedelta(seconds=30)) == 1
+    observe(now+timedelta(seconds=60),"on")
+    assert session["normalized_state"] == "charging"
+    assert session["pause_started_at"] is None
+    observe(now+timedelta(seconds=120),"on")
+    assert _duration_minutes(session,now+timedelta(seconds=120)) == 2
+    assert session["state_durations_seconds"]["paused"] == 60
