@@ -189,6 +189,88 @@ def _timestamp(value):
         return None
 
 
+def _domestic_transfer_end_soc_evidence(record: dict, capacity) -> tuple[datetime, datetime] | None:
+    """Corroborate an already observed final SOC at the last actual transfer stop.
+
+    A long connected pause is not a new charging interval. Require a recorded
+    charging-to-pause edge, measured zero power, and a real matching SOC
+    report near that edge (including bounded delayed vehicle telemetry).
+    Never use a target, a reconstructed clock, or a reading after unplugging.
+    """
+    if record.get("location_type") != "domestic":
+        return None
+    started, ended = _timestamp(record.get("started_at")), _timestamp(record.get("ended_at"))
+    soc = _number(record.get("soc_end"))
+    initial = _number(record.get("soc_start"))
+    energy = _number(record.get("energy_kwh"))
+    capacity = _number(capacity)
+    if (not started or not ended or ended <= started or not _valid_soc(soc)
+            or not _valid_soc(initial) or soc <= initial
+            or not record.get("energy_valid") or not energy or energy <= 0
+            or not capacity or capacity <= 0 or capacity > 500
+            or (soc - initial) * capacity / 100 > energy + capacity / 100):
+        return None
+    pause = None
+    for edge in record.get("state_transitions") or []:
+        if not isinstance(edge, dict):
+            continue
+        at = _timestamp(edge.get("at"))
+        if at is None or not started <= at <= ended:
+            continue
+        if edge.get("to") == "charging":
+            pause = None
+        elif (edge.get("from") == "charging" and edge.get("to") in ("paused", "stop")
+                and edge.get("reason") == "zero_power_or_charging_off"):
+            pause = at
+    # Keep the existing short closing/grace policy for immediate unplugging.
+    if pause is None or (ended - pause).total_seconds() < 600:
+        return None
+    start_window = max(started, pause - timedelta(seconds=120))
+    finish_window = min(ended, pause + timedelta(minutes=20))
+    zero_times = []
+    last_positive_before_pause = None
+    observed_soc = []
+    for sample in record.get("curve_samples") or []:
+        if not isinstance(sample, dict):
+            continue
+        at = _timestamp(sample.get("at"))
+        if at is None or not started <= at <= ended:
+            continue
+        power = _number(sample.get("power_kw"))
+        if power is not None:
+            if at >= pause and power > 0.05:
+                # A subsequent actual transfer contradicts this being the
+                # final pause, even if the state transition was not retained.
+                return None
+            if power > 0.05 and at < pause:
+                last_positive_before_pause = max(last_positive_before_pause or at, at)
+            if (start_window <= at <= pause + timedelta(minutes=5)
+                    and 0 <= power <= 0.05):
+                zero_times.append(at)
+        value, reported = _number(sample.get("soc_pct")), _timestamp(sample.get("soc_at"))
+        if (_valid_soc(value) and reported is not None
+                and start_window <= reported <= finish_window
+                and 0 <= (at - reported).total_seconds() <= 600):
+            observed_soc.append((reported, value))
+    if last_positive_before_pause is not None:
+        zero_times = [at for at in zero_times if at > last_positive_before_pause]
+    if not zero_times or not observed_soc:
+        return None
+    observed, value = max(observed_soc, key=lambda pair: pair[0])
+    if abs(value - soc) > 0.01:
+        return None
+    mileage_before, mileage_after = _number(record.get("odometer_start_km")), _number(record.get("odometer_last_km"))
+    mileage_at = _timestamp(record.get("odometer_last_at"))
+    if (mileage_before is not None and mileage_after is not None
+            and mileage_after > mileage_before and mileage_at is not None
+            and pause <= mileage_at <= observed):
+        return None
+    # A sampled zero at or just before the confirmed pause is closer to the
+    # physical cessation than the 30-second state-confirmation edge.
+    transfer_end = min(pause, min(zero_times))
+    return transfer_end, observed
+
+
 def _state_updated_at_or_after(state, moment: datetime) -> bool:
     """Return whether the entity's state value changed at/after a lifecycle boundary.
 
@@ -314,7 +396,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         if isinstance(saved, dict):
             self.data.update(saved)
         persisted_state_changed = self._bound_persisted_data()
-        history_reclassified = self._migrate_historical_efficiency_metadata()
+        history_reclassified = self._repair_domestic_end_soc_quality()
+        history_reclassified = self._migrate_historical_efficiency_metadata() or history_reclassified
         self._refresh_battery_health()
         vampire_drain_before = {
             key: deepcopy(self.data[key])
@@ -2115,6 +2198,44 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self._async_save()
         return True
 
+    def _confirm_domestic_transfer_end_soc(self, record: dict) -> bool:
+        """Upgrade quality only from retained session evidence; never change SOC itself."""
+        if record.get("soc_end_quality") not in ("provisional", "confirmed"):
+            return False
+        reference = getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        evidence = _domestic_transfer_end_soc_evidence(record, reference)
+        if evidence is None:
+            return False
+        transfer_end, observed = evidence
+        record.update(
+            domestic_transfer_end_at=transfer_end.isoformat(),
+            soc_end_quality="confirmed",
+            soc_end_observed_at=observed.isoformat(),
+            soc_end_confirmation_basis="observed_transfer_end",
+        )
+        return True
+
+    def _repair_domestic_end_soc_quality(self) -> bool:
+        """Repair provisional historical endpoints only when the stored curve proves them."""
+        changed = False
+        latest = self.data.get("latest")
+        records = [*self.data.get("history", []), latest]
+        capacity = getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        for record in records:
+            if (not isinstance(record, dict) or record.get("status") != "completed"
+                    or record.get("soc_end_quality") != "provisional"):
+                continue
+            if not self._confirm_domestic_transfer_end_soc(record):
+                continue
+            record["energy_efficiency"] = calculate_session_efficiency(record, capacity)
+            record["categorized_energy_efficiency"] = calculate_categorized_session_efficiency(record, capacity)
+            changed = True
+        if (changed and isinstance(latest, dict) and self.data.get("session") is None
+                and latest.get("soc_end_confirmation_basis") == "observed_transfer_end"):
+            self.data["energy_efficiency"] = latest["energy_efficiency"]
+            self.data["categorized_energy_efficiency"] = latest["categorized_energy_efficiency"]
+        return changed
+
     def _migrate_historical_efficiency_metadata(self) -> bool:
         """Backfill only category metadata proven by persisted session evidence."""
         changed = False
@@ -2607,7 +2728,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 state = self.hass.states.get(entity_id)
                 unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
                 value = _number(raw_value)
-                if unit == "%" and _valid_soc(value):
+                if unit == "%" and _valid_soc(value) and not state.attributes.get("restored"):
                     observed_at = (
                         getattr(state, "last_reported", None)
                         or getattr(state, "last_updated", None)
@@ -3449,10 +3570,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         sample = {"at": now.isoformat()}
         soc = self._read_soc()
-        if soc is not None:
+        soc_entity = self.config.get(CONF_SOC_ENTITY)
+        soc_state = self.hass.states.get(soc_entity) if soc_entity else None
+        if soc is not None and soc_state is not None and not soc_state.attributes.get("restored"):
             sample["soc_pct"] = round(soc, 2)
-            soc_entity = self.config.get(CONF_SOC_ENTITY)
-            soc_state = self.hass.states.get(soc_entity) if soc_entity else None
             soc_observed_at = (
                 getattr(soc_state, "last_reported", None)
                 or getattr(soc_state, "last_updated", None)
@@ -4040,7 +4161,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         # a timestamp while still allowing an unchanged SOC to be the end value.
         entity_id = self.config.get(CONF_SOC_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id and getattr(self, "hass", None) else None
-        if state is not None and (state.attributes.get("unit_of_measurement") or "").strip() == "%":
+        if state is not None and not state.attributes.get("restored") and (state.attributes.get("unit_of_measurement") or "").strip() == "%":
             observed_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
             try:
                 start_at = datetime.fromisoformat(started_at or "")
@@ -4096,6 +4217,15 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 continue
             soc_end = candidate
             break
+        # A long terminal pause may outlive both the normal ten-minute
+        # reading window and the manual/charger close. Recover only a maximum
+        # actually corroborated by the retained terminal-pause curve.
+        if soc_end is None and session.get("location_type") == "domestic":
+            candidate = _number(session.get("soc_max"))
+            reference = getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            if _valid_soc(candidate) and _domestic_transfer_end_soc_evidence(
+                    {**session, "soc_end": candidate}, reference) is not None:
+                soc_end = candidate
         session["soc_end"] = (
             soc_end if _valid_soc(soc_end) else None
         )
@@ -4105,6 +4235,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["soc_end_observed_at"] = endpoint_at.isoformat() if endpoint_at else None
             session["soc_end_quality"] = ("confirmed" if endpoint_at and end_boundary and
                                           abs((end_boundary - endpoint_at).total_seconds()) <= 120 else "provisional")
+            self._confirm_domestic_transfer_end_soc(session)
             if session["soc_end_quality"] == "provisional" and self.config.get(CONF_ODOMETER_ENTITY):
                 session["soc_end_odometer_snapshot"] = self._read_odometer(require_fresh=False)
         price = session.get("price_per_kwh")

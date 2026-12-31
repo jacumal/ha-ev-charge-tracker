@@ -624,3 +624,65 @@ async def test_effective_clock_pause_stop_resume_and_commit(tmp_path, monkeypatc
     finally:
         await c.async_shutdown()
         await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other", [False, True])
+async def test_domestic_target_reached_then_unplugged_ten_hours_later(tmp_path, monkeypatch, other):
+    """Regression: 52→90%, 34.53 kWh, charging stopped at 07:17; unplugged at 17:48."""
+    from copy import deepcopy
+    hass, c, entry, report, now = await _make_hass(tmp_path, monkeypatch, other)
+    now[0] = datetime(2026, 12, 30, 22, 37, tzinfo=timezone.utc)
+    baseline = 100 if other else 0
+    try:
+        await report([("soc",52,"%"),("target",90,"%"),("energy",baseline,"kWh"),
+                      ("cable","on",None),("power",4.5,"kW"),("charging","on",None)])
+        session = c.data["session"]
+        assert session["soc_start"] == 52
+        await report([("soc",89,"%"),("energy",baseline+34.53,"kWh"),("power",4.5,"kW")], 7*3600+39*60)
+        await report([("power",0,"kW"),("charging","off",None),("cable","on",None)],60)
+        stop=now[0]
+        now[0] += timedelta(seconds=31)
+        await c._async_update_data()
+        await report([("soc",90,"%"),("power",0,"kW"),("cable","on",None),("charging","off",None)], 11*60-31)
+        observed=now[0]
+        assert c.data["session"] is session
+        assert session["soc_max"] == 90
+        await report([("power",0,"kW"),("charging","off",None),("cable","off",None),
+                      ("energy",0 if not other else baseline+34.53,"kWh")], 10*3600+20*60)
+        disconnected=now[0]
+        await report([("odometer",10001,"km")], 5*60)
+        assert c.data["session"] is None
+        record=c.data["latest"]
+        assert len(c.data["history"])==1
+        assert record["soc_end"]==90
+        assert record["soc_end_quality"]=="confirmed"
+        assert record["soc_end_confirmation_basis"]=="observed_transfer_end"
+        assert record["soc_end_observed_at"]==observed.isoformat()
+        assert abs((datetime.fromisoformat(record["domestic_transfer_end_at"])-stop).total_seconds())<=31
+        assert record["ended_at"]==disconnected.isoformat()
+        assert record["energy_kwh"]==pytest.approx(34.53)
+        assert record["categorized_energy_efficiency"]["efficiency_pct"]==pytest.approx(90.13,abs=.03)
+        # Reproduce a stored v0.2.46 record: upgrade quality on startup without
+        # creating a new record or changing measurements/cost/timestamps.
+        legacy=deepcopy(record)
+        legacy["soc_end_quality"]="provisional"
+        legacy["soc_end_observed_at"]=disconnected.isoformat()
+        legacy.pop("soc_end_confirmation_basis")
+        legacy.pop("domestic_transfer_end_at")
+        legacy["categorized_energy_efficiency"]={"status":"provisional_soc"}
+        legacy["energy_efficiency"]={"status":"provisional_soc"}
+        c.data["latest"]=deepcopy(legacy)
+        c.data["history"]=[deepcopy(legacy)]
+        assert c._repair_domestic_end_soc_quality()
+        assert not c._repair_domestic_end_soc_quality()
+        assert c.data["latest"]["soc_end_quality"]=="confirmed"
+        assert c.data["history"][0]["soc_end_quality"]=="confirmed"
+        for key in ("soc_start","soc_end","energy_kwh","cost","ended_at","completed_at","session_id"):
+            assert c.data["latest"][key]==legacy[key]
+            assert c.data["history"][0][key]==legacy[key]
+        assert c.data["categorized_energy_efficiency"]["efficiency_pct"]==pytest.approx(90.13, abs=.03)
+        assert len(c.data["history"])==1
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop(force=True)
