@@ -532,3 +532,97 @@ def test_public_finalization_rejects_stale_soc_endpoint(monkeypatch):
     assert record["soc_end"] is None
     assert record["categorized_energy_efficiency"]["status"] == "missing_soc"
     assert record["categorized_energy_efficiency"]["efficiency_pct"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("location", ["domestic", "public"])
+async def test_manual_acdc_classification_preserves_raw_history_and_updates_statistics(location):
+    from copy import deepcopy
+    from unittest.mock import AsyncMock
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    from custom_components.ev_charge_tracker.charging_analytics import build_charging_analytics
+    from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
+    from custom_components.ev_charge_tracker.websocket import websocket_correct_session_charging_type
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    c = object.__new__(EVChargeCoordinator)
+    c.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80}
+    record = {
+        "session_id":"fixture", "started_at":"2026-12-29T08:00:00+00:00",
+        "ended_at":"2026-12-29T09:00:00+00:00","status":"completed",
+        "location_type":location,"charging_type":"unknown","classification_source":"automatic",
+        "energy_kwh":30,"energy_input_kwh":30,"energy_valid":True,"energy_input_valid":True,
+        "public_receipt_energy_kwh":30,"public_cost_eur":12,"cost":6,"currency":"EUR",
+        "cost_status":"complete","priced_energy_kwh":30,
+        "soc_start":40,"soc_end":65,
+        "energy_measurement_point":"domestic_ac_meter" if location=="domestic" else None,
+        "energy_measurement_point_verified":location=="domestic",
+        "measurement_quality":"validated" if location=="domestic" else "partial",
+        "curve_samples":[{"at":"2026-12-29T08:00:00+00:00","soc_pct":40}],
+        "state_durations_seconds":{"charging":3000,"paused":600,"stop":0},
+        "state_last_accounted_at":"2026-12-29T09:00:00+00:00",
+    }
+    original = deepcopy(record)
+    c.data={"history":[record],"latest":deepcopy(record)}
+    c._async_save=AsyncMock()
+    c.async_set_updated_data=Mock()
+    conn=Mock()
+    hass=SimpleNamespace(data={"ev_charge_tracker":{"profile":c}})
+    # Actual WebSocket handler routes to the owning coordinator.
+    msg={"id":5,"entry_id":"profile","session_id":"fixture","charging_type":"ac"}
+    await websocket_correct_session_charging_type.__wrapped__(hass,conn,msg)
+    conn.send_result.assert_called_once_with(5,{"success":True})
+    assert record["charging_type"]=="ac"
+    assert record["original_charging_type"]=="unknown"
+    assert record["charging_type_classification_source"]=="manual"
+    assert record["categorized_energy_efficiency"]["category"]==location+"_ac"
+    assert record["categorized_energy_efficiency"]["status"]=="available"
+    assert c.data["latest"]["categorized_energy_efficiency"]==record["categorized_energy_efficiency"]
+    assert c.data["categorized_energy_efficiency"]==record["categorized_energy_efficiency"]
+    c._async_save.assert_awaited_once()
+    assert await c.async_correct_session_charging_type("fixture","ac")
+    c._async_save.assert_awaited_once()
+    first=build_charging_analytics([record])
+    assert first["charging_breakdown"][location+"_ac"]["sessions"]==1
+    assert await c.async_correct_session_charging_type("fixture","dc")
+    assert record["charging_type"]=="dc" and record["original_charging_type"]=="unknown"
+    assert record["categorized_energy_efficiency"]["category"]==location+"_dc"
+    assert record["categorized_energy_efficiency"]["status"]==("available" if location=="public" else "unknown_measurement_point")
+    for key in original:
+        if key!="charging_type":
+            assert record[key]==original[key], key
+    second=build_charging_analytics([record])
+    assert second["charging_breakdown"][location+"_ac"]["sessions"]==0
+    assert second["charging_breakdown"][location+"_dc"]["sessions"]==1
+    assert second["monthly"]["2026-12"]["energy_kwh"]==first["monthly"]["2026-12"]["energy_kwh"]
+    assert second["monthly"]["2026-12"]["known_cost"]==first["monthly"]["2026-12"]["known_cost"]
+    assert second["monthly"]["2026-12"]["public_cost_eur"]==first["monthly"]["2026-12"]["public_cost_eur"]
+    assert await c.async_correct_session_charging_type("fixture","unknown")
+    assert record["charging_type"]=="unknown" and record["original_charging_type"]=="unknown"
+    assert build_charging_analytics([record])["charging_breakdown"][location+"_unknown"]["sessions"]==1
+
+
+@pytest.mark.asyncio
+async def test_manual_charging_type_rejects_live_unknown_location_duplicates_and_invalid_value():
+    from unittest.mock import AsyncMock, Mock
+    from custom_components.ev_charge_tracker.coordinator import EVChargeCoordinator
+    c=object.__new__(EVChargeCoordinator)
+    c.config={}
+    c.async_set_updated_data=Mock()
+    c._async_save=AsyncMock()
+    rec={"session_id":"one","location_type":"domestic","charging_type":"ac","status":"charging","ended_at":None}
+    c.data={"history":[rec],"session":rec}
+    assert not await c.async_correct_session_charging_type("one","dc")
+    assert not await c.async_correct_session_charging_type("missing","dc")
+    rec.update(status="completed",ended_at="2026-12-30T09:00:00Z",location_type="unknown")
+    assert not await c.async_correct_session_charging_type("one","dc")
+    rec["location_type"]="public"
+    assert not await c.async_correct_session_charging_type("one","dc")  # same active identity
+    c.data["session"]=None
+    c.data["history"].append(dict(rec))
+    assert not await c.async_correct_session_charging_type("one","dc")
+    with pytest.raises(ValueError):
+        await c.async_correct_session_charging_type("one","fast")
+    c._async_save.assert_not_awaited()
+    assert rec["charging_type"]=="ac"

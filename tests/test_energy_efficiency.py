@@ -370,3 +370,16 @@ def test_public_ticket_supplies_independent_charger_energy_and_preserves_ota():
     assert calculate_categorized_session_efficiency(record,81.9)["status"] == "inconsistent_energy"
     record.update(public_receipt_energy_kwh=None)
     assert calculate_categorized_session_efficiency(record,81.9)["efficiency_pct"] is None
+
+
+def test_domestic_dc_requires_its_own_verified_meter_boundary():
+    home_dc = _categorized_record(location_type="domestic", charging_type="dc",
+                                  energy_measurement_point="domestic_dc_output",
+                                  energy_input_kwh=20, energy_input_valid=True, measurement_quality="validated")
+    result = calculate_categorized_session_efficiency(home_dc, 80)
+    assert result["category"] == "domestic_dc"
+    assert result["status"] == "available"
+    home_dc["energy_measurement_point"] = "domestic_ac_meter"
+    result = calculate_categorized_session_efficiency(home_dc, 80)
+    assert result["status"] == "unknown_measurement_point"
+    assert result["efficiency_pct"] is None

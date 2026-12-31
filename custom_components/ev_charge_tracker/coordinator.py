@@ -2063,6 +2063,58 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         await self._async_save()
         return True
 
+    async def async_correct_session_charging_type(self, session_id: str, charging_type: str) -> bool:
+        """Correct AC/DC on a closed domestic or public session, without changing its location."""
+        if charging_type not in ("ac", "dc", "unknown"):
+            raise ValueError("charging_type must be ac, dc or unknown")
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("session_id is required")
+        active = self.data.get("session")
+        if isinstance(active, dict) and (active.get("session_id") or active.get("started_at")) == session_id:
+            return False
+        records = [
+            item for item in self.data.get("history", [])
+            if isinstance(item, dict) and (item.get("session_id") or item.get("started_at")) == session_id
+        ]
+        if len(records) != 1:
+            return False
+        record = records[0]
+        if (record.get("status") != "completed" or not record.get("ended_at")
+                or record.get("location_type") not in ("domestic", "public")):
+            return False
+        previous = record.get("charging_type")
+        previous = previous if previous in ("ac", "dc") else "unknown"
+        if previous == charging_type:
+            return True
+
+        # User classification alone never establishes or changes a meter's
+        # physical measurement boundary. Keep raw energy, cost, ticket, SOC
+        # and curve untouched, and require independent evidence for efficiency.
+        record.setdefault("session_id", session_id)
+        record.setdefault("original_charging_type", previous)
+        record.update(
+            charging_type=charging_type,
+            charging_type_classification_source="manual",
+            charging_type_manually_corrected=True,
+            charging_type_corrected_at=dt_util.utcnow().isoformat(),
+        )
+        result = calculate_categorized_session_efficiency(
+            record, getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+        )
+        record["categorized_energy_efficiency"] = result
+        latest = self.data.get("latest")
+        if isinstance(latest, dict) and (latest.get("session_id") or latest.get("started_at")) == session_id:
+            latest.update({key: record[key] for key in (
+                "session_id", "original_charging_type", "charging_type",
+                "charging_type_classification_source", "charging_type_manually_corrected",
+                "charging_type_corrected_at", "categorized_energy_efficiency",
+            )})
+            if not self.data.get("session"):
+                self.data["categorized_energy_efficiency"] = result
+        self.async_set_updated_data(self.data)
+        await self._async_save()
+        return True
+
     def _migrate_historical_efficiency_metadata(self) -> bool:
         """Backfill only category metadata proven by persisted session evidence."""
         changed = False
@@ -2081,11 +2133,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # Backfill only when category and physical charger-side boundary
             # are both explicit in the persisted session.
             if (location, charging_type) not in (
-                ("domestic", "ac"), ("public", "ac"), ("public", "dc")
+                ("domestic", "ac"), ("domestic", "dc"), ("public", "ac"), ("public", "dc")
             ):
                 continue
             expected_points = {
                 ("domestic", "ac"): "domestic_ac_meter",
+                ("domestic", "dc"): "domestic_dc_output",
                 ("public", "ac"): "public_ac_output",
                 ("public", "dc"): "public_dc_output",
             }

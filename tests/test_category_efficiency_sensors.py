@@ -31,6 +31,7 @@ def _record(category, location, charging_type, started_at, efficiency, input_ene
             "losses_kwh": input_energy - battery_energy,
             "measurement_point": {
                 "domestic_ac": "domestic_ac_meter",
+                "domestic_dc": "domestic_dc_output",
                 "public_ac": "public_ac_output",
                 "public_dc": "public_dc_output",
             }[category],
@@ -89,6 +90,7 @@ def test_active_category_sensor_does_not_show_a_previous_session_as_current():
 def test_each_category_sensor_uses_only_its_matching_active_session():
     category_pairs = (
         ("domestic_ac", "domestic", "ac"),
+        ("domestic_dc", "domestic", "dc"),
         ("public_ac", "public", "ac"),
         ("public_dc", "public", "dc"),
     )
@@ -199,3 +201,14 @@ def test_categorized_input_energy_sensor_does_not_fall_back_to_previous_session(
 
     assert sensor.native_value is None
     assert sensor.extra_state_attributes == {}
+
+
+def test_domestic_dc_sensor_never_reuses_home_ac_efficiency():
+    ac = _record("domestic_ac", "domestic", "ac", "2026-12-30T10:00:00+00:00", 80, 20, 16)
+    dc = _record("domestic_dc", "domestic", "dc", "2026-12-29T10:00:00+00:00", 90, 20, 18)
+    data = {"session": None, "latest": ac, "history": [ac, dc]}
+    assert _sensor("domestic_ac", data).native_value == 80
+    sensor = _sensor("domestic_dc", data)
+    assert sensor.native_value == 90
+    assert sensor.extra_state_attributes["valid_session_count"] == 1
+    assert sensor.extra_state_attributes["measurement_point"] == "domestic_dc_output"

@@ -109,7 +109,8 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         legacy_pct = _number(legacy_efficiency.get("efficiency_pct")) if isinstance(legacy_efficiency, dict) else None
         category = categorized.get("category")
         efficiency = _number(categorized.get("efficiency_pct")) if categorized.get("status") == "available" else None
-        if efficiency is None and record.get("location_type") == "domestic" and category in (None, "domestic_ac"):
+        if (efficiency is None and record.get("location_type") == "domestic"
+                and record.get("charging_type") == "ac" and not categorized.get("status")):
             efficiency = legacy_pct
         if efficiency is not None and not 0 < efficiency <= 100:
             efficiency = None
@@ -145,7 +146,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             **duration_summary,
             "soc_delta": soc_delta,
             "efficiency_pct": efficiency,
-            "efficiency_category": category or ("domestic_ac" if location_type == "domestic" and efficiency is not None else None),
+            "efficiency_category": category or ("domestic_ac" if location_type == "domestic" and charging_type == "ac" and efficiency is not None else None),
             "efficiency_input_energy_kwh": input_energy,
             "efficiency_battery_energy_kwh": battery_energy,
             "efficiency_losses_kwh": losses_energy,
@@ -175,7 +176,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             duration_basis = "effective" if effective_durations else "session_elapsed" if legacy_durations else "unavailable"
             efficiency_items = [x for x in items if x["efficiency_pct"] is not None and x["efficiency_category"] == "domestic_ac"]
             efficiency_by_category = {}
-            for efficiency_category in ("domestic_ac", "public_ac", "public_dc"):
+            for efficiency_category in ("domestic_ac", "domestic_dc", "public_ac", "public_dc"):
                 category_items = [
                     x for x in items
                     if x["efficiency_pct"] is not None
@@ -325,17 +326,24 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             "sessions": len(items),
             "energy_sessions": len(energies),
             "energy_kwh": round(sum(energies), 3),
-            **efficiency_fields,
-            "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
+            **({key: (value if key == "efficiency_sessions" else None)
+                for key, value in efficiency_fields.items()} if separate_efficiency else efficiency_fields),
+            "average_efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None and not separate_efficiency else None,
         }
 
     domestic_items = [x for x in comparisons if x["location_type"] == "domestic"]
+    domestic_ac = [x for x in domestic_items if x["charging_type"] == "ac"]
+    domestic_dc = [x for x in domestic_items if x["charging_type"] == "dc"]
+    domestic_unknown = [x for x in domestic_items if x["charging_type"] == "unknown"]
     public_items = [x for x in comparisons if x["location_type"] == "public"]
     public_ac = [x for x in public_items if x["charging_type"] == "ac"]
     public_dc = [x for x in public_items if x["charging_type"] == "dc"]
     public_unknown = [x for x in public_items if x["charging_type"] == "unknown"]
     charging_breakdown = {
-        "domestic": category_stats(domestic_items),
+        "domestic": category_stats(domestic_items, separate_efficiency=bool(domestic_dc or domestic_unknown)),
+        "domestic_ac": category_stats(domestic_ac),
+        "domestic_dc": category_stats(domestic_dc),
+        "domestic_unknown": category_stats(domestic_unknown),
         # Public AC and DC efficiencies are deliberately reported only in
         # their dedicated buckets; a combined public percentage would mix
         # different charging technologies and measurement conditions.

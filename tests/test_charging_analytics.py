@@ -609,3 +609,25 @@ def test_effective_duration_means_never_mix_legacy_or_partial_accounting():
         "effective_partial", "session_elapsed", "effective"
     ]
     assert [r["duration_seconds"] for r in analytics["session_comparisons"]] == [600, 3600, 2400]
+
+
+def test_domestic_ac_dc_pending_categories_do_not_mix_efficiency_or_energy():
+    items=[]
+    for day,typ,kwh,eff in [(1,"ac",10,80),(2,"dc",20,90),(3,"unknown",30,None)]:
+        record=_session(f"2026-12-0{day}T08:00:00+00:00", location_type="domestic",
+                        charging_type=typ, energy_kwh=kwh, categorized_energy_efficiency={
+                            "status":"available" if eff else "unknown_category",
+                            "category":"domestic_"+typ if eff else None,
+                            "efficiency_pct":eff,"input_energy_kwh":kwh,
+                            "battery_energy_kwh":kwh*eff/100 if eff else None})
+        items.append(record)
+    result=build_charging_analytics(items)
+    breakdown=result["charging_breakdown"]
+    assert breakdown["domestic"]["sessions"]==3 and breakdown["domestic"]["energy_kwh"]==60
+    assert breakdown["domestic"]["average_efficiency_pct"] is None
+    assert breakdown["domestic_ac"]["average_efficiency_pct"]==80
+    assert breakdown["domestic_dc"]["average_efficiency_pct"]==90
+    assert breakdown["domestic_unknown"]["average_efficiency_pct"] is None
+    month=result["monthly"]["2026-12"]
+    assert month["efficiency_by_category"]["domestic_dc"]["efficiency_pct"]==90
+    assert month["efficiency_by_category"]["domestic_ac"]["efficiency_pct"]==80
