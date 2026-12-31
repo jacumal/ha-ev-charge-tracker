@@ -192,6 +192,8 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
       });
       return {
         wrapWidth:wrap.clientWidth,wrapScrollWidth:wrap.scrollWidth,panels,
+        panelGaps:[...wrap.children].filter(e=>e.matches(".live-hero,.latest,.battery-health,.vampire-drain,.energy-efficiency,.chart-card,.charts,.history-summary,.history-filter-panel")).map(e=>e.getBoundingClientRect().top-e.previousElementSibling.getBoundingClientRect().bottom),
+        activeTileGaps:[...root.querySelectorAll(".metrics,.battery-health-grid,.energy-efficiency-grid,.vampire-drain-grid")].map(e=>getComputedStyle(e).gap),
         batteryValues:[...root.querySelectorAll(".rings .soc .ring span")].map(el=>Number(el.textContent.replace("%","").replace(",", "."))),
         curveSeries:root.querySelectorAll(".charging-curve-chart .curve-series").length,
         hasAnalytics:root.querySelector('[aria-label="Estadísticas mensuales y anuales"]') !== null,
@@ -210,6 +212,8 @@ test("Big Expansion panels remain readable and overflow-free at responsive card 
         rateText:root.querySelector(".charge-rate-strip")?.textContent || ""
       };
     });
+    assert.ok(result.panelGaps.every(g=>Math.abs(g-14)<1),`card ${width}px: active panels must retain a 14px gap ${JSON.stringify(result.panelGaps)}`);
+    assert.ok(result.activeTileGaps.length>=4&&result.activeTileGaps.every(g=>g==="8px"),`card ${width}px: active tiles must retain an 8px gap`);
     assert.equal(result.batteryValues.length,2,`card ${width}px: both live battery rings must render`);
     assert.ok(Math.abs(result.batteryValues[0]-40)<0.05,`card ${width}px: initial SOC ring must show 40%, got ${result.batteryValues[0]}`);
     assert.ok(Number.isFinite(result.batteryValues[1]) && result.batteryValues[1]>40 && result.batteryValues[1]<=100,`card ${width}px: current SOC ring must show a valid progressed value, got ${result.batteryValues[1]}`);
@@ -1039,5 +1043,137 @@ test("Turbo loads the local face and fits custom mixed-case titles in narrow and
     assert.equal(result.title, title);
     assert.ok(result.overflow <= 1, JSON.stringify(result));
     assert.equal(result.fill, "68.4%");
+  }
+});
+
+test("main panels and equivalent data tiles have a consistent spacing scale",async t=>{
+  const page=await startBrowser(t,1353);
+  const c=page.locator("ev-charge-tracker-card");
+  const config={
+    name:"Leap C10",display_mode:"complete",show_range_history:true,show_consumption_history:true,
+    range_history_period:"30d",battery_reference_capacity_kwh:81.9,entities:{
+      status:"sensor.ct_status",history:"sensor.ct_history",current_soc:"sensor.ct_soc",range:"sensor.ct_range",
+      odometer:"sensor.ct_mileage",consumption_total_mileage:"sensor.ct_mileage",consumption_total_energy:"sensor.ct_energy",
+      parked:"binary_sensor.ct_parked",plugged:"binary_sensor.ct_plugged",vampire_drain:"sensor.ct_vampire",battery_health_soh:"sensor.ct_soh",battery_health_capacity:"sensor.ct_capacity",battery_health_degradation:"sensor.ct_loss"
+    }
+  };
+  await page.evaluate(config=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const dates=[7,6,5,4].map(d=>new Date(Date.now()-d*86400000).toISOString());
+    const stats={
+      "sensor.ct_range":dates.map((start,i)=>({start,mean:220+10*i})),
+      "sensor.ct_energy":dates.map((start,i)=>({start,state:1000+10*i})),
+      "sensor.ct_mileage":dates.map((start,i)=>({start,state:5000+50*i}))
+    };
+    const efficiency={status:"available",category:"domestic_ac",efficiency_pct:90,input_energy_kwh:20,battery_energy_kwh:18,losses_kwh:2};
+    const records=dates.slice(0,2).map((started_at,i)=>({session_id:"space-"+i,status:"completed",location_type:"domestic",charging_type:"ac",
+      started_at,ended_at:new Date(Date.parse(started_at)+3600000).toISOString(),energy_kwh:20,energy_valid:true,
+      cost:4,cost_status:"complete",soc_start:40,soc_end:62,categorized_energy_efficiency:efficiency,
+      curve_samples:[{at:started_at,soc_pct:40,power_kw:4.5,energy_kwh:0},{at:new Date(Date.parse(started_at)+3600000).toISOString(),soc_pct:62,power_kw:0,energy_kwh:20}]}));
+    const sensor=(state,unit)=>({state:String(state),attributes:{unit_of_measurement:unit}});
+    const states={"sensor.ct_status":sensor("idle",""),"sensor.ct_soc":sensor(62,"%"),"sensor.ct_range":sensor(250,"km"),
+      "sensor.ct_mileage":sensor(5150,"km"),"sensor.ct_energy":sensor(1030,"kWh"),"sensor.ct_soh":sensor(95,"%"),
+      "binary_sensor.ct_parked":sensor("on",""),"binary_sensor.ct_plugged":sensor("off",""),"sensor.ct_vampire":sensor(0.1,"kWh/d"),"sensor.ct_capacity":sensor(77.8,"kWh"),"sensor.ct_loss":sensor(4.1,"kWh"),
+      "sensor.ct_history":{state:"2",attributes:{sessions:records,latest_session:records[0],categorized_energy_efficiency:efficiency,
+        vampire_drain:{status:"available",energy_kwh_per_day:0.1,soc_percent_per_day:0.12,average_power_w:4,window_hours:24,sample_count:24}}}};
+    card.setConfig(config);
+    card.hass={locale:{language:"es-ES"},states,callWS:async req=>Object.fromEntries((req.statistic_ids||[]).map(id=>[id,stats[id]||[]]))};
+  },config);
+  await c.locator(".range-data-point").first().waitFor();
+  await c.locator(".consumption-data-point").first().waitFor();
+  for(const [width,theme] of [[320,"dark"],[390,"light"],[500,"light"],[900,"dark"]]){
+    await page.setViewportSize({width:width<500?width:1353,height:1000});
+    await page.evaluate(({width,theme,config})=>{
+      const card=document.querySelector("ev-charge-tracker-card");
+      document.getElementById("host").style.setProperty("--fixture-card-width",width+"px");
+      card.setConfig({...config,theme_mode:theme});
+    },{width,theme,config});
+    const result=await c.evaluate(el=>{
+      const r=el.shadowRoot,wrap=r.querySelector(".wrap"),rect=e=>e.getBoundingClientRect();
+      const panels=[...wrap.children].filter(e=>e.matches(".live-hero,.latest,.battery-health,.vampire-drain,.energy-efficiency,.chart-card,.charts,.history-summary,.history-filter-panel"));
+      const samePadding=[...r.querySelectorAll(".chart-card,.battery-health,.vampire-drain,.energy-efficiency,.history-summary")];
+      const tileGrids=[...r.querySelectorAll(".metrics,.battery-health-grid,.vampire-drain-grid,.energy-efficiency-grid,.range-summary,.overview-grid,.history-summary-stats,.charge-type-grid,.history-filters,.period-detail-grid")].filter(e=>rect(e).height>0);
+      const chartGrid=r.querySelector(".charts"),a=rect(chartGrid.children[0]),b=rect(chartGrid.children[1]);
+      return {
+        all:panels.map(e=>e.className),gaps:panels.map(e=>({name:e.className,gap:rect(e).top-rect(e.previousElementSibling).bottom})),
+        aligned:panels.map(e=>Math.round(rect(e).left)),padding:samePadding.map(e=>getComputedStyle(e).padding),
+        tileGaps:tileGrids.map(e=>({name:e.className,gap:getComputedStyle(e).gap})),
+        chartGap:Math.abs(a.top-b.top)<1?b.left-a.right:b.top-a.bottom,
+        historyGap:rect(r.querySelectorAll(".row")[1]).top-rect(r.querySelector(".row")).bottom,
+        consumptionGap:rect(r.querySelector(".consumption-history-chart")).top-rect(r.querySelector(".range-history-chart")).bottom,
+        overflow:wrap.scrollWidth-wrap.clientWidth
+      };
+    });
+    for(const required of ["battery-health","charging-curve-chart","vampire-drain","energy-efficiency","range-history-chart","consumption-history-chart","analytics-overview","category-overview","history-filter-panel"]){
+      assert.ok(result.all.some(name=>name.split(" ").includes(required)),width+"px missing "+required);
+    }
+    assert.ok(result.gaps.every(p=>Math.abs(p.gap-14)<1),width+"px: "+JSON.stringify(result.gaps));
+    assert.equal(new Set(result.aligned).size,1,width+"px: panel edges must align");
+    assert.ok(result.padding.every(p=>p===(width<=420?"12px":"14px")),JSON.stringify(result.padding));
+    assert.ok(result.tileGaps.every(p=>p.gap==="8px"),JSON.stringify(result.tileGaps));
+    assert.ok(Math.abs(result.chartGap-14)<1);
+    assert.ok(Math.abs(result.historyGap-8)<1);
+    assert.ok(Math.abs(result.consumptionGap-14)<1);
+    assert.ok(result.overflow<=1,width+"px: no horizontal overflow");
+  }
+  // With optional graphs hidden or compact mode, no reserved gap remains.
+  for(const display_mode of ["complete","compact"]){
+    await page.evaluate(({config,display_mode})=>document.querySelector("ev-charge-tracker-card").setConfig({...config,display_mode,show_range_history:false,show_consumption_history:false}),{config,display_mode});
+    const gaps=await c.evaluate(el=>{
+      const r=el.shadowRoot,panels=[...r.querySelector(".wrap").children].filter(e=>e.matches(".live-hero,.latest,.battery-health,.vampire-drain,.energy-efficiency,.chart-card,.charts,.history-summary,.history-filter-panel"));
+      return {optional:r.querySelectorAll(".range-history-chart,.consumption-history-chart").length,gaps:panels.map(e=>e.getBoundingClientRect().top-e.previousElementSibling.getBoundingClientRect().bottom)};
+    });
+    assert.equal(gaps.optional,0);
+    assert.ok(gaps.gaps.every(g=>Math.abs(g-14)<1),JSON.stringify(gaps));
+  }
+});
+
+test("retro target marker uses the same absolute battery scale in preview, charge and pause",async t=>{
+  const page=await startBrowser(t,1353);
+  const c=page.locator("ev-charge-tracker-card");
+  const cfg={name:"Leap C10",display_mode:"complete",entities:{status:"sensor.ct_status",current_soc:"sensor.ct_soc",soc_start:"sensor.ct_start",soc_target:"input_number.ct_goal",history:"sensor.ct_history",plugged:"binary_sensor.ct_plugged"}};
+  for(const [width,theme] of [[320,"dark"],[500,"light"],[900,"dark"]]){
+    await page.setViewportSize({width:width===320?320:1353,height:1000});
+    await page.evaluate(({width,theme,cfg})=>{
+      const card=document.querySelector("ev-charge-tracker-card");
+      document.getElementById("host").style.setProperty("--fixture-card-width",width+"px");
+      card.setConfig({...cfg,theme_mode:theme});
+    },{width,theme,cfg});
+    for(const [mode,soc,target] of [["idle",62,90],["charging",72,90],["paused",82,80],["charging",45,100],["charging",45,0],["charging",45,105],["charging",null,90]]){
+      await page.evaluate(({mode,soc,target})=>{
+        const card=document.querySelector("ev-charge-tracker-card");
+        const sensor=(v,u="%")=>({state:v===null?"unavailable":String(v),last_updated:new Date().toISOString(),attributes:{unit_of_measurement:u}});
+        const now=new Date().toISOString();
+        const current_session=mode==="idle"?null:{session_id:"active",status:mode,location_type:"domestic",charging_type:"ac",started_at:now,soc_start:20,soc_last:soc,energy_valid:false};
+        card.hass={locale:{language:"es-ES"},states:{
+          "sensor.ct_status":sensor(mode,""),"sensor.ct_soc":sensor(soc),"sensor.ct_start":sensor(20),
+          "input_number.ct_goal":sensor(target),"binary_sensor.ct_plugged":sensor(mode==="idle"?"off":"on",""),
+          "sensor.ct_history":{state:"0",attributes:{current_session,sessions:[]}}
+        }};
+      },{mode,soc,target});
+      const bar=c.locator(".soc-progress");
+      await bar.waitFor();
+      const visual=await bar.evaluate(el=>{
+        const track=el.querySelector(".soc-progress-track"),fill=el.querySelector(".soc-progress-fill"),marker=el.querySelector(".soc-progress-marker");
+        const b=el.getBoundingClientRect(),m=marker?.getBoundingClientRect();
+        return {width:fill.style.width,marker:marker?.style.getPropertyValue("--ct-soc-target")||null,
+          pos:m?(m.left+m.width/2-b.left)/b.width*100:null,protrudes:m?m.top<b.top&&m.bottom>b.bottom:false,
+          within:m?m.left>=b.left-1&&m.right<=b.right+1:true,masked:getComputedStyle(el).maskImage,
+          trackMasked:getComputedStyle(track).maskImage,role:el.getAttribute("role"),label:el.getAttribute("aria-label")};
+      });
+      assert.equal(visual.width,`${soc??0}%`,JSON.stringify({mode,soc,target,visual}));
+      assert.equal(visual.role,"img");
+      assert.match(visual.label,/Escala de 0 a 100%/);
+      assert.equal(visual.masked,"none");
+      assert.notEqual(visual.trackMasked,"none");
+      if(target>=0&&target<=100){
+        assert.equal(visual.marker,`${target}%`);
+        assert.ok(Math.abs(visual.pos-target)<=1.2 && visual.protrudes && visual.within,JSON.stringify({width,target,visual}));
+      }else{
+        assert.equal(visual.marker,null);
+        assert.match(visual.label,/Objetivo no disponible/);
+      }
+      if(soc===null)assert.match(visual.label,/Progreso hacia el objetivo no disponible/);
+    }
   }
 });

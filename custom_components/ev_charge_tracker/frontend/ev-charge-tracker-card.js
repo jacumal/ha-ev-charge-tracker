@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.45";
+const CARD_VERSION = "0.2.46";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -1116,8 +1116,18 @@ class EVChargeTrackerCard extends HTMLElement {
         : liveSession
           ? (progressSoc !== null && progressSoc >= targetSoc ? (socIsFresh && targetConfirmed ? "Objetivo alcanzado" : "Objetivo según última lectura · pendiente de confirmar") : progressSocIsEstimated ? "Progreso estimado por energía" : "Progreso hacia el objetivo")
           : targetProgressAvailable
-            ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}%`)
+            ? (progressSoc >= targetSoc ? "Objetivo alcanzado" : `Progreso registrado: ${this._fmt(targetProgress,0)}% del recorrido hasta el objetivo`)
             : "Progreso registrado no disponible";
+
+    // The target marker and fill share the physical battery's 0–100% scale.
+    // Keep the relative session-progress calculation above for its existing label.
+    const socTargetBar = (value, label) => {
+      const knownSoc = typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+      const goalText = validTargetSoc ? "Objetivo " + this._fmt(targetSoc,1) + "%" + (!targetIsFresh ? " · última lectura" : "") : "Objetivo no disponible";
+      const scaleLabel = (knownSoc ? label + ": " + this._fmt(value,1) + "%" : "Progreso hacia el objetivo no disponible") + " · " + goalText + " · Escala de 0 a 100%";
+      const marker = validTargetSoc ? `<span class="soc-progress-marker" style="--ct-soc-target:${targetSoc}%" title="${this._escape(goalText)}" aria-hidden="true"></span>` : "";
+      return `<div class="soc-progress" role="img" aria-label="${this._escape(scaleLabel)}"><div class="soc-progress-track"><span class="soc-progress-fill" style="width:${knownSoc ? value : 0}%"></span></div>${marker}</div>`;
+    };
 
     // Use a recent rolling power average while charging. Completed sessions
     // contribute a persisted average so the card can forecast while idle too.
@@ -1532,14 +1542,27 @@ class EVChargeTrackerCard extends HTMLElement {
           }
         }
         /* Segment the track rather than rounding the measured fill to a whole block. */
-        .battery-track,.soc-progress {
+        .battery-track,.soc-progress-track {
           --blocks:linear-gradient(to right,#000 0 calc(100% - 2px),transparent calc(100% - 2px));
           -webkit-mask:var(--blocks) left / 4% 100% repeat-x;
           mask:var(--blocks) left / 4% 100% repeat-x;
           border-radius:2px;
         }
         .battery-track { -webkit-mask-size:10% 100%; mask-size:10% 100%; }
-        .soc-progress { height:13px; }
+        .soc-progress { height:13px; overflow:visible; background:transparent; }
+        .soc-progress-track { height:100%; overflow:hidden; background:var(--divider-color); }
+        .soc-progress-marker {
+          position:absolute; z-index:1; top:50%; left:clamp(2px,var(--ct-soc-target),calc(100% - 2px));
+          transform:translate(-50%,-50%); width:3px; height:19px; pointer-events:none;
+          background:linear-gradient(#fff6b8,#ffd33f 45%,#ff8c35);
+          box-shadow:0 0 0 1px #7f380f,0 0 5px #ffb326;
+        }
+        .soc-progress-marker::before,.soc-progress-marker::after {
+          content:""; position:absolute; left:50%; transform:translateX(-50%); width:7px; height:3px;
+          background:#ffe25a; box-shadow:0 0 0 1px #7f380f;
+        }
+        .soc-progress-marker::before { top:0; }
+        .soc-progress-marker::after { bottom:0; }
         .battery-track span,.soc-progress-fill {
           background:linear-gradient(#94f4ff 0 15%,#49ceff 15% 68%,#2594f4 68%);
         }
@@ -1547,9 +1570,37 @@ class EVChargeTrackerCard extends HTMLElement {
         .battery-health-item,.vampire-drain-item,.energy-efficiency-item {
           border-radius:6px; box-shadow:inset 0 -3px var(--divider-color);
         }
+        /* One spacing scale for the main panels and their data tiles.
+           Keep the header/animation, status text and compact history hierarchy distinct. */
+        .wrap {
+          --ct-panel-gap:14px;
+          --ct-tile-gap:8px;
+          --ct-panel-padding:14px;
+        }
+        .wrap > :is(.live-hero,.latest,.battery-health,.vampire-drain,.energy-efficiency,.chart-card,.charts,.history-summary,.history-filter-panel) {
+          margin-block:var(--ct-panel-gap) 0;
+          margin-inline:0;
+        }
+        .wrap > .telemetry-freshness { margin-block:var(--ct-tile-gap) 0; }
+        .wrap > .row { margin-block:var(--ct-tile-gap) 0; }
+        .wrap > .charts { gap:var(--ct-panel-gap); }
+        .wrap > .charts > .chart-card { margin:0; }
+        .wrap :is(.chart-card,.battery-health,.vampire-drain,.energy-efficiency,.history-summary) {
+          padding:var(--ct-panel-padding);
+        }
+        .wrap :is(.metrics,.battery-health-grid,.vampire-drain-grid,.energy-efficiency-grid,.range-summary,.overview-grid,.history-summary-stats,.charge-type-grid,.history-filters,.period-detail-grid) {
+          gap:var(--ct-tile-gap);
+        }
+        .wrap :is(.analytics-overview,.category-overview) > :is(.analytics-heading,.scope-label,.period-select-label,.history-coverage,.chart-info,.analytics-chart-heading) {
+          margin-block:0;
+        }
+        @container chargetrack (max-width:420px) {
+          .wrap { --ct-panel-padding:12px; }
+        }
         @media (forced-colors:active) {
           .top .eyebrow,.top h2 { background:none; filter:none; color:CanvasText; }
-          .battery-track,.soc-progress { -webkit-mask:none; mask:none; background:Canvas; outline:1px solid CanvasText; }
+          .battery-track,.soc-progress-track { -webkit-mask:none; mask:none; background:Canvas; outline:1px solid CanvasText; }
+          .soc-progress-marker,.soc-progress-marker::before,.soc-progress-marker::after { forced-color-adjust:none; background:CanvasText; box-shadow:0 0 0 1px Canvas; }
           .battery-track span,.soc-progress-fill { forced-color-adjust:none; background:Highlight; }
         }
       </style>
@@ -1600,7 +1651,7 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, validSocValue && !socIsFresh ? "Último SOC" : "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, validTargetSoc && !targetIsFresh ? "Último objetivo" : "Objetivo")}</div>
             ${targetSocConfigured ? `<div class="forecast-target">
               <div class="forecast-progress-label" aria-label="Batería actual ${validSocValue ? this._fmt(currentSoc,1) + "%" : "no disponible"}; objetivo ${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "no disponible"}">${validSocValue && validTargetSoc ? (Math.max(0,targetSoc-currentSoc) > 0 ? "+" + this._fmt(Math.max(0,targetSoc-currentSoc),1) + " puntos hasta el objetivo" : "Objetivo alcanzado según lectura disponible") : "Progreso hacia el objetivo"}</div>
-              <div class="soc-progress"><span class="soc-progress-fill" style="width:${validSocValue && validTargetSoc && targetSoc > 0 ? Math.max(0,Math.min(100,currentSoc / targetSoc * 100)) : 0}%"></span></div>
+              ${socTargetBar(validSocValue ? currentSoc : null, socIsFresh ? "Batería actual" : "Último SOC")}
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
                 <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
@@ -1617,7 +1668,7 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="session-energy"><div class="session-energy-reading"><strong>${publicEstimateFallback ? "≈ " + this._fmt(publicEstimate,2) : energy === null ? "—" : this._fmt(energy,2)} <small>${publicEstimateFallback ? "kWh" : this._escape(energyUnit)}</small></strong><span>${publicEstimateFallback ? estimateLabel(energyRecord) : publicEnergyRecord ? "ENERGÍA REGISTRADA · VEHÍCULO" : "ENERGÍA ENTREGADA"}</span>${publicEstimate !== null ? `<span title="${this._escape(estimateDescription(energyRecord))}">${publicEstimateFallback ? this._escape(estimateDescription(energyRecord)) : "≈ " + this._fmt(publicEstimate,2) + " kWh · " + estimateLabel(energyRecord)}</span>` : ""}</div><div class="session-energy-reading session-power-reading"><strong>${publicPowerDisplayFallback ? this._fmt(lastPublicPower,2,true) : chargingPowerKw === null ? "—" : this._fmt(chargingPowerKw,2,true)} <small>kW</small></strong><span>${publicPowerDisplayFallback ? "ÚLTIMA POTENCIA · " + this._escape(ageText(lastPublicPowerAge)) : "POTENCIA ACTUAL"}</span></div></div>
             ${current && !currentPaused && (socRate !== null || rangeRate !== null) ? `<div class="charge-rate-strip" aria-label="Velocidad real de carga">${socRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(socRate,1)}</strong><span>SOC/h</span></div>` : ""}${rangeRate !== null ? `<div class="charge-rate-item"><strong>${this._fmt(rangeRate,1)}</strong><span>km/h de autonomía</span></div>` : ""}</div>` : ""}
             <div class="rings ${current ? "rings-live" : "rings-compact"}">${this._socRing(socStart, energyRecord?.soc_start_quality === "provisional" ? "Batería inicial · provisional" : energyRecord?.soc_start_quality === "early_observation" ? "Batería inicial · aproximada" : "Batería inicial")}${this._socRing(current ? (progressSoc ?? (validSocValue ? currentSoc : null)) : displaySocEnd, current ? (progressSoc === null && validSocValue ? "Último SOC" : progressSocIsEstimated ? "Batería estimada" : "Batería actual") : "Batería final")}</div>
-            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line"><div class="soc-progress" role="img" aria-label="${targetProgressAvailable ? "Progreso desde el SOC inicial hasta el objetivo" : "Progreso hacia el objetivo no disponible"}"><span class="soc-progress-fill" style="width:${targetProgressAvailable ? targetProgress : 0}%"></span></div></div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
+            ${targetSocConfigured ? `<div class="soc-progress-wrap"><div class="target-soc progress-target-heading"><span>OBJETIVO DE CARGA</span><strong class="soc-progress-target">${validTargetSoc ? this._fmt(targetSoc,0) + "%" : "—"}</strong></div><div class="soc-progress-line">${socTargetBar(progressSoc, completedSession ? "Batería final" : progressSocIsEstimated ? "Batería estimada" : "Batería actual")}</div><div class="soc-progress-label ${liveSession ? "live-countdown" : ""}">${this._escape(completedSession ? targetProgressLabel : ((liveSession || countdownCanRun || countdownLabel) ? countdownLabel : targetProgressLabel))}</div></div>` : ""}
             <div class="metrics">
               <div class="metric"><strong>${this._duration(displayedDuration)}</strong><span>${durationLabelFor(durationBasis)}</span></div>
               <div class="metric">
