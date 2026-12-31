@@ -16,6 +16,7 @@ const artifacts = join(root, "artifacts/charge-track-visual");
 function contentType(path) {
   if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
   if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".ttf")) return "font/ttf";
   if (path.endsWith(".gif")) return "image/gif";
   if (path.endsWith(".webp")) return "image/webp";
   return "text/html; charset=utf-8";
@@ -1009,4 +1010,34 @@ test("historical public pending and home AC can be corrected to DC with receipt 
   await card.locator(".history-type-filter").selectOption("domestic_dc");
   assert.equal(await card.locator(".row").count(),1);
   assert.match(await card.locator(".row").innerText(),/Doméstica · DC/);
+});
+
+test("Turbo loads the local face and fits custom mixed-case titles in narrow and wide cards", async t => {
+  const page = await startBrowser(t);
+  const title = "¿Mi eléctrico? ¡Sí! · C10 ProMax";
+  for (const [width, theme] of [[320, "dark"], [390, "light"], [768, "auto"]]) {
+    const result = await page.evaluate(async ({ width, theme, title }) => {
+      document.getElementById("host").style.setProperty("--fixture-card-width", width + "px");
+      const card = document.querySelector("ev-charge-tracker-card");
+      card.setConfig({ name: title, theme_mode: theme, entities: { current_soc: "sensor.demo_soc" } });
+      card.hass = { states: { "sensor.demo_soc": { state: "68.4", attributes: {} } }, locale: { language: "es-ES" } };
+      const faces = await document.fonts.load('20px "ChargeTrack Turbo"', title);
+      const top = card.shadowRoot.querySelector(".top");
+      const heading = top.querySelector("h2");
+      return {
+        loaded: faces.some(face => face.status === "loaded"),
+        family: getComputedStyle(heading).fontFamily,
+        transform: getComputedStyle(heading).textTransform,
+        title: heading.textContent,
+        overflow: top.scrollWidth - top.clientWidth,
+        fill: card.shadowRoot.querySelector(".battery-track span")?.style.width,
+      };
+    }, { width, theme, title });
+    assert.ok(result.loaded);
+    assert.match(result.family, /ChargeTrack Turbo/);
+    assert.equal(result.transform, "none");
+    assert.equal(result.title, title);
+    assert.ok(result.overflow <= 1, JSON.stringify(result));
+    assert.equal(result.fill, "68.4%");
+  }
 });

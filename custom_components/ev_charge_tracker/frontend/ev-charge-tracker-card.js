@@ -50,6 +50,12 @@ function chargeTrackApplyProfile(config, profile) {
   };
 }
 const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
+// A document-level FontFace also works inside the card's shadow root.
+// Register once per module, outside the live rendering cycle.
+if (typeof FontFace === "function" && typeof document !== "undefined" && document.fonts) {
+  const turbo = new FontFace("ChargeTrack Turbo", 'url("/ev_charge_tracker/pixel-art/chargetrack-turbo.ttf") format("truetype")', { display: "swap" });
+  document.fonts.add(turbo);
+}
 class EVChargeTrackerCard extends HTMLElement {
   setConfig(config) {
     // Home Assistant calls setConfig with the stub while the user is still
@@ -1480,11 +1486,77 @@ class EVChargeTrackerCard extends HTMLElement {
         .legacy-comparison{display:grid;gap:4px;padding:6px 0;border-bottom:1px solid var(--divider-color);font-size:11px}
         @container chargetrack (max-width:640px){.charge-type-grid,.charge-type-grid.four-types{grid-template-columns:1fr}.charge-type-card{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr);gap:7px;align-items:center}.charge-type-values{margin:0}.charge-type-name{column-gap:5px}.charge-type-name small{grid-column:2}.row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.row-stats{gap:6px}.row-value{font-size:14px}.row-date{font-size:11px}}
         @container chargetrack (max-width:420px){.analytics-overview,.category-overview{padding:11px}.charge-type-name strong{font-size:11px}.charge-type-values strong{font-size:13px}.overview-grid strong{font-size:16px}.row{grid-template-columns:1fr}.row-main{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;align-items:center}.row-main .row-type{justify-self:end;margin-top:0;white-space:normal}.row-main .row-sub{grid-column:1/-1}.row{padding:10px;gap:6px}.row-stats{gap:8px}.row-value{font-size:17px}.row-energy-label{margin:0}.history-editor summary{min-height:30px}}
+
+        /* Turbo: scope the wordmark to the header, leaving analytics labels alone. */
+        .top {
+          position:relative; align-items:center; flex-wrap:wrap; padding-bottom:16px;
+          --turbo-logo-shadow:drop-shadow(0 1px #007aa9) drop-shadow(-1px 2px #113573);
+          --turbo-title-shadow:drop-shadow(0 1px #f95121) drop-shadow(-1px 2px #8c203b) drop-shadow(-2px 2px #210f31);
+        }
+        .top[data-palette="light"] {
+          --turbo-logo-shadow:drop-shadow(0 1px #005488) drop-shadow(0 -1px #0e6695) drop-shadow(-1px 1px #034179);
+          --turbo-title-shadow:drop-shadow(0 -1px #ab491a) drop-shadow(0 1px #ce4c17) drop-shadow(-1px 2px #661835);
+        }
+        .top > :first-child { flex:1 1 155px; min-width:0; overflow-wrap:anywhere; }
+        .top .status { max-width:100%; box-sizing:border-box; white-space:normal; overflow-wrap:anywhere; }
+        .top .eyebrow,.top h2 {
+          width:fit-content; max-width:100%; box-sizing:border-box; padding:0 .35em 0 .04em;
+          font:normal clamp(15px,4.5cqw,23px)/1.32 "ChargeTrack Turbo",system-ui,sans-serif;
+          letter-spacing:0; text-transform:none;
+        }
+        .top h2 { font-size:clamp(18px,5.9cqw,32px); margin-top:3px; }
+        .top .eyebrow::before {
+          content:""; display:inline-block; width:1.25em; height:.6em; transform:skew(-22deg); margin-right:.25em;
+          background:linear-gradient(90deg,transparent,#e3ffff) right top/60% 19% no-repeat,
+            linear-gradient(90deg,transparent,#6ee8ff) right center/80% 19% no-repeat,
+            linear-gradient(90deg,transparent,#209aff) right bottom/100% 19% no-repeat;
+        }
+        .top::after {
+          content:""; position:absolute; pointer-events:none; bottom:0; left:1%; width:98%; height:6px; transform:skewX(-35deg);
+          background:linear-gradient(90deg,#ff6334,#ffc936 27%,transparent 67%) left bottom/89% 2px no-repeat,
+            linear-gradient(90deg,#ff7934,transparent 56%) 0 1px/70% 1px no-repeat,
+            repeating-linear-gradient(90deg,#62dcff 0 5px,transparent 5px 9px) right/25px 6px no-repeat,
+            linear-gradient(90deg,transparent,#3dcfff) calc(100% - 30px) 50%/33% 1px no-repeat;
+        }
+        @supports ((-webkit-background-clip:text) or (background-clip:text)) {
+          .top .eyebrow {
+            background-image:linear-gradient(#82dcff 14%,#f4feff 44%,#a2edff 57%,#3397ff 59%,#9cf8ff 78%,#fff 90%);
+            filter:var(--turbo-logo-shadow);
+          }
+          .top h2 {
+            background-image:linear-gradient(#fffde1 18%,#fff893 37%,#ffe25a 52%,#ffb326 63%,#ff7233 79%,#ffd986 94%);
+            filter:var(--turbo-title-shadow);
+          }
+          .top .eyebrow,.top h2 {
+            background-size:100% 1.32em; -webkit-background-clip:text; background-clip:text; color:transparent;
+          }
+        }
+        /* Segment the track rather than rounding the measured fill to a whole block. */
+        .battery-track,.soc-progress {
+          --blocks:linear-gradient(to right,#000 0 calc(100% - 2px),transparent calc(100% - 2px));
+          -webkit-mask:var(--blocks) left / 4% 100% repeat-x;
+          mask:var(--blocks) left / 4% 100% repeat-x;
+          border-radius:2px;
+        }
+        .battery-track { -webkit-mask-size:10% 100%; mask-size:10% 100%; }
+        .soc-progress { height:13px; }
+        .battery-track span,.soc-progress-fill {
+          background:linear-gradient(#94f4ff 0 15%,#49ceff 15% 68%,#2594f4 68%);
+        }
+        .battery-health,.vampire-drain,.energy-efficiency,.chart-card { border-radius:11px; }
+        .battery-health-item,.vampire-drain-item,.energy-efficiency-item {
+          border-radius:6px; box-shadow:inset 0 -3px var(--divider-color);
+        }
+        @media (forced-colors:active) {
+          .top .eyebrow,.top h2 { background:none; filter:none; color:CanvasText; }
+          .battery-track,.soc-progress { -webkit-mask:none; mask:none; background:Canvas; outline:1px solid CanvasText; }
+          .battery-track span,.soc-progress-fill { forced-color-adjust:none; background:Highlight; }
+        }
       </style>
       <ha-card>
         <div class="wrap" data-theme="${themeMode}">
-          <div class="top">
-            <div><div class="eyebrow">Cargas · Última carga</div><h2>${this._escape(title)}</h2>${vehicleLabel !== title || vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div>` : ""}</div>
+          <div class="top" data-palette="${effectiveTheme}">
+            <div><div class="eyebrow">${title === "ChargeTrack" ? "Cargas · Última carga" : "ChargeTrack"}</div><h2>${this._escape(title)}</h2>${vehicleLabel !== title || vehicleDetails ? `<div class="vehicle-subtitle">${this._escape(vehicleLabel)}${vehicleDetails ? " · " + this._escape(vehicleDetails) : ""}</div>` : ""}</div>
             <div class="status ${publicTelemetryUnconfirmed ? "warn" : charging && !inconsistentConnection ? "active" : (statusWarning || inconsistentConnection) ? "warn" : completedSession && hasPluggedReading && cableDisconnected ? "disconnected" : completedSession && hasPluggedReading && cableConnected ? "connected" : status === "idle" && !cableConnected ? "idle" : hasPluggedReading && cableDisconnected ? "disconnected" : currentPaused || status === "paused" ? "pause" : hasPluggedReading && cableConnected && !charging && status !== "pending_finalization" && !statusWarning ? "connected" : status === "pending_finalization" ? "pending" : status === "completed" ? "completed" : ""}">
               <i class="dot"></i>${this._escape(statusLabel)}
             </div>
