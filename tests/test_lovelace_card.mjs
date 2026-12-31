@@ -2366,7 +2366,7 @@ test("does not draw historical consumption across cumulative counter resets", ()
 
 
 test("shows the final timestamp for every completed historical session", () => {
-  assert.match(source, /\$\{item\.public_end_observed_at \? "Fin observado" : "Fin"\}: \$\{this\._date\(item\.ended_at \|\| item\.completed_at\)\}/);
+  assert.match(source, /\$\{item\.public_end_observed_at \? "Fin observado" : item\.domestic_transfer_end_at \? "Desconexión o fin de sesión" : "Fin"\}: \$\{this\._date\(item\.ended_at \|\| item\.completed_at\)\}/);
 });
 
 test("consumption chart exposes a separate period selector and uses it for history", () => {
@@ -4134,4 +4134,22 @@ test("AC/DC correction targets the actual owning profile, and failures restore s
   assert.equal(messages.length,2);
   assert.ok(messages.every(msg=>msg.type==="ev_charge_tracker/correct_session_charging_type"&&msg.entry_id==="owner"&&msg.session_id==="same-timestamp"));
   assert.equal(messages[1].charging_type,"ac");
+});
+
+test("confirmed domestic transfer end marker is separate from later disconnect and consolidation", () => {
+  const start="2026-12-30T22:37:00Z", stop="2026-12-31T06:17:00Z", end="2026-12-31T16:48:00Z", completed="2026-12-31T16:53:00Z";
+  const record={status:"completed",location_type:"domestic",charging_type:"ac",session_id:start,
+    started_at:start,ended_at:end,completed_at:completed,domestic_transfer_end_at:stop,soc_start:52,soc_end:90,
+    soc_end_quality:"confirmed",energy_kwh:34.53,energy_valid:true,cost:6.93,
+    curve_samples:[{at:start,soc_pct:52,power_kw:4.5,energy_kwh:0},
+      {at:stop,soc_pct:89,power_kw:0,energy_kwh:34.53},{at:"2026-12-31T06:28:41Z",soc_pct:90,power_kw:0,energy_kwh:34.53},
+      {at:end,soc_pct:90,power_kw:0,energy_kwh:34.53}]};
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{latest_session:record,sessions:[record]}}});
+  const marker=Number(html.match(/class="curve-end-marker" x1="([^"]+)"/)[1]);
+  assert.ok(Math.abs(marker-(460/1091*320))<0.1);
+  assert.match(html,/Fin de transferencia:/);
+  assert.match(html,/Desconexión o fin de sesión:/);
+  assert.match(html,/Consolidada:/);
+  assert.doesNotMatch(html,/Batería final · provisional/);
 });

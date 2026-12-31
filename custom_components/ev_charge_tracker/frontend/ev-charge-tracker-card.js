@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.46";
+const CARD_VERSION = "0.2.47";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -1784,7 +1784,7 @@ class EVChargeTrackerCard extends HTMLElement {
             </div>
             ${latestEstimate !== null || (latestIsPublic && latestDelivered !== null && latestRawEnergy !== null) ? `<div class="last-session-telemetry">${latestEstimate !== null ? `<span title="${this._escape(estimateDescription(latest))}">${latestEstimateFallback ? this._escape(estimateDescription(latest)) : "≈ " + this._fmt(latestEstimate,2) + " kWh · " + estimateLabel(latest)}</span>` : ""}${latestIsPublic && latestDelivered !== null && latestRawEnergy !== null ? `<span>${this._fmt(latestRawEnergy,2)} kWh · TELEMETRÍA DEL VEHÍCULO${latest.energy_measurement_status === "partial" ? " (PARCIAL)" : ""}</span>` : ""}</div>` : ""}
             <div class="row-sub">${durationLabelFor(durationBasis)}: ${this._duration(displayedDuration)}</div>${durationDetails}
-            ${latestIsPublic && Number(latest.public_consolidation_delay_seconds) >= 60 ? `<div class="row-sub">Fin observado: ${this._date(latest.ended_at)}</div><div class="row-sub">Consolidada: ${this._date(latest.completed_at)}</div>` : ""}
+            ${!latestIsPublic && latest.domestic_transfer_end_at ? `<div class="row-sub">Fin de transferencia: ${this._date(latest.domestic_transfer_end_at)}</div><div class="row-sub">Consolidada: ${this._date(latest.completed_at || latest.ended_at)}</div>` : ""}${latestIsPublic && Number(latest.public_consolidation_delay_seconds) >= 60 ? `<div class="row-sub">Fin observado: ${this._date(latest.ended_at)}</div><div class="row-sub">Consolidada: ${this._date(latest.completed_at)}</div>` : ""}
           </section>` : ""}
           ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
@@ -1908,7 +1908,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <details class="history-editor" data-editor-key="${this._escape(receiptKey)}" ${openHistoryEditors.has(receiptKey) ? "open" : ""}>
                 <summary>${isPublicSession && historyProfileId ? "Detalles y editar ticket" : "Detalles de la carga"}</summary>
                 <div class="history-editor-body">
-                  <div class="row-sub">${item.public_end_observed_at ? "Fin observado" : "Fin"}: ${this._date(item.ended_at || item.completed_at)}</div>${Number(item.public_consolidation_delay_seconds) >= 60 ? `<div class="row-sub">Consolidada: ${this._date(item.completed_at)}</div>` : ""}
+                  <div class="row-sub">${item.public_end_observed_at ? "Fin observado" : item.domestic_transfer_end_at ? "Desconexión o fin de sesión" : "Fin"}: ${this._date(item.ended_at || item.completed_at)}</div>${item.domestic_transfer_end_at ? `<div class="row-sub">Fin de transferencia: ${this._date(item.domestic_transfer_end_at)}</div><div class="row-sub">Consolidada: ${this._date(item.completed_at || item.ended_at)}</div>` : ""}${Number(item.public_consolidation_delay_seconds) >= 60 ? `<div class="row-sub">Consolidada: ${this._date(item.completed_at)}</div>` : ""}
                   ${["effective","effective_partial"].includes(durationBasisFor(item)) && nonnegative(item.session_elapsed_seconds ?? matchingComparison(item)?.session_elapsed_seconds)!==null ? `<div class="row-sub">Tiempo de sesión (incluidas pausas): ${this._duration(nonnegative(item.session_elapsed_seconds ?? matchingComparison(item)?.session_elapsed_seconds)/60)}${durationBasisFor(item)==="effective_partial"?" · Registro parcial del tiempo efectivo":""}</div>` : ""}
                   ${energyMeasurementLabel ? `<div class="row-sub energy-measurement-${item.energy_measurement_status}">${itemDelivered !== null ? "Telemetría del vehículo · " + (itemRawEnergy === null ? "" : this._fmt(itemRawEnergy,2) + " kWh · ") : ""}${energyMeasurementLabel}</div>` : ""}
                   ${itemEstimate !== null ? `<div class="row-sub" title="${this._escape(estimateDescription(item))}">≈ ${this._fmt(itemEstimate,2)} kWh · ${item.public_estimated_battery_energy_status === "partial" ? "Estimación hasta último SOC" : "Batería estimada por SOC"}</div>` : ""}
@@ -2409,7 +2409,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const observationTimes = samples.flatMap(sample => definitions.map(definition =>
       sample[definition.key] != null && sample[definition.key] !== "" && Number.isFinite(Number(sample[definition.key]))
         ? Date.parse(publicCurve ? sample[definition.timeKey] || "" : sample.at) : NaN)).filter(Number.isFinite);
-    const endObservedValue = Date.parse((publicCurve ? record?.public_end_observed_at : record?.ended_at) || "");
+    const endObservedValue = Date.parse((publicCurve ? record?.public_end_observed_at : record?.domestic_transfer_end_at || record?.ended_at) || "");
     const endObservedAt = Number.isFinite(endObservedValue) && endObservedValue >= firstAt ? endObservedValue : null;
     const lastAt = Math.max(firstAt, ...observationTimes, endObservedAt ?? firstAt);
     const span = Math.max(1, lastAt - firstAt);

@@ -973,3 +973,39 @@ class CategorizedEfficiencyRefreshTests(unittest.TestCase):
         result = coordinator.data["categorized_energy_efficiency"]
         self.assertEqual(result["status"], "missing_input_energy")
         self.assertIsNone(result["efficiency_pct"])
+
+
+def test_terminal_pause_soc_evidence_rejects_unproven_or_resumed_sessions():
+    from copy import deepcopy
+    from custom_components.ev_charge_tracker.coordinator import _domestic_transfer_end_soc_evidence
+    record = {
+        "location_type": "domestic", "started_at": "2026-12-30T22:37:00+00:00",
+        "ended_at": "2026-12-31T16:48:00+00:00", "soc_start": 52, "soc_end": 90,
+        "energy_valid": True, "energy_kwh": 34.53,
+        "state_transitions": [{"at": "2026-12-31T06:17:30+00:00", "from": "charging",
+                               "to": "paused", "reason": "zero_power_or_charging_off"}],
+        "curve_samples": [
+            {"at": "2026-12-31T06:17:00+00:00", "power_kw": 0},
+            {"at": "2026-12-31T06:28:41+00:00", "soc_at": "2026-12-31T06:28:41+00:00",
+             "soc_pct": 90, "power_kw": 0},
+        ],
+    }
+    assert _domestic_transfer_end_soc_evidence(record, 81.9)
+    for alter in (
+        lambda r: r["state_transitions"].clear(),
+        lambda r: r["curve_samples"].clear(),
+        lambda r: [p.pop("power_kw", None) for p in r["curve_samples"]],
+        lambda r: r["curve_samples"][1].update(soc_at="2026-12-31T04:30:00+00:00"),
+        lambda r: r["curve_samples"][1].pop("soc_at"),
+        lambda r: r["curve_samples"][1].update(soc_pct=89),
+        lambda r: r["curve_samples"][1].update(at="2026-12-31T17:00:00+00:00",soc_at="2026-12-31T17:00:00+00:00"),
+        lambda r: r["state_transitions"].append({"at":"2026-12-31T08:00:00+00:00","from":"paused","to":"charging","reason":"positive_power"}),
+        lambda r: r["curve_samples"].append({"at":"2026-12-31T08:00:00+00:00","power_kw":4.5}),
+        lambda r: r.update(odometer_start_km=10000,odometer_last_km=10001,odometer_last_at="2026-12-31T06:25:00+00:00"),
+        lambda r: r.update(energy_valid=False),
+        lambda r: r.update(energy_kwh=20),
+        lambda r: r.update(location_type="public"),
+    ):
+        modified=deepcopy(record)
+        alter(modified)
+        assert _domestic_transfer_end_soc_evidence(modified,81.9) is None, modified
