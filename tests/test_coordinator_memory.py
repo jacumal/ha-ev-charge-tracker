@@ -826,11 +826,13 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(record["location_type"], "domestic")
         self.assertEqual(record["charging_type"], "dc")
-        # The retained DC connector conflicts with a domestic location;
-        # preserve both facts and report an unclassifiable category.
+        # The retained public-DC meter boundary is not a verified
+        # domestic-DC output measurement. Preserve both facts; do not
+        # recategorize efficiency without matching physical evidence.
+        self.assertEqual(record["categorized_energy_efficiency"]["category"], "domestic_dc")
         self.assertEqual(
             record["categorized_energy_efficiency"]["status"],
-            "unknown_category",
+            "unknown_measurement_point",
         )
         self.coordinator._async_save.assert_awaited_once()
 

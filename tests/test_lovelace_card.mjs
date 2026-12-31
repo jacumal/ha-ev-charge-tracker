@@ -4088,3 +4088,46 @@ test("effective charging timer remains stable across pauses, and the total sessi
   assert.match(done,/Registro parcial del tiempo efectivo/);
   assert.match(done,/<small>Tiempo efectivo registrado<\/small><b>7 h 40 min<\/b>/);
 });
+
+test("historical AC/DC is independently editable for domestic and public sessions",()=>{
+  const base={status:"completed",started_at:"2026-12-29T08:00:00Z",ended_at:"2026-12-29T09:00:00Z",energy_valid:true,energy_kwh:20,currency:"EUR"};
+  const records=[
+    {...base,session_id:"public-pending",location_type:"public",charging_type:"unknown",public_receipt_energy_kwh:28.49,public_cost_eur:11.12},
+    {...base,session_id:"home-dc",location_type:"domestic",charging_type:"dc",charging_type_manually_corrected:true,cost:4,cost_status:"complete"},
+    {...base,session_id:"home-unknown",location_type:"domestic",charging_type:"unknown",cost:4,cost_status:"complete"},
+    {...base,session_id:"location-unknown",location_type:"unknown"},
+  ];
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
+    {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"4",attributes:{profile_entry_id:"profile",sessions:records}}});
+  assert.equal((html.match(/<select class="session-charging-type-select"/g)||[]).length,3);
+  assert.match(html,/data-session-id="public-pending" data-charging-type="unknown" aria-label="Corregir tipo AC\/DC"/);
+  assert.match(html,/data-session-id="home-dc" data-charging-type="dc" aria-label="Corregir tipo AC\/DC"/);
+  assert.match(html,/Doméstica · DC · Corregida/);
+  assert.match(html,/charge-type-card kind-domestic_dc/);
+  assert.match(html,/option value="domestic_dc"/);
+  assert.match(html,/Doméstica · tipo pendiente/);
+  assert.match(html,/Guardado: 28,49 kWh/);
+  assert.match(html,/11,12 €/);
+});
+
+test("AC/DC correction targets the actual owning profile, and failures restore selection",async()=>{
+  const registry=new Map(), listeners=[], messages=[], validity=[];
+  const select={dataset:{sessionId:"same-timestamp",chargingType:"unknown"},value:"dc",
+    addEventListener:(name,fn)=>listeners.push(fn),disabled:false,setCustomValidity:message=>validity.push(message),reportValidity:()=>{}};
+  class HTMLElement{
+    attachShadow(){this.shadowRoot={innerHTML:"",querySelectorAll:sel=>sel===".session-charging-type-select"?[select]:[],querySelector:()=>null};return this.shadowRoot}
+  }
+  runInNewContext(source,{HTMLElement,customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card=new (registry.get("ev-charge-tracker-card"))();
+  card.setConfig({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",profile_entry_id:"wrong"}});
+  let fail=true;
+  card.hass={locale:{language:"es-ES"},states:{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"1",attributes:{profile_entry_id:"owner",sessions:[{session_id:"same-timestamp",status:"completed",ended_at:"2026-12-29T09:00:00Z",location_type:"public",charging_type:"unknown"}]}}},callWS:async msg=>{messages.push(msg);if(fail)throw Error("rejected");return {success:true}}};
+  await listeners[0]();
+  assert.equal(select.value,"unknown");assert.equal(select.disabled,false);assert.match(validity.at(-1),/No se ha podido guardar/);
+  fail=false;select.value="ac";
+  await listeners[0]();
+  assert.equal(select.dataset.chargingType,"ac");
+  assert.equal(messages.length,2);
+  assert.ok(messages.every(msg=>msg.type==="ev_charge_tracker/correct_session_charging_type"&&msg.entry_id==="owner"&&msg.session_id==="same-timestamp"));
+  assert.equal(messages[1].charging_type,"ac");
+});

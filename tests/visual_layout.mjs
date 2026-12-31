@@ -960,3 +960,53 @@ test("mobile and narrow desktop show stable effective time plus total connection
     assert.match(await card.locator(".latest").innerText(),/Tiempo de sesión \(incluidas pausas\): 11 h 0 min/);
   }
 });
+
+test("historical public pending and home AC can be corrected to DC with receipt intact on desktop and phone",async t=>{
+  const page=await startBrowser(t,1353);
+  const card=page.locator("ev-charge-tracker-card");
+  await page.evaluate(()=>{
+    const c=document.querySelector("ev-charge-tracker-card");
+    c.setConfig({display_mode:"complete",entities:{status:"sensor.ct_status",history:"sensor.ct_history",profile_entry_id:"stale-profile"}});
+    const base={status:"completed",energy_valid:true,energy_kwh:20,currency:"EUR"};
+    const records=[
+      {...base,started_at:"2026-12-30T08:00:00Z",ended_at:"2026-12-30T09:00:00Z",session_id:"public-pending",location_type:"public",charging_type:"unknown",public_receipt_energy_kwh:28.49,public_cost_eur:11.12},
+      {...base,started_at:"2026-12-29T08:00:00Z",ended_at:"2026-12-29T09:00:00Z",session_id:"home-ac",location_type:"domestic",charging_type:"ac",cost:4,cost_status:"complete"},
+    ];
+    const states={"sensor.ct_status":{state:"idle",attributes:{}},"sensor.ct_history":{state:"2",attributes:{sessions:records,profile_entry_id:"actual-owner",latest_session:records[0]}}};
+    window.typeWrites=[];
+    c.hass={locale:{language:"es-ES"},states,callWS:async msg=>{
+      if(msg.type!=="ev_charge_tracker/correct_session_charging_type")return {profiles:[]};
+      window.typeWrites.push(msg);
+      const old=c._hass.states["sensor.ct_history"];
+      const sessions=old.attributes.sessions.map(r=>r.session_id===msg.session_id?{...r,charging_type:msg.charging_type,charging_type_manually_corrected:true}:r);
+      c.hass={...c._hass,states:{...c._hass.states,"sensor.ct_history":{...old,attributes:{...old.attributes,sessions,latest_session:sessions[0]}}}};
+      return {success:true};
+    }};
+  });
+  const pub=card.locator(".row").filter({hasText:"Pública · Tipo pendiente"});
+  await pub.locator("summary").click();
+  await pub.locator(".session-charging-type-select").selectOption("dc");
+  const dc=card.locator(".row").filter({hasText:"Pública · DC"});
+  await dc.waitFor();
+  assert.match(await dc.innerText(),/28,49 kWh/);assert.match(await dc.innerText(),/11,12 €/);
+  assert.match(await dc.innerText(),/Corregida/);
+  const home=card.locator(".row").filter({hasText:"Doméstica · AC"});
+  await home.locator("summary").click();
+  await home.locator(".session-charging-type-select").selectOption("dc");
+  const homeDC=card.locator(".row").filter({hasText:"Doméstica · DC"});
+  await homeDC.waitFor();assert.match(await homeDC.innerText(),/20 kWh/);
+  assert.match(await card.locator(".category-overview .kind-domestic_dc").innerText(),/1 carga/);
+  assert.match(await card.locator(".category-overview .kind-domestic_ac").innerText(),/0 cargas/);
+  assert.match(await card.locator(".category-overview .kind-public_dc").innerText(),/1 carga/);
+  const writes=await page.evaluate(()=>window.typeWrites);assert.equal(writes.length,2);
+  assert.ok(writes.every(w=>w.entry_id==="actual-owner"));
+  for(const width of [320,390,500,900]){
+    await page.setViewportSize({width:Math.max(width,500),height:1000});
+    await page.locator("#host").evaluate((el,w)=>el.style.setProperty("--fixture-card-width",w+"px"),width);
+    assert.ok(await card.locator(".wrap").evaluate(el=>el.scrollWidth-el.clientWidth<=1));
+    assert.ok(await card.locator(".category-overview").evaluate(el=>el.scrollWidth-el.clientWidth<=1));
+  }
+  await card.locator(".history-type-filter").selectOption("domestic_dc");
+  assert.equal(await card.locator(".row").count(),1);
+  assert.match(await card.locator(".row").innerText(),/Doméstica · DC/);
+});

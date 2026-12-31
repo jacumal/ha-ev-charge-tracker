@@ -105,6 +105,7 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
 # sessions and integrations until the coordinator migration is complete.
 _EFFICIENCY_CATEGORY = {
     ("domestic", "ac"): ("domestic_ac", "domestic_ac_meter"),
+    ("domestic", "dc"): ("domestic_dc", "domestic_dc_output"),
     ("public", "ac"): ("public_ac", "public_ac_output"),
     ("public", "dc"): ("public_dc", "public_dc_output"),
 }

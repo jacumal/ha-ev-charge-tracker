@@ -149,6 +149,7 @@ async def async_setup_entry(
         EVChargeCategorizedEfficiencySensor(coordinator, entry),
         EVChargeCategorizedInputEnergySensor(coordinator, entry),
         EVChargeCategoryEfficiencySensor(coordinator, entry, "domestic_ac"),
+        EVChargeCategoryEfficiencySensor(coordinator, entry, "domestic_dc"),
         EVChargeCategoryEfficiencySensor(coordinator, entry, "public_ac"),
         EVChargeCategoryEfficiencySensor(coordinator, entry, "public_dc"),
     ]
@@ -814,11 +815,13 @@ class EVChargeCategoryEfficiencySensor(EVChargeBaseSensor):
 
     _CATEGORY_NAMES = {
         "domestic_ac": "Eficiencia de carga doméstica AC",
+        "domestic_dc": "Eficiencia de carga doméstica DC",
         "public_ac": "Eficiencia de carga pública AC",
         "public_dc": "Eficiencia de carga pública DC",
     }
     _ANALYTICS_KEYS = {
-        "domestic_ac": "domestic",
+        "domestic_ac": "domestic_ac",
+        "domestic_dc": "domestic_dc",
         "public_ac": "public_ac",
         "public_dc": "public_dc",
     }
@@ -841,6 +844,7 @@ class EVChargeCategoryEfficiencySensor(EVChargeBaseSensor):
         if isinstance(active, dict):
             active_category = {
                 ("domestic", "ac"): "domestic_ac",
+                ("domestic", "dc"): "domestic_dc",
                 ("public", "ac"): "public_ac",
                 ("public", "dc"): "public_dc",
             }.get((active.get("location_type"), active.get("charging_type")))

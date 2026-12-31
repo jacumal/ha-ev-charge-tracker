@@ -10,6 +10,7 @@ from .const import DOMAIN
 
 PROFILE_COMMAND = "ev_charge_tracker/profiles"
 CORRECT_SESSION_LOCATION_COMMAND = "ev_charge_tracker/correct_session_location"
+CORRECT_SESSION_CHARGING_TYPE_COMMAND = "ev_charge_tracker/correct_session_charging_type"
 SET_PUBLIC_SESSION_COST_COMMAND = "ev_charge_tracker/set_public_session_cost"
 SET_PUBLIC_SESSION_RECEIPT_ENERGY_COMMAND = "ev_charge_tracker/set_public_session_receipt_energy"
 SENSOR_KEYS = (
@@ -121,6 +122,32 @@ async def websocket_correct_session_location(hass, connection, msg):
 
 
 @websocket_api.websocket_command({
+    vol.Required("type"): CORRECT_SESSION_CHARGING_TYPE_COMMAND,
+    vol.Required("entry_id"): str,
+    vol.Required("session_id"): str,
+    vol.Required("charging_type"): vol.In(("ac", "dc", "unknown")),
+})
+@websocket_api.async_response
+async def websocket_correct_session_charging_type(hass, connection, msg):
+    """Correct AC/DC independently of the completed session's location."""
+    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
+        return
+    try:
+        updated = await coordinator.async_correct_session_charging_type(
+            msg["session_id"], msg["charging_type"]
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_charging_type", str(err))
+        return
+    if not updated:
+        connection.send_error(msg["id"], "session_not_found", "Consolidated domestic or public session not found")
+        return
+    connection.send_result(msg["id"], {"success": True})
+
+
+@websocket_api.websocket_command({
     vol.Required("type"): SET_PUBLIC_SESSION_COST_COMMAND,
     vol.Required("entry_id"): str,
     vol.Required("session_id"): str,
@@ -176,5 +203,6 @@ def async_register(hass) -> None:
     """Register the card's profile discovery command."""
     websocket_api.async_register_command(hass, websocket_get_profiles)
     websocket_api.async_register_command(hass, websocket_correct_session_location)
+    websocket_api.async_register_command(hass, websocket_correct_session_charging_type)
     websocket_api.async_register_command(hass, websocket_set_public_session_cost)
     websocket_api.async_register_command(hass, websocket_set_public_session_receipt_energy)

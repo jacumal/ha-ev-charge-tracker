@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.43.
+**Current release:** 0.2.44.
 
 ## Features
 
@@ -15,7 +15,8 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 - Monitor vampire drain during parked periods and distinguish standby consumption from charging activity.
 - Compare charging input energy with estimated or measured battery energy to assess charging efficiency.
 - Keep domestic AC, public AC and public DC efficiency separate, with energy-weighted historical analytics.
-- Review a period-selectable analytics dashboard (month, year or all retained sessions), expandable energy/cost bars and distinct domestic AC, public AC and public DC comparisons. Filter and progressively reveal the unified session history; duration, SOC, efficiency, cost coverage and receipt editing stay available without repeating the recent sessions list.
+- Review a period-selectable analytics dashboard (month, year or all retained sessions), expandable energy/cost bars and distinct domestic AC/DC and public AC/DC comparisons. Filter and progressively reveal the unified session history; duration, SOC, efficiency, cost coverage and receipt editing stay available without repeating the recent sessions list.
+- Correct location and AC/DC subtype of a consolidated session independently; domestic DC and pending-type records are distinct categories. Manual classification never changes raw meter boundary, energy, cost, SOC or receipt values; efficiency remains unavailable without compatible independent measurements.
 - The charging duration counts recorded active transfer only, freezing in pause and stop while the separate session time includes waiting. Older records without timing accounting keep their labelled elapsed duration; gaps in timing accounting are marked partial and excluded from effective-time averages.
 - Recover active or pending sessions after a Home Assistant restart.
 - Configure manual, sensor-based and time-of-use electricity prices.
