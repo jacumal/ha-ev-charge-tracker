@@ -1,5 +1,5 @@
 # ChargeTrack
 
-ChargeTrack is a Home Assistant integration and Lovelace card for monitoring electric-vehicle charging sessions, battery state, energy consumption, charging costs, and charging efficiency.
+EV Management Platform for Home Assistant. Monitor home/public AC and DC sessions, energy, cost, charging curves, efficiency, battery health, parked drain, range and driving consumption from your own Home Assistant sensors.
 
-See the [README](README.md) for installation, configuration, and usage details.
+[English overview](README.md) · [Español](README.es.md) · [Illustrated user guide](docs/user-guide-en.md) · [Manual ilustrado](docs/user-guide-es.md)
