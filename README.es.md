@@ -1,42 +1,243 @@
 <div align="center">
-  <img src="custom_components/ev_charge_tracker/brand/icon.png" width="100" alt="Icono de ChargeTrack">
-  <h1>ChargeTrack</h1>
-  <p><strong>Plataforma de gestión de vehículos eléctricos para Home Assistant</strong></p>
-  <p>Desarrollado en España 🇪🇸 · Para toda la comunidad de Home Assistant</p>
-  <p><a href="README.md">English</a> · <strong>Español</strong></p>
-</div>
+
+<img src="https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/main/custom_components/ev_charge_tracker/brand/icon.png" width="180" alt="ChargeTrack">
+
+# ChargeTrack
+
+**Plataforma de gestión de vehículos eléctricos para Home Assistant**
+
+Desarrollado en España 🇪🇸 · Para toda la comunidad de Home Assistant
+
+[English](README.md) · **Español**
 
 <!-- ha-marketplace:exclude-start -->
-[![Instalar ChargeTrack en Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=jacumal&repository=ha-ev-charge-tracker&category=integration)
-[![Validación](https://github.com/jacumal/ha-ev-charge-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/jacumal/ha-ev-charge-tracker/actions/workflows/validate.yml)
-[![Versión](https://img.shields.io/github/v/release/jacumal/ha-ev-charge-tracker)](https://github.com/jacumal/ha-ev-charge-tracker/releases)
+[![Install ChargeTrack](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=jacumal&repository=ha-ev-charge-tracker&category=integration)
+[![Validation](https://github.com/jacumal/ha-ev-charge-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/jacumal/ha-ev-charge-tracker/actions/workflows/validate.yml)
+[![Latest release](https://img.shields.io/github/v/release/jacumal/ha-ev-charge-tracker?style=flat-square&label=release)](https://github.com/jacumal/ha-ev-charge-tracker/releases)
+[![License](https://img.shields.io/github/license/jacumal/ha-ev-charge-tracker?style=flat-square)](LICENSE)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-41BDF5?style=flat-square&logo=home-assistant&logoColor=white)](https://www.home-assistant.io/)
 <!-- ha-marketplace:exclude-end -->
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://www.buymeacoffee.com/jacumal)
+
+</div>
+
+---
 
 ChargeTrack combina los sensores de tu vehículo eléctrico y cargador en una integración de Home Assistant y una tarjeta Lovelace adaptable. Monitoriza cargas domésticas y públicas AC/DC, consulta sesiones y costes y analiza salud de batería, eficiencia, autonomía y consumo, sin depender de un fabricante concreto.
 
 **Qué necesita:** entidades de Home Assistant de tu vehículo y/o cargador. ChargeTrack lee los sensores seleccionados; no se conecta directamente a cuentas de fabricantes, no sustituye la integración del cargador ni controla la carga. Las funciones avanzadas son opcionales y dependen de las mediciones disponibles.
 
-## Explora la tarjeta
+## Explora ChargeTrack
 
-| Carga en directo | Histórico y comparativa |
-| --- | --- |
-| ![Carga en directo, objetivo, potencia, energía y coste](docs/screenshots/dashboard-live.jpg) | ![Comparativa de categorías e histórico de cargas](docs/screenshots/history-and-comparison.jpg) |
+**Una instalación. Dos componentes.** La integración y su tarjeta Lovelace se distribuyen juntas. Cada captura de este recorrido se puede abrir a tamaño completo; pulsa «Ver sensores, cálculo y configuración» para desplegar la explicación.
 
-Capturas de la tarjeta real con datos sintéticos del entorno de pruebas. Los menús de configuración y la documentación están disponibles en español e inglés.
+[🔋 Carga en directo](#1-carga-en-directo) · [⚡ Curva de carga](#2-curva-de-carga) · [💶 Energía y coste](#3-energía-y-coste) · [🩺 Salud de batería](#4-salud-de-batería) · [📊 Eficiencia de carga](#5-eficiencia-de-carga) · [🌙 Consumo en reposo](#6-consumo-en-reposo) · [🛣️ Autonomía y consumo](#7-autonomía-y-consumo) · [📈 Histórico y estadísticas](#8-histórico-y-estadísticas) · [📱 Diseñado para cualquier pantalla](#9-diseñado-para-cualquier-pantalla)
 
-## Funciones y cómo configurarlas
+[Instalación](#primeros-pasos) · [Manual completo](docs/user-guide-es.md)
 
-| Función | Qué muestra | Manual |
-| --- | --- | --- |
-| Estado y objetivo | Conexión, estado, SOC, objetivo y tiempo estimado | [Carga en directo](docs/user-guide-es.md#2-carga-en-directo-y-objetivo) |
-| Registro de sesiones | Doméstica/pública y AC/DC, inicio/fin, duración efectiva | [Sesiones](docs/user-guide-es.md#3-detección-y-consolidación-de-sesiones) |
-| Energía y coste | Contador o ticket, tarifas y cobertura de fuentes | [Energía y coste](docs/user-guide-es.md#4-energía-y-coste) |
-| Curva de carga | Observaciones reales de SOC, potencia y energía | [Curva de carga](docs/user-guide-es.md#5-curva-de-carga) |
-| Salud de batería | SoH del BMS o estimaciones de capacidad cualificadas | [Salud de batería](docs/user-guide-es.md#6-salud-de-batería-soh) |
-| Eficiencia de carga | Energía de entrada frente a batería, medida o estimada | [Eficiencia](docs/user-guide-es.md#7-eficiencia-de-carga) |
-| Consumo en reposo | Estimación con vehículo aparcado, desconectado y sin cargar | [Consumo en reposo](docs/user-guide-es.md#8-consumo-de-batería-en-reposo) |
-| Autonomía y consumo | Periodos independientes y fuentes fiables | [Autonomía](docs/user-guide-es.md#9-autonomía-y-evolución) · [Consumo](docs/user-guide-es.md#10-consumo-y-kilometraje) |
-| Histórico y estadísticas | Mes/año/total, comparativa por categoría y edición de tickets | [Estadísticas](docs/user-guide-es.md#11-histórico-estadísticas-y-comparativa) |
+Las capturas son de la tarjeta real con datos ficticios del entorno de pruebas, no de una vivienda. Los textos actuales de la tarjeta están en español; configuración y documentación en ambos idiomas.
+
+### 1. Carga en directo
+
+🔋 De un vistazo: batería, autonomía, odómetro, cable, potencia, energía, coste, tiempo efectivo y marcador de objetivo sobre la escala absoluta 0–100%.
+
+[![Sesión en curso y objetivo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dashboard-live.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dashboard-live.jpg)
+
+*Sesión en curso y objetivo · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dashboard-live.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+Selecciona estado y contador de carga doméstica, SOC del vehículo, objetivo y potencia opcionales. Configura capacidad útil para las estimaciones. Cable conectado no equivale a carga activa.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#2-carga-en-directo-y-objetivo) · [Detección y cierre](docs/user-guide-es.md#3-detección-y-consolidación-de-sesiones)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 2. Curva de carga
+
+⚡ Observa batería, potencia y energía entregada en el tiempo. Consulta cada muestra con el dedo, cursor o teclado; los huecos de telemetría permanecen visibles.
+
+[![Curva de SOC, potencia y energía](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charge-curve.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charge-curve.jpg)
+
+*Curva de SOC, potencia y energía · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charge-curve.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+Utiliza SOC y potencia/energía doméstica o telemetría pública independiente del vehículo. No se inventan mediciones; la energía del vehículo en pública no equivale a contador de salida.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#5-curva-de-carga)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 3. Energía y coste
+
+💶 Consulta energía y precio de cada carga doméstica y pública, con tendencias, cobertura de fuentes y coste conocido frente a parcial.
+
+[![Energía y coste por sesión](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/energy-cost.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/energy-cost.jpg)
+
+*Energía y coste por sesión · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/energy-cost.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+Configura contador y precio manual, sensor o periodos tarifarios. Tras consolidar una carga pública puede imputarse energía y coste del ticket conservando las mediciones originales.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#4-energía-y-coste)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 4. Salud de batería
+
+🩺 Consulta el SoH del BMS si existe o una estimación de capacidad a partir de sesiones comparables. Se muestra confianza y sensibilidad, sin equiparar una estimación a diagnóstico.
+
+[![Salud, capacidad estimada y confianza](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/battery-health.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/battery-health.jpg)
+
+*Salud, capacidad estimada y confianza · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/battery-health.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+Sensor BMS SoH opcional; alternativamente capacidad útil, SOC confirmado y energía neta independiente o contador AC doméstico comparable con eficiencia configurada. Mínimo tres muestras elegibles.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#6-salud-de-batería-soh)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 5. Eficiencia de carga
+
+📊 Compara energía entregada y almacenada en batería, distinguiendo medida y estimación, y doméstica/pública AC/DC.
+
+[![Entrada, energía de batería, pérdidas y eficiencia](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charging-efficiency.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charging-efficiency.jpg)
+
+*Entrada, energía de batería, pérdidas y eficiencia · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charging-efficiency.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+La entrada es contador validado o ticket. El contador neto de batería es opcional; SOC confirmado y capacidad útil permiten estimar. Los datos incompatibles o parciales no generan un porcentaje engañoso.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#7-eficiencia-de-carga)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 6. Consumo en reposo
+
+🌙 Descubre si cambia la batería mientras el coche está aparcado y desconectado. Consulta kWh/día, porcentaje y potencia equivalente.
+
+[![Consumo estimado en reposo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/parked-drain.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/parked-drain.jpg)
+
+*Consumo estimado en reposo · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/parked-drain.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+Sensor binario de aparcamiento, desconexión conocida, SOC y capacidad útil. Mínimo seis horas fiables. Sin consumo detectable no garantiza pérdida física cero.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#8-consumo-de-batería-en-reposo)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 7. Autonomía y consumo
+
+🛣️ Explora la evolución de autonomía indicada y consumo de conducción, con periodos independientes de 30 días a todo el histórico. Toca cada punto para consultar fecha y valor.
+
+[![Autonomía y selector temporal](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/range-history.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/range-history.jpg)
+
+*Autonomía y selector temporal · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/range-history.jpg)*
+
+[![Consumo y distancia recorrida](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/consumption-history.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/consumption-history.jpg)
+
+*Consumo y distancia recorrida · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/consumption-history.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+Autonomía indicada y SOC para la serie de autonomía; energía acumulada de conducción y odómetro para consumo. Se necesitan estadísticas Recorder. Energía de recarga no equivale al consumo de conducción.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#9-autonomía-y-evolución) · [Consumo y kilometraje](docs/user-guide-es.md#10-consumo-y-kilometraje)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 8. Histórico y estadísticas
+
+📈 Analiza mes, año y total, compara las cuatro categorías de carga, filtra sesiones anteriores y edita el ticket público con permisos.
+
+[![Estadísticas por mes, año y total](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/analytics-periods.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/analytics-periods.jpg)
+
+*Estadísticas por mes, año y total · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/analytics-periods.jpg)*
+
+[![Comparativa doméstica/pública AC/DC](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/category-comparison.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/category-comparison.jpg)
+
+*Comparativa doméstica/pública AC/DC · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/category-comparison.jpg)*
+
+[![Detalle de sesión y editor del ticket](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/session-editing.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/session-editing.jpg)
+
+*Detalle de sesión y editor del ticket · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/session-editing.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+El histórico se genera con sesiones consolidadas. Se relacionan coste y energía sin duplicidades; se puede corregir ubicación, AC/DC, ticket y coste público. No se permite editar a usuarios de solo lectura.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#11-histórico-estadísticas-y-comparativa)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
+
+### 9. Diseñado para cualquier pantalla
+
+📱 Tema claro, oscuro y automático; vistas compacta, equilibrada y completa. Los iconos de información y las gráficas interactivas mantienen visible lo esencial sin sobrecargar la tarjeta.
+
+[![Dashboard móvil en modo oscuro](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dark-mobile-comparison.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dark-mobile-comparison.jpg)
+
+*Dashboard móvil en modo oscuro · [Abrir imagen a tamaño completo](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dark-mobile-comparison.jpg)*
+
+<details>
+<summary><strong>Ver sensores, cálculo y configuración</strong></summary>
+
+Añade la tarjeta incluida a Lovelace y selecciona perfil existente. Configura aspecto y periodos en la tarjeta, y sensores en la integración.
+
+[Manual detallado de este apartado](docs/user-guide-es.md#12-presentación-incidencias-y-privacidad)
+
+</details>
+
+[↑ Volver al índice](#explora-chargetrack)
+
+---
 
 ## Primeros pasos
 
@@ -50,6 +251,39 @@ Capturas de la tarjeta real con datos sintéticos del entorno de pruebas. Los me
 
 **Home Assistant Core mínimo validado:** 2026.12.2. Los perfiles, entidades e histórico se conservan en las actualizaciones normales; haz una copia de seguridad de HA antes de actualizar.
 
+## ❓ Preguntas frecuentes
+
+<details>
+<summary><strong>¿Tengo que instalar otra tarjeta Lovelace?</strong></summary>
+
+No. La tarjeta viene incluida y se registra automáticamente con el frontend activo. Añádela desde el selector y selecciona el perfil. Si necesitas el recurso manual para una instalación antigua, consulta la guía rápida.
+
+</details>
+<details>
+<summary><strong>¿Funciona con cualquier vehículo y cargador?</strong></summary>
+
+Es independiente de marca, pero necesita entidades HA con datos compatibles. Configura los sensores disponibles por función; los apartados avanzados pueden quedar sin datos si falta evidencia.
+
+</details>
+<details>
+<summary><strong>¿Por qué sigue pausada una sesión pública?</strong></summary>
+
+Un sensor lento o cable no confirmado puede retrasar el cierre. La ausencia de información no se trata como desconexión. Revisa la antigüedad de las señales del vehículo.
+
+</details>
+<details>
+<summary><strong>¿El SoH y eficiencia son mediciones reales?</strong></summary>
+
+Depende de la fuente. SoH del BMS o energía independiente se identifican como medidas; las estimaciones derivadas de SOC están etiquetadas con sus limitaciones.
+
+</details>
+<details>
+<summary><strong>¿Dónde se guardan mis datos?</strong></summary>
+
+En Home Assistant. ChargeTrack no exige cuentas externas ni GPS, y no envía comandos de inicio o fin de carga. Las integraciones de telemetría pueden utilizar servicios propios.
+
+</details>
+
 ## Documentación
 
 | Español | English |
@@ -61,4 +295,4 @@ Capturas de la tarjeta real con datos sintéticos del entorno de pruebas. Los me
 - [Cambios de versión](CHANGELOG.md) · [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Informar de una incidencia](https://github.com/jacumal/ha-ev-charge-tracker/issues/new/choose).
 - Soporte: descarga el resumen de diagnósticos anonimizado desde el menú de integración y revísalo antes de adjuntarlo. No compartas credenciales, identificadores ni registros privados.
 
-ChargeTrack es independiente de Home Assistant y las marcas de vehículos/cargadores. El código de la integración usa licencia MIT; consulta la [revisión de procedencia gráfica y tipográfica](docs/asset-provenance.md). ChargeTrack funciona localmente sin servicio externo propio; tus integraciones de telemetría pueden utilizar servicios en la nube.
+ChargeTrack es independiente de Home Assistant y las marcas de vehículos/cargadores. El código de la integración usa licencia MIT; consulta la [revisión de procedencia gráfica y tipográfica](docs/asset-provenance.md). ChargeTrack funciona localmente sin servicio externo propio; tus integraciones de telemetría pueden utilizar servicios en la nube.\n\n## ☕ Apoya el proyecto\n\nSi ChargeTrack te resulta útil, puedes invitarme a un café para apoyar su mantenimiento, documentación y nuevas funciones. Es totalmente opcional.\n\n[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Apoyar%20el%20proyecto-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://www.buymeacoffee.com/jacumal)\n
