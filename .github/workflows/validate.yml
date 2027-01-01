@@ -84,6 +84,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run real-browser responsive layout tests
         run: node --test tests/visual_layout.mjs
+      - name: Validate interactive public demo
+        run: node --test tests/demo_preview.mjs
       - name: Upload responsive layout screenshots
         if: always()
         uses: actions/upload-artifact@v7

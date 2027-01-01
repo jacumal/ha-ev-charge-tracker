@@ -36,11 +36,11 @@ ChargeTrack is an independent community integration. It requires existing Home A
 
 ## Dashboard examples
 
-Synthetic data from the automated browser test lab, not a customer's Home Assistant installation.
+Synthetic data from the automated browser test lab, not a customer's Home Assistant installation. Images reflect the localized v0.2.50 card; algorithms described here are unchanged.
 
 | Charging curve (light) | History and comparison (light) |
 | --- | --- |
-| ![ChargeTrack charging curve and battery metrics](screenshots/charging-analytics.jpg) | ![ChargeTrack session history and charging category comparison](screenshots/history-and-comparison.jpg) |
+| ![ChargeTrack charging curve and battery metrics](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/dashboard-live.jpg) | ![ChargeTrack session history and charging category comparison](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/category-comparison.jpg) |
 
 ## Charging efficiency
 
