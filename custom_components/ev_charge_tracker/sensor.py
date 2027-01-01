@@ -29,6 +29,7 @@ from .energy_efficiency import session_reported_energy
 from .units import convert_unit
 from .session_state import session_duration_summary
 from .charging_forecast import confirmed_ac_rate
+from .range_analytics import consumption_energy_basis, consumption_range, range_projection
 
 
 MAX_FRONTEND_CURVE_SAMPLES = 300
@@ -702,6 +703,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "configured_source_diagnostics": self._configured_source_diagnostics(),
             "forecast_freshness": {"soc_seconds": FORECAST_SOC_FRESH_SECONDS, "target_seconds": FORECAST_TARGET_FRESH_SECONDS},
             "finalization_mode": self.coordinator.config.get(CONF_FINALIZATION),
+            "consumption_energy_basis": consumption_energy_basis(self.coordinator.config),
             "power_source_mode": self.coordinator.config.get("power_source_mode", "automatic"),
             "manual_power_kw": self.coordinator.config.get("manual_power_kw", 7.4),
             **self._energy_source_diagnostic(),
@@ -720,38 +722,30 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
         super().__init__(coordinator, entry, unique_key, name, "mdi:map-marker-distance")
         self._range_config_key = range_config_key
 
+    def _projection(self):
+        config = self.coordinator.config
+        get_state = self.coordinator.hass.states.get
+        soc_id, range_id = config.get(CONF_SOC_ENTITY), config.get(self._range_config_key)
+        key = (soc_id, range_id)
+        if getattr(self, "_projection_key", None) != key:
+            self._projection_key, self._last_coherent_projection = key, None
+        result = range_projection(get_state(soc_id) if soc_id else None,
+                                  get_state(range_id) if range_id else None, dt_util.utcnow(),
+                                  getattr(self, "_last_coherent_projection", None))
+        if result["projection_status"] in ("available", "last_reading"):
+            self._last_coherent_projection = result.copy()
+        return result
+
     @property
     def native_value(self):
-        """Return a live 100%-SOC range estimate, without persisting duplicate data."""
-        soc_entity = self.coordinator.config.get(CONF_SOC_ENTITY)
-        range_entity = self.coordinator.config.get(self._range_config_key)
-        if not soc_entity or not range_entity:
-            return None
+        return self._projection()["projection_km"]
 
-        soc_state = self.coordinator.hass.states.get(soc_entity)
-        range_state = self.coordinator.hass.states.get(range_entity)
-        if soc_state is None or range_state is None:
-            return None
-        if soc_state.state in ("unknown", "unavailable", "none") or range_state.state in ("unknown", "unavailable", "none"):
-            return None
-
-        try:
-            soc = float(soc_state.state)
-            remaining = float(range_state.state)
-            soc_unit = str(soc_state.attributes.get("unit_of_measurement") or "")
-            unit = str(range_state.attributes.get("unit_of_measurement") or "")
-            if soc_unit != "%":
-                return None
-            if not math.isfinite(soc) or not math.isfinite(remaining) or not 0 < soc <= 100 or remaining <= 0:
-                return None
-            remaining_km = convert_unit(remaining, "distance", unit, "km")
-            if not math.isfinite(remaining_km) or remaining_km <= 0:
-                return None
-        except (TypeError, ValueError, OverflowError):
-            return None
-
-        estimate = remaining_km / (soc / 100)
-        return round(estimate, 0) if math.isfinite(estimate) else None
+    @property
+    def extra_state_attributes(self):
+        result = self._projection()
+        if self._range_config_key == CONF_RANGE_ENTITY:
+            result.update(consumption_range(self.coordinator.config, self.coordinator.hass.states.get, dt_util.utcnow()))
+        return result
 
 
 class EVChargeDcEnergySensor(EVChargeBaseSensor):

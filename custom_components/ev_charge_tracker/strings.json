@@ -153,6 +153,7 @@
           "bms_soh_entity": "Sensor SoH del BMS del vehículo (opcional)",
           "battery_charging_efficiency": "Eficiencia de carga estimada (70–100 %)",
           "consumption_total_energy": "Energía total acumulada (histórico)",
+          "consumption_energy_basis": "Origen de la energía del consumo",
           "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)",
           "parked_entity": "Vehículo aparcado (sensor binario opcional)",
           "dc_energy_entity": "Battery-side DC energy sensor",
@@ -181,6 +182,7 @@
           "bms_soh_entity": "Sensor opcional del estado de salud (%) comunicado por el sistema de gestión de batería. Selecciona solo un sensor SoH real, no el porcentaje de carga actual.",
           "battery_charging_efficiency": "Fracción estimada de la energía tomada de la red que queda almacenada en la batería (0,70–1,00). Es una hipótesis de cálculo, no una lectura del BMS. El mismo valor del perfil se reutiliza en la previsión de carga y en Salud de batería.",
           "consumption_total_energy": "NECESARIO para mostrar la gráfica de evolución del consumo. Selecciona un contador de energía TOTAL acumulada del vehículo o cargador, en kWh o Wh, que siga aumentando con el uso. Junto con el odómetro ya configurado, ChargeTrack calcula el consumo real a partir de las diferencias entre lecturas consecutivas. No selecciones el contador de energía de una sola sesión ni un sensor de potencia.",
+          "consumption_energy_basis": "Identifica si la energía acumulada es consumo del vehículo o energía del cargador. La recarga incluye pérdidas y no se utiliza como consumo del vehículo para calcular autonomía.",
           "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando.",
           "parked_entity": "OPCIONAL · Sensor binario del vehículo que permanece ON únicamente cuando está aparcado. El análisis de consumo en reposo solo funciona si también hay un sensor de cable conectado configurado (que debe indicar OFF) y el estado de carga está OFF. No uses presencia en garaje ni ausencia de movimiento como sustituto.",
           "dc_energy_entity": "Optional sensor that measures energy stored in the traction battery for this charge, in Wh or kWh. Use only a battery-side/DC energy value, not charger AC energy or instantaneous power.",
@@ -325,12 +327,14 @@
           "odometer_entity": "Odómetro",
           "odometer_unit": "Odometer unit",
           "consumption_total_energy": "Energía total acumulada (histórico)",
+          "consumption_energy_basis": "Origen de la energía del consumo",
           "consumption_six_week_average": "Consumo medio 6 semanas (kWh/100 km, opcional)"
         },
         "data_description": {
           "odometer_entity": "NECESARIO si eliges «Por odómetro» como método de finalización. Selecciona el sensor de distancia total recorrida (km o mi); ChargeTrack lo utiliza para confirmar el movimiento después de la carga y también lo reutiliza como fuente de kilometraje en la gráfica de consumo. No selecciones un sensor de autonomía.",
           "odometer_unit": "The actual unit reported by the odometer sensor.",
           "consumption_total_energy": "NECESARIO para mostrar la gráfica de evolución del consumo. Selecciona un contador de energía TOTAL acumulada del vehículo o cargador, en kWh o Wh, que siga aumentando con el uso. Junto con el odómetro ya configurado, ChargeTrack calcula el consumo real a partir de las diferencias entre lecturas consecutivas. No selecciones el contador de energía de una sola sesión ni un sensor de potencia.",
+          "consumption_energy_basis": "Identifica si la energía acumulada es consumo del vehículo o energía del cargador. La recarga incluye pérdidas y no se utiliza como consumo del vehículo para calcular autonomía.",
           "consumption_six_week_average": "OPCIONAL · Sensor estadístico de consumo medio de las últimas 6 semanas, normalmente en kWh/100 km. Se muestra como una segunda línea de referencia («Media 6 semanas») para comparar con el consumo real calculado por ChargeTrack. Si lo dejas vacío, la gráfica de consumo real seguirá funcionando."
         }
       },

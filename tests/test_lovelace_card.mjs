@@ -612,7 +612,7 @@ test("keeps known cost visible when the session energy reading is missing", () =
   const html = createCard(
     { entities: { history: "sensor.history" } },
     { "sensor.history": { state: "1", attributes: { sessions: [
-      { started_at: "2026-11-21T10:00:00Z", energy_kwh: null, cost: null, known_cost: 1.25, cost_status: "partial" },
+      { started_at: "2026-11-21T10:00:00Z", energy_kwh: null, cost: null, known_cost: 1.25, cost_status: "partial", currency:"EUR" },
     ] } } },
   );
   assert.match(html, /Coste por carga/);
@@ -1052,8 +1052,8 @@ test("energy and cost charts include Y-axis labels and history summary has no un
   const html = createCard({ entities: { status: "sensor.status", history: "sensor.history" } }, {
     "sensor.status": { state: "idle", attributes: {} },
     "sensor.history": { state: "ready", attributes: { sessions: [
-      { energy_kwh: 12, cost: 2.4, started_at: "2026-12-01T10:00:00Z", status: "completed" },
-      { energy_kwh: 8, cost: 1.6, started_at: "2026-12-02T10:00:00Z", status: "completed" },
+      { energy_kwh: 12, cost: 2.4, currency:"EUR", started_at: "2026-12-01T10:00:00Z", status: "completed" },
+      { energy_kwh: 8, cost: 1.6, currency:"EUR", started_at: "2026-12-02T10:00:00Z", status: "completed" },
     ] } },
   });
   assert.match(html, /chart-y-axis/);
@@ -1260,8 +1260,8 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
   const html = createCard({ entities: { status: "sensor.status", history: "sensor.history" } }, {
     "sensor.status": { state: "idle", attributes: {} },
     "sensor.history": { state: "ready", attributes: { sessions: [
-      { energy_kwh: 12, cost: 2.4, started_at: "2026-12-01T10:00:00Z", status: "completed" },
-      { energy_kwh: 8, cost: 1.6, started_at: "2026-12-02T10:00:00Z", status: "completed" },
+      { energy_kwh: 12, cost: 2.4, currency:"EUR", started_at: "2026-12-01T10:00:00Z", status: "completed" },
+      { energy_kwh: 8, cost: 1.6, currency:"EUR", started_at: "2026-12-02T10:00:00Z", status: "completed" },
     ] } },
   });
   assert.equal((html.match(/class="chart-y-axis"/g) || []).length, 2);
@@ -1305,7 +1305,7 @@ test("Beta 19.33 keeps only the two external autonomy sources in manual card con
 
 test("Beta 19.32 autonomy chart renders readable date and distance axes with series-specific colors", () => {
   assert.match(source, /toLocaleDateString\("es-ES"/);
-  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Proyección indicada al 100 %/);
   assert.match(source, /#FF9800/);
   assert.match(source, /#4CAF50/);
   assert.match(source, /viewBox="0 0 710 216"/);
@@ -1338,11 +1338,11 @@ test("Beta 19.32 does not request autonomy history in compact display mode", () 
 
 test("Beta 19.32 distinguishes remaining autonomy from full-battery projections", () => {
   assert.match(source, /Autonomía restante indicada/);
-  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Proyección indicada al 100 %/);
   assert.match(source, /Autonomía restante en condiciones favorables/);
   assert.match(source, /Autonomía en condiciones favorables al 100 %/);
   assert.match(source, /Autonomía indicada/);
-  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Proyección indicada al 100 %/);
   assert.match(source, /Qué muestra cada línea/);
   assert.match(source, /Marcas verticales/);
 });
@@ -2329,10 +2329,10 @@ test("calculates historical consumption from consecutive cumulative energy and m
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
   assert.match(html, /Kilómetros \(escala visual propia\)/);
-  assert.match(html, /energía acumulada \/ kilómetros acumulados × 100/);
+  assert.match(html, /diferencias de energía acumulada \/ diferencias de kilometraje × 100/);
 });
 
 test("does not draw historical consumption across cumulative counter resets", () => {
@@ -2359,8 +2359,8 @@ test("does not draw historical consumption across cumulative counter resets", ()
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.equal((html.match(/data-series='Consumo calculado'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
 });
 
 
@@ -2446,9 +2446,9 @@ test("does not calculate a daily consumption value across missing statistics per
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
-  assert.doesNotMatch(html, /data-series='Consumo real' data-value='10'/);
+  assert.equal((html.match(/data-series='Consumo calculado'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
+  assert.doesNotMatch(html, /data-series='Consumo calculado' data-value='10'/);
 });
 
 
@@ -2473,8 +2473,8 @@ test("smooths low-distance consumption intervals with a distance-weighted rollin
     "sensor.mileage": dates.map((start,index)=>({start,state:mileage[index]})),
   };
   const html=card._consumptionChartMarkup({consumption_total_energy:"sensor.energy",consumption_total_mileage:"sensor.mileage"},"30d");
-  assert.match(html,/data-series='Consumo real' data-value='20,98'/);
-  assert.doesNotMatch(html,/data-series='Consumo real' data-value='100'/);
+  assert.match(html,/data-series='Consumo calculado' data-value='20,98'/);
+  assert.doesNotMatch(html,/data-series='Consumo calculado' data-value='100'/);
   assert.match(html,/data-series='Kilómetros' data-value='3'/);
   assert.match(html,/ventana móvil de 7 días/);
 });
@@ -2506,7 +2506,7 @@ test("normalizes Wh and metres to kWh and kilometres in consumption history", ()
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
 });
 
@@ -2778,7 +2778,7 @@ test("validates and normalizes the six-week average sensor unit", () => {
   const invalid = card._consumptionChartMarkup({
     consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(invalid, /data-series='Consumo real'/);
+  assert.match(invalid, /data-series='Consumo calculado'/);
   assert.match(invalid, /data-series='Kilómetros'/);
   assert.doesNotMatch(invalid, /data-series='Media 6 semanas'/);
   assert.doesNotMatch(invalid, /Unidades no compatibles/);
@@ -2818,7 +2818,7 @@ test("renders consumption history without the optional six-week average sensor",
     consumption_total_energy: "sensor.energy",
     consumption_total_mileage: "sensor.mileage",
   }, "30d");
-  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Consumo calculado'/);
   assert.match(html, /data-series='Kilómetros'/);
   assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
   assert.doesNotMatch(html, /<span><i style='background:#FF9800/);
@@ -2847,7 +2847,7 @@ test("unsupported optional average units do not disable real consumption and mil
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Consumo calculado'/);
   assert.match(html, /data-series='Kilómetros'/);
   assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
 });
@@ -2945,7 +2945,7 @@ test("loads Home Assistant Recorder statistics with numeric millisecond timestam
   assert.equal(card._consumptionHistory["sensor.mileage"].length, 3);
   assert.equal(card._consumptionHistory["sensor.average"].length, 3);
   const html = card._consumptionChartMarkup(entities, "30d");
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
   assert.match(html, /data-series='Media 6 semanas' data-value='19'/);
 });
 
@@ -3917,7 +3917,7 @@ test("ticket replaces partial or absent public energy in history, latest and cha
     public_estimated_battery_energy_kwh:20,public_estimated_battery_energy_status:"final",public_cost_eur:10};
   const unknown={...base,session_id:"unknown",charging_type:"unknown",energy_valid:false,energy_kwh:0,
     public_receipt_energy_kwh:16,started_at:"2026-12-28T18:32:00Z",ended_at:"2026-12-28T19:00:00Z"};
-  const domestic={...base,location_type:"domestic",charging_type:"ac",session_id:"home",energy_kwh:8,
+  const domestic={...base,location_type:"domestic",charging_type:"ac",session_id:"home",energy_kwh:8,energy_meter_complete:true,
     started_at:"2026-12-27T18:32:00Z",ended_at:"2026-12-27T19:00:00Z"};
   const make=record=>createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
     {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"3",attributes:{profile_entry_id:"owner",latest_session:record,sessions:[record,unknown,domestic]}}});
@@ -4252,4 +4252,68 @@ test("live power uses time-weighted readings above 100 kW and excludes old zero-
   assert.equal(ctx.chargeTrackRecentPower(rows,now), (130*30+120*60)/90);
   assert.equal(ctx.chargeTrackRecentPower([...rows,{at:new Date(now).toISOString(),power_kw:0}],now),null);
   assert.equal(ctx.chargeTrackRecentPower(rows,now+181000),null);
+});
+
+test("HA calendar buckets preserve midnight around new year, summer and DST transitions",()=>{
+  const context={HTMLElement:class{},customElements:{define(){}},window:{}};
+  runInNewContext(source,context);
+  const calendar=context.chargeTrackCalendar({config:{time_zone:"Europe/Madrid"}});
+  for(const [stamp,expected] of [
+    ["2026-12-31T23:00:00Z","2027-01-01"],
+    ["2027-06-30T22:00:00Z","2027-07-01"],
+    ["2027-03-27T23:00:00Z","2027-03-28"],
+    ["2027-03-28T22:00:00Z","2027-03-29"],
+    ["2027-10-30T22:00:00Z","2027-10-31"],
+    ["2027-10-31T23:00:00Z","2027-11-01"],
+  ]) assert.equal(calendar(Date.parse(stamp)),expected);
+  assert.equal(calendar("invalid"),"");
+  assert.equal(context.chargeTrackConsecutive("2027-03-28","2027-03-29",false),true);
+  const rows=context.chargeTrackBucketRows([
+    {start:"2026-12-31T23:00:00Z",state:10},
+    {start:Date.parse("2027-01-01T23:00:00Z"),state:12},
+    {start:"invalid",state:1000},
+    {start:"2026-12-31T23:15:00Z",state:11},
+  ],calendar,false);
+  assert.equal(rows.size,2);
+  assert.equal(rows.get("2027-01-01").state,11);
+});
+
+test("consumption chart uses HA dates and rejects hidden counter reset, labels charging input separately",()=>{
+  const registry=new Map();
+  class FixedDate extends Date { constructor(...args){super(...(args.length?args:["2027-01-04T12:00:00Z"]));} static now(){return Date.parse("2027-01-04T12:00:00Z");} }
+  runInNewContext(source,{Date:FixedDate,HTMLElement:class{},customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card=new (registry.get("ev-charge-tracker-card"))();
+  card.config={consumption_energy_basis:"charger"};
+  card._hass={config:{time_zone:"Europe/Madrid"},locale:{language:"es-ES"},states:{
+    "sensor.energy":{attributes:{unit_of_measurement:"kWh"}},"sensor.odo":{attributes:{unit_of_measurement:"km"}}
+  }};
+  const stamps=["2026-12-31T23:00:00Z","2027-01-01T23:00:00Z","2027-01-02T23:00:00Z","2027-01-03T23:00:00Z"];
+  card._consumptionHistory={
+    "sensor.energy":stamps.map((start,i)=>({start,state:[100,110,120,130][i],sum:[50,60,90,100][i]})),
+    "sensor.odo":stamps.map((start,i)=>({start,state:[1000,1050,1100,1150][i],sum:[500,550,600,650][i]}))
+  };
+  const markup=card._consumptionChartMarkup({consumption_total_energy:"sensor.energy",consumption_total_mileage:"sensor.odo"},"30d");
+  assert.equal((markup.match(/data-series='Energía de recarga \/ 100 km'/g)||[]).length,2);
+  assert.match(markup,/no equivale al consumo de conducción/);
+  assert.doesNotMatch(markup,new RegExp("data-time='"+Date.parse(stamps[2])+"' data-series='Energía"));
+  assert.match(markup,new RegExp("data-time='"+Date.parse(stamps[1])+"' data-series='Energía de recarga / 100 km' data-value='20'"));
+});
+
+test("coverage separates complete charger/ticket, partial meter, OTA and missing without counting OTA twice",()=>{
+  const base={status:"completed",ended_at:"2027-01-02T00:00:00Z",currency:"EUR",energy_valid:true};
+  const rows=[
+    {...base,session_id:"t",started_at:"2027-01-01T00:00:00Z",location_type:"public",charging_type:"dc",public_receipt_energy_kwh:28.49,energy_kwh:11,public_cost_eur:10},
+    {...base,session_id:"p",started_at:"2027-01-01T01:00:00Z",location_type:"public",charging_type:"ac",energy_kwh:9,public_cost_eur:4},
+    {...base,session_id:"h",started_at:"2027-01-01T02:00:00Z",location_type:"domestic",charging_type:"ac",energy_meter_complete:true,energy_kwh:34.53,cost:6.93,cost_status:"complete"},
+    {...base,session_id:"q",started_at:"2027-01-01T03:00:00Z",location_type:"domestic",charging_type:"ac",energy_meter_complete:false,energy_kwh:5,cost:2,cost_status:"complete"},
+    {...base,session_id:"m",started_at:"2027-01-01T04:00:00Z",location_type:"domestic",energy_valid:false,energy_kwh:0,currency:null,known_cost:99,cost_status:"partial"}
+  ];
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"5",attributes:{sessions:rows}}});
+  assert.match(html,/Cargador\/ticket completo: 2\/5 cargas · 63 kWh/);
+  assert.match(html,/Sólo telemetría: 9 kWh/);
+  assert.match(html,/Contador parcial: 5 kWh/);
+  assert.match(html,/Sin dato: 1/);
+  assert.match(html,/2 de 5 cargas con coste y energía válidos/);
+  assert.match(html,/1 cargas sin divisa registrada/);
+  assert.match(html,/Coste medio<\/span><strong>0,269 €\/kWh/);
 });

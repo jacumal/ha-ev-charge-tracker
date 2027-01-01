@@ -649,3 +649,31 @@ def test_efficiency_methods_are_separated_within_category():
         assert methods["estimated"]["efficiency_pct"] == 80
         assert methods["unknown"]["efficiency_pct"] == 70
         assert all(m["sessions"] == 1 for m in methods.values())
+
+
+def test_energy_coverage_does_not_conflate_ticket_partial_counter_and_vehicle_telemetry():
+    records = [
+        _session("2026-12-31T23:30:00+00:00",session_id="unique-ticket",location_type="public",charging_type="dc",
+                 energy_kwh=12,public_receipt_energy_kwh=28.49,public_cost_eur=10),
+        _session("2027-01-01T01:00:00+00:00",location_type="public",charging_type="ac",
+                 energy_kwh=9,public_cost_eur=4,energy_measurement_status="partial"),
+        _session("2027-01-01T02:00:00+00:00",location_type="domestic",charging_type="ac",
+                 energy_kwh=34.53,energy_meter_complete=True,known_cost=6.93,priced_energy_kwh=34.53),
+        _session("2027-01-01T04:00:00+00:00",location_type="domestic",charging_type="ac",
+                 energy_kwh=5,energy_meter_complete=False,known_cost=2,priced_energy_kwh=5),
+        _session("2027-01-01T06:00:00+00:00",location_type="domestic",energy_kwh=2,energy_valid=False,known_cost=None),
+    ]
+    from zoneinfo import ZoneInfo
+    result=build_charging_analytics(records+[records[0]],local_timezone=ZoneInfo("Europe/Madrid"))
+    month=result["monthly"]["2027-01"]
+    assert month["sessions"]==5
+    coverage=month["energy_coverage"]
+    assert coverage["charger_complete"]=={"sessions":2,"energy_kwh":63.02}
+    assert coverage["vehicle_telemetry"]=={"sessions":1,"energy_kwh":9}
+    assert coverage["charger_partial"]=={"sessions":1,"energy_kwh":5}
+    assert coverage["missing"]=={"sessions":1,"energy_kwh":None}
+    assert month["complete_cost_pairs_by_currency"]["EUR"]=={
+        "sessions":2,"cost":16.93,"energy_kwh":63.02,"average_cost_per_kwh":round(16.93/63.02,4)}
+    # Former domestic costs on public corrected records do not double count.
+    assert month["known_cost"]==8.93
+    assert month["public_cost_eur"]==14

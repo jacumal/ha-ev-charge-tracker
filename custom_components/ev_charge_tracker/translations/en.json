@@ -153,6 +153,7 @@
           "bms_soh_entity": "Vehicle BMS state of health sensor (optional)",
           "battery_charging_efficiency": "Estimated charging efficiency (70–100%)",
           "consumption_total_energy": "Total accumulated energy (history)",
+          "consumption_energy_basis": "Consumption energy source",
           "consumption_six_week_average": "Six-week average consumption (kWh/100 km, optional)",
           "parked_entity": "Vehicle parked state (optional binary sensor)",
           "dc_energy_entity": "Battery DC energy sensor",
@@ -181,6 +182,7 @@
           "bms_soh_entity": "Optional vehicle-reported state of health (%) from the battery management system. Select only a genuine SoH sensor, not the current charge percentage.",
           "battery_charging_efficiency": "Estimated fraction of grid energy stored in the battery (0.70–1.00). This is a modelling assumption, not a BMS reading. The same profile value is reused by the Lovelace charge forecast and Battery Health.",
           "consumption_total_energy": "REQUIRED to display the consumption-history chart. Select the vehicle or charger's TOTAL accumulated energy counter in kWh or Wh, which keeps increasing over time. Together with the already configured odometer, ChargeTrack calculates real consumption from consecutive reading differences. Do not select a per-session energy counter or an instantaneous power sensor.",
+          "consumption_energy_basis": "Identify whether accumulated energy is driving consumption or charger input. Charger energy includes losses and is not used as vehicle consumption to estimate range.",
           "consumption_six_week_average": "OPTIONAL · Statistical sensor for the average consumption over the last six weeks, usually in kWh/100 km. It is displayed as a second reference line («Six-week average») to compare with the real consumption calculated by ChargeTrack. Leave it empty and the real-consumption chart will continue to work.",
           "parked_entity": "OPTIONAL · Vehicle binary sensor that remains ON only while the vehicle is parked. Drain analysis also requires a configured cable-connected sensor (which must be OFF) and charging state OFF. Do not substitute garage presence or lack of movement.",
           "dc_energy_entity": "OPTIONAL · Sensor measuring energy stored in the traction battery during this charge, in Wh or kWh. Select a battery-side/DC energy value only, not charger AC energy or instantaneous power.",
@@ -325,12 +327,14 @@
           "odometer_entity": "Odometer",
           "odometer_unit": "Odometer unit",
           "consumption_total_energy": "Total accumulated energy (history)",
+          "consumption_energy_basis": "Consumption energy source",
           "consumption_six_week_average": "Six-week average consumption (kWh/100 km, optional)"
         },
         "data_description": {
           "odometer_entity": "REQUIRED when «Por odómetro» is selected as the finalization method. Select the vehicle's total-distance sensor (km or mi); ChargeTrack uses it to confirm movement after charging and reuses it as the mileage source for the consumption chart. Do not select a range sensor.",
           "odometer_unit": "Distance unit reported by the sensor.",
           "consumption_total_energy": "REQUIRED to display the consumption-history chart. Select the vehicle or charger's TOTAL accumulated energy counter in kWh or Wh, which keeps increasing over time. Together with the already configured odometer, ChargeTrack calculates real consumption from consecutive reading differences. Do not select a per-session energy counter or an instantaneous power sensor.",
+          "consumption_energy_basis": "Identify whether accumulated energy is driving consumption or charger input. Charger energy includes losses and is not used as vehicle consumption to estimate range.",
           "consumption_six_week_average": "OPTIONAL · Statistical sensor for the average consumption over the last six weeks, usually in kWh/100 km. It is displayed as a second reference line («Six-week average») to compare with the real consumption calculated by ChargeTrack. Leave it empty and the real-consumption chart will continue to work."
         }
       },

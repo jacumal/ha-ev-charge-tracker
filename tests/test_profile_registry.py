@@ -179,3 +179,11 @@ class ProfileRegistryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_consumption_energy_basis_integration_profile_resolves_known_charger():
+    from custom_components.ev_charge_tracker.range_analytics import consumption_energy_basis
+    config={"consumption_total_energy":"sensor.charging","energy_entity":"sensor.charging","consumption_energy_basis":"vehicle"}
+    assert consumption_energy_basis(config)=="charger"
+    config["consumption_total_energy"]="sensor.driving"
+    assert consumption_energy_basis(config)=="vehicle"

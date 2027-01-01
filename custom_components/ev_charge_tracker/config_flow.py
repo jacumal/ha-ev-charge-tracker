@@ -38,7 +38,7 @@ from .const import (
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_RANGE_CLTC_ENTITY,
-    CONF_CONSUMPTION_TOTAL_ENERGY,
+    CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_ENERGY_BASIS,
     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
     CONF_PUBLIC_CHARGING_ENTITY,
     CONF_PUBLIC_POWER_ENTITY,
@@ -278,7 +278,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         ),
         "range_analytics": (CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY),
         "consumption_analytics": (
-            CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_CONSUMPTION_TOTAL_ENERGY,
+            CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_ENERGY_BASIS,
             CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
         ),
         "battery_health": (
@@ -516,6 +516,13 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             range_key: range_selector,
             range_cltc_key: range_cltc_selector,
             consumption_energy_key: consumption_energy_selector,
+            vol.Optional(CONF_CONSUMPTION_ENERGY_BASIS, default=current.get(CONF_CONSUMPTION_ENERGY_BASIS, "unspecified")): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[
+                    {"value": "unspecified", "label": "Sin confirmar · contador acumulado"},
+                    {"value": "vehicle", "label": "Consumo del vehículo · energía utilizada"},
+                    {"value": "charger", "label": "Energía de recarga · contador del cargador"},
+                ], mode=selector.SelectSelectorMode.LIST)
+            ),
             consumption_average_key: consumption_average_selector,
             odometer_key: odometer_selector,
             vol.Optional(CONF_BATTERY_REFERENCE_CAPACITY_KWH, default=current.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH, 0)): All(Coerce(float), Range(min=0, max=250)),

@@ -18,7 +18,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .tariff import allocate_energy_by_time, validate_periods
-from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
+from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price, confirmed_inactive_intervals
 from .units import convert_unit, normalize_currency_code
 from .battery_health import estimate_battery_health
 from .energy_efficiency import calculate_session_efficiency, calculate_categorized_session_efficiency
@@ -2825,6 +2825,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 periods,
                 session.get("power_samples") or [],
                 session.get("price_samples") or [],
+                inactive_intervals=confirmed_inactive_intervals(session,start_utc,end_utc),
             )
         except ValueError as err:
             session["cost_complete"] = False
@@ -2836,6 +2837,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         session["tariff_estimated"] = True
         session["tariff_allocation_method"] = allocation["method"]
+        methods = session.setdefault("tariff_allocation_methods", [])
+        if allocation["method"] not in methods:
+            methods.append(allocation["method"])
+        session["tariff_excluded_inactive_seconds"] = round(
+            (_number(session.get("tariff_excluded_inactive_seconds")) or 0) + allocation.get("excluded_inactive_seconds",0),1
+        )
         session["priced_energy_kwh"] = round(
             session.get("priced_energy_kwh", 0.0) + allocation["priced_energy_kwh"], 6
         )
@@ -2844,7 +2851,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         if allocation["unpriced_energy_kwh"] > 0:
             session["cost_complete"] = False
-            self.data["diagnostic"] = "Precio dinámico no disponible para parte de la energía"
+            self.data["diagnostic"] = ("Energía detectada durante pausa sin intervalo tarifario atribuible"
+                if allocation["method"] == "unattributed_pause" else "Precio dinámico no disponible para parte de la energía")
         buckets = session.setdefault("tariff_breakdown", {})
         for item in allocation["breakdown"]:
             bucket = buckets.setdefault(item["period"], {
@@ -3192,6 +3200,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if _valid_soc(soc):
                     parsed.append((at, soc))
             parsed.sort(key=lambda item: item[0])
+            contiguous = []
+            for at,soc in parsed:
+                if contiguous:
+                    previous_at,previous_soc=contiguous[-1]
+                    if at == previous_at:
+                        if soc != previous_soc:
+                            contiguous = []
+                        else:
+                            continue
+                    elif (at-previous_at).total_seconds()>7200 or soc>previous_soc+0.5:
+                        contiguous = []
+                contiguous.append((at,soc))
+            parsed = contiguous
             if len(parsed) < 3:
                 result["status"] = "collecting"
                 self._publish_vampire_drain_result(result)
@@ -3203,6 +3224,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 result["status"] = "collecting"
                 self._publish_vampire_drain_result(result)
                 return
+
+            # SOC is often an integer percentage. Even when movement is
+            # undetectable, one percentage point can be hidden by quantization.
+            # Report a resolution-limited upper indication, not physical zero.
+            # A higher-resolution decimal sensor does not prove its accuracy;
+            # keep the conservative one-point default.
+            def resolution_fields(hours, drop):
+                upper = (max(0.0, drop) + 1.0) * 24 / hours
+                return {
+                    "soc_resolution_points": 1.0,
+                    "soc_upper_percent_per_day": round(upper, 3),
+                    "energy_upper_kwh_per_day": round(capacity*upper/100, 3) if capacity is not None and 0 < capacity <= 500 else None,
+                    "resolution_limited": drop < 1.0,
+                }
 
             def calculate_window(target_hours: float, minimum_hours: float) -> dict:
                 target_start = end - timedelta(hours=target_hours)
@@ -3225,6 +3260,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         "end_at": end.isoformat(),
                         "sample_count": sum(1 for at, _ in parsed if start_at <= at <= end),
                         "estimated": True,
+                        **resolution_fields(hours,drop),
                     }
                 percent_per_day = drop / hours * 24
                 if percent_per_day > 10:
@@ -3243,6 +3279,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     "end_at": end.isoformat(),
                     "sample_count": sum(1 for at, _ in parsed if start_at <= at <= end),
                     "estimated": True,
+                    **resolution_fields(hours,drop),
                 }
 
             result["windows"] = {
@@ -3254,6 +3291,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             first_at, first_soc = parsed[0]
             hours = (end - first_at).total_seconds() / 3600
             drop = first_soc - end_soc
+            if hours >= 6:
+                result.update(resolution_fields(hours,drop))
+                result.update(start_at=first_at.isoformat(),end_at=end.isoformat(),sample_count=len(parsed))
             if hours < 6:
                 result["status"] = "collecting"
             elif drop < 0.5:
@@ -3290,12 +3330,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return False
 
         drain = self.data.get("vampire_drain") or {}
+        if drain.get("observation_status"):
+            return False  # retained result is displayed, not a new loss observation
         windows = drain.get("windows") or {}
         candidates = []
         for label in ("24h", "7d"):
             window = windows.get(label) or {}
             rate = _number(window.get("soc_percent_per_day"))
-            if window.get("status") == "available" and rate is not None:
+            if window.get("status") == "available" and not window.get("resolution_limited") and rate is not None:
                 candidates.append((rate, label))
         if not candidates:
             return False
@@ -4304,7 +4346,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 }
                 for name, item in buckets.items()
             }
-        elif session.get("energy_valid") and energy is not None and price is not None:
+        elif not self.config.get("tariff_periods") and session.get("energy_valid") and energy is not None and price is not None:
             known_cost = round(energy * price, 4)
             session["priced_energy_kwh"] = energy
         session["known_cost"] = known_cost

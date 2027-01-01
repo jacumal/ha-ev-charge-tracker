@@ -164,3 +164,39 @@ a faster rate than the current observed/estimated pace; uncovered bands use
 the explicitly labelled current-rate approximation. Manual home power and
 existing fallback behaviour remain available. No extra telemetry requests,
 synthetic samples or changes to recorded sessions are needed.
+
+### Analytics, range and parked-drain evidence (0.2.48)
+
+Calendar buckets and chart tooltips follow the Home Assistant timezone,
+including local midnight and daylight-saving transitions. Consumption uses
+consecutive Recorder energy and odometer differences, with an explicit
+vehicle/charger/unspecified source setting in the integration. A charger
+counter measures charging input (including losses), not driving consumption.
+The existing rolling distance-weighted window is preserved; it breaks on
+missing buckets, counter resets and inconsistent Recorder sums. A warm-up
+window prevents clipped history from distorting the start of the displayed
+period. No additional Recorder queries are introduced.
+
+The existing full-SOC range sensors extrapolate the vehicle's indicated
+range, not an independent consumption measurement. They now reject SOC below
+5%, avoid combining asynchronous source reports and retain the last coherent
+projection with its actual date where available. A separately labelled
+indicative reference-capacity range uses the configured vehicle average
+consumption, or an explicitly vehicle-side lifetime counter with a coherent
+odometer. It does not derive capacity from its own estimated efficiency or SoH.
+
+Energy analytics retain the historical reported total for compatibility,
+while exposing distinct complete charger/ticket, legacy-unverified charger,
+partial charger, vehicle telemetry, unclassified and missing-data buckets.
+The same session contributes only one source to these totals. Matched cost and
+energy pairs exclude partial meters, public OTA energy and unknown currencies;
+individual legacy costs remain visible without inventing their currency.
+For dynamic tariffs, stale power gaps use explicitly estimated time allocation
+excluding known pauses. Meter increments wholly within an inactive interval
+with no attributable charging time remain unpriced rather than inventing a
+tariff. Meter energy and stored historical values are unchanged.
+
+Parked drain retains its last valid estimate and the legacy zero/no-detection
+sentinel, but exposes an indicative SOC-resolution bound (one percentage point
+over the observed window). Restored gaps and reversals break continuity.
+A zero indicates no detectable decline, not a physical zero loss.
