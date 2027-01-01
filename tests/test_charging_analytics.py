@@ -631,3 +631,21 @@ def test_domestic_ac_dc_pending_categories_do_not_mix_efficiency_or_energy():
     month=result["monthly"]["2026-12"]
     assert month["efficiency_by_category"]["domestic_dc"]["efficiency_pct"]==90
     assert month["efficiency_by_category"]["domestic_ac"]["efficiency_pct"]==80
+
+
+def test_efficiency_methods_are_separated_within_category():
+    records = []
+    for i, method, battery in [(1, False, 18), (2, True, 16), (3, None, 14)]:
+        records.append(_session(f"2026-03-0{i}T08:00:00+00:00",
+            location_type="domestic", charging_type="ac",
+            categorized_energy_efficiency={
+                "status": "available", "category": "domestic_ac",
+                "input_energy_kwh": 20, "battery_energy_kwh": battery,
+                "efficiency_pct": battery/20*100, "estimated": method}))
+    analytics = build_charging_analytics(records)
+    for methods in (analytics["charging_breakdown"]["domestic_ac"]["efficiency_by_method"],
+                    analytics["monthly"]["2026-03"]["efficiency_by_category"]["domestic_ac"]["efficiency_by_method"]):
+        assert methods["measured"]["efficiency_pct"] == 90
+        assert methods["estimated"]["efficiency_pct"] == 80
+        assert methods["unknown"]["efficiency_pct"] == 70
+        assert all(m["sessions"] == 1 for m in methods.values())

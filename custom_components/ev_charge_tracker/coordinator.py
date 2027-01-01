@@ -64,11 +64,11 @@ from .const import (
     POWER_SOURCE_AUTOMATIC,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
-    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
+    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY, CONF_BMS_SOH_ENTITY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY,
     DOMAIN,
-    ENERGY_MODE_CUMULATIVE,
+    ENERGY_MODE_CUMULATIVE, ENERGY_MODE_SESSION,
     FINALIZE_IMMEDIATE,
     FINALIZE_ODOMETER,
     FINALIZE_MANUAL,
@@ -452,7 +452,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
-        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY, CONF_PARKED_ENTITY, CONF_DC_ENERGY_ENTITY):
+        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY, CONF_PARKED_ENTITY, CONF_DC_ENERGY_ENTITY, CONF_BMS_SOH_ENTITY):
             if self.config.get(key):
                 entities.append(self.config[key])
         # A tariff price sensor can also be the primary price sensor. Subscribe
@@ -782,6 +782,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
         entity_id = event.data["entity_id"]
         new_state = event.data.get("new_state")
+        # A BMS health report is informational, never a charging lifecycle input.
+        if entity_id == self.config.get(CONF_BMS_SOH_ENTITY) and not any(
+                key != CONF_BMS_SOH_ENTITY and value == entity_id for key, value in self.config.items()):
+            self._refresh_battery_health()
+            self.async_set_updated_data(self.data)
+            return
         if new_state is None or new_state.state in ("unknown", "unavailable"):
             # A temporarily unavailable price sensor does not invalidate its
             # last known valid tariff. Keep the last price sample for this period.
@@ -2084,6 +2090,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["session"] = None
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Carga pública consolidada"
+        self._refresh_battery_health()
         refresh_task = getattr(self,"_public_refresh_task",None)
         if refresh_task is not None and not refresh_task.done() and refresh_task is not asyncio.current_task():
             refresh_task.cancel()
@@ -2142,6 +2149,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # Generic efficiency sensors prefer this field over the latest record.
             self.data["categorized_energy_efficiency"] = record["categorized_energy_efficiency"]
 
+        self._refresh_battery_health()
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
@@ -2194,6 +2202,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )})
             if not self.data.get("session"):
                 self.data["categorized_energy_efficiency"] = result
+        self._refresh_battery_health()
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
@@ -2388,6 +2397,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             latest["categorized_energy_efficiency"] = result
             if not self.data.get("session"):
                 self.data["categorized_energy_efficiency"] = result
+        self._refresh_battery_health()
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
@@ -2480,6 +2490,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "soc_end": None,
             "energy_kwh": 0.0,
             "energy_valid": False,
+            "energy_meter_complete": energy_reading is not None,
             "energy_baseline_kwh": energy_baseline,
             "odometer_start_km": odo,
             "odometer_end_km": None,
@@ -2506,6 +2517,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "last_energy_sample_at": now if energy_reading is not None else None,
             "dc_energy_kwh": 0.0,
             "dc_energy_valid": False,
+            "dc_energy_complete": dc_energy_reading is not None,
             "dc_energy_source_entity": self.config.get(CONF_DC_ENERGY_ENTITY),
             "dc_energy_baseline_kwh": (
                 dc_energy_reading
@@ -2687,6 +2699,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     previous_at = session.get("last_energy_sample_at")
                     if previous is None:
                         # First valid sample establishes a baseline; it is never counted retroactively.
+                        started = _timestamp(session.get("started_at"))
+                        session["energy_meter_complete"] = bool(
+                            value == 0 and started and 0 <= (now-started).total_seconds() <= 120
+                            and self.config.get(CONF_ENERGY_MODE, ENERGY_MODE_SESSION) == ENERGY_MODE_SESSION
+                        )
                         session["last_energy_sample_kwh"] = value
                         session["last_energy_sample_at"] = now.isoformat()
                         session["energy_baseline_kwh"] = value
@@ -2712,7 +2729,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         if delta > 0:
                             session["energy_valid"] = True
                     else:
-                        # A reset/rollover is a new baseline, never negative delivered energy.
+                        # A reset/rollover during actual transfer can lose energy.
+                        # A final wallbox reset at zero power is expected and
+                        # does not invalidate the already accumulated total.
+                        power = self._read_power_kw()
+                        if session.get("energy_valid") and (
+                                (power is not None and power > 0.05)
+                                or (power is None and self._power_is_active(now))):
+                            session["energy_meter_complete"] = False
                         session["last_energy_sample_kwh"] = value
                         session["last_energy_sample_at"] = now.isoformat()
                         self.data["diagnostic"] = "Contador reiniciado; nueva referencia establecida"
@@ -3313,7 +3337,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Read an optional direct battery-side energy sensor in kWh."""
         entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id else None
-        if not _state_is_fresh(state, dt_util.utcnow()):
+        if not _state_is_fresh(state, dt_util.utcnow()) or state.attributes.get("restored"):
             return None
         attributes = getattr(state, "attributes", {}) or {}
         unit = attributes.get("unit_of_measurement") or ""
@@ -3332,6 +3356,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["dc_energy_source_entity"] = entity_id
             session["dc_energy_kwh"] = 0.0
             session["dc_energy_valid"] = False
+            session["dc_energy_complete"] = False
             session["dc_energy_baseline_kwh"] = None
             session["last_dc_energy_sample_kwh"] = None
         value = self._read_dc_energy_kwh() if value is None else value
@@ -3340,6 +3365,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         previous = session.get("last_dc_energy_sample_kwh")
         now = dt_util.utcnow().isoformat()
         if previous is None:
+            session["dc_energy_complete"] = False
             session["last_dc_energy_sample_kwh"] = value
             session["last_dc_energy_sample_at"] = now
             session["dc_energy_baseline_kwh"] = value
@@ -3347,12 +3373,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         delta = _energy_delta(previous, value)
         if delta is None:
             # Counter reset: establish a new baseline, never a negative delta.
+            session["dc_energy_complete"] = False
             session["last_dc_energy_sample_kwh"] = value
             session["last_dc_energy_sample_at"] = now
             return
         if delta > 0:
             session["dc_energy_kwh"] = round((session.get("dc_energy_kwh") or 0.0) + delta, 4)
             session["dc_energy_valid"] = True
+            dc_state = self.hass.states.get(entity_id) if getattr(self, "hass", None) is not None else None
+            observed_at = _timestamp(getattr(dc_state, "last_reported", None) or getattr(dc_state, "last_updated", None))
+            session["dc_energy_last_positive_at"] = observed_at.isoformat() if observed_at else now
+            boundary = _timestamp(session.get("domestic_transfer_end_at") or session.get("ended_at"))
+            if boundary and observed_at and (observed_at - boundary).total_seconds() > 600:
+                session["dc_energy_complete"] = False
         session["last_dc_energy_sample_kwh"] = value
         session["last_dc_energy_sample_at"] = now
 
@@ -3413,6 +3446,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if self._read_energy_kwh() is None:
                 calculation_record["energy_valid"] = False
                 calculation_record["energy_input_valid"] = False
+            if (calculation_record.get("dc_energy_source_entity") != self.config.get(CONF_DC_ENERGY_ENTITY)
+                    or (calculation_record.get("dc_energy_valid") and self._read_dc_energy_kwh() is None)):
+                calculation_record["dc_energy_valid"] = False
             live_soc = self._read_soc()
             if live_soc is None:
                 calculation_record["soc_last"] = None
@@ -4065,12 +4101,23 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return
 
     def _refresh_battery_health(self) -> None:
-        """Recalculate the cached estimate only at restore/finalization boundaries."""
+        """Recalculate at restore, history changes, or a configured BMS state change."""
         try:
-            reference = getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
-            efficiency = self.config.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)
+            config = getattr(self, "config", {})
+            reference = config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            efficiency = config.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)
+            bms_entity = config.get(CONF_BMS_SOH_ENTITY)
+            bms = None
+            if (bms_entity and not any(key != CONF_BMS_SOH_ENTITY and value == bms_entity for key, value in config.items())
+                    and getattr(self, "hass", None) is not None):
+                state = self.hass.states.get(bms_entity)
+                if state is not None and not state.attributes.get("restored") and state.attributes.get("unit_of_measurement") == "%":
+                    value = _number(state.state)
+                    observed = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+                    if value is not None and 0 < value <= 100 and isinstance(observed, datetime):
+                        bms = {"soh": value, "at": observed.isoformat(), "entity_id": bms_entity}
             self.data["battery_health"] = estimate_battery_health(
-                self.data.get("history", []), reference, efficiency
+                self.data.get("history", []), reference, efficiency, bms_observation=bms
             )
         except (TypeError, ValueError, OverflowError):
             _LOGGER.warning("Battery Health estimate could not be refreshed for profile %s", self.entry.entry_id, exc_info=True)
@@ -4268,6 +4315,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         if self.config.get(CONF_DC_ENERGY_ENTITY):
             self._capture_dc_energy_measurement()
+        dc_end = _timestamp(session.get("domestic_transfer_end_at") or session.get("ended_at"))
+        dc_positive = _timestamp(session.get("dc_energy_last_positive_at"))
+        if dc_end and dc_positive and (dc_positive-dc_end).total_seconds()>600:
+            session["dc_energy_complete"] = False
         if session.get("dc_energy_source_entity") != self.config.get(CONF_DC_ENERGY_ENTITY):
             session["dc_energy_valid"] = False
         if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:

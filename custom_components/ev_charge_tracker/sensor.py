@@ -959,7 +959,7 @@ class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
         health = self.coordinator.data.get("battery_health") or {}
         return {
             **{key: value for key, value in health.items() if key != "soh"},
-            "description": "Porcentaje estimado de capacidad actual respecto a la capacidad útil nominal configurada. No es una lectura oficial del BMS.",
+            "description": "SoH comunicado por el BMS si se configura; en otro caso, estimación con incertidumbre respecto a la capacidad útil nominal.",
         }
 
 
@@ -980,7 +980,9 @@ class EVChargeBatteryHealthCapacitySensor(EVChargeBaseSensor):
     def extra_state_attributes(self):
         health = self.coordinator.data.get("battery_health") or {}
         return {
-            "description": "Capacidad útil estimada a partir de energía de red, aumento de SOC y eficiencia configurada.",
+            "description": "Capacidad útil derivada del método disponible, sin confundir una hipótesis de eficiencia con una medición.",
+            "method": health.get("method"),
+            "capacity_range_kwh": health.get("capacity_range_kwh"),
             "reference_capacity_kwh": health.get("reference_capacity_kwh"),
             "capacity_above_reference": health.get("capacity_above_reference", False),
             "total_sessions": health.get("total_sessions", 0),
@@ -1004,7 +1006,8 @@ class EVChargeBatteryHealthDegradationSensor(EVChargeBaseSensor):
     def extra_state_attributes(self):
         health = self.coordinator.data.get("battery_health") or {}
         return {
-            "description": "Diferencia entre la capacidad nominal configurada y la capacidad útil estimada. No baja de cero.",
+            "description": "Diferencia orientativa respecto a la capacidad nominal; no demuestra degradación cuando depende de una hipótesis.",
+            "nominal_within_range": health.get("nominal_within_range"),
             "reference_capacity_kwh": health.get("reference_capacity_kwh"),
             "estimated_capacity_kwh": health.get("capacity_kwh"),
         }
@@ -1045,6 +1048,6 @@ class EVChargeBatteryHealthConfidenceSensor(EVChargeBaseSensor):
     @property
     def extra_state_attributes(self):
         return {
-            "description": "Nivel orientativo según el número de sesiones válidas: baja (3–5), media (6–11), buena (12 o más); insuficiente (menos de 3).",
+            "description": "Confianza según método, dispersión, número y separación temporal de muestras; una hipótesis de eficiencia nunca obtiene confianza alta.",
             "valid_sessions": (self.coordinator.data.get("battery_health") or {}).get("samples", 0),
         }

@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.47.
+**Current release:** 0.2.48.
 
 ## Features
 
@@ -117,3 +117,27 @@ ChargeTrack records the first observed cessation (zero power or charging OFF) as
 ### Responsive session review
 
 The card adapts to the width of its dashboard column, not just the browser window. Efficiency metrics and recent-session charts reflow when space is limited. The charge curve uses a common elapsed-minute axis based on real observations; the observed end is marked separately from delayed consolidation. The history shows a compact summary with expandable details and existing ticket editors. Known cost, consolidated cost and known partial cost remain distinct, with the energy-matched sample count for average cost per kWh; different currencies are never added together.
+
+### Battery health and efficiency (0.2.48)
+
+Battery health prioritizes an optional vehicle-reported BMS SoH percentage.
+Without it, separate recent comparable sessions with independent net battery
+energy measurements from domestic AC charger-energy estimates. The latter
+assume the configured charging efficiency and remain low-confidence even with
+many samples. Public vehicle-side OTA energy, incomplete/unverified charger
+measurements, duplicate sessions, small SOC changes and provisional endpoints
+do not establish battery capacity. Legacy records without provenance are
+kept separate. The card displays the source, a sensitivity range (SOC reporting
+resolution, sample dispersion and, where applicable, the assumed charging
+efficiency +/- 10 percentage points limited to 70–100%), sample coverage and a
+relative trend when supported. This range is not a statistical confidence
+interval, nor proof of irreversible degradation. Direct readings require a
+complete independent battery-side energy counter, not a charger-output
+counter or SOC-derived value. The BMS source is optional and its last observation
+time is retained; no additional device polling is introduced.
+
+Efficiency continues to use the independently measured charger input (or public
+ticket) and measured battery energy when available; otherwise it is explicitly
+an estimate using nominal capacity and SOC change. The card and historical
+statistics distinguish measured/estimated/unspecified legacy results within
+each AC/DC category, preserving raw energy, cost, SOC and timestamps.

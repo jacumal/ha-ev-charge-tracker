@@ -1273,3 +1273,32 @@ test("V4 hierarchy, panel finish and period controls work with actual fixtures i
   await power.press("Escape");
   assert.equal(await c.locator(".curve-sync-guide:visible").count(),0);
 });
+
+
+test("battery health source and sensitivity remain readable on mobile and desktop",async t=>{
+  const page=await startBrowser(t,1353);
+  const c=page.locator("ev-charge-tracker-card");
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    card.setConfig({name:"Sample EV",display_mode:"complete",entities:{status:"sensor.ct_idle",history:"sensor.ct_history",battery_health_soh:"sensor.soh",battery_health_capacity:"sensor.capacity",battery_health_degradation:"sensor.loss",battery_health_confidence:"sensor.confidence"}});
+    card.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_idle":{state:"idle",attributes:{}},"sensor.ct_history":{state:"0",attributes:{sessions:[]}},
+      "sensor.soh":{state:"88.8",attributes:{method:"charger_assumption",soh_range_pct:[77,101],capacity_range_kwh:[63,83],nominal_within_range:true,efficiency_assumption:0.8,dispersion_pct:2,sample_span_days:30}},
+      "sensor.capacity":{state:"72.7",attributes:{}},"sensor.loss":{state:"9.2",attributes:{}},"sensor.confidence":{state:"low",attributes:{}}
+    }};
+  });
+  for (const width of [320,390,500,900]) {
+    await page.evaluate(width=>document.getElementById("host").style.setProperty("--fixture-card-width",width+"px"),width);
+    await c.locator(".battery-health .chart-info summary").click();
+    const result=await c.evaluate(el=>{
+      const r=el.shadowRoot, p=r.querySelector(".battery-health");
+      return {text:p.innerText, open:p.querySelector("details").open, overflow:p.scrollWidth-p.clientWidth};
+    });
+    assert.match(result.text,/SOH orientativo/);
+    assert.match(result.text,/Rango orientativo/);
+    assert.match(result.text,/No es un intervalo de confianza estadístico/);
+    assert.ok(result.open);
+    assert.ok(result.overflow<=1,width+"px: "+JSON.stringify(result));
+    await c.locator(".battery-health .chart-info summary").click();
+  }
+});

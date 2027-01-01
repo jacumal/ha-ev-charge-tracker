@@ -34,11 +34,12 @@ def _mapping(other=False):
     return {role: f"{domain}.simulated_{role}" for role,domain in zip(roles,domains,strict=True)}
 
 
-async def _make_hass(tmp_path, monkeypatch, other, public_meter=False):
+async def _make_hass(tmp_path, monkeypatch, other, public_meter=False, bms=False):
     now = [datetime(2026, 12, 27, 11, 0, tzinfo=timezone.utc)]
     monkeypatch.setattr(dt_util, "utcnow", lambda: now[0])
     hass = HomeAssistant(str(tmp_path))
     m = _mapping(other)
+    m["bms"] = "sensor.test_bms_health_unrelated"
     m["public_meter"] = "sensor.optional_external_meter" if other else "sensor.public_charger_counter"
     config = {
         C.CONF_VEHICLE_NAME: "Different vehicle" if other else "Reference EV",
@@ -58,6 +59,8 @@ async def _make_hass(tmp_path, monkeypatch, other, public_meter=False):
     }
     if public_meter:
         config.update({C.CONF_PUBLIC_ENERGY_ENTITY:m["public_meter"], C.CONF_PUBLIC_ENERGY_MODE:C.ENERGY_MODE_CUMULATIVE})
+    if bms:
+        config[C.CONF_BMS_SOH_ENTITY] = m["bms"]
     entry = ConfigEntry(domain=C.DOMAIN, title="Simulation", data=config, options={}, source="user", version=1, minor_version=1, unique_id=None, discovery_keys=MappingProxyType({}), subentries_data=None)
     def set_state(role, value, unit=None):
         if other and unit == "kW": value, unit = float(value)*1000,"W"
@@ -78,6 +81,8 @@ async def _make_hass(tmp_path, monkeypatch, other, public_meter=False):
     ])
     if public_meter:
         await report([("public_meter",50,"kWh")])
+    if bms:
+        await report([("bms",97,"%")])
     coordinator = EVChargeCoordinator(hass,entry)
     await coordinator.async_setup()
     assert coordinator.data["session"] is None
@@ -686,3 +691,20 @@ async def test_domestic_target_reached_then_unplugged_ten_hours_later(tmp_path, 
     finally:
         await c.async_shutdown()
         await hass.async_stop(force=True)
+
+@pytest.mark.asyncio
+async def test_bms_health_event_is_optional_and_never_starts_a_charge(tmp_path, monkeypatch):
+    hass, c, entry, report, now = await _make_hass(tmp_path, monkeypatch, True, bms=True)
+    try:
+        assert c.data["battery_health"]["method"] == "bms_reported"
+        assert c.data["battery_health"]["soh"] == 97
+        await report([("bms",96,"%")], 1800)
+        assert c.data["battery_health"]["soh"] == 96
+        assert c.data["session"] is None
+        await report([("bms","unavailable","%")], 120)
+        assert c.data["battery_health"]["soh"] is None
+        assert c.data["battery_health"]["confidence"] == "insufficient"
+        assert c.data["session"] is None
+    finally:
+        await c.async_shutdown()
+        await hass.async_stop()

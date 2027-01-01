@@ -54,6 +54,19 @@ def _aggregate_efficiency(items):
     return None, None, None, 0
 
 
+def _efficiency_methods(items):
+    """Separate measured, modelled and unspecified legacy results."""
+    output = {}
+    for method in ("measured", "estimated", "unknown"):
+        group = [item for item in items if item.get("efficiency_basis") == method]
+        pct, input_kwh, battery_kwh, paired = _aggregate_efficiency(group)
+        output[method] = {"efficiency_pct": round(pct, 1) if pct is not None else None,
+                          "sessions": len(group), "paired_sessions": paired,
+                          "input_energy_kwh": round(input_kwh, 3) if input_kwh is not None else None,
+                          "battery_energy_kwh": round(battery_kwh, 3) if battery_kwh is not None else None}
+    return output
+
+
 def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
     """Aggregate valid completed sessions using Home Assistant's local calendar.
 
@@ -134,6 +147,8 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         # Independently measured charger energy or an explicitly entered
         # charger-ticket total; never use vehicle-side OTA for €/kWh.
         public_meter_energy = public_charger_input_kwh(record)
+        estimate_flag = categorized.get("estimated") if categorized.get("status") == "available" else (legacy_efficiency.get("estimated") if isinstance(legacy_efficiency, dict) else None)
+        efficiency_basis = ("measured" if estimate_flag is False else "estimated" if estimate_flag is True else "unknown") if efficiency is not None else None
         normalized = {
             "started_at": record.get("started_at"),
             "energy_kwh": energy,
@@ -146,6 +161,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
             **duration_summary,
             "soc_delta": soc_delta,
             "efficiency_pct": efficiency,
+            "efficiency_basis": efficiency_basis,
             "efficiency_category": category or ("domestic_ac" if location_type == "domestic" and charging_type == "ac" and efficiency is not None else None),
             "efficiency_input_energy_kwh": input_energy,
             "efficiency_battery_energy_kwh": battery_energy,
@@ -186,6 +202,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
                 efficiency_by_category[efficiency_category] = {
                     "efficiency_pct": round(category_pct, 1) if category_pct is not None else None,
                     "sessions": len(category_items),
+                    "efficiency_by_method": _efficiency_methods(category_items),
                     "energy_weighted_sessions": weighted_sessions,
                     "sessions_without_energy_pair": len(category_items) - weighted_sessions,
                     "input_energy_kwh": round(category_input, 3) if category_input is not None else None,
@@ -276,6 +293,7 @@ def build_charging_analytics(records: list | None, local_timezone=None) -> dict:
         battery_energy = aggregated_battery or 0.0
         efficiency_fields = {
             "efficiency_pct": round(weighted_efficiency, 1) if weighted_efficiency is not None else None,
+            "efficiency_by_method": _efficiency_methods(efficiency_items),
             "efficiency_sessions": len(efficiency_items),
             "efficiency_weighted_sessions": weighted_sessions,
             "efficiency_sessions_without_energy_pair": len(efficiency_items) - weighted_sessions,

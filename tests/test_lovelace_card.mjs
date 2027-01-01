@@ -3237,7 +3237,7 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
   assert.doesNotMatch(html, /Comparativa de sesiones recientes/);
   assert.ok(html.includes("0,4 €/kWh"));
   assert.ok(html.includes("0,5 €/kWh"));
-  assert.match(html, /medición válida e independiente de energía de entrada del cargador/);
+  assert.match(html, /energía de entrada válida del cargador/);
   assert.doesNotMatch(html, /la eficiencia pública no se estima/);
 });
 
@@ -3390,7 +3390,7 @@ test("completed public session renders its own categorized efficiency result", (
 
   assert.match(html, /PÚBLICA · AC/);
   assert.match(html, /88,6%|88\.6%/);
-  assert.match(html, /ESTIMACIÓN COMPLETA/);
+  assert.match(html, /ESTIMACIÓN POR SOC/);
 });
 
 test("paused public AC session keeps its category and does not expose a legacy efficiency", () => {
@@ -4152,4 +4152,23 @@ test("confirmed domestic transfer end marker is separate from later disconnect a
   assert.match(html,/Desconexión o fin de sesión:/);
   assert.match(html,/Consolidada:/);
   assert.doesNotMatch(html,/Batería final · provisional/);
+});
+
+
+test("battery health explicitly distinguishes assumption range and BMS source", () => {
+  const config={display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",battery_health_soh:"sensor.soh",battery_health_capacity:"sensor.capacity",battery_health_degradation:"sensor.loss",battery_health_confidence:"sensor.confidence"}};
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"idle",attributes:{sessions:[]}},
+    "sensor.soh":{state:"88.8",attributes:{method:"charger_assumption",soh_range_pct:[77,101],capacity_range_kwh:[63,83],nominal_within_range:true,efficiency_assumption:0.8,dispersion_pct:2,sample_span_days:30}},
+    "sensor.capacity":{state:"72.7",attributes:{}},"sensor.loss":{state:"9.2",attributes:{}},"sensor.confidence":{state:"low",attributes:{}}};
+  let html=createCard(config,states);
+  assert.match(html,/SOH orientativo/);
+  assert.match(html,/Rango orientativo: 77(?:[,.]0)?–101(?:[,.]0)? %/);
+  assert.match(html,/La capacidad nominal está dentro del rango/);
+  assert.match(html,/No es un intervalo de confianza estadístico/);
+  states["sensor.soh"]={state:"97",attributes:{method:"bms_reported",bms_observed_at:"2026-12-30T00:00:00+00:00"}};
+  states["sensor.confidence"]={state:"bms_reported",attributes:{}};
+  html=createCard(config,states);
+  assert.match(html,/SOH del BMS/);
+  assert.match(html,/BMS · Última lectura/);
+  assert.doesNotMatch(html,/Rango orientativo:/);
 });
