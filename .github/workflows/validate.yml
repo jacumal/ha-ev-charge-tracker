@@ -54,7 +54,7 @@ jobs:
               )
           print(f"Validated ChargeTrack release metadata: {version}")
           PY
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - name: Install test dependencies and exact Home Assistant Core
