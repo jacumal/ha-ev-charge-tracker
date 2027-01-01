@@ -4,7 +4,7 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.47.
+**Current release:** 0.2.48.
 
 ## Features
 
@@ -117,3 +117,86 @@ ChargeTrack records the first observed cessation (zero power or charging OFF) as
 ### Responsive session review
 
 The card adapts to the width of its dashboard column, not just the browser window. Efficiency metrics and recent-session charts reflow when space is limited. The charge curve uses a common elapsed-minute axis based on real observations; the observed end is marked separately from delayed consolidation. The history shows a compact summary with expandable details and existing ticket editors. Known cost, consolidated cost and known partial cost remain distinct, with the energy-matched sample count for average cost per kWh; different currencies are never added together.
+
+### Battery health and efficiency (0.2.48)
+
+Battery health prioritizes an optional vehicle-reported BMS SoH percentage.
+Without it, separate recent comparable sessions with independent net battery
+energy measurements from domestic AC charger-energy estimates. The latter
+assume the configured charging efficiency and remain low-confidence even with
+many samples. Public vehicle-side OTA energy, incomplete/unverified charger
+measurements, duplicate sessions, small SOC changes and provisional endpoints
+do not establish battery capacity. Legacy records without provenance are
+kept separate. The card displays the source, a sensitivity range (SOC reporting
+resolution, sample dispersion and, where applicable, the assumed charging
+efficiency +/- 10 percentage points limited to 70–100%), sample coverage and a
+relative trend when supported. This range is not a statistical confidence
+interval, nor proof of irreversible degradation. Direct readings require a
+complete independent battery-side energy counter, not a charger-output
+counter or SOC-derived value. The BMS source is optional and its last observation
+time is retained; no additional device polling is introduced.
+
+Efficiency continues to use the independently measured charger input (or public
+ticket) and measured battery energy when available; otherwise it is explicitly
+an estimate using nominal capacity and SOC change. The card and historical
+statistics distinguish measured/estimated/unspecified legacy results within
+each AC/DC category, preserving raw energy, cost, SOC and timestamps.
+
+### Charging forecast and learned power (0.2.48)
+
+Automatic home power learning prefers a complete charger counter divided by
+**effective charging time**, not time spent connected or paused. A measured
+power average weights actual adjacent observations by elapsed time and ignores
+zero-power intervals and gaps. Sensor-only mode uses measured power; manual
+mode retains the configured power. The next home charge uses the latest
+classified domestic AC or DC type (AC by default), with no learning from public
+or unclassified sessions. Historical elapsed-time estimates are not reused as
+effective power.
+
+When at least two comparable completed home AC sessions have confirmed SOC
+endpoints, their median observed SOC gain per effective hour can inform the
+forecast without applying a fixed efficiency assumption again. Public AC can
+use a fresh observed SOC rate from the current uninterrupted session. Public DC
+forecasting learns compact five-percentage-point SOC bands from real, distinct
+SOC and power observations in uninterrupted public sessions, requiring two
+independent sessions with compatible evidence per band. It does not forecast
+a faster rate than the current observed/estimated pace; uncovered bands use
+the explicitly labelled current-rate approximation. Manual home power and
+existing fallback behaviour remain available. No extra telemetry requests,
+synthetic samples or changes to recorded sessions are needed.
+
+### Analytics, range and parked-drain evidence (0.2.48)
+
+Calendar buckets and chart tooltips follow the Home Assistant timezone,
+including local midnight and daylight-saving transitions. Consumption uses
+consecutive Recorder energy and odometer differences, with an explicit
+vehicle/charger/unspecified source setting in the integration. A charger
+counter measures charging input (including losses), not driving consumption.
+The existing rolling distance-weighted window is preserved; it breaks on
+missing buckets, counter resets and inconsistent Recorder sums. A warm-up
+window prevents clipped history from distorting the start of the displayed
+period. No additional Recorder queries are introduced.
+
+The existing full-SOC range sensors extrapolate the vehicle's indicated
+range, not an independent consumption measurement. They now reject SOC below
+5%, avoid combining asynchronous source reports and retain the last coherent
+projection with its actual date where available. A separately labelled
+indicative reference-capacity range uses the configured vehicle average
+consumption, or an explicitly vehicle-side lifetime counter with a coherent
+odometer. It does not derive capacity from its own estimated efficiency or SoH.
+
+Energy analytics retain the historical reported total for compatibility,
+while exposing distinct complete charger/ticket, legacy-unverified charger,
+partial charger, vehicle telemetry, unclassified and missing-data buckets.
+The same session contributes only one source to these totals. Matched cost and
+energy pairs exclude partial meters, public OTA energy and unknown currencies;
+individual legacy costs remain visible without inventing their currency.
+For dynamic tariffs, stale power gaps use explicitly estimated time allocation
+excluding known pauses. Meter increments wholly within an inactive interval
+with no attributable charging time remain unpriced rather than inventing a
+tariff. Meter energy and stored historical values are unchanged.
+
+Parked drain retains its last valid estimate and the legacy zero/no-detection
+sentinel, but exposes an indicative SOC-resolution bound (one percentage point
+over the observed window). Restored gaps and reversals break continuity.
+A zero indicates no detectable decline, not a physical zero loss.

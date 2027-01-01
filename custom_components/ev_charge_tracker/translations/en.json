@@ -49,8 +49,8 @@
           "plugged_entity": "OPTIONAL · Binary sensor indicating that the cable is physically connected to the vehicle. It distinguishes connected-but-idle from disconnected; it does not replace the charging-state sensor.",
           "range_entity": "OPTIONAL · Vehicle-reported remaining range, usually in km or mi. ChargeTrack combines it with SOC to calculate a full-battery range estimate and display historical statistics.",
           "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric.",
-          "power_source_mode": "Choose how the idle charging-time forecast obtains power. Manual always uses the value below. Sensor requires an instantaneous power sensor in W or kW and uses measured session averages. Automatic learns an effective average from valid completed-session energy divided by elapsed time, and uses the manual value until learning is available. The energy/time method is an estimate and includes pauses.",
-          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used.",
+          "power_source_mode": "Choose the home charging forecast power. Manual always uses the value below. Sensor uses time-weighted observed power. Automatic learns from a complete charger energy counter divided by effective charging time (excluding pauses), or measured power, and uses manual backup until qualified data is available. AC and DC histories are kept separate; public sessions never train home power.",
+          "manual_power_kw": "Fallback charger-side power in kW (for example, 7.4 for a typical single-phase AC charger). The configured efficiency is applied only when estimating battery-side power. In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used.",
           "dc_energy_entity": "OPTIONAL · Sensor measuring energy stored in the traction battery during this charge, in Wh or kWh. Select a battery-side/DC energy value only, not charger AC energy or instantaneous power.",
           "dc_energy_mode": "Choose session energy if the sensor resets for each charge, or cumulative if it is a lifetime counter."
         }
@@ -63,6 +63,7 @@
       "odometer_soc_required": "Por odómetro requires both an odometer sensor and a vehicle SOC sensor.",
       "resource_conflict": "The charging-state or energy-counter entity is already assigned to another profile. Each profile must use its own charging and energy entities to avoid ambiguous attribution.",
       "power_sensor_required": "Select an instantaneous power sensor when the Sensor-only mode is selected.",
+      "bms_soh_source_conflict": "The BMS health sensor must be distinct from all other configured sources.",
       "dc_energy_source_conflict": "The AC charger energy sensor and DC battery energy sensor must be different entities."
     },
     "abort": {
@@ -149,8 +150,10 @@
           "power_source_mode": "Power forecast source",
           "manual_power_kw": "Manual fallback power (kW)",
           "battery_reference_capacity_kwh": "Nominal battery capacity (kWh; required to calculate SOH)",
+          "bms_soh_entity": "Vehicle BMS state of health sensor (optional)",
           "battery_charging_efficiency": "Estimated charging efficiency (70–100%)",
           "consumption_total_energy": "Total accumulated energy (history)",
+          "consumption_energy_basis": "Consumption energy source",
           "consumption_six_week_average": "Six-week average consumption (kWh/100 km, optional)",
           "parked_entity": "Vehicle parked state (optional binary sensor)",
           "dc_energy_entity": "Battery DC energy sensor",
@@ -173,11 +176,13 @@
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
           "charging_confirm_entity": "OPTIONAL · Independent secondary binary sensor for charging state, for example from the charger. unknown/unavailable never means OFF; any sensor that remains ON prevents inferring that charging has stopped.",
           "range_cltc_entity": "OPTIONAL · Vehicle-reported range based on a more favorable, urban-oriented test or estimate. The difference from the vehicle's usual estimated range varies by model, manufacturer and driving conditions. Leave empty if your vehicle does not provide it; ChargeTrack will continue working and hide this metric.",
-          "power_source_mode": "Choose how the idle charging-time forecast obtains power. Manual always uses the value below. Sensor requires an instantaneous power sensor in W or kW and uses measured session averages. Automatic learns an effective average from valid completed-session energy divided by elapsed time, and uses the manual value until learning is available. The energy/time method is an estimate and includes pauses.",
-          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used.",
+          "power_source_mode": "Choose the home charging forecast power. Manual always uses the value below. Sensor uses time-weighted observed power. Automatic learns from a complete charger energy counter divided by effective charging time (excluding pauses), or measured power, and uses manual backup until qualified data is available. AC and DC histories are kept separate; public sessions never train home power.",
+          "manual_power_kw": "Fallback charger-side power in kW (for example, 7.4 for a typical single-phase AC charger). The configured efficiency is applied only when estimating battery-side power. In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used.",
           "battery_reference_capacity_kwh": "Manufacturer-declared usable battery capacity for this vehicle profile, in kWh. Set 0 if unknown; capacity estimation can still be shown, but SOH and capacity loss remain unavailable until a reference is configured. This is not a sensor to select.",
+          "bms_soh_entity": "Optional vehicle-reported state of health (%) from the battery management system. Select only a genuine SoH sensor, not the current charge percentage.",
           "battery_charging_efficiency": "Estimated fraction of grid energy stored in the battery (0.70–1.00). This is a modelling assumption, not a BMS reading. The same profile value is reused by the Lovelace charge forecast and Battery Health.",
           "consumption_total_energy": "REQUIRED to display the consumption-history chart. Select the vehicle or charger's TOTAL accumulated energy counter in kWh or Wh, which keeps increasing over time. Together with the already configured odometer, ChargeTrack calculates real consumption from consecutive reading differences. Do not select a per-session energy counter or an instantaneous power sensor.",
+          "consumption_energy_basis": "Identify whether accumulated energy is driving consumption or charger input. Charger energy includes losses and is not used as vehicle consumption to estimate range.",
           "consumption_six_week_average": "OPTIONAL · Statistical sensor for the average consumption over the last six weeks, usually in kWh/100 km. It is displayed as a second reference line («Six-week average») to compare with the real consumption calculated by ChargeTrack. Leave it empty and the real-consumption chart will continue to work.",
           "parked_entity": "OPTIONAL · Vehicle binary sensor that remains ON only while the vehicle is parked. Drain analysis also requires a configured cable-connected sensor (which must be OFF) and charging state OFF. Do not substitute garage presence or lack of movement.",
           "dc_energy_entity": "OPTIONAL · Sensor measuring energy stored in the traction battery during this charge, in Wh or kWh. Select a battery-side/DC energy value only, not charger AC energy or instantaneous power.",
@@ -299,8 +304,8 @@
           "soc_entity": "Optional percentage sensor (0–100).",
           "soc_target_entity": "OPTIONAL · Target battery percentage, including local input_number helpers. When configured, it takes priority over the manual value. An older valid reading is shown as an estimate; it is not silently replaced by the manual target or treated as a confirmed live reading.",
           "soc_target": "Manual alternative to the target battery sensor. Used only when no target battery sensor is selected.",
-          "power_source_mode": "Choose how the idle charging-time forecast obtains power. Manual always uses the value below. Sensor requires an instantaneous power sensor in W or kW and uses measured session averages. Automatic learns an effective average from valid completed-session energy divided by elapsed time, and uses the manual value until learning is available. The energy/time method is an estimate and includes pauses.",
-          "manual_power_kw": "Fallback charging power in kW. Enter the typical power delivered to the battery-side forecast (for example, 7.4 for a typical single-phase AC charger). In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used."
+          "power_source_mode": "Choose the home charging forecast power. Manual always uses the value below. Sensor uses time-weighted observed power. Automatic learns from a complete charger energy counter divided by effective charging time (excluding pauses), or measured power, and uses manual backup until qualified data is available. AC and DC histories are kept separate; public sessions never train home power.",
+          "manual_power_kw": "Fallback charger-side power in kW (for example, 7.4 for a typical single-phase AC charger). The configured efficiency is applied only when estimating battery-side power. In Automatic mode this is used until a valid learned average is available. In Manual mode it is always used."
         }
       },
       "range_analytics": {
@@ -322,12 +327,14 @@
           "odometer_entity": "Odometer",
           "odometer_unit": "Odometer unit",
           "consumption_total_energy": "Total accumulated energy (history)",
+          "consumption_energy_basis": "Consumption energy source",
           "consumption_six_week_average": "Six-week average consumption (kWh/100 km, optional)"
         },
         "data_description": {
           "odometer_entity": "REQUIRED when «Por odómetro» is selected as the finalization method. Select the vehicle's total-distance sensor (km or mi); ChargeTrack uses it to confirm movement after charging and reuses it as the mileage source for the consumption chart. Do not select a range sensor.",
           "odometer_unit": "Distance unit reported by the sensor.",
           "consumption_total_energy": "REQUIRED to display the consumption-history chart. Select the vehicle or charger's TOTAL accumulated energy counter in kWh or Wh, which keeps increasing over time. Together with the already configured odometer, ChargeTrack calculates real consumption from consecutive reading differences. Do not select a per-session energy counter or an instantaneous power sensor.",
+          "consumption_energy_basis": "Identify whether accumulated energy is driving consumption or charger input. Charger energy includes losses and is not used as vehicle consumption to estimate range.",
           "consumption_six_week_average": "OPTIONAL · Statistical sensor for the average consumption over the last six weeks, usually in kWh/100 km. It is displayed as a second reference line («Six-week average») to compare with the real consumption calculated by ChargeTrack. Leave it empty and the real-consumption chart will continue to work."
         }
       },
@@ -336,12 +343,14 @@
         "description": "Feeds battery health, estimated capacity, degradation and efficiency by category. Reuses SOC and energy counters from the charging sections; reference capacity and estimated efficiency also feed the forecast.",
         "data": {
           "battery_reference_capacity_kwh": "Nominal battery capacity (kWh; required to calculate SOH)",
+          "bms_soh_entity": "Vehicle BMS state of health sensor (optional)",
           "battery_charging_efficiency": "Estimated charging efficiency (70–100%)",
           "dc_energy_entity": "Battery DC energy sensor",
           "dc_energy_mode": "DC energy counter mode"
         },
         "data_description": {
           "battery_reference_capacity_kwh": "Manufacturer-declared usable battery capacity for this vehicle profile, in kWh. Set 0 if unknown; capacity estimation can still be shown, but SOH and capacity loss remain unavailable until a reference is configured. This is not a sensor to select.",
+          "bms_soh_entity": "Optional vehicle-reported state of health (%) from the battery management system. Select only a genuine SoH sensor, not the current charge percentage.",
           "battery_charging_efficiency": "Estimated fraction of grid energy stored in the battery (0.70–1.00). This is a modelling assumption, not a BMS reading. The same profile value is reused by the Lovelace charge forecast and Battery Health.",
           "dc_energy_entity": "OPTIONAL · Sensor measuring energy stored in the traction battery during this charge, in Wh or kWh. Select a battery-side/DC energy value only, not charger AC energy or instantaneous power.",
           "dc_energy_mode": "Choose session energy if the sensor resets for each charge, or cumulative if it is a lifetime counter."
@@ -366,6 +375,7 @@
       "invalid_schedule": "The schedule is incomplete or contains overlapping periods. Check the times, weekdays and prices.",
       "invalid_currency": "Enter a three-letter currency code, for example EUR or USD.",
       "invalid_vehicle_color": "Enter a valid hexadecimal color, for example #71869A.",
+      "bms_soh_source_conflict": "The BMS health sensor must be distinct from all other configured sources.",
       "dc_energy_source_conflict": "The AC charger energy sensor and DC battery energy sensor must be different entities.",
       "odometer_soc_required": "Odometer finalization requires a vehicle SOC in Battery and charging forecast and an odometer in Consumption and mileage.",
       "power_sensor_required": "Sensor-only forecasting requires an instantaneous power sensor in Home charging state and session."

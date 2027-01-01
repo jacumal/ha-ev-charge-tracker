@@ -87,6 +87,7 @@ async def websocket_get_profiles(hass, connection, msg):
                 "charger_name": profile.get("charger_name") or "Cargador",
                 "battery_reference_capacity_kwh": profile.get("battery_reference_capacity_kwh", 0),
                 "battery_charging_efficiency": profile.get("battery_charging_efficiency", 0.90),
+                "consumption_energy_basis": profile.get("consumption_energy_basis", "unspecified"),
                 "vehicle_visual": profile.get("vehicle_visual") or {},
                 "entities": entities,
             }

@@ -25,6 +25,7 @@ UNIT_ALIASES = {
     "consumption": {
         "kwh/100km": ("kwh_100km", 1.0),
         "wh/km": ("wh_km", 0.1),
+        "wh/100km": ("wh_100km", 0.001),
         "km/kwh": ("km_kwh", 1.0),
         "mi/kwh": ("mi_kwh", 1.609344),
         "kwh/100mi": ("kwh_100mi", 0.621371192237334),
@@ -68,6 +69,8 @@ def convert_unit(value: float, dimension: str, from_unit: str, to_unit: str) -> 
             canonical = number
         elif source_key == "wh_km":
             canonical = number / 10
+        elif source_key == "wh_100km":
+            canonical = number / 1000
         elif source_key == "km_kwh":
             canonical = 100 / number if number else 0.0
         elif source_key == "mi_kwh":
@@ -78,6 +81,8 @@ def convert_unit(value: float, dimension: str, from_unit: str, to_unit: str) -> 
             return canonical
         if target_key == "wh_km":
             return canonical * 10
+        if target_key == "wh_100km":
+            return canonical * 1000
         if target_key == "km_kwh":
             return 100 / canonical if canonical else 0.0
         if target_key == "mi_kwh":

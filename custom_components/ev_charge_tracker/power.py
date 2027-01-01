@@ -15,6 +15,38 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def _power_brackets_interval(points, start, end):
+    """Require bounded observation gaps; nearest edge alone is insufficient."""
+    if not points:
+        return False
+    if min(abs((at-start).total_seconds()) for at,_ in points)>300 or min(abs((at-end).total_seconds()) for at,_ in points)>300:
+        return False
+    before = [at for at,_ in points if at<=start]
+    after = [at for at,_ in points if at>=end]
+    covered = ([before[-1]] if before else [])+[at for at,_ in points if start<at<end]+([after[0]] if after else [])
+    return all((b-a).total_seconds()<=600 for a,b in zip(covered,covered[1:]))
+
+
+def confirmed_inactive_intervals(session, start, end):
+    """Derive only observed pause/stop intervals; do not infer unknown as inactive."""
+    rows=[]
+    for transition in session.get("state_transitions") or []:
+        try:
+            at=_utc(datetime.fromisoformat(transition["at"]))
+            rows.append((at,transition["to"]))
+        except (KeyError,TypeError,ValueError):
+            continue
+    rows.sort(key=lambda row:row[0])
+    inactive=[]
+    for index,(at,state) in enumerate(rows):
+        if state not in ("paused","stop","pending_finalization"):
+            continue
+        right=rows[index+1][0] if index+1<len(rows) else end
+        a,b=max(start,at),min(end,right)
+        if b>a:
+            inactive.append((a,b))
+    return inactive
+
 def allocate_energy_by_power(
     start: datetime,
     end: datetime,
@@ -48,17 +80,7 @@ def allocate_energy_by_power(
     # Keep the latest value for duplicate timestamps.
     deduped: dict[datetime, float] = {stamp: power for stamp, power in points}
     points = sorted(deduped.items())
-    # Require telemetry close to both interval edges. Use absolute distance so
-    # a future-dated sample cannot incorrectly make an old edge look fresh.
-    start_distance = min(
-        (abs((stamp - start_utc).total_seconds()) for stamp, _ in points),
-        default=float("inf"),
-    )
-    end_distance = min(
-        (abs((stamp - end_utc).total_seconds()) for stamp, _ in points),
-        default=float("inf"),
-    )
-    if not points or start_distance > 300 or end_distance > 300:
+    if not _power_brackets_interval(points,start_utc,end_utc):
         result = allocate_energy_by_time(start, end, energy_kwh, periods)
         result["method"] = "time_fallback"
         return result
@@ -139,6 +161,7 @@ def allocate_energy_by_dynamic_price(
     periods: list[dict[str, Any]],
     power_samples: list[dict[str, Any]],
     price_samples: list[dict[str, Any]],
+    inactive_intervals: list[tuple[datetime, datetime]] | None = None,
 ) -> dict[str, Any]:
     """Allocate meter-confirmed energy and apply the price valid in each interval.
 
@@ -184,11 +207,13 @@ def allocate_energy_by_dynamic_price(
     for values in parsed_prices.values():
         values.sort(key=lambda item: item[0])
 
-    # Use power weighting only when readings bracket both interval edges
-    # closely. Otherwise retain the meter delta and fall back to elapsed time.
-    start_distance = min((abs((stamp - start_utc).total_seconds()) for stamp, _ in power_points), default=float("inf"))
-    end_distance = min((abs((stamp - end_utc).total_seconds()) for stamp, _ in power_points), default=float("inf"))
-    use_power = bool(power_points) and start_distance <= 300 and end_distance <= 300
+    # When samples are sparse, elapsed-time fallback is explicitly estimated
+    # and excludes confirmed pauses, rather than inventing a power curve.
+    use_power = _power_brackets_interval(power_points,start_utc,end_utc)
+    inactive = [(max(start_utc,_utc(a)),min(end_utc,_utc(b))) for a,b in (inactive_intervals or [])]
+    inactive = [(a,b) for a,b in inactive if b>a]
+    def active_duration(left,right):
+        return 0.0 if any(a<=left and right<=b for a,b in inactive) else (right-left).total_seconds()
 
     def power_at(moment: datetime) -> float:
         if moment <= power_points[0][0]:
@@ -203,6 +228,8 @@ def allocate_energy_by_dynamic_price(
         return power_points[-1][1]
 
     boundaries = {start_utc, end_utc}
+    for a,b in inactive:
+        boundaries.update((a,b))
     for stamp, _ in power_points:
         if start_utc < stamp < end_utc:
             boundaries.add(stamp)
@@ -223,7 +250,7 @@ def allocate_energy_by_dynamic_price(
         period = active_period(local, periods)
         if period is None:
             raise ValueError(f"No tariff configured for {local.isoformat()}")
-        duration = (right - left).total_seconds()
+        duration = active_duration(left,right)
         if use_power:
             weight = max(0.0, (power_at(left) + power_at(right)) / 2.0) * duration / 3600.0
         else:
@@ -233,9 +260,16 @@ def allocate_energy_by_dynamic_price(
 
     if raw_total <= 0:
         use_power = False
-        raw_total = sum((right - left).total_seconds() for left, right, _, _ in segments)
-        segments = [(left, right, period, (right - left).total_seconds()) for left, right, period, _ in segments]
+        raw_total = sum(active_duration(left,right) for left,right,_,_ in segments)
+        segments = [(left,right,period,active_duration(left,right)) for left,right,period,_ in segments]
+    if raw_total <= 0:
+        # Meter may report a delayed increment during a confirmed pause.
+        # Preserve its kWh, but the variable tariff boundary is not known.
+        return {"energy_kwh":round(energy_kwh,6),"cost":0.0,"priced_energy_kwh":0.0,
+                "unpriced_energy_kwh":round(energy_kwh,6),"estimated":True,
+                "method":"unattributed_pause","breakdown":[]}
 
+    segments = [(left,right,period,weight) for left,right,period,weight in segments if weight>0]
     buckets: dict[str, dict[str, Any]] = {}
     allocated = 0.0
     for index, (left, right, period, weight) in enumerate(segments):
@@ -300,5 +334,6 @@ def allocate_energy_by_dynamic_price(
         "unpriced_energy_kwh": round(unpriced_energy, 6),
         "estimated": True,
         "method": "power" if use_power else "time_fallback",
+        "excluded_inactive_seconds": round(sum((right-left).total_seconds() for left,right in zip(ordered,ordered[1:]) if active_duration(left,right)==0),1),
         "breakdown": breakdown,
     }

@@ -28,6 +28,8 @@ from .charging_analytics import build_charging_analytics
 from .energy_efficiency import session_reported_energy
 from .units import convert_unit
 from .session_state import session_duration_summary
+from .charging_forecast import confirmed_ac_rate
+from .range_analytics import consumption_energy_basis, consumption_range, range_projection
 
 
 MAX_FRONTEND_CURVE_SAMPLES = 300
@@ -84,7 +86,46 @@ def _session_rate_per_hour(session: dict | None, key: str, domestic_limit: float
     record = session or {}
     samples = record.get("curve_samples")
     if record.get("location_type") != "public":
-        return _telemetry_rate_per_hour(samples, key, domestic_limit)
+        # The old rolling slope could join SOC from opposite sides of a
+        # pause or count a recycled value at a collection timestamp. Limit
+        # it to the latest active interval and real source reports.
+        if not isinstance(samples, list):
+            return None
+        timestamp_key = "soc_at" if key == "soc_pct" else "range_at"
+        def observed_at(value):
+            if not isinstance(value, str):
+                return None
+            try:
+                parsed = datetime.fromisoformat(value)
+                return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            except ValueError:
+                return None
+        boundaries = [observed_at(record.get("started_at"))]
+        for transition in record.get("state_transitions") or []:
+            if isinstance(transition, dict):
+                boundaries.append(observed_at(transition.get("at")))
+        for point in record.get("learning_power_samples") or []:
+            if isinstance(point, dict) and isinstance(point.get("power_kw"), (float, int)) and point["power_kw"] <= 0.05:
+                boundaries.append(observed_at(point.get("at")))
+        for point in samples:
+            if isinstance(point, dict) and isinstance(point.get("power_kw"), (float, int)) and point["power_kw"] <= 0.05:
+                boundaries.append(observed_at(point.get("at")))
+        boundary = max((value for value in boundaries if value is not None), default=None)
+        observations = {}
+        for point in samples:
+            if not isinstance(point, dict):
+                continue
+            at = observed_at(point.get(timestamp_key))
+            if at is not None and (boundary is None or at >= boundary) and point.get(key) is not None:
+                observations[at] = point
+        contiguous = []
+        last_at = None
+        for at, point in sorted(observations.items()):
+            if last_at is not None and (at - last_at).total_seconds() > 600:
+                contiguous = []
+            contiguous.append(point)
+            last_at = at
+        return _telemetry_rate_per_hour(contiguous, key, domestic_limit)
     segment = record.get("public_curve_segment", 0)
     if not isinstance(samples, list):
         return None
@@ -630,7 +671,11 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
         latest = self.coordinator.data.get("latest")
         now = dt_util.utcnow()
         def with_duration(record):
-            return {**record, **session_duration_summary(record, now=now)} if isinstance(record, dict) else record
+            if not isinstance(record, dict):
+                return record
+            duration = session_duration_summary(record, now=now)
+            rate = confirmed_ac_rate(record, duration["duration_seconds"], duration["duration_basis"]) if record.get("status") == "completed" else None
+            return {**record, **duration, "forecast_ac_soc_rate": rate}
         # HA State attributes freeze the outer mapping only. Publishing references
         # to mutable coordinator records causes the old State to change in place;
         # the websocket then omits changed nested attributes from its state diff.
@@ -658,6 +703,7 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
             "configured_source_diagnostics": self._configured_source_diagnostics(),
             "forecast_freshness": {"soc_seconds": FORECAST_SOC_FRESH_SECONDS, "target_seconds": FORECAST_TARGET_FRESH_SECONDS},
             "finalization_mode": self.coordinator.config.get(CONF_FINALIZATION),
+            "consumption_energy_basis": consumption_energy_basis(self.coordinator.config),
             "power_source_mode": self.coordinator.config.get("power_source_mode", "automatic"),
             "manual_power_kw": self.coordinator.config.get("manual_power_kw", 7.4),
             **self._energy_source_diagnostic(),
@@ -676,38 +722,30 @@ class EVChargeEstimatedRangeSensor(EVChargeBaseSensor):
         super().__init__(coordinator, entry, unique_key, name, "mdi:map-marker-distance")
         self._range_config_key = range_config_key
 
+    def _projection(self):
+        config = self.coordinator.config
+        get_state = self.coordinator.hass.states.get
+        soc_id, range_id = config.get(CONF_SOC_ENTITY), config.get(self._range_config_key)
+        key = (soc_id, range_id)
+        if getattr(self, "_projection_key", None) != key:
+            self._projection_key, self._last_coherent_projection = key, None
+        result = range_projection(get_state(soc_id) if soc_id else None,
+                                  get_state(range_id) if range_id else None, dt_util.utcnow(),
+                                  getattr(self, "_last_coherent_projection", None))
+        if result["projection_status"] in ("available", "last_reading"):
+            self._last_coherent_projection = result.copy()
+        return result
+
     @property
     def native_value(self):
-        """Return a live 100%-SOC range estimate, without persisting duplicate data."""
-        soc_entity = self.coordinator.config.get(CONF_SOC_ENTITY)
-        range_entity = self.coordinator.config.get(self._range_config_key)
-        if not soc_entity or not range_entity:
-            return None
+        return self._projection()["projection_km"]
 
-        soc_state = self.coordinator.hass.states.get(soc_entity)
-        range_state = self.coordinator.hass.states.get(range_entity)
-        if soc_state is None or range_state is None:
-            return None
-        if soc_state.state in ("unknown", "unavailable", "none") or range_state.state in ("unknown", "unavailable", "none"):
-            return None
-
-        try:
-            soc = float(soc_state.state)
-            remaining = float(range_state.state)
-            soc_unit = str(soc_state.attributes.get("unit_of_measurement") or "")
-            unit = str(range_state.attributes.get("unit_of_measurement") or "")
-            if soc_unit != "%":
-                return None
-            if not math.isfinite(soc) or not math.isfinite(remaining) or not 0 < soc <= 100 or remaining <= 0:
-                return None
-            remaining_km = convert_unit(remaining, "distance", unit, "km")
-            if not math.isfinite(remaining_km) or remaining_km <= 0:
-                return None
-        except (TypeError, ValueError, OverflowError):
-            return None
-
-        estimate = remaining_km / (soc / 100)
-        return round(estimate, 0) if math.isfinite(estimate) else None
+    @property
+    def extra_state_attributes(self):
+        result = self._projection()
+        if self._range_config_key == CONF_RANGE_ENTITY:
+            result.update(consumption_range(self.coordinator.config, self.coordinator.hass.states.get, dt_util.utcnow()))
+        return result
 
 
 class EVChargeDcEnergySensor(EVChargeBaseSensor):
@@ -959,7 +997,7 @@ class EVChargeBatteryHealthSohSensor(EVChargeBaseSensor):
         health = self.coordinator.data.get("battery_health") or {}
         return {
             **{key: value for key, value in health.items() if key != "soh"},
-            "description": "Porcentaje estimado de capacidad actual respecto a la capacidad útil nominal configurada. No es una lectura oficial del BMS.",
+            "description": "SoH comunicado por el BMS si se configura; en otro caso, estimación con incertidumbre respecto a la capacidad útil nominal.",
         }
 
 
@@ -980,7 +1018,9 @@ class EVChargeBatteryHealthCapacitySensor(EVChargeBaseSensor):
     def extra_state_attributes(self):
         health = self.coordinator.data.get("battery_health") or {}
         return {
-            "description": "Capacidad útil estimada a partir de energía de red, aumento de SOC y eficiencia configurada.",
+            "description": "Capacidad útil derivada del método disponible, sin confundir una hipótesis de eficiencia con una medición.",
+            "method": health.get("method"),
+            "capacity_range_kwh": health.get("capacity_range_kwh"),
             "reference_capacity_kwh": health.get("reference_capacity_kwh"),
             "capacity_above_reference": health.get("capacity_above_reference", False),
             "total_sessions": health.get("total_sessions", 0),
@@ -1004,7 +1044,8 @@ class EVChargeBatteryHealthDegradationSensor(EVChargeBaseSensor):
     def extra_state_attributes(self):
         health = self.coordinator.data.get("battery_health") or {}
         return {
-            "description": "Diferencia entre la capacidad nominal configurada y la capacidad útil estimada. No baja de cero.",
+            "description": "Diferencia orientativa respecto a la capacidad nominal; no demuestra degradación cuando depende de una hipótesis.",
+            "nominal_within_range": health.get("nominal_within_range"),
             "reference_capacity_kwh": health.get("reference_capacity_kwh"),
             "estimated_capacity_kwh": health.get("capacity_kwh"),
         }
@@ -1045,6 +1086,6 @@ class EVChargeBatteryHealthConfidenceSensor(EVChargeBaseSensor):
     @property
     def extra_state_attributes(self):
         return {
-            "description": "Nivel orientativo según el número de sesiones válidas: baja (3–5), media (6–11), buena (12 o más); insuficiente (menos de 3).",
+            "description": "Confianza según método, dispersión, número y separación temporal de muestras; una hipótesis de eficiencia nunca obtiene confianza alta.",
             "valid_sessions": (self.coordinator.data.get("battery_health") or {}).get("samples", 0),
         }

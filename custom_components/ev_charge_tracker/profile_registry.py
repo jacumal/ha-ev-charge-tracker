@@ -10,6 +10,8 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 
+from .range_analytics import consumption_energy_basis
+
 
 def normalize_profile_id(value: str) -> str:
     """Return a deterministic ASCII identifier from a user-facing name."""
@@ -99,6 +101,7 @@ def build_profile_registry(config_entries: Iterable[object]) -> dict[str, dict]:
             "range_entity": config.get("range_entity"),
             "range_cltc_entity": config.get("range_cltc_entity"),
             "consumption_total_energy": config.get("consumption_total_energy"),
+            "consumption_energy_basis": consumption_energy_basis(config),
             "consumption_total_mileage": config.get("odometer_entity"),
             "consumption_six_week_average": config.get("consumption_six_week_average"),
             "odometer_entity": config.get("odometer_entity"),

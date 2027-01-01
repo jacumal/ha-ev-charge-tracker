@@ -1,7 +1,7 @@
 """Tests for timestamped dynamic tariff prices."""
 
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from custom_components.ev_charge_tracker.power import allocate_energy_by_dynamic_price
@@ -144,8 +144,8 @@ class DynamicTariffPriceTests(unittest.TestCase):
 
     def test_power_profile_is_still_used_with_dynamic_prices(self):
         power = [
-            {"at": self.start.isoformat(), "power_kw": 2.0},
-            {"at": self.end.isoformat(), "power_kw": 2.0},
+            {"at": (self.start+timedelta(minutes=minutes)).isoformat(), "power_kw": 2.0}
+            for minutes in range(0,121,5)
         ]
         prices = [
             {"at": self.start.isoformat(), "period": "Valle", "price": 0.10},
@@ -258,3 +258,30 @@ class PriceSensorFreshnessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_delayed_meter_delta_excludes_known_pause_across_tariff_boundary():
+    zone=ZoneInfo("Europe/Madrid")
+    a=datetime(2027,1,1,7,0,tzinfo=zone); b=a+timedelta(hours=2)
+    periods=[{"name":"Valle","start":"00:00","end":"08:00","price":.1},
+             {"name":"Punta","start":"08:00","end":"24:00","price":.4}]
+    pause=[(a+timedelta(hours=1),b)]
+    result=allocate_energy_by_dynamic_price(a,b,4,periods,[],[],inactive_intervals=pause)
+    assert result["method"]=="time_fallback"
+    assert result["excluded_inactive_seconds"]==3600
+    assert result["energy_kwh"]==4 and result["priced_energy_kwh"]==4
+    assert result["cost"]==.4
+    assert all(row["period"]!="Punta" for row in result["breakdown"])
+    paused=allocate_energy_by_dynamic_price(a,b,4,periods,[],[],inactive_intervals=[(a,b)])
+    assert paused["method"]=="unattributed_pause"
+    assert paused["unpriced_energy_kwh"]==4 and paused["priced_energy_kwh"]==0
+
+
+def test_sparse_power_reports_do_not_create_false_measured_tariff_curve():
+    zone=ZoneInfo("Europe/Madrid")
+    a=datetime(2027,1,1,7,tzinfo=zone); b=a+timedelta(hours=2)
+    periods=[{"name":"All","start":"00:00","end":"24:00","price":.2}]
+    result=allocate_energy_by_dynamic_price(a,b,4,periods,
+        [{"at":a.isoformat(),"power_kw":1},{"at":b.isoformat(),"power_kw":8}],[])
+    assert result["method"]=="time_fallback"
+    assert result["cost"]==.8

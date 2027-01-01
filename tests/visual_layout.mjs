@@ -665,7 +665,7 @@ for (const touch of [false,true]) test(`unified chart information and energy/cos
     const card=document.querySelector("ev-charge-tracker-card"),host=document.getElementById("host");host.style.setProperty("--fixture-card-width",innerWidth>600?"500px":"100%");
     const start="2026-12-30T00:48:00Z",end="2026-12-30T10:30:00Z";
     const efficiency={status:"available",category:"domestic_ac",estimated:true,input_energy_kwh:41.16,battery_energy_kwh:37.67,losses_kwh:3.49,efficiency_pct:91.5};
-    const latest={status:"completed",location_type:"domestic",charging_type:"ac",session_id:"domestic",started_at:start,ended_at:end,soc_start:25,soc_end:71,energy_kwh:41.16,energy_valid:true,cost_status:"partial",known_cost:8.26,categorized_energy_efficiency:efficiency,curve_samples:[{at:"2026-12-30T05:26:00Z",soc_pct:49,power_kw:4.57,energy_kwh:21.02},{at:end,soc_pct:71,power_kw:0,energy_kwh:41.16}]};
+    const latest={status:"completed",location_type:"domestic",charging_type:"ac",session_id:"domestic",currency:"EUR",started_at:start,ended_at:end,soc_start:25,soc_end:71,energy_kwh:41.16,energy_valid:true,cost_status:"partial",known_cost:8.26,categorized_energy_efficiency:efficiency,curve_samples:[{at:"2026-12-30T05:26:00Z",soc_pct:49,power_kw:4.57,energy_kwh:21.02},{at:end,soc_pct:71,power_kw:0,energy_kwh:41.16}]};
     const receipt={status:"completed",location_type:"public",charging_type:"dc",session_id:"ticket",started_at:"2026-12-29T22:05:00Z",ended_at:"2026-12-29T22:18:00Z",energy_kwh:17.29,energy_valid:true,public_receipt_energy_kwh:28.49,public_cost_eur:11.12};
     const partial={...receipt,session_id:"partial",started_at:"2026-12-28T18:51:00Z",ended_at:"2026-12-28T23:21:00Z",public_receipt_energy_kwh:null,public_cost_eur:null,energy_measurement_status:"partial"};
     card.setConfig({display_mode:"complete",show_consumption_history:true,show_range_history:true,entities:{status:"sensor.ct_status",history:"sensor.ct_history",vampire_drain:"sensor.ct_drain",parked:"binary_sensor.ct_parked",plugged:"binary_sensor.ct_plugged",range:"sensor.ct_range",consumption_total_energy:"sensor.ct_total",consumption_total_mileage:"sensor.ct_mileage"}});
@@ -1067,7 +1067,7 @@ test("main panels and equivalent data tiles have a consistent spacing scale",asy
       "sensor.ct_mileage":dates.map((start,i)=>({start,state:5000+50*i}))
     };
     const efficiency={status:"available",category:"domestic_ac",efficiency_pct:90,input_energy_kwh:20,battery_energy_kwh:18,losses_kwh:2};
-    const records=dates.slice(0,2).map((started_at,i)=>({session_id:"space-"+i,status:"completed",location_type:"domestic",charging_type:"ac",
+    const records=dates.slice(0,2).map((started_at,i)=>({session_id:"space-"+i,status:"completed",location_type:"domestic",charging_type:"ac",currency:"EUR",
       started_at,ended_at:new Date(Date.parse(started_at)+3600000).toISOString(),energy_kwh:20,energy_valid:true,
       cost:4,cost_status:"complete",soc_start:40,soc_end:62,categorized_energy_efficiency:efficiency,
       curve_samples:[{at:started_at,soc_pct:40,power_kw:4.5,energy_kwh:0},{at:new Date(Date.parse(started_at)+3600000).toISOString(),soc_pct:62,power_kw:0,energy_kwh:20}]}));
@@ -1260,7 +1260,7 @@ test("V4 hierarchy, panel finish and period controls work with actual fixtures i
   const selections=await c.evaluate(el=>({range:el.config.range_history_period,consumption:el.config.consumption_history_period,requested:el._testV4Requests.map(req=>({range:req.statistic_ids.includes("sensor.range"),days:Math.round((Date.parse(req.end_time)-Date.parse(req.start_time))/86400000)}))}));
   assert.equal(selections.range,"30d");assert.equal(selections.consumption,undefined);
   assert.ok(selections.requested.some(x=>x.range&&x.days===92));
-  assert.ok(selections.requested.some(x=>!x.range&&x.days===274));
+  assert.ok(selections.requested.some(x=>!x.range&&x.days===282));
   assert.equal(await range.locator('button[data-chart-period="3m"]').getAttribute("aria-pressed"),"true");
   assert.equal(await consumption.locator('button[data-chart-period="9m"]').getAttribute("aria-pressed"),"true");
   // Select a real point and confirm same-time readings are synchronized.
@@ -1272,4 +1272,104 @@ test("V4 hierarchy, panel finish and period controls work with actual fixtures i
   assert.equal(sync.filter(x=>x.guide).length,2);
   await power.press("Escape");
   assert.equal(await c.locator(".curve-sync-guide:visible").count(),0);
+});
+
+
+test("battery health source and sensitivity remain readable on mobile and desktop",async t=>{
+  const page=await startBrowser(t,1353);
+  const c=page.locator("ev-charge-tracker-card");
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    card.setConfig({name:"Sample EV",display_mode:"complete",entities:{status:"sensor.ct_idle",history:"sensor.ct_history",battery_health_soh:"sensor.soh",battery_health_capacity:"sensor.capacity",battery_health_degradation:"sensor.loss",battery_health_confidence:"sensor.confidence"}});
+    card.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_idle":{state:"idle",attributes:{}},"sensor.ct_history":{state:"0",attributes:{sessions:[]}},
+      "sensor.soh":{state:"88.8",attributes:{method:"charger_assumption",soh_range_pct:[77,101],capacity_range_kwh:[63,83],nominal_within_range:true,efficiency_assumption:0.8,dispersion_pct:2,sample_span_days:30}},
+      "sensor.capacity":{state:"72.7",attributes:{}},"sensor.loss":{state:"9.2",attributes:{}},"sensor.confidence":{state:"low",attributes:{}}
+    }};
+  });
+  for (const width of [320,390,500,900]) {
+    await page.evaluate(width=>document.getElementById("host").style.setProperty("--fixture-card-width",width+"px"),width);
+    await c.locator(".battery-health .chart-info summary").click();
+    const result=await c.evaluate(el=>{
+      const r=el.shadowRoot, p=r.querySelector(".battery-health");
+      return {text:p.innerText, open:p.querySelector("details").open, overflow:p.scrollWidth-p.clientWidth};
+    });
+    assert.match(result.text,/SOH orientativo/);
+    assert.match(result.text,/Rango orientativo/);
+    assert.match(result.text,/No es un intervalo de confianza estadístico/);
+    assert.ok(result.open);
+    assert.ok(result.overflow<=1,width+"px: "+JSON.stringify(result));
+    await c.locator(".battery-health .chart-info summary").click();
+  }
+});
+
+test("DC forecast source and pause remain legible on desktop and phone",async t=>{
+  const page=await startBrowser(t,1353);
+  const c=page.locator("ev-charge-tracker-card");
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const now=new Date().toISOString(), started=new Date(Date.now()-600000).toISOString();
+    card.setConfig({name:"Sample EV",display_mode:"complete",battery_reference_capacity_kwh:81.9,battery_charging_efficiency:.9,soc_target:80,entities:{status:"sensor.ct_status",history:"sensor.ct_history"}});
+    const row={status:"completed",location_type:"public",charging_type:"dc",dc_forecast_bands:{"60":20,"65":30,"70":60,"75":90}};
+    const current={status:"charging",location_type:"public",charging_type:"dc",started_at:started,public_vehicle_cable_connected:true,public_live_soc_pct:60,public_live_soc_at:now,public_live_power_kw:140,public_live_power_at:now};
+    card.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"charging",attributes:{}},
+      "sensor.ct_history":{state:"2",attributes:{current_session:current,sessions:[{...row,session_id:"a"},{...row,session_id:"b"}]}}
+    }};
+  });
+  for (const width of [320,390,500,900]) {
+    await page.evaluate(width=>document.getElementById("host").style.setProperty("--fixture-card-width",width+"px"),width);
+    const result=await c.evaluate(el=>{
+      const r=el.shadowRoot, p=r.querySelector(".live-countdown"), box=r.querySelector(".soc-progress-wrap");
+      return {text:p.innerText,overflow:box.scrollWidth-box.clientWidth};
+    });
+    assert.match(result.text,/17 min restantes/);
+    assert.match(result.text,/Curva DC histórica/);
+    assert.ok(result.overflow<=1,width+"px: "+JSON.stringify(result));
+  }
+  await c.evaluate(el=>{
+    const states=structuredClone(el._hass.states);
+    states["sensor.ct_status"].state="paused";
+    states["sensor.ct_history"].attributes.current_session.status="paused";
+    el.hass={...el._hass,states};
+  });
+  assert.match(await c.locator(".live-countdown").innerText(),/En pausa/);
+});
+
+test("energy provenance, independent range and local dates remain readable on mobile and desktop",async t=>{
+  const page=await startBrowser(t,1353);
+  const c=page.locator("ev-charge-tracker-card");
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    card.setConfig({display_mode:"complete",show_range_history:true,show_consumption_history:true,range_history_period:"all",consumption_history_period:"all",consumption_energy_basis:"vehicle",
+      entities:{status:"sensor.state",history:"sensor.history",range:"sensor.range",range_estimated:"sensor.projection",consumption_total_energy:"sensor.energy",consumption_total_mileage:"sensor.odo"}});
+    const base={status:"completed",ended_at:"2026-07-02T00:00:00Z",currency:"EUR",energy_valid:true};
+    const rows=[{...base,session_id:"ticket",started_at:"2026-07-01T00:00:00Z",location_type:"public",charging_type:"dc",public_receipt_energy_kwh:28.49,energy_kwh:11,public_cost_eur:10},
+      {...base,session_id:"ota",started_at:"2026-06-30T00:00:00Z",location_type:"public",charging_type:"ac",energy_kwh:9}];
+    const sensor=(v,u,attrs={})=>({state:String(v),attributes:{unit_of_measurement:u,...attrs}});
+    card.hass={config:{time_zone:"Europe/Madrid"},locale:{language:"es-ES"},states:{
+      "sensor.state":sensor("idle",""),"sensor.history":sensor(2,"",{sessions:rows,latest_session:rows[0]}),
+      "sensor.range":sensor(300,"km"),"sensor.projection":sensor(400,"km",{projection_status:"retained",consumption_range_km:390,consumption_range_basis:"vehicle_average",consumption_capacity_kwh:81.9,consumption_kwh_per_100km:21,consumption_observed_at:"2026-07-01T08:00:00+02:00"}),
+      "sensor.energy":sensor(110,"kWh"),"sensor.odo":sensor(1050,"km")
+    }};
+    const dates=["2026-05-31T22:00:00Z","2026-06-30T22:00:00Z"];
+    card._rangeHistory={"sensor.range":dates.map((start,i)=>({start,mean:250+i*50})),"sensor.projection":dates.map(start=>({start,mean:400}))};
+    card._consumptionHistory={"sensor.energy":dates.map((start,i)=>({start,state:100+10*i})),"sensor.odo":dates.map((start,i)=>({start,state:1000+50*i}))};
+    card._render();
+  });
+  for (const width of [320,390,500,900]) {
+    await page.evaluate(width=>document.getElementById("host").style.setProperty("--fixture-card-width",width+"px"),width);
+    const result=await c.evaluate(el=>{
+      const r=el.shadowRoot, p=r.querySelector(".analytics-overview");
+      return {text:p.innerText,overflow:p.scrollWidth-p.clientWidth};
+    });
+    assert.match(result.text,/Cargador\/ticket completo: 1\/2/);
+    assert.match(result.text,/Sólo telemetría: 9 kWh/);
+    assert.ok(result.overflow<=1,width+"px: "+JSON.stringify(result));
+  }
+  await c.locator('[data-info-key="range-history"] summary').click();
+  assert.match(await c.locator('[data-info-key="range-history"]').innerText(),/390 km al 100%/);
+  const point=c.locator(".range-data-point[data-time='"+Date.parse("2026-06-30T22:00:00Z")+"']").first();
+  await point.focus();
+  assert.match(await c.locator(".range-history-chart .range-chart-tooltip").innerText(),/01 jul 2026|1 jul 2026/);
 });

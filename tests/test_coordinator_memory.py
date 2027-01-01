@@ -504,9 +504,7 @@ class CoordinatorMemoryTests(unittest.TestCase):
         }
         self.coordinator.data = {
             "vampire_drain_samples": [
-                {"at": (end - timedelta(hours=6)).isoformat(), "soc_pct": 60.0},
-                {"at": (end - timedelta(hours=3)).isoformat(), "soc_pct": 59.9},
-                {"at": end.isoformat(), "soc_pct": 59.8},
+                *[{"at": (end - timedelta(hours=hours)).isoformat(), "soc_pct": 60.0-(6-hours)/30} for hours in (6,4,2,0)],
             ]
         }
         with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
@@ -517,6 +515,8 @@ class CoordinatorMemoryTests(unittest.TestCase):
         self.assertEqual(result["energy_kwh_per_day"], 0.0)
         self.assertEqual(result["average_power_w"], 0.0)
         self.assertEqual(result["window_hours"], 6.0)
+        self.assertTrue(result["resolution_limited"])
+        self.assertAlmostEqual(result["energy_upper_kwh_per_day"], 3.84, places=2)
 
     def test_vampire_drain_zero_result_does_not_require_battery_capacity(self):
         end = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
@@ -527,9 +527,7 @@ class CoordinatorMemoryTests(unittest.TestCase):
         }
         self.coordinator.data = {
             "vampire_drain_samples": [
-                {"at": (end - timedelta(hours=6)).isoformat(), "soc_pct": 60.0},
-                {"at": (end - timedelta(hours=3)).isoformat(), "soc_pct": 60.0},
-                {"at": end.isoformat(), "soc_pct": 60.0},
+                *[{"at": (end - timedelta(hours=hours)).isoformat(), "soc_pct": 60.0} for hours in (6,4,2,0)],
             ]
         }
         with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):
@@ -574,9 +572,7 @@ class CoordinatorMemoryTests(unittest.TestCase):
         }
         self.coordinator.data = {
             "vampire_drain_samples": [
-                {"at": (end - timedelta(hours=8)).isoformat(), "soc_pct": 60.0},
-                {"at": (end - timedelta(hours=4)).isoformat(), "soc_pct": 59.7},
-                {"at": end.isoformat(), "soc_pct": 59.4},
+                *[{"at": (end - timedelta(hours=hours)).isoformat(), "soc_pct": 60.0-(8-hours)*.075} for hours in (8,6,4,2,0)],
             ]
         }
         with patch("custom_components.ev_charge_tracker.coordinator.dt_util.utcnow", return_value=end):

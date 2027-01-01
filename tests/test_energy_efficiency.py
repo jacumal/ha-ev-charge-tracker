@@ -383,3 +383,29 @@ def test_domestic_dc_requires_its_own_verified_meter_boundary():
     result = calculate_categorized_session_efficiency(home_dc, 80)
     assert result["status"] == "unknown_measurement_point"
     assert result["efficiency_pct"] is None
+
+def test_category_uses_independent_configured_dc_counter_and_rejects_partial():
+    record = _categorized_record(dc_energy_valid=True, dc_energy_complete=True,
+                                 dc_energy_source_entity="sensor.net_battery", dc_energy_kwh=17.5)
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["efficiency_pct"] == 87.5
+    assert result["efficiency_basis"] == "measured"
+    assert result["estimated"] is False
+    record["dc_energy_complete"] = False
+    result = calculate_categorized_session_efficiency(record, 80)
+    assert result["efficiency_pct"] == 80
+    assert result["efficiency_basis"] == "estimated"
+    assert result["soc_sensitivity_efficiency_pct"] == [76.0, 84.0]
+
+
+def test_battery_energy_derived_from_soc_cannot_masquerade_as_independent():
+    result = calculate_categorized_session_efficiency(_categorized_record(
+        battery_energy_valid=True, battery_energy_kwh=18,
+        battery_energy_method="soc_capacity_estimate"), 80)
+    assert result["estimated"] is True
+    assert result["battery_energy_kwh"] == 16
+
+def test_partial_domestic_meter_never_produces_efficiency():
+    record = _categorized_record(energy_meter_complete=False)
+    assert calculate_categorized_session_efficiency(record, 80)["status"] == "incomplete_measurement"
+    assert calculate_session_efficiency(record, 80)["efficiency_pct"] is None

@@ -18,7 +18,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .tariff import allocate_energy_by_time, validate_periods
-from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price
+from .power import allocate_energy_by_power, allocate_energy_by_dynamic_price, confirmed_inactive_intervals
 from .units import convert_unit, normalize_currency_code
 from .battery_health import estimate_battery_health
 from .energy_efficiency import calculate_session_efficiency, calculate_categorized_session_efficiency
@@ -34,7 +34,8 @@ from .public_session import (
     public_stop_is_confirmed,
     public_stop_is_stable,
 )
-from .session_state import normalize_session_state
+from .session_state import normalize_session_state, session_duration_summary
+from .charging_forecast import measured_power_average, observed_dc_bands, MAX_POWER_KW
 from .public_charging import (
     add_public_power_sample,
     estimate_public_battery_gain_kwh,
@@ -64,11 +65,11 @@ from .const import (
     POWER_SOURCE_AUTOMATIC,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
-    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
+    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY, CONF_BMS_SOH_ENTITY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY,
     DOMAIN,
-    ENERGY_MODE_CUMULATIVE,
+    ENERGY_MODE_CUMULATIVE, ENERGY_MODE_SESSION,
     FINALIZE_IMMEDIATE,
     FINALIZE_ODOMETER,
     FINALIZE_MANUAL,
@@ -452,7 +453,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         for period in self.config.get("tariff_periods", []):
             if period.get("price_entity"):
                 entities.append(period["price_entity"])
-        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY, CONF_PARKED_ENTITY, CONF_DC_ENERGY_ENTITY):
+        for key in (CONF_SOC_ENTITY, CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY, CONF_ODOMETER_ENTITY, CONF_PRICE_ENTITY, CONF_POWER_ENTITY, CONF_PARKED_ENTITY, CONF_DC_ENERGY_ENTITY, CONF_BMS_SOH_ENTITY):
             if self.config.get(key):
                 entities.append(self.config[key])
         # A tariff price sensor can also be the primary price sensor. Subscribe
@@ -618,6 +619,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 changed = True
 
             if record is not self.data.get("session"):
+                if record.get("location_type") == "public" and record.get("status") == "completed" and "dc_forecast_bands" not in record and record.get("curve_samples"):
+                    record["dc_forecast_bands"] = observed_dc_bands(record)
+                    changed = True
                 # Raw samples are allocation inputs only while a session is
                 # active. Completed records keep their compact tariff totals.
                 for key in ("power_samples", "price_samples"):
@@ -782,6 +786,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return
         entity_id = event.data["entity_id"]
         new_state = event.data.get("new_state")
+        # A BMS health report is informational, never a charging lifecycle input.
+        if entity_id == self.config.get(CONF_BMS_SOH_ENTITY) and not any(
+                key != CONF_BMS_SOH_ENTITY and value == entity_id for key, value in self.config.items()):
+            self._refresh_battery_health()
+            self.async_set_updated_data(self.data)
+            return
         if new_state is None or new_state.state in ("unknown", "unavailable"):
             # A temporarily unavailable price sensor does not invalidate its
             # last known valid tariff. Keep the last price sample for this period.
@@ -2061,6 +2071,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
+        session["dc_forecast_bands"] = observed_dc_bands(session)
         record = dict(session)
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
@@ -2084,6 +2095,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         self.data["session"] = None
         self.data["status"] = "idle"
         self.data["diagnostic"] = "Carga pública consolidada"
+        self._refresh_battery_health()
         refresh_task = getattr(self,"_public_refresh_task",None)
         if refresh_task is not None and not refresh_task.done() and refresh_task is not asyncio.current_task():
             refresh_task.cancel()
@@ -2142,6 +2154,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             # Generic efficiency sensors prefer this field over the latest record.
             self.data["categorized_energy_efficiency"] = record["categorized_energy_efficiency"]
 
+        self._refresh_battery_health()
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
@@ -2194,6 +2207,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             )})
             if not self.data.get("session"):
                 self.data["categorized_energy_efficiency"] = result
+        self._refresh_battery_health()
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
@@ -2388,6 +2402,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             latest["categorized_energy_efficiency"] = result
             if not self.data.get("session"):
                 self.data["categorized_energy_efficiency"] = result
+        self._refresh_battery_health()
         self.async_set_updated_data(self.data)
         await self._async_save()
         return True
@@ -2480,6 +2495,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "soc_end": None,
             "energy_kwh": 0.0,
             "energy_valid": False,
+            "energy_meter_complete": energy_reading is not None,
             "energy_baseline_kwh": energy_baseline,
             "odometer_start_km": odo,
             "odometer_end_km": None,
@@ -2506,6 +2522,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             "last_energy_sample_at": now if energy_reading is not None else None,
             "dc_energy_kwh": 0.0,
             "dc_energy_valid": False,
+            "dc_energy_complete": dc_energy_reading is not None,
             "dc_energy_source_entity": self.config.get(CONF_DC_ENERGY_ENTITY),
             "dc_energy_baseline_kwh": (
                 dc_energy_reading
@@ -2687,6 +2704,11 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     previous_at = session.get("last_energy_sample_at")
                     if previous is None:
                         # First valid sample establishes a baseline; it is never counted retroactively.
+                        started = _timestamp(session.get("started_at"))
+                        session["energy_meter_complete"] = bool(
+                            value == 0 and started and 0 <= (now-started).total_seconds() <= 120
+                            and self.config.get(CONF_ENERGY_MODE, ENERGY_MODE_SESSION) == ENERGY_MODE_SESSION
+                        )
                         session["last_energy_sample_kwh"] = value
                         session["last_energy_sample_at"] = now.isoformat()
                         session["energy_baseline_kwh"] = value
@@ -2712,7 +2734,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         if delta > 0:
                             session["energy_valid"] = True
                     else:
-                        # A reset/rollover is a new baseline, never negative delivered energy.
+                        # A reset/rollover during actual transfer can lose energy.
+                        # A final wallbox reset at zero power is expected and
+                        # does not invalidate the already accumulated total.
+                        power = self._read_power_kw()
+                        if session.get("energy_valid") and (
+                                (power is not None and power > 0.05)
+                                or (power is None and self._power_is_active(now))):
+                            session["energy_meter_complete"] = False
                         session["last_energy_sample_kwh"] = value
                         session["last_energy_sample_at"] = now.isoformat()
                         self.data["diagnostic"] = "Contador reiniciado; nueva referencia establecida"
@@ -2796,6 +2825,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 periods,
                 session.get("power_samples") or [],
                 session.get("price_samples") or [],
+                inactive_intervals=confirmed_inactive_intervals(session,start_utc,end_utc),
             )
         except ValueError as err:
             session["cost_complete"] = False
@@ -2807,6 +2837,12 @@ class EVChargeCoordinator(DataUpdateCoordinator):
 
         session["tariff_estimated"] = True
         session["tariff_allocation_method"] = allocation["method"]
+        methods = session.setdefault("tariff_allocation_methods", [])
+        if allocation["method"] not in methods:
+            methods.append(allocation["method"])
+        session["tariff_excluded_inactive_seconds"] = round(
+            (_number(session.get("tariff_excluded_inactive_seconds")) or 0) + allocation.get("excluded_inactive_seconds",0),1
+        )
         session["priced_energy_kwh"] = round(
             session.get("priced_energy_kwh", 0.0) + allocation["priced_energy_kwh"], 6
         )
@@ -2815,7 +2851,8 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         if allocation["unpriced_energy_kwh"] > 0:
             session["cost_complete"] = False
-            self.data["diagnostic"] = "Precio dinámico no disponible para parte de la energía"
+            self.data["diagnostic"] = ("Energía detectada durante pausa sin intervalo tarifario atribuible"
+                if allocation["method"] == "unattributed_pause" else "Precio dinámico no disponible para parte de la energía")
         buckets = session.setdefault("tariff_breakdown", {})
         for item in allocation["breakdown"]:
             bucket = buckets.setdefault(item["period"], {
@@ -3163,6 +3200,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 if _valid_soc(soc):
                     parsed.append((at, soc))
             parsed.sort(key=lambda item: item[0])
+            contiguous = []
+            for at,soc in parsed:
+                if contiguous:
+                    previous_at,previous_soc=contiguous[-1]
+                    if at == previous_at:
+                        if soc != previous_soc:
+                            contiguous = []
+                        else:
+                            continue
+                    elif (at-previous_at).total_seconds()>7200 or soc>previous_soc+0.5:
+                        contiguous = []
+                contiguous.append((at,soc))
+            parsed = contiguous
             if len(parsed) < 3:
                 result["status"] = "collecting"
                 self._publish_vampire_drain_result(result)
@@ -3174,6 +3224,20 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 result["status"] = "collecting"
                 self._publish_vampire_drain_result(result)
                 return
+
+            # SOC is often an integer percentage. Even when movement is
+            # undetectable, one percentage point can be hidden by quantization.
+            # Report a resolution-limited upper indication, not physical zero.
+            # A higher-resolution decimal sensor does not prove its accuracy;
+            # keep the conservative one-point default.
+            def resolution_fields(hours, drop):
+                upper = (max(0.0, drop) + 1.0) * 24 / hours
+                return {
+                    "soc_resolution_points": 1.0,
+                    "soc_upper_percent_per_day": round(upper, 3),
+                    "energy_upper_kwh_per_day": round(capacity*upper/100, 3) if capacity is not None and 0 < capacity <= 500 else None,
+                    "resolution_limited": drop < 1.0,
+                }
 
             def calculate_window(target_hours: float, minimum_hours: float) -> dict:
                 target_start = end - timedelta(hours=target_hours)
@@ -3196,6 +3260,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                         "end_at": end.isoformat(),
                         "sample_count": sum(1 for at, _ in parsed if start_at <= at <= end),
                         "estimated": True,
+                        **resolution_fields(hours,drop),
                     }
                 percent_per_day = drop / hours * 24
                 if percent_per_day > 10:
@@ -3214,6 +3279,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                     "end_at": end.isoformat(),
                     "sample_count": sum(1 for at, _ in parsed if start_at <= at <= end),
                     "estimated": True,
+                    **resolution_fields(hours,drop),
                 }
 
             result["windows"] = {
@@ -3225,6 +3291,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             first_at, first_soc = parsed[0]
             hours = (end - first_at).total_seconds() / 3600
             drop = first_soc - end_soc
+            if hours >= 6:
+                result.update(resolution_fields(hours,drop))
+                result.update(start_at=first_at.isoformat(),end_at=end.isoformat(),sample_count=len(parsed))
             if hours < 6:
                 result["status"] = "collecting"
             elif drop < 0.5:
@@ -3261,12 +3330,14 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             return False
 
         drain = self.data.get("vampire_drain") or {}
+        if drain.get("observation_status"):
+            return False  # retained result is displayed, not a new loss observation
         windows = drain.get("windows") or {}
         candidates = []
         for label in ("24h", "7d"):
             window = windows.get(label) or {}
             rate = _number(window.get("soc_percent_per_day"))
-            if window.get("status") == "available" and rate is not None:
+            if window.get("status") == "available" and not window.get("resolution_limited") and rate is not None:
                 candidates.append((rate, label))
         if not candidates:
             return False
@@ -3313,7 +3384,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         """Read an optional direct battery-side energy sensor in kWh."""
         entity_id = self.config.get(CONF_DC_ENERGY_ENTITY)
         state = self.hass.states.get(entity_id) if entity_id else None
-        if not _state_is_fresh(state, dt_util.utcnow()):
+        if not _state_is_fresh(state, dt_util.utcnow()) or state.attributes.get("restored"):
             return None
         attributes = getattr(state, "attributes", {}) or {}
         unit = attributes.get("unit_of_measurement") or ""
@@ -3332,6 +3403,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             session["dc_energy_source_entity"] = entity_id
             session["dc_energy_kwh"] = 0.0
             session["dc_energy_valid"] = False
+            session["dc_energy_complete"] = False
             session["dc_energy_baseline_kwh"] = None
             session["last_dc_energy_sample_kwh"] = None
         value = self._read_dc_energy_kwh() if value is None else value
@@ -3340,6 +3412,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         previous = session.get("last_dc_energy_sample_kwh")
         now = dt_util.utcnow().isoformat()
         if previous is None:
+            session["dc_energy_complete"] = False
             session["last_dc_energy_sample_kwh"] = value
             session["last_dc_energy_sample_at"] = now
             session["dc_energy_baseline_kwh"] = value
@@ -3347,12 +3420,19 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         delta = _energy_delta(previous, value)
         if delta is None:
             # Counter reset: establish a new baseline, never a negative delta.
+            session["dc_energy_complete"] = False
             session["last_dc_energy_sample_kwh"] = value
             session["last_dc_energy_sample_at"] = now
             return
         if delta > 0:
             session["dc_energy_kwh"] = round((session.get("dc_energy_kwh") or 0.0) + delta, 4)
             session["dc_energy_valid"] = True
+            dc_state = self.hass.states.get(entity_id) if getattr(self, "hass", None) is not None else None
+            observed_at = _timestamp(getattr(dc_state, "last_reported", None) or getattr(dc_state, "last_updated", None))
+            session["dc_energy_last_positive_at"] = observed_at.isoformat() if observed_at else now
+            boundary = _timestamp(session.get("domestic_transfer_end_at") or session.get("ended_at"))
+            if boundary and observed_at and (observed_at - boundary).total_seconds() > 600:
+                session["dc_energy_complete"] = False
         session["last_dc_energy_sample_kwh"] = value
         session["last_dc_energy_sample_at"] = now
 
@@ -3413,6 +3493,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             if self._read_energy_kwh() is None:
                 calculation_record["energy_valid"] = False
                 calculation_record["energy_input_valid"] = False
+            if (calculation_record.get("dc_energy_source_entity") != self.config.get(CONF_DC_ENERGY_ENTITY)
+                    or (calculation_record.get("dc_energy_valid") and self._read_dc_energy_kwh() is None)):
+                calculation_record["dc_energy_valid"] = False
             live_soc = self._read_soc()
             if live_soc is None:
                 calculation_record["soc_last"] = None
@@ -4065,12 +4148,23 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         return
 
     def _refresh_battery_health(self) -> None:
-        """Recalculate the cached estimate only at restore/finalization boundaries."""
+        """Recalculate at restore, history changes, or a configured BMS state change."""
         try:
-            reference = getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
-            efficiency = self.config.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)
+            config = getattr(self, "config", {})
+            reference = config.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH)
+            efficiency = config.get(CONF_BATTERY_CHARGING_EFFICIENCY, 0.90)
+            bms_entity = config.get(CONF_BMS_SOH_ENTITY)
+            bms = None
+            if (bms_entity and not any(key != CONF_BMS_SOH_ENTITY and value == bms_entity for key, value in config.items())
+                    and getattr(self, "hass", None) is not None):
+                state = self.hass.states.get(bms_entity)
+                if state is not None and not state.attributes.get("restored") and state.attributes.get("unit_of_measurement") == "%":
+                    value = _number(state.state)
+                    observed = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+                    if value is not None and 0 < value <= 100 and isinstance(observed, datetime):
+                        bms = {"soh": value, "at": observed.isoformat(), "entity_id": bms_entity}
             self.data["battery_health"] = estimate_battery_health(
-                self.data.get("history", []), reference, efficiency
+                self.data.get("history", []), reference, efficiency, bms_observation=bms
             )
         except (TypeError, ValueError, OverflowError):
             _LOGGER.warning("Battery Health estimate could not be refreshed for profile %s", self.entry.entry_id, exc_info=True)
@@ -4252,7 +4346,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 }
                 for name, item in buckets.items()
             }
-        elif session.get("energy_valid") and energy is not None and price is not None:
+        elif not self.config.get("tariff_periods") and session.get("energy_valid") and energy is not None and price is not None:
             known_cost = round(energy * price, 4)
             session["priced_energy_kwh"] = energy
         session["known_cost"] = known_cost
@@ -4268,6 +4362,10 @@ class EVChargeCoordinator(DataUpdateCoordinator):
         )
         if self.config.get(CONF_DC_ENERGY_ENTITY):
             self._capture_dc_energy_measurement()
+        dc_end = _timestamp(session.get("domestic_transfer_end_at") or session.get("ended_at"))
+        dc_positive = _timestamp(session.get("dc_energy_last_positive_at"))
+        if dc_end and dc_positive and (dc_positive-dc_end).total_seconds()>600:
+            session["dc_energy_complete"] = False
         if session.get("dc_energy_source_entity") != self.config.get(CONF_DC_ENERGY_ENTITY):
             session["dc_energy_valid"] = False
         if self.config.get(CONF_DC_ENERGY_ENTITY) and self._read_dc_energy_kwh() is None:
@@ -4301,68 +4399,27 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
-        # Learn effective charging power using a time-weighted trapezoidal
-        # average. Ignore zero/near-zero samples (pauses) and long gaps so a
-        # stale reading cannot distort the profile.
+        # Measured positive intervals and complete meter/effective-time estimates
+        # are different evidence. Do not use total connected time as charge time.
         power_samples = session.get("learning_power_samples") or session.get("power_samples") or []
-        parsed_power_samples = []
-        for item in power_samples:
-            if not isinstance(item, dict):
-                continue
-            power = _number(item.get("power_kw"))
-            try:
-                observed_at = datetime.fromisoformat(item.get("at") or "")
-                if observed_at.tzinfo is None:
-                    observed_at = observed_at.replace(tzinfo=timezone.utc)
-                else:
-                    observed_at = observed_at.astimezone(timezone.utc)
-            except (TypeError, ValueError, OverflowError):
-                continue
-            if power is not None and 0 <= power <= 100:
-                parsed_power_samples.append((observed_at, power))
-        parsed_power_samples.sort(key=lambda sample: sample[0])
-        weighted_power_hours = 0.0
-        charging_hours = 0.0
-        for (start_at, start_power), (end_at, end_power) in zip(
-            parsed_power_samples, parsed_power_samples[1:]
-        ):
-            elapsed_seconds = (end_at - start_at).total_seconds()
-            # Both endpoints must be actively charging. A recorded zero-power
-            # sample breaks the interval so pauses cannot inflate the average.
-            if 0 < elapsed_seconds <= 600 and start_power > 0.05 and end_power > 0.05:
-                elapsed_hours = elapsed_seconds / 3600
-                weighted_power_hours += (
-                    (start_power + end_power) / 2
-                ) * elapsed_hours
-                charging_hours += elapsed_hours
-        if (
-            session.get("energy_valid")
-            and len([sample for sample in parsed_power_samples if sample[1] > 0.05]) >= 3
-            and charging_hours > 0
-        ):
-            session["average_power_kw"] = round(
-                weighted_power_hours / charging_hours, 3
-            )
+        average, coverage = measured_power_average(power_samples)
+        if average is not None:
+            session["average_power_kw"] = average
             session["average_power_source"] = "sensor"
-        # When no usable instantaneous power profile exists, automatic mode can
-        # learn an effective session-average from delivered energy / wall time.
-        # This is deliberately labelled as an estimate: pauses are included.
+            session["average_power_covered_seconds"] = coverage
+        duration = session_duration_summary(session)
         if (
-            "average_power_kw" not in session
+            average is None
             and self.config.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC) == POWER_SOURCE_AUTOMATIC
-            and session.get("energy_valid")
+            and session.get("energy_valid") and session.get("energy_meter_complete") is True
+            and duration["duration_basis"] == "effective"
         ):
-            try:
-                started = datetime.fromisoformat(session.get("started_at") or "")
-                ended = datetime.fromisoformat(session.get("ended_at") or "")
-                elapsed_hours = (ended - started).total_seconds() / 3600
-                delivered_kwh = _number(session.get("energy_kwh"))
-                estimated_power = delivered_kwh / elapsed_hours if delivered_kwh is not None and elapsed_hours > 0 else None
-            except (TypeError, ValueError, OverflowError):
-                estimated_power = None
-            if estimated_power is not None and 0.05 < estimated_power <= 100:
+            seconds = duration["effective_duration_seconds"]
+            delivered_kwh = _number(session.get("energy_kwh"))
+            estimated_power = delivered_kwh * 3600 / seconds if delivered_kwh is not None and seconds > 0 else None
+            if estimated_power is not None and 0.05 < estimated_power <= MAX_POWER_KW:
                 session["average_power_kw"] = round(estimated_power, 3)
-                session["average_power_source"] = "energy_time_estimate"
+                session["average_power_source"] = "energy_effective_time_estimate"
         # Raw telemetry is only needed while allocating the active session.
         # Keep the compact tariff result, not thousands of power samples, in history.
         session.pop("power_samples", None)

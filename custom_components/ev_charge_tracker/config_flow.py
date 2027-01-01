@@ -34,11 +34,11 @@ from .const import (
     CONF_PRICE_ENTITY,
     CONF_PRICE_MODE,
     CONF_SOC_ENTITY,
-    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
+    CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY, CONF_BMS_SOH_ENTITY,
     CONF_SOC_TARGET_ENTITY, CONF_SOC_TARGET, CONF_CHARGING_CONFIRM_ENTITY,
     CONF_RANGE_ENTITY,
     CONF_RANGE_CLTC_ENTITY,
-    CONF_CONSUMPTION_TOTAL_ENERGY,
+    CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_ENERGY_BASIS,
     CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
     CONF_PUBLIC_CHARGING_ENTITY,
     CONF_PUBLIC_POWER_ENTITY,
@@ -278,11 +278,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
         ),
         "range_analytics": (CONF_RANGE_ENTITY, CONF_RANGE_CLTC_ENTITY),
         "consumption_analytics": (
-            CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_CONSUMPTION_TOTAL_ENERGY,
+            CONF_ODOMETER_ENTITY, CONF_ODOMETER_UNIT, CONF_CONSUMPTION_TOTAL_ENERGY, CONF_CONSUMPTION_ENERGY_BASIS,
             CONF_CONSUMPTION_SIX_WEEK_AVERAGE,
         ),
         "battery_health": (
-            CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY,
+            CONF_BATTERY_REFERENCE_CAPACITY_KWH, CONF_BATTERY_CHARGING_EFFICIENCY, CONF_BMS_SOH_ENTITY,
             CONF_DC_ENERGY_ENTITY, CONF_DC_ENERGY_MODE,
         ),
         "vampire_drain": (
@@ -329,6 +329,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 and proposed.get(CONF_DC_ENERGY_ENTITY) == proposed.get(CONF_ENERGY_ENTITY)
             ):
                 errors["base"] = "dc_energy_source_conflict"
+            elif proposed.get(CONF_BMS_SOH_ENTITY) and any(
+                key != CONF_BMS_SOH_ENTITY and value == proposed[CONF_BMS_SOH_ENTITY]
+                for key, value in proposed.items()
+            ):
+                errors["base"] = "bms_soh_source_conflict"
             elif section in ("charge_detection", "battery_forecast") and (
                 proposed.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC) == POWER_SOURCE_SENSOR
                 and not proposed.get(CONF_POWER_ENTITY)
@@ -372,6 +377,11 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             # therefore cannot be selected without both required vehicle signals.
             if user_input.get(CONF_DC_ENERGY_ENTITY) and user_input.get(CONF_DC_ENERGY_ENTITY) == user_input.get(CONF_ENERGY_ENTITY, current.get(CONF_ENERGY_ENTITY)):
                 errors["base"] = "dc_energy_source_conflict"
+            elif user_input.get(CONF_BMS_SOH_ENTITY) and any(
+                key != CONF_BMS_SOH_ENTITY and value == user_input[CONF_BMS_SOH_ENTITY]
+                for key, value in {**current, **user_input}.items()
+            ):
+                errors["base"] = "bms_soh_source_conflict"
             elif (
                 user_input.get(CONF_POWER_SOURCE_MODE, current.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC)) == POWER_SOURCE_SENSOR
                 and not user_input.get(CONF_POWER_ENTITY, current.get(CONF_POWER_ENTITY))
@@ -411,6 +421,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                     CONF_PLUGGED_ENTITY,
                     CONF_PARKED_ENTITY,
                     CONF_DC_ENERGY_ENTITY,
+                    CONF_BMS_SOH_ENTITY,
                     CONF_POWER_ENTITY,
                     CONF_SOC_TARGET_ENTITY,
                     CONF_CHARGING_CONFIRM_ENTITY,
@@ -445,6 +456,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             return marker, entity_selector
 
         dc_energy_key, dc_energy_selector = optional_entity(CONF_DC_ENERGY_ENTITY, "sensor")
+        bms_soh_key, bms_soh_selector = optional_entity(CONF_BMS_SOH_ENTITY, "sensor")
         plugged_key, plugged_selector = optional_entity(CONF_PLUGGED_ENTITY, "binary_sensor")
         parked_key, parked_selector = optional_entity(CONF_PARKED_ENTITY, "binary_sensor")
         power_key, power_selector = optional_entity(CONF_POWER_ENTITY, "sensor")
@@ -464,6 +476,7 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain="sensor")
             ),
             dc_energy_key: dc_energy_selector,
+            bms_soh_key: bms_soh_selector,
             vol.Optional(CONF_DC_ENERGY_MODE, default=current.get(CONF_DC_ENERGY_MODE, ENERGY_MODE_SESSION)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
@@ -503,6 +516,13 @@ class EVChargeTrackerOptionsFlow(config_entries.OptionsFlow):
             range_key: range_selector,
             range_cltc_key: range_cltc_selector,
             consumption_energy_key: consumption_energy_selector,
+            vol.Optional(CONF_CONSUMPTION_ENERGY_BASIS, default=current.get(CONF_CONSUMPTION_ENERGY_BASIS, "unspecified")): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[
+                    {"value": "unspecified", "label": "Sin confirmar · contador acumulado"},
+                    {"value": "vehicle", "label": "Consumo del vehículo · energía utilizada"},
+                    {"value": "charger", "label": "Energía de recarga · contador del cargador"},
+                ], mode=selector.SelectSelectorMode.LIST)
+            ),
             consumption_average_key: consumption_average_selector,
             odometer_key: odometer_selector,
             vol.Optional(CONF_BATTERY_REFERENCE_CAPACITY_KWH, default=current.get(CONF_BATTERY_REFERENCE_CAPACITY_KWH, 0)): All(Coerce(float), Range(min=0, max=250)),

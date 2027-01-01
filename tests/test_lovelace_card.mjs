@@ -612,7 +612,7 @@ test("keeps known cost visible when the session energy reading is missing", () =
   const html = createCard(
     { entities: { history: "sensor.history" } },
     { "sensor.history": { state: "1", attributes: { sessions: [
-      { started_at: "2026-11-21T10:00:00Z", energy_kwh: null, cost: null, known_cost: 1.25, cost_status: "partial" },
+      { started_at: "2026-11-21T10:00:00Z", energy_kwh: null, cost: null, known_cost: 1.25, cost_status: "partial", currency:"EUR" },
     ] } } },
   );
   assert.match(html, /Coste por carga/);
@@ -1052,8 +1052,8 @@ test("energy and cost charts include Y-axis labels and history summary has no un
   const html = createCard({ entities: { status: "sensor.status", history: "sensor.history" } }, {
     "sensor.status": { state: "idle", attributes: {} },
     "sensor.history": { state: "ready", attributes: { sessions: [
-      { energy_kwh: 12, cost: 2.4, started_at: "2026-12-01T10:00:00Z", status: "completed" },
-      { energy_kwh: 8, cost: 1.6, started_at: "2026-12-02T10:00:00Z", status: "completed" },
+      { energy_kwh: 12, cost: 2.4, currency:"EUR", started_at: "2026-12-01T10:00:00Z", status: "completed" },
+      { energy_kwh: 8, cost: 1.6, currency:"EUR", started_at: "2026-12-02T10:00:00Z", status: "completed" },
     ] } },
   });
   assert.match(html, /chart-y-axis/);
@@ -1260,8 +1260,8 @@ test("energy and cost charts use five Y-axis ticks and angled compact date label
   const html = createCard({ entities: { status: "sensor.status", history: "sensor.history" } }, {
     "sensor.status": { state: "idle", attributes: {} },
     "sensor.history": { state: "ready", attributes: { sessions: [
-      { energy_kwh: 12, cost: 2.4, started_at: "2026-12-01T10:00:00Z", status: "completed" },
-      { energy_kwh: 8, cost: 1.6, started_at: "2026-12-02T10:00:00Z", status: "completed" },
+      { energy_kwh: 12, cost: 2.4, currency:"EUR", started_at: "2026-12-01T10:00:00Z", status: "completed" },
+      { energy_kwh: 8, cost: 1.6, currency:"EUR", started_at: "2026-12-02T10:00:00Z", status: "completed" },
     ] } },
   });
   assert.equal((html.match(/class="chart-y-axis"/g) || []).length, 2);
@@ -1305,7 +1305,7 @@ test("Beta 19.33 keeps only the two external autonomy sources in manual card con
 
 test("Beta 19.32 autonomy chart renders readable date and distance axes with series-specific colors", () => {
   assert.match(source, /toLocaleDateString\("es-ES"/);
-  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Proyección indicada al 100 %/);
   assert.match(source, /#FF9800/);
   assert.match(source, /#4CAF50/);
   assert.match(source, /viewBox="0 0 710 216"/);
@@ -1338,11 +1338,11 @@ test("Beta 19.32 does not request autonomy history in compact display mode", () 
 
 test("Beta 19.32 distinguishes remaining autonomy from full-battery projections", () => {
   assert.match(source, /Autonomía restante indicada/);
-  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Proyección indicada al 100 %/);
   assert.match(source, /Autonomía restante en condiciones favorables/);
   assert.match(source, /Autonomía en condiciones favorables al 100 %/);
   assert.match(source, /Autonomía indicada/);
-  assert.match(source, /Proyección real al 100 %/);
+  assert.match(source, /Proyección indicada al 100 %/);
   assert.match(source, /Qué muestra cada línea/);
   assert.match(source, /Marcas verticales/);
 });
@@ -2044,7 +2044,7 @@ test("calculates an idle forecast from the last known SOC even when telemetry is
       "sensor.status": { state: "idle", attributes: {} },
       "sensor.vehicle_soc": { state: "42", last_updated: new Date(Date.now() - 20 * 60 * 1000).toISOString(), attributes: { unit_of_measurement: "%" } },
       "sensor.soc_target": { state: "80", attributes: { unit_of_measurement: "%" } },
-      "sensor.history": { state: "1", attributes: { sessions: [{ status: "completed", average_power_kw: 7.2 }] } },
+      "sensor.history": { state: "1", attributes: { sessions: [{ status: "completed", location_type: "domestic", charging_type: "ac", average_power_source: "sensor", average_power_kw: 7.2 }] } },
     },
   );
   assert.doesNotMatch(html, /La lectura de batería no es reciente/);
@@ -2068,9 +2068,9 @@ test("forecasts time to target while idle using learned completed-session power"
       "sensor.history": { state: "3", attributes: {
         current_session: null,
         sessions: [
-          { status: "completed", average_power_kw: 7.2 },
-          { status: "completed", average_power_kw: 7.4 },
-          { status: "completed", average_power_kw: 7.1 },
+          { status: "completed", location_type: "domestic", charging_type: "ac", average_power_source: "sensor", average_power_kw: 7.2 },
+          { status: "completed", location_type: "domestic", charging_type: "ac", average_power_source: "sensor", average_power_kw: 7.4 },
+          { status: "completed", location_type: "domestic", charging_type: "ac", average_power_source: "sensor", average_power_kw: 7.1 },
         ],
       } },
     },
@@ -2100,7 +2100,7 @@ test("idle target forecast uses the vehicle's current SOC, not the previous comp
       "sensor.history": { state: "1", attributes: {
         current_session: null,
         latest_session: { status: "completed", soc_end: 80 },
-        sessions: [{ status: "completed", average_power_kw: 7.2 }],
+        sessions: [{ status: "completed", location_type: "domestic", charging_type: "ac", average_power_source: "sensor", average_power_kw: 7.2 }],
       } },
     },
   );
@@ -2209,10 +2209,10 @@ test("sensor-only idle forecast ignores energy/time estimates from history", () 
         power_source_mode: "sensor",
         manual_power_kw: 7.4,
         sessions: [
-          { status: "completed", average_power_kw: 7.2, average_power_source: "energy_time_estimate" },
-          { status: "completed", average_power_kw: 7.4, average_power_source: "energy_time_estimate" },
-          { status: "completed", average_power_kw: 7.1, average_power_source: "sensor" },
-          { status: "completed", average_power_kw: 7.0 },
+          { status: "completed", location_type: "domestic", charging_type: "ac", average_power_kw: 7.2, average_power_source: "energy_time_estimate" },
+          { status: "completed", location_type: "domestic", charging_type: "ac", average_power_kw: 7.4, average_power_source: "energy_time_estimate" },
+          { status: "completed", location_type: "domestic", charging_type: "ac", average_power_kw: 7.1, average_power_source: "sensor" },
+          { status: "completed", location_type: "domestic", charging_type: "ac", average_power_source: "sensor", average_power_kw: 7.0 },
         ],
       } },
     },
@@ -2329,10 +2329,10 @@ test("calculates historical consumption from consecutive cumulative energy and m
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
   assert.match(html, /Kilómetros \(escala visual propia\)/);
-  assert.match(html, /energía acumulada \/ kilómetros acumulados × 100/);
+  assert.match(html, /diferencias de energía acumulada \/ diferencias de kilometraje × 100/);
 });
 
 test("does not draw historical consumption across cumulative counter resets", () => {
@@ -2359,8 +2359,8 @@ test("does not draw historical consumption across cumulative counter resets", ()
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.equal((html.match(/data-series='Consumo calculado'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
 });
 
 
@@ -2446,9 +2446,9 @@ test("does not calculate a daily consumption value across missing statistics per
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.equal((html.match(/data-series='Consumo real'/g) || []).length, 1);
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
-  assert.doesNotMatch(html, /data-series='Consumo real' data-value='10'/);
+  assert.equal((html.match(/data-series='Consumo calculado'/g) || []).length, 1);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
+  assert.doesNotMatch(html, /data-series='Consumo calculado' data-value='10'/);
 });
 
 
@@ -2473,8 +2473,8 @@ test("smooths low-distance consumption intervals with a distance-weighted rollin
     "sensor.mileage": dates.map((start,index)=>({start,state:mileage[index]})),
   };
   const html=card._consumptionChartMarkup({consumption_total_energy:"sensor.energy",consumption_total_mileage:"sensor.mileage"},"30d");
-  assert.match(html,/data-series='Consumo real' data-value='20,98'/);
-  assert.doesNotMatch(html,/data-series='Consumo real' data-value='100'/);
+  assert.match(html,/data-series='Consumo calculado' data-value='20,98'/);
+  assert.doesNotMatch(html,/data-series='Consumo calculado' data-value='100'/);
   assert.match(html,/data-series='Kilómetros' data-value='3'/);
   assert.match(html,/ventana móvil de 7 días/);
 });
@@ -2506,7 +2506,7 @@ test("normalizes Wh and metres to kWh and kilometres in consumption history", ()
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
   assert.match(html, /data-series='Kilómetros' data-value='50'/);
 });
 
@@ -2778,7 +2778,7 @@ test("validates and normalizes the six-week average sensor unit", () => {
   const invalid = card._consumptionChartMarkup({
     consumption_total_energy: "sensor.energy", consumption_total_mileage: "sensor.mileage", consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(invalid, /data-series='Consumo real'/);
+  assert.match(invalid, /data-series='Consumo calculado'/);
   assert.match(invalid, /data-series='Kilómetros'/);
   assert.doesNotMatch(invalid, /data-series='Media 6 semanas'/);
   assert.doesNotMatch(invalid, /Unidades no compatibles/);
@@ -2818,7 +2818,7 @@ test("renders consumption history without the optional six-week average sensor",
     consumption_total_energy: "sensor.energy",
     consumption_total_mileage: "sensor.mileage",
   }, "30d");
-  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Consumo calculado'/);
   assert.match(html, /data-series='Kilómetros'/);
   assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
   assert.doesNotMatch(html, /<span><i style='background:#FF9800/);
@@ -2847,7 +2847,7 @@ test("unsupported optional average units do not disable real consumption and mil
     consumption_total_mileage: "sensor.mileage",
     consumption_six_week_average: "sensor.average",
   }, "30d");
-  assert.match(html, /data-series='Consumo real'/);
+  assert.match(html, /data-series='Consumo calculado'/);
   assert.match(html, /data-series='Kilómetros'/);
   assert.doesNotMatch(html, /data-series='Media 6 semanas'/);
 });
@@ -2945,7 +2945,7 @@ test("loads Home Assistant Recorder statistics with numeric millisecond timestam
   assert.equal(card._consumptionHistory["sensor.mileage"].length, 3);
   assert.equal(card._consumptionHistory["sensor.average"].length, 3);
   const html = card._consumptionChartMarkup(entities, "30d");
-  assert.match(html, /data-series='Consumo real' data-value='20'/);
+  assert.match(html, /data-series='Consumo calculado' data-value='20'/);
   assert.match(html, /data-series='Media 6 semanas' data-value='19'/);
 });
 
@@ -3237,7 +3237,7 @@ test("complete analytics separates domestic efficiency from public AC and DC cos
   assert.doesNotMatch(html, /Comparativa de sesiones recientes/);
   assert.ok(html.includes("0,4 €/kWh"));
   assert.ok(html.includes("0,5 €/kWh"));
-  assert.match(html, /medición válida e independiente de energía de entrada del cargador/);
+  assert.match(html, /energía de entrada válida del cargador/);
   assert.doesNotMatch(html, /la eficiencia pública no se estima/);
 });
 
@@ -3390,7 +3390,7 @@ test("completed public session renders its own categorized efficiency result", (
 
   assert.match(html, /PÚBLICA · AC/);
   assert.match(html, /88,6%|88\.6%/);
-  assert.match(html, /ESTIMACIÓN COMPLETA/);
+  assert.match(html, /ESTIMACIÓN POR SOC/);
 });
 
 test("paused public AC session keeps its category and does not expose a legacy efficiency", () => {
@@ -3694,7 +3694,7 @@ test("idle forecast explains a valid duration and ignores public sessions when l
   const now=new Date().toISOString();
   const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"69",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},"sensor.history":{state:"2",attributes:{sessions:[
     {status:"completed",location_type:"public",average_power_kw:80},
-    {status:"completed",location_type:"domestic",average_power_kw:4.42},
+    {status:"completed",location_type:"domestic",charging_type:"ac",average_power_source:"sensor",average_power_kw:4.42},
   ]}}};
   const config={display_mode:"complete",battery_reference_capacity_kwh:81.9,entities:{status:"sensor.status",current_soc:"sensor.soc",soc_target:"sensor.target",history:"sensor.history"}};
   const html=createCard(config,states);
@@ -3917,7 +3917,7 @@ test("ticket replaces partial or absent public energy in history, latest and cha
     public_estimated_battery_energy_kwh:20,public_estimated_battery_energy_status:"final",public_cost_eur:10};
   const unknown={...base,session_id:"unknown",charging_type:"unknown",energy_valid:false,energy_kwh:0,
     public_receipt_energy_kwh:16,started_at:"2026-12-28T18:32:00Z",ended_at:"2026-12-28T19:00:00Z"};
-  const domestic={...base,location_type:"domestic",charging_type:"ac",session_id:"home",energy_kwh:8,
+  const domestic={...base,location_type:"domestic",charging_type:"ac",session_id:"home",energy_kwh:8,energy_meter_complete:true,
     started_at:"2026-12-27T18:32:00Z",ended_at:"2026-12-27T19:00:00Z"};
   const make=record=>createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},
     {"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"3",attributes:{profile_entry_id:"owner",latest_session:record,sessions:[record,unknown,domestic]}}});
@@ -4152,4 +4152,168 @@ test("confirmed domestic transfer end marker is separate from later disconnect a
   assert.match(html,/Desconexión o fin de sesión:/);
   assert.match(html,/Consolidada:/);
   assert.doesNotMatch(html,/Batería final · provisional/);
+});
+
+
+test("battery health explicitly distinguishes assumption range and BMS source", () => {
+  const config={display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history",battery_health_soh:"sensor.soh",battery_health_capacity:"sensor.capacity",battery_health_degradation:"sensor.loss",battery_health_confidence:"sensor.confidence"}};
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"idle",attributes:{sessions:[]}},
+    "sensor.soh":{state:"88.8",attributes:{method:"charger_assumption",soh_range_pct:[77,101],capacity_range_kwh:[63,83],nominal_within_range:true,efficiency_assumption:0.8,dispersion_pct:2,sample_span_days:30}},
+    "sensor.capacity":{state:"72.7",attributes:{}},"sensor.loss":{state:"9.2",attributes:{}},"sensor.confidence":{state:"low",attributes:{}}};
+  let html=createCard(config,states);
+  assert.match(html,/SOH orientativo/);
+  assert.match(html,/Rango orientativo: 77(?:[,.]0)?–101(?:[,.]0)? %/);
+  assert.match(html,/La capacidad nominal está dentro del rango/);
+  assert.match(html,/No es un intervalo de confianza estadístico/);
+  states["sensor.soh"]={state:"97",attributes:{method:"bms_reported",bms_observed_at:"2026-12-30T00:00:00+00:00"}};
+  states["sensor.confidence"]={state:"bms_reported",attributes:{}};
+  html=createCard(config,states);
+  assert.match(html,/SOH del BMS/);
+  assert.match(html,/BMS · Última lectura/);
+  assert.doesNotMatch(html,/Rango orientativo:/);
+});
+
+test("home forecast uses the actual effective duration and never learns from public or unknown sessions", () => {
+  const now=new Date().toISOString();
+  const config={battery_reference_capacity_kwh:81.9,battery_charging_efficiency:.9,entities:{status:"sensor.status",history:"sensor.history",current_soc:"sensor.soc",soc_target:"sensor.target"}};
+  const home={status:"completed",location_type:"domestic",charging_type:"ac",energy_valid:true,energy_meter_complete:true,
+    energy_kwh:34.53,effective_duration_seconds:27600,session_elapsed_seconds:65460,duration_basis:"effective",
+    average_power_kw:1.9,average_power_source:"energy_time_estimate"};
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"52",last_reported:now,attributes:{unit_of_measurement:"%"}},
+    "sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},
+    "sensor.history":{state:"4",attributes:{sessions:[
+      {...home,location_type:"public",charging_type:"dc",energy_kwh:400},
+      {...home,location_type:"unknown",energy_kwh:250},
+      home, {...home,charging_type:"dc",energy_kwh:200},
+    ]}}};
+  const html=createCard(config,states);
+  assert.match(html,/Potencia aprendida: <strong>4,50 kW/);
+  assert.match(html,/7 h 41 min restantes|7 h 40 min restantes/);
+  states["sensor.history"].attributes.sessions=[{...home,energy_meter_complete:false},{...home,duration_basis:"effective_partial"}];
+  assert.match(createCard(config,states),/Potencia manual · respaldo: <strong>7,40 kW/);
+});
+
+test("observed domestic AC SOC rate bypasses fixed charging efficiency only for comparable complete sessions", () => {
+  const now=new Date().toISOString();
+  const row={status:"completed",location_type:"domestic",charging_type:"ac",average_power_source:"sensor",average_power_kw:4.5,forecast_ac_soc_rate:5};
+  const config={battery_reference_capacity_kwh:81.9,battery_charging_efficiency:.8,entities:{status:"sensor.status",history:"sensor.history",current_soc:"sensor.soc",soc_target:"sensor.target"}};
+  const states={"sensor.status":{state:"idle",attributes:{}},"sensor.soc":{state:"50",last_reported:now,attributes:{unit_of_measurement:"%"}},
+    "sensor.target":{state:"90",last_reported:now,attributes:{unit_of_measurement:"%"}},
+    "sensor.history":{state:"2",attributes:{sessions:[{...row,session_id:"a"},{...row,session_id:"b"}]}}};
+  const html=createCard(config,states);
+  assert.match(html,/8 h(?: 0 min)? restantes/);
+  assert.match(html,/Ritmo SOC observado · 2 cargas AC/);
+  states["sensor.history"].attributes.power_source_mode="manual";
+  assert.doesNotMatch(createCard(config,states),/Ritmo SOC observado · 2 cargas AC/);
+  states["sensor.history"].attributes.power_source_mode="automatic";
+  states["sensor.history"].attributes.sessions[1].average_power_kw=11;
+  assert.doesNotMatch(createCard(config,states),/Ritmo SOC observado · 2 cargas AC/);
+});
+
+test("DC forecast learns taper across real bands and labels uncovered portions; never uses AC or duplicate sessions", () => {
+  const now=new Date().toISOString(), started=new Date(Date.now()-600000).toISOString();
+  const config={battery_reference_capacity_kwh:81.9,battery_charging_efficiency:.9,soc_target:80,entities:{status:"sensor.status",history:"sensor.history"}};
+  const current={status:"charging",location_type:"public",charging_type:"dc",started_at:started,
+    public_vehicle_cable_connected:true,public_live_soc_pct:60,public_live_soc_at:now,public_live_power_kw:140,public_live_power_at:now};
+  const row={status:"completed",location_type:"public",charging_type:"dc",dc_forecast_bands:{"60":20,"65":30,"70":60,"75":90}};
+  const states={"sensor.status":{state:"charging",attributes:{}},"sensor.history":{state:"2",attributes:{current_session:current,sessions:[{...row,session_id:"a"},{...row,session_id:"b"}]}}};
+  const html=createCard(config,states);
+  assert.match(html,/17 min restantes/); // 5*(20+30+60+90)/60 = 16.67, rounded.
+  assert.match(html,/Curva DC histórica · 100% del recorrido observado/);
+  states["sensor.history"].attributes.sessions[1]={...row,session_id:"a"};
+  assert.doesNotMatch(createCard(config,states),/Curva DC histórica/);
+  states["sensor.history"].attributes.sessions[1]={...row,session_id:"b",charging_type:"ac"};
+  assert.doesNotMatch(createCard(config,states),/Curva DC histórica/);
+  states["sensor.history"].attributes.sessions[1]={...row,session_id:"b",dc_forecast_bands:{"60":20,"65":30}};
+  assert.match(createCard(config,states),/50% del recorrido observado · resto a ritmo actual/);
+  current.status="paused";
+  states["sensor.status"].state="paused";
+  assert.doesNotMatch(createCard(config,states),/min restantes/);
+});
+
+test("public AC uses fresh observed SOC rate for current segment only", () => {
+  const now=new Date().toISOString(), started=new Date(Date.now()-600000).toISOString();
+  const config={battery_reference_capacity_kwh:81.9,battery_charging_efficiency:.9,soc_target:80,entities:{status:"sensor.status",history:"sensor.history",soc_rate:"sensor.rate"}};
+  const current={status:"charging",location_type:"public",charging_type:"ac",started_at:started,
+    public_vehicle_cable_connected:true,public_live_soc_pct:60,public_live_soc_at:now,public_live_power_kw:11,public_live_power_at:now};
+  const states={"sensor.status":{state:"charging",attributes:{}},"sensor.rate":{state:"8",last_reported:now,attributes:{unit_of_measurement:"%/h"}},"sensor.history":{state:"0",attributes:{current_session:current,sessions:[]}}};
+  assert.match(createCard(config,states),/2 h 30 min restantes/);
+  assert.match(createCard(config,states),/Ritmo SOC observado · carga actual/);
+  states["sensor.rate"].last_reported=new Date(Date.now()-20*60000).toISOString();
+  assert.doesNotMatch(createCard(config,states),/Ritmo SOC observado · carga actual/);
+});
+
+test("live power uses time-weighted readings above 100 kW and excludes old zero-power segments", () => {
+  const reg=new Map(); class HTMLElement {}
+  const ctx={HTMLElement,customElements:{define:(n,c)=>reg.set(n,c)},window:{}};
+  runInNewContext(source,ctx);
+  const now=Date.now();
+  const rows=[[120,0],[90,140],[60,120],[0,120]].map(([age,p])=>({at:new Date(now-age*1000).toISOString(),power_kw:p}));
+  assert.equal(ctx.chargeTrackRecentPower(rows,now), (130*30+120*60)/90);
+  assert.equal(ctx.chargeTrackRecentPower([...rows,{at:new Date(now).toISOString(),power_kw:0}],now),null);
+  assert.equal(ctx.chargeTrackRecentPower(rows,now+181000),null);
+});
+
+test("HA calendar buckets preserve midnight around new year, summer and DST transitions",()=>{
+  const context={HTMLElement:class{},customElements:{define(){}},window:{}};
+  runInNewContext(source,context);
+  const calendar=context.chargeTrackCalendar({config:{time_zone:"Europe/Madrid"}});
+  for(const [stamp,expected] of [
+    ["2026-12-31T23:00:00Z","2027-01-01"],
+    ["2027-06-30T22:00:00Z","2027-07-01"],
+    ["2027-03-27T23:00:00Z","2027-03-28"],
+    ["2027-03-28T22:00:00Z","2027-03-29"],
+    ["2027-10-30T22:00:00Z","2027-10-31"],
+    ["2027-10-31T23:00:00Z","2027-11-01"],
+  ]) assert.equal(calendar(Date.parse(stamp)),expected);
+  assert.equal(calendar("invalid"),"");
+  assert.equal(context.chargeTrackConsecutive("2027-03-28","2027-03-29",false),true);
+  const rows=context.chargeTrackBucketRows([
+    {start:"2026-12-31T23:00:00Z",state:10},
+    {start:Date.parse("2027-01-01T23:00:00Z"),state:12},
+    {start:"invalid",state:1000},
+    {start:"2026-12-31T23:15:00Z",state:11},
+  ],calendar,false);
+  assert.equal(rows.size,2);
+  assert.equal(rows.get("2027-01-01").state,11);
+});
+
+test("consumption chart uses HA dates and rejects hidden counter reset, labels charging input separately",()=>{
+  const registry=new Map();
+  class FixedDate extends Date { constructor(...args){super(...(args.length?args:["2027-01-04T12:00:00Z"]));} static now(){return Date.parse("2027-01-04T12:00:00Z");} }
+  runInNewContext(source,{Date:FixedDate,HTMLElement:class{},customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card=new (registry.get("ev-charge-tracker-card"))();
+  card.config={consumption_energy_basis:"charger"};
+  card._hass={config:{time_zone:"Europe/Madrid"},locale:{language:"es-ES"},states:{
+    "sensor.energy":{attributes:{unit_of_measurement:"kWh"}},"sensor.odo":{attributes:{unit_of_measurement:"km"}}
+  }};
+  const stamps=["2026-12-31T23:00:00Z","2027-01-01T23:00:00Z","2027-01-02T23:00:00Z","2027-01-03T23:00:00Z"];
+  card._consumptionHistory={
+    "sensor.energy":stamps.map((start,i)=>({start,state:[100,110,120,130][i],sum:[50,60,90,100][i]})),
+    "sensor.odo":stamps.map((start,i)=>({start,state:[1000,1050,1100,1150][i],sum:[500,550,600,650][i]}))
+  };
+  const markup=card._consumptionChartMarkup({consumption_total_energy:"sensor.energy",consumption_total_mileage:"sensor.odo"},"30d");
+  assert.equal((markup.match(/data-series='Energía de recarga \/ 100 km'/g)||[]).length,2);
+  assert.match(markup,/no equivale al consumo de conducción/);
+  assert.doesNotMatch(markup,new RegExp("data-time='"+Date.parse(stamps[2])+"' data-series='Energía"));
+  assert.match(markup,new RegExp("data-time='"+Date.parse(stamps[1])+"' data-series='Energía de recarga / 100 km' data-value='20'"));
+});
+
+test("coverage separates complete charger/ticket, partial meter, OTA and missing without counting OTA twice",()=>{
+  const base={status:"completed",ended_at:"2027-01-02T00:00:00Z",currency:"EUR",energy_valid:true};
+  const rows=[
+    {...base,session_id:"t",started_at:"2027-01-01T00:00:00Z",location_type:"public",charging_type:"dc",public_receipt_energy_kwh:28.49,energy_kwh:11,public_cost_eur:10},
+    {...base,session_id:"p",started_at:"2027-01-01T01:00:00Z",location_type:"public",charging_type:"ac",energy_kwh:9,public_cost_eur:4},
+    {...base,session_id:"h",started_at:"2027-01-01T02:00:00Z",location_type:"domestic",charging_type:"ac",energy_meter_complete:true,energy_kwh:34.53,cost:6.93,cost_status:"complete"},
+    {...base,session_id:"q",started_at:"2027-01-01T03:00:00Z",location_type:"domestic",charging_type:"ac",energy_meter_complete:false,energy_kwh:5,cost:2,cost_status:"complete"},
+    {...base,session_id:"m",started_at:"2027-01-01T04:00:00Z",location_type:"domestic",energy_valid:false,energy_kwh:0,currency:null,known_cost:99,cost_status:"partial"}
+  ];
+  const html=createCard({display_mode:"complete",entities:{status:"sensor.status",history:"sensor.history"}},{"sensor.status":{state:"idle",attributes:{}},"sensor.history":{state:"5",attributes:{sessions:rows}}});
+  assert.match(html,/Cargador\/ticket completo: 2\/5 cargas · 63 kWh/);
+  assert.match(html,/Sólo telemetría: 9 kWh/);
+  assert.match(html,/Contador parcial: 5 kWh/);
+  assert.match(html,/Sin dato: 1/);
+  assert.match(html,/2 de 5 cargas con coste y energía válidos/);
+  assert.match(html,/1 cargas sin divisa registrada/);
+  assert.match(html,/Coste medio<\/span><strong>0,269 €\/kWh/);
 });

@@ -6,11 +6,40 @@ import math
 
 
 def _finite(value):
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
+
+
+def _direct_battery_energy(record: dict, *, allow_legacy_dc=False):
+    """Select only independent battery-side data, never a derived SOC estimate."""
+    raw_method = record.get("battery_energy_method", "direct_battery_measurement")
+    direct = _finite(record.get("battery_energy_kwh")) if (
+        record.get("battery_energy_valid") is True
+        and record.get("battery_energy_complete") is not False
+        and raw_method in ("direct_battery_measurement", "direct_dc_sensor")
+    ) else None
+    if direct is not None and direct > 0:
+        return direct, raw_method
+    if ((allow_legacy_dc or record.get("location_type") == "domestic")
+            and record.get("dc_energy_valid") is True
+            and (record.get("dc_energy_complete") is True or (allow_legacy_dc and "dc_energy_complete" not in record))
+            and (allow_legacy_dc or record.get("dc_energy_source_entity"))
+            and (not record.get("dc_energy_source_entity") or record.get("dc_energy_source_entity") != (record.get("energy_input_source_entity") or record.get("energy_source_entity")))):
+        direct = _finite(record.get("dc_energy_kwh"))
+        if direct is not None and direct > 0:
+            return direct, "direct_dc_sensor"
+    return None, None
+
+
+def _soc_sensitivity(capacity, delta, input_energy):
+    """Sensitivity to +/- one SOC percentage point only; not a confidence interval."""
+    return [round(max(0, delta-1)*capacity/input_energy, 2),
+            round((delta+1)*capacity/input_energy, 2)]
 
 
 def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: float | None) -> dict:
@@ -36,6 +65,9 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
         return result
 
     ac = _finite(record.get("energy_kwh")) if record.get("energy_valid") and record.get("energy_efficiency_ac_valid", True) else None
+    if record.get("energy_meter_complete") is False:
+        result["status"] = "incomplete_measurement"
+        return result
     if ac is None or ac <= 0:
         result["status"] = "missing_ac_energy"
         return result
@@ -49,12 +81,13 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
     if start is not None and end is not None and 0 <= start <= 100 and 0 <= end <= 100:
         result["soc_delta_pct"] = round(end - start, 2)
 
-    direct_dc = _finite(record.get("dc_energy_kwh")) if record.get("dc_energy_valid") else None
-    if direct_dc is not None and direct_dc > 0:
+    direct_dc, direct_method = _direct_battery_energy(record, allow_legacy_dc=True)
+    if direct_dc is not None:
         dc = direct_dc
         result.update({
-            "method": "direct_dc_sensor",
+            "method": direct_method,
             "estimated": False,
+            "efficiency_basis": "measured",
             "dc_energy_source_entity": record.get("dc_energy_source_entity"),
         })
     else:
@@ -80,6 +113,8 @@ def calculate_session_efficiency(record: dict | None, reference_capacity_kwh: fl
         result.update({
             "method": "soc_capacity_estimate",
             "estimated": True,
+            "efficiency_basis": "estimated",
+            "soc_sensitivity_efficiency_pct": _soc_sensitivity(capacity, delta, ac),
         })
 
     efficiency = dc / ac * 100
@@ -237,6 +272,9 @@ def calculate_categorized_session_efficiency(
         input_valid = record.get("energy_input_valid") is True
         input_method = record.get("energy_input_method")
 
+    if category == "domestic_ac" and record.get("energy_meter_complete") is False:
+        result["status"] = "incomplete_measurement"
+        return result
     if not input_valid or input_energy is None or input_energy <= 0:
         result["status"] = "missing_input_energy"
         return result
@@ -249,9 +287,8 @@ def calculate_categorized_session_efficiency(
         result["status"] = "incomplete_measurement"
         return result
 
-    battery_energy = _finite(record.get("battery_energy_kwh")) if record.get("battery_energy_valid") else None
-    if battery_energy is not None and battery_energy > 0:
-        battery_method = record.get("battery_energy_method", "direct_battery_measurement")
+    battery_energy, battery_method = _direct_battery_energy(record)
+    if battery_energy is not None:
         estimated = False
     else:
         if record.get("soc_start_quality") == "provisional" or (record.get("status") == "completed" and record.get("soc_end_quality") == "provisional"):
@@ -276,6 +313,7 @@ def calculate_categorized_session_efficiency(
             return result
         battery_energy = capacity * delta / 100
         result["capacity_reference_kwh"] = round(capacity, 3)
+        result["soc_sensitivity_efficiency_pct"] = _soc_sensitivity(capacity, delta, input_energy)
         battery_method = "soc_capacity_estimate"
         estimated = True
 
@@ -298,6 +336,7 @@ def calculate_categorized_session_efficiency(
         "status": "available" if completed else "in_progress",
         "battery_energy_kwh": round(battery_energy, 4),
         "battery_energy_method": battery_method,
+        "efficiency_basis": "estimated" if estimated else "measured",
         "losses_kwh": round(input_energy - battery_energy, 4),
         "efficiency_pct": round(efficiency, 2),
         "estimated": estimated,

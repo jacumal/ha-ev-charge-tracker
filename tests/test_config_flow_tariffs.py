@@ -653,3 +653,15 @@ def test_public_refresh_is_opt_in_and_only_in_public_section():
     assert result["data"]["public_refresh_interval_min"] == 5
     assert result["data"]["public_power_entity"]=="sensor.public_power"
     assert result["data"]["public_soc_entity"]=="sensor.public_soc"
+
+
+def test_optional_bms_soh_sensor_can_be_set_and_cleared():
+    flow, _ = _section_flow(options={"bms_soh_entity": "sensor.old_health"})
+    result = asyncio.run(flow.async_step_battery_health())
+    assert result["data_schema"]({"bms_soh_entity": "sensor.health"})["bms_soh_entity"] == "sensor.health"
+    result = asyncio.run(flow.async_step_battery_health({"bms_soh_entity": "sensor.health"}))
+    assert result["data"]["bms_soh_entity"] == "sensor.health"
+    result = asyncio.run(flow.async_step_battery_health({}))
+    assert result["data"]["bms_soh_entity"] is None
+    result = asyncio.run(flow.async_step_battery_health({"bms_soh_entity": "sensor.battery"}))
+    assert result["errors"]["base"] == "bms_soh_source_conflict"

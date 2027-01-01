@@ -1,7 +1,7 @@
 """Tests for power-based tariff allocation."""
 
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from custom_components.ev_charge_tracker.power import allocate_energy_by_power, allocate_energy_by_dynamic_price
@@ -19,10 +19,8 @@ class PowerAllocationTests(unittest.TestCase):
         start = datetime(2026, 11, 19, 7, 0, tzinfo=self.zone)
         end = datetime(2026, 11, 19, 9, 0, tzinfo=self.zone)
         samples = [
-            {"at": start.isoformat(), "power_kw": 3.0},
+            *[{"at": (start+timedelta(minutes=i)).isoformat(), "power_kw": 3.0 if i<60 else 9.0} for i in range(0,121,5)],
             {"at": datetime(2026, 11, 19, 7, 59, tzinfo=self.zone).isoformat(), "power_kw": 3.0},
-            {"at": datetime(2026, 11, 19, 8, 0, tzinfo=self.zone).isoformat(), "power_kw": 9.0},
-            {"at": end.isoformat(), "power_kw": 9.0},
         ]
         result = allocate_energy_by_power(start, end, 12.0, self.periods, samples)
         by_name = {item["period"]: item["energy_kwh"] for item in result["breakdown"]}
