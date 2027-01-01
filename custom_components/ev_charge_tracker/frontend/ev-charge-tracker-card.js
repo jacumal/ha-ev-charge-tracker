@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.50";
+const CARD_VERSION = "0.2.51";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -998,7 +998,7 @@ class EVChargeTrackerCard extends HTMLElement {
     };
     const sceneUrl = "/ev_charge_tracker/pixel-art/" + sceneGifNames[sceneName] + "?v=" + CARD_VERSION;
     const vehicleMarkup = '<div class="vehicle-visual"><div class="vehicle-stage state-' + visualState + '">' +
-      '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + visualStateLabels[visualState]) + '" loading="eager">' +
+      '<img class="state-scene-image" src="' + sceneUrl + '" alt="' + this._escape(vehicleLabel + " · " + chargeTrackText(visualStateLabels[visualState],this._hass)) + '" loading="eager">' +
       '</div></div>';
 
     const title = this.config.name || vehicleLabel || this.config.vehicle || "ChargeTrack";
@@ -2071,7 +2071,7 @@ class EVChargeTrackerCard extends HTMLElement {
             ${showManualFinalize ? '<div class="manual-finalize"><button class="manual-finalize-button" type="button"' + (canManualFinalize ? "" : " disabled") + '>Confirmar y guardar carga</button><span>' + (canManualFinalize ? "La carga está detenida. Confirma para guardar esta sesión en el histórico." : "Esperando señales de carga en OFF y una lectura válida de potencia igual a 0 W.") + '</span></div>' : ""}
             ${costStatus === "partial" ? '<div class="session-footnote">El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.</div>' : ""}
           </div>`}
-          ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(healthConfidenceLabel)}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : (healthAssumed?"≈ ":"")+this._fmt(batteryHealthSoh,1) + "%"}</strong><span>${healthBms?"SOH del BMS":healthAssumed?"SOH orientativo":"SOH estimado"}</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>${healthAssumed?"Diferencia orientativa":"Pérdida estimada"}</span></div></div>${healthMethod&&batteryHealthSoh!==null?`<div class="battery-health-note"><b>${this._escape(healthMethodLabel)}</b>${healthSohRange?` · Rango orientativo: ${this._fmt(healthSohRange[0],1)}–${this._fmt(healthSohRange[1],1)} %`:""}${health.nominal_within_range===true?" · La capacidad nominal está dentro del rango.":""}</div>`:""}${this._chartInfo("battery-health","Información sobre salud de batería",`<div class="battery-health-note">${batteryHealthSamples} de ${batteryHealthTotalSessions} sesiones analizadas válidas. Las estimaciones requieren al menos 3 sesiones independientes comparables. Los datos del BMS prevalecen cuando están disponibles.</div>${healthBms&&health.bms_observed_at?`<p>Última lectura BMS: ${this._escape(this._date(health.bms_observed_at))}.</p>`:""}${healthCapacityRange?`<p>Capacidad orientativa: ${this._fmt(healthCapacityRange[0],2)}–${this._fmt(healthCapacityRange[1],2)} kWh. Sensibilidad a la resolución del SOC, dispersión y, si procede, eficiencia supuesta (±10 puntos, limitada al intervalo 70–100 %). No es un intervalo de confianza estadístico.</p>`:""}${healthAssumed&&Number.isFinite(health.efficiency_assumption)?`<p>Eficiencia configurada: ${this._fmt(100*health.efficiency_assumption,0)} %. Sin energía neta medida, no se puede separar pérdida de capacidad y pérdidas de carga.</p>`:""}${Number.isFinite(health.dispersion_pct)?`<p>Dispersión robusta: ${this._fmt(health.dispersion_pct,1)} % · Periodo de muestra: ${this._fmt(health.sample_span_days,0)} días.</p>`:""}${Number.isFinite(health.relative_capacity_trend_pct)?`<p>Tendencia relativa entre grupos de muestras: ${this._fmt(health.relative_capacity_trend_pct,1)} %. Puede variar por temperatura o recalibración; no demuestra degradación irreversible.</p>`:""}${Object.keys(batteryHealthRejected).length ? `<div class="battery-health-note">Sesiones descartadas: ${Object.entries(batteryHealthRejected).map(([reason,count]) => `${Number(count)} × ${this._escape(String(reason).replaceAll("_"," "))}`).join(" · ")}</div>` : ""}`)}${batteryHealthCapacityAboveReference ? `<div class="battery-health-warning" role="status">La capacidad estimada supera la referencia configurada${batteryHealthReferenceCapacity !== null ? ` (${this._fmt(batteryHealthReferenceCapacity,2)} kWh)` : ""}. Comprueba los datos; el SoH central se limita al 100 %, pero el rango de sensibilidad no se recorta.</div>` : ""}</section>` : ""}
+          ${displayMode !== "compact" ? `<section class="battery-health" aria-label="Salud estimada de batería"><div class="battery-health-head"><strong>Salud de batería</strong><span class="battery-health-state">${this._escape(healthConfidenceLabel)}</span></div><div class="battery-health-grid"><div class="battery-health-item"><strong>${batteryHealthSoh === null ? "—" : (healthAssumed?"≈ ":"")+this._fmt(batteryHealthSoh,1) + "%"}</strong><span>${healthBms?"SOH del BMS":healthAssumed?"SOH orientativo":"SOH estimado"}</span></div><div class="battery-health-item"><strong>${batteryHealthCapacity === null ? "—" : this._fmt(batteryHealthCapacity,2) + " kWh"}</strong><span>Capacidad estimada</span></div><div class="battery-health-item"><strong>${batteryHealthDegradation === null ? "—" : this._fmt(batteryHealthDegradation,2) + " kWh"}</strong><span>${healthAssumed?"Diferencia orientativa":"Pérdida estimada"}</span></div></div>${healthMethod&&batteryHealthSoh!==null?`<div class="battery-health-note"><b>${this._escape(healthMethodLabel)}</b>${healthSohRange?` · Rango orientativo: ${this._fmt(healthSohRange[0],1)}–${this._fmt(healthSohRange[1],1)} %`:""}${health.nominal_within_range===true?" · La capacidad nominal está dentro del rango.":""}</div>`:""}${this._chartInfo("battery-health","Información sobre salud de batería",`<div class="battery-health-note">${batteryHealthSamples} de ${batteryHealthTotalSessions} sesiones analizadas válidas. Las estimaciones requieren al menos 3 sesiones independientes comparables. Los datos del BMS prevalecen cuando están disponibles.</div>${healthBms&&health.bms_observed_at?`<p>Última lectura BMS: ${this._escape(this._date(health.bms_observed_at))}.</p>`:""}${healthCapacityRange?`<p>Capacidad orientativa: ${this._fmt(healthCapacityRange[0],2)}–${this._fmt(healthCapacityRange[1],2)} kWh. Sensibilidad a la resolución del SOC, dispersión y, si procede, eficiencia supuesta (±10 puntos, limitada al intervalo 70–100 %). No es un intervalo de confianza estadístico.</p>`:""}${healthAssumed&&Number.isFinite(health.efficiency_assumption)?`<p>Eficiencia configurada: ${this._fmt(100*health.efficiency_assumption,0)} %. Sin energía neta medida, no se puede separar pérdida de capacidad y pérdidas de carga.</p>`:""}${Number.isFinite(health.dispersion_pct)?`<p>Dispersión robusta: ${this._fmt(health.dispersion_pct,1)} % · Periodo de muestra: ${this._fmt(health.sample_span_days,0)} días.</p>`:""}${Number.isFinite(health.relative_capacity_trend_pct)?`<p>Tendencia relativa entre grupos de muestras: ${this._fmt(health.relative_capacity_trend_pct,1)} %. Puede variar por temperatura o recalibración; no demuestra degradación irreversible.</p>`:""}${Object.keys(batteryHealthRejected).length ? `<div class="battery-health-note">Sesiones descartadas: ${Object.entries(batteryHealthRejected).map(([reason,count]) => `${Number(count)} × ${this._escape(chargeTrackHealthRejection(reason))}`).join(" · ")}</div>` : ""}`)}${batteryHealthCapacityAboveReference ? `<div class="battery-health-warning" role="status">La capacidad estimada supera la referencia configurada${batteryHealthReferenceCapacity !== null ? ` (${this._fmt(batteryHealthReferenceCapacity,2)} kWh)` : ""}. Comprueba los datos; el SoH central se limita al 100 %, pero el rango de sensibilidad no se recorta.</div>` : ""}</section>` : ""}
           ${chargingCurveMarkup}
           ${vampireDrainMarkup}
           ${energyEfficiencyMarkup}
@@ -3427,7 +3427,117 @@ function chargeTrackLanguage(hass) {
   const language = hass?.locale?.language || hass?.language;
   return !language || String(language).toLowerCase().split(/[-_]/)[0] === "es" ? "es" : "en";
 }
+const CT_HEALTH_REJECTION_LABELS = Object.freeze({
+  "registro_no_valido": "Registro no válido",
+  "sesion_no_completada": "Sesión no completada",
+  "soc_no_confirmado": "SOC no confirmado",
+  "soc_inicial_ausente": "SOC inicial ausente",
+  "soc_final_ausente": "SOC final ausente",
+  "soc_fuera_de_rango": "SOC fuera de rango",
+  "incremento_soc_fuera_de_rango": "Incremento del SOC fuera de rango",
+  "fechas_no_validas": "Fechas no válidas",
+  "duracion_fuera_de_rango": "Duración fuera de rango",
+  "energia_inconsistente": "Energía inconsistente",
+  "energia_bateria_independiente_ausente": "Energía independiente de batería ausente",
+  "punto_medida_no_verificado": "Punto de medida no verificado",
+  "energia_no_validada": "Energía no validada",
+  "eficiencia_no_valida": "Eficiencia no válida",
+  "energia_ausente_o_no_numerica": "Energía ausente o no numérica",
+  "energia_fuera_de_rango": "Energía fuera de rango",
+  "capacidad_fuera_de_rango": "Capacidad fuera de rango",
+  "sesion_duplicada": "Sesión duplicada",
+  "metodo_no_comparable_o_limite": "Método no comparable o límite de muestras",
+});
+function chargeTrackHealthRejection(reason) {
+  const key=String(reason);
+  return Object.hasOwn(CT_HEALTH_REJECTION_LABELS,key) ? CT_HEALTH_REJECTION_LABELS[key] : key.replaceAll("_"," ");
+}
 const CT_EN_LABELS = [
+  // Complete dynamic messages; preserve semantics and avoid word-by-word mixtures.
+  ["Registro no válido", "Invalid record"],
+  ["Sesión no completada", "Session not completed"],
+  ["SOC no confirmado", "SOC not confirmed"],
+  ["SOC inicial ausente", "Initial SOC missing"],
+  ["SOC final ausente", "Final SOC missing"],
+  ["SOC fuera de rango", "SOC out of range"],
+  ["Incremento del SOC fuera de rango", "SOC increase out of range"],
+  ["Fechas no válidas", "Invalid dates"],
+  ["Duración fuera de rango", "Duration out of range"],
+  ["Energía inconsistente", "Inconsistent energy"],
+  ["Energía independiente de batería ausente", "Independent battery energy missing"],
+  ["Punto de medida no verificado", "Measurement point unverified"],
+  ["Energía no validada", "Energy not validated"],
+  ["Eficiencia no válida", "Invalid efficiency"],
+  ["Energía ausente o no numérica", "Energy missing or non-numeric"],
+  ["Energía fuera de rango", "Energy out of range"],
+  ["Capacidad fuera de rango", "Capacity out of range"],
+  ["Sesión duplicada", "Duplicate session"],
+  ["Método no comparable o límite de muestras", "Non-comparable method or sample limit"],
+  ["Previsión doméstica AC hasta tu objetivo de batería", "Home AC charging forecast to your battery target"],
+  ["Previsión doméstica DC hasta tu objetivo de batería", "Home DC charging forecast to your battery target"],
+  ["Últimas lecturas disponibles; los datos pueden haber cambiado.", "Last available readings; the data may have changed."],
+  ["ENERGÍA EN BATERÍA ·", "BATTERY ENERGY ·"],
+  ["Evolución", "Trend"],
+  ["sesiones sólo disponibles en estadísticas; consulta los datos conservados.", "sessions are only available in statistics; see the retained data."],
+  ["El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.", "The amount shown includes only energy with a known price; the final cost may vary."],
+  ["Las curvas públicas requieren telemetría del vehículo; no se recrean muestras ausentes.", "Public charging curves require vehicle telemetry; missing samples are not reconstructed."],
+  ["Intervalo sin lecturas de", "Interval with no readings for"],
+  ["Periodo de autonomía", "Range period"],
+  ["Periodo de consumo", "Consumption period"],
+  ["No se han podido consultar las estadísticas. Se volverá a intentar automáticamente. Comprueba que los sensores obligatorios de energía y kilometraje tienen estadísticas de largo plazo; la media de seis semanas es opcional.", "Statistics could not be retrieved. The card will retry automatically. Check that the required energy and odometer sensors have long-term statistics; the six-week average is optional."],
+  ["SOC y autonomía se han actualizado en momentos distintos; esperando una pareja coherente.", "SOC and range were updated at different times; waiting for a consistent pair of readings."],
+  ["La autonomía se calcula a partir de las lecturas históricas disponibles; los sensores opcionales se muestran sólo si tienen datos suficientes.", "Range is calculated from available historical readings; optional sensors are displayed only when enough data is available."],
+  ["Esperando una nueva carga", "Waiting for a new charge"],
+  ["Telemetría recuperada", "Telemetry recovered"],
+  ["Sesión recuperada tras reiniciar Home Assistant", "Session recovered after restarting Home Assistant"],
+  ["Carga detectada al iniciar Home Assistant", "Charge detected at Home Assistant startup"],
+  ["Lectura no disponible:", "Reading unavailable:"],
+  ["Carga reanudada según el cargador", "Charging resumed according to the charger"],
+  ["Carga pública detectada", "Public charge detected"],
+  ["Carga pública consolidada", "Public charge finalized"],
+  ["Sesión iniciada", "Session started"],
+  ["Carga terminada; pendiente de consolidación", "Charging ended; awaiting finalization"],
+  ["Referencia inicial de energía establecida", "Initial energy reference established"],
+  ["Contador reiniciado; nueva referencia establecida", "Meter reset; new reference established"],
+  ["Unidad de energía no compatible:", "Unsupported energy unit:"],
+  ["sin unidad", "no unit"],
+  ["Tarifas no válidas: tramo no contabilizado", "Invalid tariffs: interval not accounted for"],
+  ["Energía detectada durante pausa sin intervalo tarifario atribuible", "Energy detected during a pause with no attributable tariff interval"],
+  ["Precio dinámico no disponible para parte de la energía", "Dynamic price unavailable for part of the energy"],
+  ["Intervalo o energía no válidos.", "Invalid interval or energy."],
+  ["No hay tarifa configurada para", "No tariff configured for"],
+  ["El número de periodos debe ser 1, 2 o 3.", "The number of periods must be 1, 2 or 3."],
+  ["El precio debe ser un número finito no negativo.", "The price must be a finite non-negative number."],
+  ["Sesión pendiente; se conserva hasta odómetro y SOC válidos", "Session pending; retained until valid odometer and SOC readings are available"],
+  ["Fin del cargador detectado; comprobando señales de seguridad", "Charger completion detected; checking safety signals"],
+  ["Potencia activa; sesión mantenida en curso", "Power is active; keeping the session in progress"],
+  ["Sesión pendiente; esperando una nueva señal del cargador", "Session pending; waiting for a new charger signal"],
+  ["Carga reanudada; se conserva la sesión", "Charging resumed; retaining the session"],
+  ["Recuperación tras reinicio: el cargador doméstico no ofreció un estado válido en 5 minutos", "Recovery after restart: the home charger did not report a valid state within 5 minutes"],
+  ["Recuperación tras reinicio; esperando un estado válido del cargador doméstico", "Recovery after restart; waiting for a valid home charger state"],
+  ["Recuperación tras reinicio; esperando una marca temporal válida del cargador doméstico", "Recovery after restart; waiting for a valid home charger timestamp"],
+  ["Recuperación tras reinicio; esperando 30 s de estado del cargador doméstico sin cambios", "Recovery after restart; waiting for 30 s of an unchanged home charger state"],
+  ["Sesión recuperada; el cargador doméstico continúa indicando carga activa", "Session recovered; the home charger still reports active charging"],
+  ["Recuperación tras reinicio; comprobando desconexión física del cable", "Recovery after restart; checking physical cable disconnection"],
+  ["Carga activa según el cargador doméstico", "Home charger reports active charging"],
+  ["Esperando fin de carga o desconexión física del cable", "Waiting for charging to end or the cable to be disconnected"],
+  ["Sesión pendiente; hora de fin no válida", "Session pending; invalid end time"],
+  ["Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando", "Home charging ended; session awaiting finalization: waiting for"],
+  ["odómetro aumentado y SOC válido", "odometer increase and valid SOC"],
+  ["odómetro aumentado", "odometer increase"],
+  ["SOC válido", "valid SOC"],
+  ["Carga pendiente de confirmación manual", "Charge awaiting manual confirmation"],
+  ["Recuperación tras reinicio; esperando 30 s de lecturas estables del EVSE", "Recovery after restart; waiting for 30 s of stable EVSE readings"],
+  ["Potencia activa detectada; la sesión continúa", "Active power detected; the session continues"],
+  ["Esperando la señal de fin del cargador", "Waiting for the charger completion signal"],
+  ["Fin del cargador detectado; esperando una lectura OFF válida", "Charger completion detected; waiting for a valid OFF reading"],
+  ["Otra señal de carga no está confirmada OFF; se mantiene la sesión", "Another charging signal is not confirmed OFF; retaining the session"],
+  ["Potencia activa detectada; se mantiene la sesión", "Active power detected; retaining the session"],
+  ["Fin del cargador detectado; validando estabilidad", "Charger completion detected; checking stability"],
+  ["Fin del cargador detectado; esperando una lectura válida de energía", "Charger completion detected; waiting for a valid energy reading"],
+  ["Energía todavía activa o contador actualizándose; esperando estabilidad", "Energy is still active or the meter is updating; waiting for stability"],
+  ["Última carga consolidada", "Last charge finalized"],
+  ["Confirmación manual bloqueada: actividad de carga no descartada; falta confirmar que todas las señales están OFF", "Manual confirmation blocked: charging activity has not been ruled out; all signals must be confirmed OFF"],
   ["Información", "Information"],
   ["En espera", "Idle"],
   ["Cargando", "Charging"],
@@ -4074,7 +4184,15 @@ const CT_EN_LABELS = [
   ["Estimación orientativa", "Indicative estimate"],
   ["Ahorrado", "Saved"]
 ];
-const CT_EN_ENTRIES = new Map(CT_EN_LABELS.map(([es,en])=>[es.toLocaleLowerCase("es"),en]));
+const CT_EN_EXACT = new Map(CT_EN_LABELS);
+const CT_EN_ENTRIES = new Map();
+for (const [es,en] of CT_EN_LABELS) {
+  const key=es.toLocaleLowerCase("es");
+  const isUpper=es!==key&&es===es.toLocaleUpperCase("es");
+  // Prefer mixed-case prose for case-insensitive matches. All-uppercase
+  // labels still use their exact translation, including acronyms.
+  if (!CT_EN_ENTRIES.has(key)||!isUpper) CT_EN_ENTRIES.set(key,en);
+}
 const CT_EN_PATTERN = new RegExp(
   "(?<![\\p{L}\\p{N}_])(?:"+[...CT_EN_ENTRIES.keys()].sort((a,b)=>b.length-a.length)
     .map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?![\\p{L}\\p{N}_])","giu");
@@ -4087,6 +4205,8 @@ function chargeTrackText(text, hass) {
   const value = masked.replace(/hace (\d+(?:[.,]\d+)?)\s*(min|h)\b/gi,"$1 $2 ago")
     .replace(/(\d+)\s+de\s+(\d+)/gi,"$1 of $2");
   const translated=value.replace(CT_EN_PATTERN,matched=>{
+    const exact=CT_EN_EXACT.get(matched);
+    if(exact!==undefined) return exact;
     let result=CT_EN_ENTRIES.get(matched.toLocaleLowerCase("es"));
     if (!result) return matched;
     const cased=/\p{Lu}/u.test(matched);
@@ -4115,10 +4235,9 @@ function chargeTrackMarkup(markup,hass) {
       const userText=part.match(/^<(h2)\b/i)||part.match(/^<(\w+)\b[^>]*\bdata-ct-literal(?:\s|=|>)/i)||part.match(/^<(div)\b[^>]*class=["']vehicle-subtitle["']/i);
       if(userText){literalDepth=1;literalTag=userText[1];return part;}
       return part.replace(/\b(aria-label|alt|title|placeholder)=(["'])(.*?)\2/gi,(all,key,quote,val)=>{
-        if(key.toLowerCase()==="alt"&&/class=["']state-scene-image["']/.test(part)){
-          const separator=val.lastIndexOf(" · ");
-          if(separator>=0)return key+"="+quote+val.slice(0,separator+3)+chargeTrackText(val.slice(separator+3),hass)+quote;
-        }
+        // The scene alt was localized at its source, before concatenating the
+        // vehicle's user-entered name. A separator can occur in either string.
+        if(key.toLowerCase()==="alt"&&/class=["']state-scene-image["']/.test(part)) return all;
         // Apostrophes introduced in a single-quoted attribute must be escaped.
         const translated=chargeTrackText(val,hass).replace(quote==="'"?/'/g:/"/g,quote==="'"?"&#39;":"&quot;");
         return key+"="+quote+translated+quote;
