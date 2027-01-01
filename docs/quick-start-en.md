@@ -1,5 +1,7 @@
 # Quick start
 
+[Home](../README.md) · [Español](quick-start-es.md) · [Illustrated user guide](user-guide-en.md)
+
 ChargeTrack reads entities provided by other Home Assistant integrations. It is not a driver for your EV or charger and does not start or stop charging.
 
 ## Install

@@ -1,5 +1,7 @@
 # Guía rápida de ChargeTrack
 
+[Inicio](../README.es.md) · [English](quick-start-en.md) · [Manual ilustrado](user-guide-es.md)
+
 ChargeTrack utiliza entidades de Home Assistant de otras integraciones. No se conecta directamente al vehículo o al cargador, ni ordena iniciar o detener una carga.
 
 ## Instalar
