@@ -7,7 +7,7 @@ import subprocess
 import pytest
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from homeassistant import bootstrap, loader, config_entries
 from homeassistant.setup import async_setup_component
@@ -648,6 +648,7 @@ async def test_full_home_assistant_three_charge_cycles(tmp_path, monkeypatch):
         assert entry.data[C.CONF_SOC_ENTITY] == R["soc"]
         assert int(s.history().state) == 3, "options reload must preserve persisted sessions"
         conn = Mock()
+        conn.user = SimpleNamespace(is_active=True, permissions=SimpleNamespace(check_entity=lambda entity, policy: True))
         await websocket_get_profiles.__wrapped__(s.hass, conn, {"id": 42})
         profile = conn.send_result.call_args.args[1]["profiles"][0]
         assert profile["entry_id"] == s.entry_id

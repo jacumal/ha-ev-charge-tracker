@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.components import websocket_api
+from homeassistant.auth.permissions.const import POLICY_READ, POLICY_CONTROL
 from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
@@ -37,6 +38,52 @@ SENSOR_KEYS = (
 )
 
 
+def _may_access(connection, entity_id: str | None, policy: str) -> bool:
+    """Respect HA's entity permissions; deny absent, inactive or unknown users."""
+    user = getattr(connection, "user", None)
+    if user is None or not user.is_active or not entity_id:
+        return False
+    return bool(user.permissions.check_entity(entity_id, policy))
+
+
+def _history_entity(registry, entry_id: str) -> str | None:
+    return registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_history")
+
+
+def _may_edit_history(connection, history_entity: str | None) -> bool:
+    return (_may_access(connection, history_entity, POLICY_READ)
+            and _may_access(connection, history_entity, POLICY_CONTROL))
+
+
+def _authorized_coordinator(hass, connection, msg):
+    """Authorize a mutation before looking up or revealing any session details."""
+    entry_id = msg["entry_id"]
+    registry = er.async_get(hass)
+    if not _may_edit_history(connection, _history_entity(registry, entry_id)):
+        connection.send_error(msg["id"], "unauthorized", "ChargeTrack history is read-only or unavailable to this user")
+        return None
+    coordinator = hass.data.get(DOMAIN, {}).get(entry_id)
+    if coordinator is None or entry_id == "_profile_registry":
+        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
+        return None
+    return coordinator
+
+
+def _optional_cost(value):
+    """Require explicit null for clearing; reject booleans and non-finite amounts."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise vol.Invalid("cost_eur must be numeric, not boolean")
+    try:
+        converted = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise vol.Invalid("cost_eur must be numeric or null") from None
+    if not 0 <= converted < float("inf"):
+        raise vol.Invalid("cost_eur must be finite and non-negative")
+    return converted
+
+
 @websocket_api.websocket_command({vol.Required("type"): PROFILE_COMMAND})
 @websocket_api.async_response
 async def websocket_get_profiles(hass, connection, msg):
@@ -45,6 +92,12 @@ async def websocket_get_profiles(hass, connection, msg):
     data = hass.data.get(DOMAIN, {}).get("_profile_registry", {})
     profiles = []
     for entry_id, profile in data.get("profiles", {}).items():
+        if entry_id not in hass.data.get(DOMAIN, {}):
+            continue
+        history_entity = _history_entity(registry, entry_id)
+        if not _may_access(connection, history_entity, POLICY_READ):
+            continue
+        can_edit_history = _may_edit_history(connection, history_entity)
         entities = {
             key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_{key}")
             for key in SENSOR_KEYS
@@ -80,9 +133,19 @@ async def websocket_get_profiles(hass, connection, msg):
         entities["dc_energy"] = profile.get("dc_energy_entity")
         entities["price"] = profile.get("price_entity")
         entities["power"] = profile.get("power_entity")
+        # Do not expose entity IDs for sources that this Home Assistant user
+        # cannot read. Scalar profile metadata is not an entity ID.
+        for key, entity_id in tuple(entities.items()):
+            if key in ("profile_entry_id", "soc_target_manual"):
+                continue
+            if entity_id is not None and not _may_access(connection, entity_id, POLICY_READ):
+                entities[key] = None
+        if not _may_access(connection, entities.get("manual_finalize"), POLICY_CONTROL):
+            entities["manual_finalize"] = None
         profiles.append(
             {
                 "entry_id": entry_id,
+                "can_edit_history": can_edit_history,
                 "vehicle_name": profile.get("vehicle_name") or "Vehículo",
                 "charger_name": profile.get("charger_name") or "Cargador",
                 "battery_reference_capacity_kwh": profile.get("battery_reference_capacity_kwh", 0),
@@ -104,9 +167,8 @@ async def websocket_get_profiles(hass, connection, msg):
 @websocket_api.async_response
 async def websocket_correct_session_location(hass, connection, msg):
     """Correct a consolidated session's domestic/public classification."""
-    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    coordinator = _authorized_coordinator(hass, connection, msg)
     if coordinator is None:
-        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
         return
     try:
         updated = await coordinator.async_correct_session_location(
@@ -131,9 +193,8 @@ async def websocket_correct_session_location(hass, connection, msg):
 @websocket_api.async_response
 async def websocket_correct_session_charging_type(hass, connection, msg):
     """Correct AC/DC independently of the completed session's location."""
-    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    coordinator = _authorized_coordinator(hass, connection, msg)
     if coordinator is None:
-        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
         return
     try:
         updated = await coordinator.async_correct_session_charging_type(
@@ -152,20 +213,19 @@ async def websocket_correct_session_charging_type(hass, connection, msg):
     vol.Required("type"): SET_PUBLIC_SESSION_COST_COMMAND,
     vol.Required("entry_id"): str,
     vol.Required("session_id"): str,
-    vol.Optional("cost_eur", default=None): vol.Any(None, vol.Coerce(float)),
+    vol.Required("cost_eur"): _optional_cost,
 })
 @websocket_api.async_response
 async def websocket_set_public_session_cost(hass, connection, msg):
     """Set or clear the manually entered cost of a completed public session."""
-    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    coordinator = _authorized_coordinator(hass, connection, msg)
     if coordinator is None:
-        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
         return
     try:
         updated = await coordinator.async_set_public_session_cost(
-            msg["session_id"], msg.get("cost_eur")
+            msg["session_id"], _optional_cost(msg["cost_eur"])
         )
-    except ValueError as err:
+    except (ValueError, vol.Invalid, KeyError) as err:
         connection.send_error(msg["id"], "invalid_cost", str(err))
         return
     if not updated:
@@ -183,9 +243,8 @@ async def websocket_set_public_session_cost(hass, connection, msg):
 @websocket_api.async_response
 async def websocket_set_public_session_receipt_energy(hass, connection, msg):
     """Set or clear independent charger energy from the receipt after completion."""
-    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    coordinator = _authorized_coordinator(hass, connection, msg)
     if coordinator is None:
-        connection.send_error(msg["id"], "profile_not_found", "ChargeTrack profile not found")
         return
     try:
         updated = await coordinator.async_set_public_session_receipt_energy(

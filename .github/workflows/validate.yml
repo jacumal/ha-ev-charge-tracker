@@ -11,6 +11,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
   tests:
@@ -111,7 +116,6 @@ jobs:
         with:
           category: integration
           comment: false
-          ignore: topics
       - name: Validate integration with hassfest
         uses: home-assistant/actions/hassfest@master
       - name: Validate HACS integration package layout

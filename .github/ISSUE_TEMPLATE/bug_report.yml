@@ -1,0 +1,45 @@
+name: Bug report
+description: Report a reproducible ChargeTrack problem
+title: "[Bug]: "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: ChargeTrack version
+      placeholder: v0.2.49
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant Core version
+    validations:
+      required: true
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: Where did it happen?
+      options:
+        - Setup or update
+        - Domestic AC
+        - Domestic DC
+        - Public AC
+        - Public DC
+        - Dashboard or analytics
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What happened, what did you expect?
+      description: Include reproducible steps and the source sensor types/units, not private IDs or credentials.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostic and relevant logs
+      description: Use Settings > Devices & services > ChargeTrack > Download diagnostics. Review before sharing. Do not post passwords, tokens, home URLs, locations, raw history or identifying screenshots.
+    validations:
+      required: false

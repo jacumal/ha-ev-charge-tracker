@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.48";
+const CARD_VERSION = "0.2.49";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -101,6 +101,7 @@ function chargeTrackApplyProfile(config, profile) {
     ...visualAndOtherConfig,
     profile_entry_id: profile.entry_id,
     profile_manual_override: false,
+    profile_can_edit_history: profile.can_edit_history !== false,
     entities: { ...(profile.entities || {}) },
     vehicle_visual: config.vehicle_visual_override
       ? (config.vehicle_visual || {})
@@ -316,6 +317,7 @@ class EVChargeTrackerCard extends HTMLElement {
       const previousChargingEfficiency = Number(previous.battery_charging_efficiency ?? 0.90);
       const configurationChanged =
         previousAvailability !== this._profileAvailability ||
+        next.profile_can_edit_history !== previous.profile_can_edit_history ||
         JSON.stringify(next.entities) !== JSON.stringify(previous.entities) ||
         JSON.stringify(next.vehicle_visual || {}) !== JSON.stringify(previous.vehicle_visual || {}) ||
         Number(next.battery_reference_capacity_kwh) !== previousBatteryCapacity ||
@@ -739,6 +741,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const historyProfileId = typeof historyOwner === "string" && historyOwner
       ? historyOwner
       : (typeof e.profile_entry_id === "string" && e.profile_entry_id ? e.profile_entry_id : null);
+    const canEditHistory = this.config.profile_can_edit_history !== false;
     const analytics = this._attr(e.history, "charging_analytics", {}) || {};
     const analyticsMonthly = analytics.monthly && typeof analytics.monthly === "object" ? Object.entries(analytics.monthly).sort((a,b) => a[0].localeCompare(b[0])) : [];
     const analyticsYearly = analytics.yearly && typeof analytics.yearly === "object" ? Object.entries(analytics.yearly).sort((a,b) => a[0].localeCompare(b[0])) : [];
@@ -2129,16 +2132,16 @@ class EVChargeTrackerCard extends HTMLElement {
             const itemEfficiency = sessionEfficiency(item);
             const itemCategory = categoryOf(item);
             const receiptKey = String(historyProfileId) + ":" + String(sessionId);
-            const locationControl = historyProfileId && sessionId ? `<label class="session-location-control">Ubicación · ${locationLabel}${item.location_manually_corrected ? " · Corregida manualmente" : ""}<select class="session-location-select" data-session-id="${this._escape(String(sessionId))}" data-location-type="${locationType}" aria-label="Corregir tipo de carga">${locationType === "unknown" ? '<option value="unknown" selected disabled>Sin clasificar</option>' : ""}<option value="domestic" ${locationType === "domestic" ? "selected" : ""}>Doméstica</option><option value="public" ${locationType === "public" ? "selected" : ""}>Pública</option></select></label>` : "";
+            const locationControl = canEditHistory && historyProfileId && sessionId ? `<label class="session-location-control">Ubicación · ${locationLabel}${item.location_manually_corrected ? " · Corregida manualmente" : ""}<select class="session-location-select" data-session-id="${this._escape(String(sessionId))}" data-location-type="${locationType}" aria-label="Corregir tipo de carga">${locationType === "unknown" ? '<option value="unknown" selected disabled>Sin clasificar</option>' : ""}<option value="domestic" ${locationType === "domestic" ? "selected" : ""}>Doméstica</option><option value="public" ${locationType === "public" ? "selected" : ""}>Pública</option></select></label>` : "";
             const chargingType = ["ac","dc"].includes(item.charging_type) ? item.charging_type : "unknown";
-            const chargingTypeControl = historyProfileId && sessionId && item.status === "completed" && item.ended_at && locationType !== "unknown"
+            const chargingTypeControl = canEditHistory && historyProfileId && sessionId && item.status === "completed" && item.ended_at && locationType !== "unknown"
               ? `<label class="session-location-control">Tipo AC/DC${item.charging_type_manually_corrected ? " · Corregido manualmente" : ""}<select class="session-charging-type-select" data-session-id="${this._escape(String(sessionId))}" data-charging-type="${chargingType}" aria-label="Corregir tipo AC/DC"><option value="unknown" ${chargingType === "unknown" ? "selected" : ""}>Tipo pendiente</option><option value="ac" ${chargingType === "ac" ? "selected" : ""}>AC</option><option value="dc" ${chargingType === "dc" ? "selected" : ""}>DC</option></select></label>` : "";
-            const publicCostControl = historyProfileId && sessionId && isPublicSession
+            const publicCostControl = canEditHistory && historyProfileId && sessionId && isPublicSession
               ? `<div class="public-cost-control"><label for="public-cost-${this._escape(String(sessionId))}">Coste público (€)</label><input id="public-cost-${this._escape(String(sessionId))}" class="public-cost-input" type="text" inputmode="decimal" placeholder="Pendiente" value="${this._escape(String(this._publicCostDrafts?.get(receiptKey) ?? item.public_cost_eur ?? ""))}" data-session-id="${this._escape(String(sessionId))}" aria-label="Coste de esta carga pública en euros"><button class="public-cost-save" type="button" data-session-id="${this._escape(String(sessionId))}">Guardar</button><span class="public-cost-note">Importe opcional; déjalo vacío y guarda para borrar el coste.</span></div>`
               : "";
             const savedReceiptEnergy = publicReceiptEnergy(item);
             const receiptValue = this._publicReceiptDrafts?.get(receiptKey) ?? savedReceiptEnergy ?? "";
-            const publicReceiptControl = historyProfileId && sessionId && isPublicSession && item.status === "completed" && item.ended_at
+            const publicReceiptControl = canEditHistory && historyProfileId && sessionId && isPublicSession && item.status === "completed" && item.ended_at
               ? `<div class="public-cost-control public-receipt-control"><label for="public-receipt-${this._escape(String(sessionId))}">Energía entregada (kWh)</label><span class="public-receipt-saved" role="status">${savedReceiptEnergy === null ? "Sin ticket guardado" : "Guardado: " + this._fmt(savedReceiptEnergy,2) + " kWh"}</span><input id="public-receipt-${this._escape(String(sessionId))}" class="public-receipt-input" type="text" inputmode="decimal" placeholder="Ticket" value="${this._escape(String(receiptValue))}" data-session-id="${this._escape(String(sessionId))}" aria-label="Energía entregada por el cargador según ticket"><button class="public-receipt-save" type="button" data-session-id="${this._escape(String(sessionId))}">Guardar kWh</button><span class="public-cost-note">Ticket opcional; vacío y guardar lo elimina. ${validPublicMeter(item) ? "Se prioriza el contador validado." : "Se utiliza en el histórico, estadísticas y coste/kWh; eficiencia si hay SOC inicial y final."}</span></div>`
               : "";
             return `
@@ -2148,7 +2151,7 @@ class EVChargeTrackerCard extends HTMLElement {
               <div class="row-secondary-metrics"><span><small>${durationLabelFor(durationBasisFor(item))}</small><b>${itemDuration===null?"—":this._duration(itemDuration)}</b></span><span><small>Eficiencia${itemEfficiency?.estimated===true?" est.":itemEfficiency?.estimated===false?" medida":itemEfficiency?" s/m":""}</small><b>${pct(itemEfficiency?.pct)}</b></span></div>
               <div class="row-energy-label">${socDeltaValid ? "Incremento de batería · +" + this._fmt(socDelta,1,true) + "%" : "Incremento no calculable"}</div><div class="row-energy" role="img" aria-label="${socDeltaValid ? "Incremento de batería " + this._fmt(socDelta,1,true) + "%" : "Incremento de batería no disponible"}"><span style="width:${socDeltaValid ? Math.max(0,Math.min(100,socDelta)) : 0}%"></span></div>
               <details class="history-editor" data-editor-key="${this._escape(receiptKey)}" ${openHistoryEditors.has(receiptKey) ? "open" : ""}>
-                <summary>${isPublicSession && historyProfileId ? "Detalles y editar ticket" : "Detalles de la carga"}</summary>
+                <summary>${isPublicSession && historyProfileId && canEditHistory ? "Detalles y editar ticket" : "Detalles de la carga"}</summary>
                 <div class="history-editor-body">
                   <div class="row-sub">${item.public_end_observed_at ? "Fin observado" : item.domestic_transfer_end_at ? "Desconexión o fin de sesión" : "Fin"}: ${this._date(item.ended_at || item.completed_at)}</div>${item.domestic_transfer_end_at ? `<div class="row-sub">Fin de transferencia: ${this._date(item.domestic_transfer_end_at)}</div><div class="row-sub">Consolidada: ${this._date(item.completed_at || item.ended_at)}</div>` : ""}${Number(item.public_consolidation_delay_seconds) >= 60 ? `<div class="row-sub">Consolidada: ${this._date(item.completed_at)}</div>` : ""}
                   ${["effective","effective_partial"].includes(durationBasisFor(item)) && nonnegative(item.session_elapsed_seconds ?? matchingComparison(item)?.session_elapsed_seconds)!==null ? `<div class="row-sub">Tiempo de sesión (incluidas pausas): ${this._duration(nonnegative(item.session_elapsed_seconds ?? matchingComparison(item)?.session_elapsed_seconds)/60)}${durationBasisFor(item)==="effective_partial"?" · Registro parcial del tiempo efectivo":""}</div>` : ""}
@@ -3413,10 +3416,12 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     }[c]));
   }
 }
-customElements.define("ev-charge-tracker-card", EVChargeTrackerCard);
-customElements.define("ev-charge-tracker-card-editor", EVChargeTrackerCardEditor);
+if (typeof customElements.get !== "function" || !customElements.get("ev-charge-tracker-card"))
+  customElements.define("ev-charge-tracker-card", EVChargeTrackerCard);
+if (typeof customElements.get !== "function" || !customElements.get("ev-charge-tracker-card-editor"))
+  customElements.define("ev-charge-tracker-card-editor", EVChargeTrackerCardEditor);
 window.customCards = window.customCards || [];
-window.customCards.push({
+if (!window.customCards.some(card => card.type === "ev-charge-tracker-card")) window.customCards.push({
   type: "ev-charge-tracker-card",
   name: "ChargeTrack",
   description: "Resumen de carga, batería, coste e histórico de vehículo eléctrico.",
