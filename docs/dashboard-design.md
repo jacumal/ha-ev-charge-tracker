@@ -6,7 +6,7 @@
 
 The Lovelace card is part of this integration's repository and distribution. It is not a separate project and must not require users to install Bubble Card.
 
-The frontend card is a custom JavaScript module bundled with the integration under `custom_components/ev_charge_tracker/frontend/`. The integration exposes it at `/ev_charge_tracker/ev-charge-tracker-card.js`. The resource is added once in Settings → Dashboards → Resources with the stable URL `/ev_charge_tracker/ev-charge-tracker-card.js`. The integration serves the module without long-lived cache headers so updates do not require changing a manual `?v=` query string.
+The frontend card is a custom JavaScript module bundled with the integration under `custom_components/ev_charge_tracker/frontend/`. The integration exposes the current module at a release-specific URL such as `/ev_charge_tracker/releases/v0.2.52/ev-charge-tracker-card.js` and automatically registers it. The original `/ev_charge_tracker/ev-charge-tracker-card.js` route remains available. Legacy UI-managed ChargeTrack resources are migrated in place to the versioned URL; no manual version update is required. YAML resources are left untouched.
 
 The card's visual language should take inspiration from Bubble Card and Apple design, but its implementation and assets are owned by this project. The integration's backend must remain fully functional if the user chooses not to use the card.
 

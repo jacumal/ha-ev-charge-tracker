@@ -163,7 +163,7 @@ En una sesión consolidada despliega **Detalles de la carga / editar ticket**. L
 
 Elige vista completa, equilibrada o compacta, tema claro/oscuro/automático y periodos en la configuración de tarjeta. El perfil sigue siendo la única fuente de sensores. Los iconos de información expanden explicaciones; los valores aparecen al tocar, usar cursor o teclado. Fuentes ausentes se indican; añadir sensores desbloquea funciones sin crear otro perfil.
 
-- **¿No aparece la tarjeta?** Recarga el navegador, verifica integración y perfil. Añade el recurso estable solo si no está disponible el registro automático.
+- **¿No aparece la tarjeta?** Recarga el navegador, verifica integración y perfil. El registro automático también actualiza los recursos antiguos gestionados desde la interfaz. Si configuraste el módulo manualmente en YAML, elimina ese duplicado antiguo una única vez.
 - **¿Tipo de carga equivocado?** Comprueba señales independientes de cable de casa y vehículo y edad de informes; corrige la sesión consolidada si procede.
 - **¿Pausa tras desconectar?** Comprueba estado real de carga/cables del vehículo; permite que llegue la telemetría de nube. Actualización pública opcional desactivada por defecto, acotada a 3–15 minutos y con espera tras fallos; actívala solo si el proveedor admite actualización bajo demanda.
 - **¿Gráficas sin datos?** Verifica unidades, historial de fuentes y estadísticas Recorder. SOC, potencia y energía pueden actualizarse a ritmos distintos.

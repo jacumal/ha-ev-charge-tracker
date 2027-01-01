@@ -8,7 +8,7 @@ ChargeTrack utiliza entidades de Home Assistant de otras integraciones. No se co
 
 1. En Ajustes → Marketplace → Añadir desde enlace, introduce https://github.com/jacumal/ha-ev-charge-tracker, categoría Integración. En HACS compatible, utiliza Repositorios personalizados. La versión mínima actualmente validada de HA es 2026.12.2.
 2. Ajustes → Dispositivos y servicios → Añadir integración → ChargeTrack. Reinicia HA si te lo solicita al actualizar.
-3. Crea un perfil vehículo/cargador, selecciona sensores y añade la tarjeta ChargeTrack al dashboard. Selecciona el perfil. La tarjeta queda registrada automáticamente cuando el frontend está activo. Si no aparece, recarga el navegador o añade una única vez el recurso módulo JavaScript /ev_charge_tracker/ev-charge-tracker-card.js. No dupliques el recurso.
+3. Crea un perfil vehículo/cargador, selecciona sensores y añade la tarjeta ChargeTrack al dashboard. Selecciona el perfil. La tarjeta se registra automáticamente cuando el frontend está activo y los recursos antiguos de ChargeTrack gestionados desde la interfaz se actualizan sin crear ni eliminar entradas. Reinicia HA si te lo solicita al actualizar y recarga el navegador; no debes cambiar versiones manualmente. Si previamente añadiste el recurso en YAML, elimina esa entrada antigua una única vez para evitar duplicados en caché; ChargeTrack no edita YAML.
 
 ## Configurar sensores por función
 

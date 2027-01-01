@@ -37,7 +37,11 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.async_shutdown = AsyncMock()
 
     async def test_setup_serves_only_assets_used_by_the_card(self):
-        await integration.async_setup(self.hass, {})
+        with patch.object(
+            integration, "async_get_integration", new_callable=AsyncMock,
+            return_value=SimpleNamespace(version="0.2.52")
+        ):
+            await integration.async_setup(self.hass, {})
         self.hass.http.async_register_static_paths.assert_awaited_once()
         configs = self.hass.http.async_register_static_paths.await_args.args[0]
         urls = {item.url_path for item in configs}
@@ -45,12 +49,16 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             urls,
             {
                 "/ev_charge_tracker/ev-charge-tracker-card.js",
+                "/ev_charge_tracker/releases/v0.2.52/ev-charge-tracker-card.js",
                 "/ev_charge_tracker/state-scenes",
                 "/ev_charge_tracker/pixel-art",
             },
         )
-        # Keep Lovelace resource URLs stable across releases; do not require
-        # users to increment a cache-busting query in the Resources panel.
+        # Stable compatibility route and current versioned route serve the same
+        # file. The integration owns the version; nobody edits a query manually.
+        card_routes = [item for item in configs if item.url_path.endswith("ev-charge-tracker-card.js")]
+        self.assertEqual(len(card_routes), 2)
+        self.assertEqual(card_routes[0].path, card_routes[1].path)
         self.assertTrue(all(item.cache_headers is False for item in configs))
         frontend = Path(integration.__file__).parent / "frontend"
         self.assertFalse((frontend / "charger-images").exists())

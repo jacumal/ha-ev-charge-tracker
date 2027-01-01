@@ -702,3 +702,28 @@ async def test_public_history_state_snapshots_are_immutable_between_updates(tmp_
     finally:
         if unsubscribe: unsubscribe()
         await s.close()
+
+
+@pytest.mark.asyncio
+async def test_current_card_module_has_unique_release_route_and_legacy_route(tmp_path):
+    """Boot the actual integration and verify both HTTP routes serve the current JS."""
+    from aiohttp import ClientSession
+    from custom_components.ev_charge_tracker import CARD_URL, _versioned_card_url
+
+    (tmp_path / "custom_components").symlink_to(ROOT / "custom_components", target_is_directory=True)
+    s = Sim(tmp_path)
+    try:
+        await s.boot()
+        base = f"http://127.0.0.1:{s.port}"
+        async with ClientSession() as session:
+            async with session.get(base + CARD_URL + "?v=0.2.48") as response:
+                assert response.status == 200
+                legacy = await response.text()
+            async with session.get(base + _versioned_card_url(VERSION)) as response:
+                assert response.status == 200
+                current = await response.text()
+        assert current == legacy
+        assert f'const CARD_VERSION = "{VERSION}";' in current
+        assert s.state("status").state == "idle"
+    finally:
+        await s.close()

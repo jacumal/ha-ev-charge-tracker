@@ -163,7 +163,7 @@ In a completed session, expand **Charge details / Details and edit receipt**. Au
 
 Choose complete, balanced or compact display, light/dark/auto theme and chart periods in the card settings. The profile remains the single source for sensors. The information icons expand explanations; values appear on touch, hover or keyboard. Missing sources are labelled; adding sensors later unlocks features without needing a new profile.
 
-- **No card?** Reload the browser; ensure the integration is loaded and the correct profile selected. Add the stable resource only if auto-registration is unavailable.
+- **No card?** Reload the browser; ensure the integration is loaded and the correct profile selected. Automatic registration also migrates older UI-managed ChargeTrack resources. If you configured the module manually in YAML, remove that old duplicate once.
 - **Incorrect charge type?** Check independent home and vehicle cable signals and the age of reports; correct a completed history entry when necessary.
 - **Session paused after unplugging?** Check actual vehicle cable/charging states; allow cloud telemetry to catch up. Optional public telemetry refresh is off by default, bounded to 3–15 minutes and backed off on failures; enable only if the provider supports on-demand updates.
 - **No graphs?** Confirm units, historical source availability and Recorder statistics. SOC, power and energy can have different update rates.

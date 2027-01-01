@@ -261,7 +261,7 @@ Añade la tarjeta incluida a Lovelace y selecciona perfil existente. Configura a
 <!-- ha-marketplace:exclude-end -->
 3. En **Ajustes → Dispositivos y servicios → Añadir integración → ChargeTrack** ([abrir configuración](https://my.home-assistant.io/redirect/config_flow_start/?domain=ev_charge_tracker)).
 4. Nombra vehículo y cargador, selecciona sensores, el tipo de contador y el modo de cierre.
-5. Añade la tarjeta **ChargeTrack** al dashboard y selecciona el perfil configurado. La integración registra Lovelace automáticamente cuando el frontend de HA está activo. Se mantiene la ruta estable para instalaciones anteriores: `/ev_charge_tracker/ev-charge-tracker-card.js`. Evita duplicar el recurso.
+5. Añade la tarjeta **ChargeTrack** al dashboard y selecciona el perfil configurado. La integración registra automáticamente la versión actual de Lovelace y actualiza los recursos ChargeTrack existentes gestionados desde la interfaz. No es necesario editar manualmente la versión; reinicia HA si te lo solicita al actualizar y recarga el navegador.
 
 **Home Assistant Core mínimo validado:** 2026.12.2. Los perfiles, entidades e histórico se conservan en las actualizaciones normales; haz una copia de seguridad de HA antes de actualizar.
 
@@ -270,7 +270,7 @@ Añade la tarjeta incluida a Lovelace y selecciona perfil existente. Configura a
 <details>
 <summary><strong>¿Tengo que instalar otra tarjeta Lovelace?</strong></summary>
 
-No. La tarjeta viene incluida y se registra automáticamente con el frontend activo. Añádela desde el selector y selecciona el perfil. Si necesitas el recurso manual para una instalación antigua, consulta la guía rápida.
+No. La tarjeta viene incluida y se registra y actualiza automáticamente con el frontend activo. Añádela desde el selector y selecciona el perfil. Las instalaciones con recursos definidos en YAML pueden consultar la guía rápida.
 
 </details>
 <details>
