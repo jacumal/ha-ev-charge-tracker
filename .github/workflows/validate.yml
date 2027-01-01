@@ -187,7 +187,7 @@ jobs:
       contents: write
     steps:
       - name: Download validated package
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: charge-track-release-package
           path: dist
