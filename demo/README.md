@@ -1,8 +1,8 @@
 # Try ChargeTrack / Prueba ChargeTrack
 
-A standalone, interactive preview of the bundled Lovelace card. Home AC, public DC, pause, completed and parked scenarios use fictional sensors and read-only history. Theme and the actual card's graph interactions work. No connection to Home Assistant, a car or a charger is made. The demo wrapper supports English/Spanish; the card itself currently has Spanish labels.
+A standalone, interactive preview of the bundled Lovelace card. Home AC, public DC, pause, completed and parked scenarios use fictional sensors and read-only history. Theme and the actual card's graph interactions work. No connection to Home Assistant, a car or a charger is made. The demo wrapper and real card switch between English and Spanish together.
 
-[![Interactive demo screenshot](../docs/marketing/demo-preview.jpg)](../docs/marketing/demo-preview.jpg)
+[![Interactive demo screenshot in English](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/marketing/demo-preview.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/marketing/demo-preview.jpg)
 
 ## Run locally
 
@@ -22,6 +22,8 @@ This static demo is designed to work if the maintainer enables GitHub Pages for 
 
 ## Español
 
-Vista previa interactiva con la tarjeta real y datos ficticios. Elige carga doméstica AC, pública DC, pausa, completada o reposo, alterna tema y utiliza las gráficas. Histórico de solo lectura y sin conexión a HA/vehículo/cargador. Para probar, descarga o clona el repositorio y ejecuta el comando anterior en la raíz; abre la dirección local en tu navegador.
+[![Captura del demo en español](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/marketing/demo-preview-es.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/marketing/demo-preview-es.jpg)
+
+Vista previa interactiva con la tarjeta real y datos ficticios. El idioma de la tarjeta y los controles cambia conjuntamente entre inglés y español. Elige carga doméstica AC, pública DC, pausa, completada o reposo, alterna tema y utiliza las gráficas. Histórico de solo lectura y sin conexión a HA/vehículo/cargador. Para probar, descarga o clona el repositorio y ejecuta el comando anterior en la raíz; abre la dirección local en tu navegador.
 
 El demo puede alojarse en GitHub Pages si el mantenedor lo activa, pero todavía no se ha publicado allí. No se modifica la integración instalada.

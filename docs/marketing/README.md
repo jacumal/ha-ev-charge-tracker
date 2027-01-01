@@ -1,10 +1,11 @@
 # ChargeTrack identity and launch assets
 
-These original layouts use the current integration logo and screenshots of the bundled Lovelace card with fictional readings. They are documentation assets, not a new battery/vehicle illustration set, and do not change the integrated retro art.
+These original layouts use the current integration logo and screenshots of the bundled Lovelace card with fictional readings in the matching English or Spanish language. They are documentation assets, not a new battery/vehicle illustration set, and do not change the integrated retro art.
 
 - [English hero](hero-en.jpg)
 - [Spanish hero](hero-es.jpg)
-- [Interactive demo screenshot](demo-preview.jpg)
+- [Interactive demo screenshot (English)](demo-preview.jpg)
+- [Captura demo en español](demo-preview-es.jpg)
 - [Try the local interactive demo](../../demo/README.md)
 
 Regenerate the hero images with `node scripts/render-marketing-banner.mjs` (Inkscape and ImageMagick). The test suite can capture the interactive demo preview with `CAPTURE_DEMO_PREVIEW=1 node --test tests/demo_preview.mjs` after installing Playwright and Chromium.

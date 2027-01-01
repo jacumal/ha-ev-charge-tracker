@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Español](user-guide-es.md) · [Quick start](quick-start-en.md) · [Technical reference](technical-reference-en.md)
 
-Made in Spain, for the worldwide Home Assistant community. This guide describes version 0.2.49. Every image is a screenshot of the real bundled Lovelace card rendered in a browser with **synthetic test entities** (not a household or manufacturer's account). The card currently displays Spanish labels; the configuration flow supports English and Spanish. The English explanations translate the headings and their meaning.
+Made in Spain, for the worldwide Home Assistant community. This guide describes version 0.2.50. Every image is a screenshot of the real bundled Lovelace card rendered in a browser with **synthetic test entities** (not a household or manufacturer's account). The screenshots use the actual English card labels. The card and configuration flow support English and Spanish; the card follows the language of Home Assistant and falls back to English for other languages.
 
 ## 1. Installation and sensor mapping
 
@@ -37,9 +37,9 @@ A session meter resets for each charge. A cumulative meter increases across char
 
 ## 2. Live charging and target
 
-[![Live charging card with real SOC observations, target bar, power, energy and cost](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dashboard-live.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dashboard-live.jpg)
+[![Live charging card with real SOC observations, target bar, power, energy and cost](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/dashboard-live.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/dashboard-live.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dashboard-live.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/dashboard-live.jpg)
 
 **What it shows:** current battery, autonomy, odometer, cable/charging status, initial SOC, current/final SOC, change in percentage points, target marker, power, session energy, known cost and effective duration. The ten retro visual states are derived from telemetry; a connected cable is not necessarily charging.
 
@@ -63,9 +63,9 @@ Effective time only accumulates during energy transfer; total session time inclu
 
 ## 4. Energy and cost
 
-[![Energy and cost by previous charge, with trend lines](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/energy-cost.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/energy-cost.jpg)
+[![Energy and cost by previous charge, with trend lines](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/energy-cost.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/energy-cost.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/energy-cost.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/energy-cost.jpg)
 
 **Inputs:** charger-side kWh/Wh, session/cumulative mode; manual price, electricity price sensor or tariff periods. Public delivered-energy meter or ticket (optional). Public cost is manually editable after completion.
 
@@ -77,9 +77,9 @@ Touch/hover a bar or use the keyboard to see original session value, date and so
 
 ## 5. Charging curve
 
-[![Charging curve with SOC, power and accumulated energy on a common elapsed-minute axis](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charge-curve.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charge-curve.jpg)
+[![Charging curve with SOC, power and accumulated energy on a common elapsed-minute axis](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/charge-curve.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/charge-curve.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charge-curve.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/charge-curve.jpg)
 
 **Inputs:** vehicle SOC and valid telemetry timestamps, home charger power/energy or public vehicle power/energy observations (voltage × current when compatible). If only some measurements exist, corresponding series remain incomplete.
 
@@ -87,9 +87,9 @@ The horizontal axis is elapsed time, not the number of reports. The series show 
 
 ## 6. Battery health (SoH)
 
-[![Battery health estimated SoH, capacity, loss and confidence](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/battery-health.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/battery-health.jpg)
+[![Battery health estimated SoH, capacity, loss and confidence](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/battery-health.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/battery-health.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/battery-health.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/battery-health.jpg)
 
 **Inputs:** optional direct vehicle **BMS SoH** (%). For estimates configure the nominal usable battery capacity (kWh), confirmed initial/final SOC, independent net battery energy or a comparable domestic AC charger-energy measurement with a configured efficiency assumption.
 
@@ -97,9 +97,9 @@ The horizontal axis is elapsed time, not the number of reports. The series show 
 
 ## 7. Charging efficiency
 
-[![Public DC efficiency with charger input, battery energy, estimated losses and efficiency](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charging-efficiency.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charging-efficiency.jpg)
+[![Public DC efficiency with charger input, battery energy, estimated losses and efficiency](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/charging-efficiency.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/charging-efficiency.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/charging-efficiency.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/charging-efficiency.jpg)
 
 **Inputs:** reliable charger-side energy for the relevant session (home charger or public charger meter/ticket). For battery energy, use an independent net battery-side counter when available; otherwise confirmed SOC endpoints and usable reference capacity. Configure the physical boundaries correctly; public vehicle OTA power is not a charger-output meter.
 
@@ -107,9 +107,9 @@ Efficiency = (battery energy / charger-delivered energy) × 100. Loss = delivere
 
 ## 8. Parked battery drain
 
-[![Parked battery drain estimate in kWh/day, percentage/day and equivalent average power](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/parked-drain.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/parked-drain.jpg)
+[![Parked battery drain estimate in kWh/day, percentage/day and equivalent average power](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/parked-drain.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/parked-drain.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/parked-drain.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/parked-drain.jpg)
 
 **Inputs:** vehicle parked binary sensor, known unplugged cable, reliable SOC and configured usable battery capacity. The vehicle must not be charging. Configure alert threshold and cooldown if desired.
 
@@ -117,9 +117,9 @@ After at least six hours of reliable parked, disconnected observations, the trac
 
 ## 9. Range and range history
 
-[![Range history and independent period selector](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/range-history.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/range-history.jpg)
+[![Range history and independent period selector](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/range-history.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/range-history.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/range-history.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/range-history.jpg)
 
 **Inputs:** vehicle-reported remaining range, actual SOC, optionally favorable-condition/CLTC range. Configure nominal usable capacity and a valid vehicle-side average consumption for the separate consumption-based reference.
 
@@ -127,9 +127,9 @@ The full-SOC projection extrapolates the vehicle's own range: reported range ÷ 
 
 ## 10. Consumption and mileage
 
-[![Driving consumption chart with distance bars and period buttons](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/consumption-history.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/consumption-history.jpg)
+[![Driving consumption chart with distance bars and period buttons](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/consumption-history.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/consumption-history.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/consumption-history.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/consumption-history.jpg)
 
 **Inputs:** cumulative vehicle **driving** energy (kWh/Wh) and total odometer (km or mi); optionally the vehicle's own average consumption. Enable Recorder statistics for the source entities, and choose the correct consumption energy basis in the integration.
 
@@ -137,29 +137,29 @@ Consumption = 100 × energy difference / distance difference (kWh/100 km). A cha
 
 ## 11. History, statistics and comparison
 
-[![Month, year and all-time summary and trends](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/analytics-periods.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/analytics-periods.jpg)
+[![Month, year and all-time summary and trends](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/analytics-periods.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/analytics-periods.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/analytics-periods.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/analytics-periods.jpg)
 
-[![Home and public AC/DC comparison](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/category-comparison.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/category-comparison.jpg)
+[![Home and public AC/DC comparison](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/category-comparison.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/category-comparison.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/category-comparison.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/category-comparison.jpg)
 
 **Inputs:** completed sessions and valid energy/cost records; optional usable capacity, confirmed SOC and validated energy boundaries for efficiency. This section reads tracker-generated history, not a second set of raw sensor mappings.
 
 Select month, year or all retained sessions to compare totals, averages and trends, then filter the unified history by period and type. Coverage distinguishes complete meters/tickets, legacy, partial or vehicle-only telemetry and unavailable energy. Known costs, partial costs and matched valid energy/cost pairs are separate; an average cost per kWh only uses matched pairs in the same currency. Categories with no credible data show a dash.
 
-[![Completed public session with manual location, AC/DC, cost and energy receipt inputs](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/session-editing.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/session-editing.jpg)
+[![Completed public session with manual location, AC/DC, cost and energy receipt inputs](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/session-editing.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/session-editing.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/session-editing.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/session-editing.jpg)
 
-In a completed session, expand **Detalles de la carga / Details and edit ticket**. Authorized users can correct the location and AC/DC subtype independently, record actual public cost, and enter the kWh shown on a public receipt. Decimal comma or point is accepted. Blank + save clears the manual entry; it does not delete the session. A valid charger meter takes precedence over ticket energy. Changes keep raw recorded observations intact and update statistics consistently. Read-only users cannot edit the history.
+In a completed session, expand **Charge details / Details and edit receipt**. Authorized users can correct the location and AC/DC subtype independently, record actual public cost, and enter the kWh shown on a public receipt. Decimal comma or point is accepted. Blank + save clears the manual entry; it does not delete the session. A valid charger meter takes precedence over ticket energy. Changes keep raw recorded observations intact and update statistics consistently. Read-only users cannot edit the history.
 
 ## 12. Display, troubleshooting and privacy
 
-[![Dark mobile appearance of charging category comparison](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dark-mobile-comparison.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dark-mobile-comparison.jpg)
+[![Dark mobile appearance of charging category comparison](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/dark-mobile-comparison.jpg)](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/dark-mobile-comparison.jpg)
 
-[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/16ed3ab86f100f8577e995439388e7f95b083e00/docs/screenshots/dark-mobile-comparison.jpg)
+[Open full-size screenshot](https://raw.githubusercontent.com/jacumal/ha-ev-charge-tracker/524e482b5c7b425df574e6ff26845f3db5026cb3/docs/screenshots/en/dark-mobile-comparison.jpg)
 
 Choose complete, balanced or compact display, light/dark/auto theme and chart periods in the card settings. The profile remains the single source for sensors. The information icons expand explanations; values appear on touch, hover or keyboard. Missing sources are labelled; adding sensors later unlocks features without needing a new profile.
 
