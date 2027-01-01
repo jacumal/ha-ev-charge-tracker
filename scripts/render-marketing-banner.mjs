@@ -12,15 +12,15 @@ const dir=join(root,"docs","marketing");mkdirSync(dir,{recursive:true});
 const tmp=mkdtempSync(join(tmpdir(),"ct-marketing-"));
 const data=(path,type)=>"data:"+type+";base64,"+readFileSync(join(root,path)).toString("base64");
 const logo=data("custom_components/ev_charge_tracker/brand/dark_icon@2x.png","image/png");
-const live=data("docs/screenshots/dashboard-live.jpg","image/jpeg");
-const curve=data("docs/screenshots/charge-curve.jpg","image/jpeg");
-const range=data("docs/screenshots/range-history.jpg","image/jpeg");
 const escape=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
 const copies={
  en:{a:"Know every",b:"charge.",lines:["Track energy, cost and battery","health in one Home Assistant","dashboard."],tags:["HOME & PUBLIC","AC / DC","LOCAL-FIRST"],footer:"One integration. One card. Your own sensors.",made:"MADE IN SPAIN · FOR THE WORLD",tLabel:"LIVE CHARGING",cLabel:"CHARGING CURVE",rLabel:"RANGE HISTORY"},
  es:{a:"Conoce cada",b:"recarga.",lines:["Monitoriza energía, coste y salud","de batería en un único dashboard","de Home Assistant."],tags:["CASA Y PÚBLICA","AC / DC","DATOS LOCALES"],footer:"Una integración. Una tarjeta. Tus sensores.",made:"HECHO EN ESPAÑA · PARA EL MUNDO",tLabel:"CARGA EN DIRECTO",cLabel:"CURVA DE CARGA",rLabel:"AUTONOMÍA"}
 };
 for(const [lang,p] of Object.entries(copies)){
+  const live=data("docs/screenshots/"+lang+"/dashboard-live.jpg","image/jpeg");
+  const curve=data("docs/screenshots/"+lang+"/charge-curve.jpg","image/jpeg");
+  const range=data("docs/screenshots/"+lang+"/range-history.jpg","image/jpeg");
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="680" viewBox="0 0 1280 680">
   <defs>
     <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#081b31"/><stop offset="1" stop-color="#081426"/></linearGradient>

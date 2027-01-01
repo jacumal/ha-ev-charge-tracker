@@ -37,15 +37,24 @@ test("Public-facing static demo works on desktop and phone with synthetic read-o
         return el?.classList.contains("state-"+expected)&&el.querySelector("img")?.naturalWidth>0;
       },visual);
       const result=await card.evaluate(el=>({historyControls:el.shadowRoot.querySelectorAll(".public-cost-input,.session-location-select,.session-charging-type-select,.public-receipt-input").length,
-        overflow:document.documentElement.scrollWidth>innerWidth,text:el.shadowRoot.querySelector(".wrap").innerText}));
+        overflow:document.documentElement.scrollWidth>innerWidth||el.shadowRoot.querySelector(".wrap").scrollWidth>el.shadowRoot.querySelector(".wrap").clientWidth+1,text:el.shadowRoot.querySelector(".wrap").innerText}));
       assert.equal(result.historyControls,0);
       assert.equal(result.overflow,false);
-      if(scenario==="public"){assert.match(result.text,/P[Úú]BLICA DC/i);assert.match(result.text,/67\s*%/);assert.doesNotMatch(result.text,/Batería no disponible/);}
+      if(scenario==="public"){assert.match(result.text,/PUBLIC DC/i);assert.match(result.text,/67\s*%/);assert.doesNotMatch(result.text,/Battery unavailable/);}
     }
     await page.locator("#dark").click();await page.locator("#es").click();
     assert.equal(await card.locator(".wrap").getAttribute("data-theme"),"dark");
     assert.equal(await page.locator("html").getAttribute("lang"),"es");
     assert.match(await page.locator("#heading").innerText(),/Conoce cada recarga/);
+    assert.match(await card.locator(".wrap").innerText(),/BATERÍA ACTUAL/);
+    // The configuration editor follows the same HA locale and retains profile state.
+    const editorText=await page.evaluate(async()=>{
+      const editor=document.createElement("ev-charge-tracker-card-editor");
+      editor.setConfig({name:"Demo",entities:{}});editor.hass={locale:{language:"en-US"},states:{},callWS:async()=>({profiles:[]})};
+      const en=editor.shadowRoot.innerText||editor.shadowRoot.textContent;editor.hass={locale:{language:"es-ES"},states:{},callWS:async()=>({profiles:[]})};
+      const es=editor.shadowRoot.innerText||editor.shadowRoot.textContent;return {en,es};
+    });
+    assert.match(editorText.en,/Vehicle and charger profile/);assert.match(editorText.es,/Perfil del vehículo y cargador/);
     const range=card.locator(".range-history-chart");
     await range.locator('button[data-chart-period="3m"]').click();
     assert.equal(await range.locator('button[data-chart-period="3m"]').getAttribute("aria-pressed"),"true");
@@ -58,6 +67,8 @@ test("Public-facing static demo works on desktop and phone with synthetic read-o
         await page.evaluate(()=>window.scrollTo(0,0));
         await mkdir(join(root,"docs/marketing"),{recursive:true});
         await page.screenshot({path:join(root,"docs/marketing/demo-preview.jpg"),type:"jpeg",quality:86});
+        await page.locator("#es").click();
+        await page.screenshot({path:join(root,"docs/marketing/demo-preview-es.jpg"),type:"jpeg",quality:86});
       }
     }
     await page.close();

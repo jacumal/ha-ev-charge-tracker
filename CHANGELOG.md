@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.50 — Bilingual Lovelace experience
+
+- English/Spanish card and editor display based on Home Assistant language, keeping all entities and commands unchanged.
+- Language-specific dashboard screenshots and interactive demo.
+- Global project showcase, local-first and brand-independent positioning.
+
 ## 0.2.49 — Marketplace readiness
 
 - Native Home Assistant Marketplace install/setup links and a guided card setup; automatic registration when the frontend is loaded, without duplicating existing Lovelace resources.

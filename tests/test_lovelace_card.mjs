@@ -1304,7 +1304,7 @@ test("Beta 19.33 keeps only the two external autonomy sources in manual card con
 
 
 test("Beta 19.32 autonomy chart renders readable date and distance axes with series-specific colors", () => {
-  assert.match(source, /toLocaleDateString\("es-ES"/);
+  assert.match(source, /toLocaleDateString\(this\._hass\?\.locale\?\.language/);
   assert.match(source, /Proyección indicada al 100 %/);
   assert.match(source, /#FF9800/);
   assert.match(source, /#4CAF50/);
@@ -4356,4 +4356,59 @@ test("auto-registered and manually registered resources do not redefine custom e
   for(let i=0;i<2;i++) runInNewContext(source,{HTMLElement:class {}, customElements:elements, window});
   assert.equal(registry.size,2);
   assert.equal(window.customCards.filter(card=>card.type==="ev-charge-tracker-card").length,1);
+});
+
+test("English display changes labels without changing configured entities, user names, values or IDs", async () => {
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow(){this.shadowRoot={innerHTML:"",querySelectorAll:()=>[],querySelector:()=>null};return this.shadowRoot;}
+  }
+  runInNewContext(source,{HTMLElement,customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card=new (registry.get("ev-charge-tracker-card"))();
+  const status="sensor.carga_personal",history="sensor.history",soc="sensor.bateria";
+  const config={name:"Mi vehículo · Carga pública",display_mode:"complete",entities:{status,history,current_soc:soc}};
+  const record={session_id:"Carga pública",status:"completed",location_type:"public",charging_type:"dc",
+    started_at:"2026-12-29T08:00:00Z",ended_at:"2026-12-29T08:30:00Z",energy_valid:true,energy_kwh:20,public_receipt_energy_kwh:20,public_cost_eur:8,soc_start:30,soc_end:54};
+  const states={[status]:{state:"idle",attributes:{}},[history]:{state:"1",attributes:{profile_entry_id:"profile",sessions:[record],latest_session:record}},[soc]:{state:"54",attributes:{unit_of_measurement:"%"},last_reported:new Date().toISOString()}};
+  card.setConfig(config);
+  card.hass={locale:{language:"es-ES"},states};
+  const spanish=card.shadowRoot.innerHTML;
+  assert.match(spanish,/BATERÍA ACTUAL/);
+  assert.match(spanish,/Histórico de cargas/);
+  assert.match(spanish,/data-session-id="Carga pública"/);
+  card.hass={locale:{language:"en-US"},states};
+  const english=card.shadowRoot.innerHTML;
+  assert.match(english,/CURRENT BATTERY/);
+  assert.match(english,/Charging history/);
+  assert.match(english,/Public cost/);
+  assert.match(english,/data-session-id="Carga pública"/);
+  assert.match(english,/<h2>Mi vehículo · Carga pública<\/h2>/);
+  assert.doesNotMatch(english,/BATERÍA ACTUAL|Histórico de cargas/);
+  assert.deepEqual(JSON.parse(JSON.stringify(card.config.entities)),config.entities);
+  card.hass={locale:{language:"es-ES"},states};
+  assert.equal(card.shadowRoot.innerHTML,spanish);
+});
+
+test("English fallback for other HA locales does not translate data attributes or user-supplied values", () => {
+  const ctx={HTMLElement:class{},customElements:{define(){}},window:{}};
+  runInNewContext(source+'\nwindow.ctLocalize=chargeTrackMarkup;',ctx);
+  const html='<style>.title{content:"Cargando"}</style><h2>Mi vehículo</h2><span data-ct-literal>Precio fijo</span><button data-session-id="Carga pública" value="Guardar" aria-label="Guardar">Guardar</button>';
+  const spanish=ctx.window.ctLocalize(html,{locale:{language:"es-ES"}});
+  assert.equal(spanish,html);
+  const en=ctx.window.ctLocalize(html,{locale:{language:"de-DE"}});
+  assert.match(en,/<style>\.title\{content:"Cargando"\}<\/style>/);
+  assert.match(en,/<h2>Mi vehículo<\/h2>/);
+  assert.match(en,/<span data-ct-literal>Precio fijo<\/span>/);
+  assert.match(en,/data-session-id="Carga pública" value="Guardar" aria-label="Save">Save<\/button>/);
+});
+
+test("the documented English catalog contains normalized translations with locale-safe HTML output", () => {
+  const ctx={HTMLElement:class{},customElements:{define(){}},window:{}};
+  runInNewContext(source+'\nwindow.ctLocalize=chargeTrackMarkup;',ctx);
+  const html='<section aria-label="Curva de carga"><span>Evolución de autonomía</span><span>3 min restantes</span><span>4 de 5 sesiones analizadas válidas. Las estimaciones requieren al menos 3 sesiones independientes comparables. Los datos del BMS prevalecen cuando están disponibles.</span></section>';
+  const en=ctx.window.ctLocalize(html,{locale:{language:"en-US"}});
+  assert.match(en,/aria-label="Charging curve"/);
+  assert.match(en,/Range history/);
+  assert.match(en,/3 min remaining/);
+  assert.match(en,/4 of 5 valid sessions analyzed/);
 });

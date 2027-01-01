@@ -11,7 +11,8 @@ import {chromium} from "playwright";
 
 const root=fileURLToPath(new URL("../",import.meta.url));
 const frontend=join(root,"custom_components/ev_charge_tracker/frontend");
-const output=join(root,"docs/screenshots");
+const language=process.env.CHARGETRACK_SCREENSHOT_LANGUAGE === "en" ? "en-US" : "es-ES";
+const output=join(root,"docs/screenshots",language.startsWith("en")?"en":"es");
 const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#fff}ev-charge-tracker-card{display:block;width:500px;max-width:100%}</style><script src="/ev_charge_tracker/ev-charge-tracker-card.js"></script><ev-charge-tracker-card></ev-charge-tracker-card>';
 const server=createServer(async(req,res)=>{
   try{
@@ -32,7 +33,7 @@ try{
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH}:{})});
   const page=await browser.newPage({viewport:{width:500,height:1100},deviceScaleFactor:1});
   await page.goto("http://127.0.0.1:"+server.address().port+"/",{waitUntil:"networkidle"});
-  await page.evaluate(()=>{
+  await page.evaluate(language=>{
     const card=document.querySelector("ev-charge-tracker-card"),now=Date.now();
     const ago=m=>new Date(now-m*60000).toISOString(),day=d=>new Date(now-d*86400000).toISOString();
     const sensor=(v,u="",extra={})=>({state:String(v),attributes:{unit_of_measurement:u,...extra},last_updated:ago(0),last_reported:ago(0)});
@@ -75,14 +76,15 @@ try{
       "sensor.demo_history":sensor(history.length,"",{profile_entry_id:"demo",current_session:active,sessions:history,latest_session:history[0],
         categorized_energy_efficiency:active.categorized_energy_efficiency,
         vampire_drain:{status:"available",energy_kwh_per_day:.35,soc_percent_per_day:.5,average_power_w:14.6,window_hours:24,sample_count:15,windows:{"24h":{status:"available",energy_kwh_per_day:.35,soc_percent_per_day:.5},"7d":{status:"collecting"}}}})};
-    card.setConfig(cfg);card.hass={config:{time_zone:"Europe/Madrid"},locale:{language:"es-ES"},states,
+    card.setConfig(cfg);card.hass={config:{time_zone:"Europe/Madrid"},locale:{language},states,
       callWS:async req=>Object.fromEntries((req.statistic_ids||[]).map(id=>[id,records[id]||[]]))};
     window.demo={cfg,states,history};
-  });
+  },language);
   const card=page.locator("ev-charge-tracker-card");
   await card.locator(".range-data-point").first().waitFor();
   await card.locator(".consumption-data-point").first().waitFor();
   await page.evaluate(()=>document.fonts.ready);
+
   async function shot(selector,name){await card.locator(selector).first().screenshot({path:join(output,name+".jpg"),type:"jpeg",quality:86,animations:"disabled"});}
   // Feature-specific crops preserve every actual UI label, not a mock illustration.
   await card.locator(".latest").scrollIntoViewIfNeeded();
@@ -101,7 +103,7 @@ try{
   await page.evaluate(()=>{
     const card=document.querySelector("ev-charge-tracker-card"),{states,history}=window.demo;
     const record=history[0],change={...states["sensor.demo_history"],attributes:{...states["sensor.demo_history"].attributes,current_session:null,latest_session:record,categorized_energy_efficiency:record.categorized_energy_efficiency}};
-    card.hass={...card.hass,states:{...states,"sensor.demo_history":change,"sensor.demo_state":{state:"idle",attributes:{}},"binary_sensor.demo_cable":{state:"off",attributes:{}}}};
+    card.hass={...card._hass,states:{...states,"sensor.demo_history":change,"sensor.demo_state":{state:"idle",attributes:{}},"binary_sensor.demo_cable":{state:"off",attributes:{}}}};
   });
   await shot(".energy-efficiency","charging-efficiency");
   await card.locator(".row").first().locator(".history-editor summary").click();

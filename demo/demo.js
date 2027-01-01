@@ -3,8 +3,8 @@
 const assetBase=new URL("../custom_components/ev_charge_tracker/frontend/",import.meta.url).href;
 const state={scenario:"home",theme:"light",language:"en"};
 const copy={
-  en:{subtitle:"EV Management Platform for Home Assistant",eyebrow:"INTERACTIVE DEMO · FICTIONAL DATA",heading:"Know every charge.",description:"Explore the real Lovelace card using a fictional EV. Switch a scenario, inspect a graph or change the theme; no Home Assistant account is needed.",hint:"Only the demo controls simulated states. The card’s current labels are Spanish; its graphs and period selectors are interactive. History is read-only. No real data, login, charging control or external telemetry.",labels:["🔋 Home AC","⚡ Public DC","⏸ Paused","✓ Completed","🌙 Parked / idle"],light:"☀ Light",dark:"🌙 Dark",guide:"User guide"},
-  es:{subtitle:"Plataforma de gestión de vehículos eléctricos para Home Assistant",eyebrow:"DEMO INTERACTIVA · DATOS FICTICIOS",heading:"Conoce cada recarga.",description:"Explora la tarjeta Lovelace real de un coche ficticio. Cambia de escenario, consulta las gráficas o cambia el tema; no necesitas cuenta de Home Assistant.",hint:"Los controles solo simulan estados. Las gráficas y selectores son interactivos; histórico en solo lectura. Sin datos reales, inicio de sesión, control de carga ni telemetría externa.",labels:["🔋 Doméstica AC","⚡ Pública DC","⏸ En pausa","✓ Completada","🌙 Aparcado / inactivo"],light:"☀ Claro",dark:"🌙 Oscuro",guide:"Manual de usuario"}
+  en:{subtitle:"EV Management Platform for Home Assistant",eyebrow:"INTERACTIVE DEMO · FICTIONAL DATA",heading:"Know every charge.",description:"Explore the real Lovelace card using a fictional EV. Switch a scenario, inspect a graph or change the theme; no Home Assistant account is needed.",hint:"Only the demo controls simulated states. The card follows your language choice; its graphs and period selectors are interactive. History is read-only. No real data, login, charging control or external telemetry.",labels:["🔋 Home AC","⚡ Public DC","⏸ Paused","✓ Completed","🌙 Parked / idle"],light:"☀ Light",dark:"🌙 Dark",guide:"User guide"},
+  es:{subtitle:"Plataforma de gestión de vehículos eléctricos para Home Assistant",eyebrow:"DEMO INTERACTIVA · DATOS FICTICIOS",heading:"Conoce cada recarga.",description:"Explora la tarjeta Lovelace real de un coche ficticio. Cambia de escenario, consulta las gráficas o cambia el tema; no necesitas cuenta de Home Assistant.",hint:"Los controles solo simulan estados. La tarjeta sigue el idioma elegido; las gráficas y selectores son interactivos. Histórico de solo lectura. Sin datos reales, inicio de sesión, control de carga ni telemetría externa.",labels:["🔋 Doméstica AC","⚡ Pública DC","⏸ En pausa","✓ Completada","🌙 Aparcado / inactivo"],light:"☀ Claro",dark:"🌙 Oscuro",guide:"Manual de usuario"}
 };
 const now=Date.now(),ago=m=>new Date(now-m*60000).toISOString(),day=d=>new Date(now-d*86400000).toISOString();
 const sensor=(v,u="",extra={})=>({state:String(v),attributes:{unit_of_measurement:u,...extra},last_updated:ago(0),last_reported:ago(0)});
@@ -34,7 +34,7 @@ function setLanguage(lang){
   for(const key of ["subtitle","eyebrow","heading","description","hint","light","dark","guide"])document.getElementById(key).textContent=p[key];
   document.querySelectorAll("[data-scenario]").forEach((el,i)=>el.textContent=p.labels[i]);
   document.getElementById("guide").href="https://github.com/jacumal/ha-ev-charge-tracker/blob/main/docs/user-guide-"+lang+".md";
-  document.getElementById("en").setAttribute("aria-pressed",lang==="en");document.getElementById("es").setAttribute("aria-pressed",lang==="es");
+  document.getElementById("en").setAttribute("aria-pressed",lang==="en");document.getElementById("es").setAttribute("aria-pressed",lang==="es");render();
 }
 function render(){
   if(!card)return;
@@ -63,7 +63,7 @@ function render(){
     "sensor.demo_history":sensor(records.length,"",{profile_entry_id:"demo",current_session:current,sessions:records,latest_session:latest,
       categorized_energy_efficiency:shown.categorized_energy_efficiency,
       vampire_drain:{status:"available",energy_kwh_per_day:.35,soc_percent_per_day:.5,average_power_w:14.6,window_hours:24,sample_count:15,windows:{"24h":{status:"available",energy_kwh_per_day:.35,soc_percent_per_day:.5},"7d":{status:"collecting"}}}})};
-  card.setConfig(cfg);card.hass={config:{time_zone:"Europe/Madrid"},locale:{language:"es-ES"},states,
+  card.setConfig(cfg);card.hass={config:{time_zone:"Europe/Madrid"},locale:{language:state.language==="en"?"en-US":"es-ES"},states,
     callWS:async req=>Object.fromEntries((req.statistic_ids||[]).map(id=>[id,stats[id]||[]]))};
 }
 for(const button of document.querySelectorAll("[data-scenario]"))button.addEventListener("click",()=>{

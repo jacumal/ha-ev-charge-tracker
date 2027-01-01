@@ -1,7 +1,7 @@
 /* ChargeTrack Lovelace card
  * Copyright (c) ChargeTrack contributors. MIT.
  */
-const CARD_VERSION = "0.2.49";
+const CARD_VERSION = "0.2.50";
 // Share historical statistics between card instances so duplicated dashboards do not multiply Recorder queries.
 const CHARGETRACK_CONSUMPTION_HISTORY_SHARED = new WeakMap();
 const CHARGETRACK_CONSUMPTION_HISTORY_TTL = 1800000;
@@ -257,7 +257,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const entityIds = [...new Set(Object.values(this.config.entities || {}).filter(value => typeof value === "string" && value.includes(".")))];
     const nextStates = entityIds.map(entityId => hass.states?.[entityId]);
     const theme = hass.themes?.darkMode ?? null;
-    const language = hass.locale?.language ?? null;
+    const language = hass.locale?.language ?? hass.language ?? null;
     const previousStates = this._lastRenderedEntityStates;
     const changed = !previousStates ||
       previousStates.length !== nextStates.length ||
@@ -389,7 +389,7 @@ class EVChargeTrackerCard extends HTMLElement {
 
   _fmt(value, digits = 1, fixed = false) {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
-    return new Intl.NumberFormat(this._hass?.locale?.language || "es-ES", {
+    return new Intl.NumberFormat(this._hass?.locale?.language || this._hass?.language || "es-ES", {
       minimumFractionDigits: fixed ? digits : 0,
       maximumFractionDigits: digits,
     }).format(Number(value));
@@ -399,7 +399,7 @@ class EVChargeTrackerCard extends HTMLElement {
     if (!value) return "—";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "—";
-    return new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", {
+    return new Intl.DateTimeFormat(this._hass?.locale?.language || this._hass?.language || "es-ES", {
       day: "2-digit", month: "short", year: "numeric", timeZone:chargeTrackTimeZone(this._hass),
       hour: "2-digit", minute: "2-digit",
     }).format(date);
@@ -471,6 +471,7 @@ class EVChargeTrackerCard extends HTMLElement {
   // against the previous *generated* template, not runtime tooltip/field
   // markup, so unchanged sections do not lose their focus, animation or state.
   _applyCardMarkup(markup) {
+    markup=chargeTrackMarkup(markup,this._hass);
     const doc = this.ownerDocument;
     if (!doc?.createElement || !this.shadowRoot.querySelector) {
       this.shadowRoot.innerHTML = markup;
@@ -1040,7 +1041,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const years=[...new Set([...analyticsYearly.map(([key])=>key),...months.map(key=>key.slice(0,4))])].sort().reverse();
     const monthName=key=>{
       const ms=Date.parse(key+"-01T12:00:00Z");
-      return Number.isFinite(ms) ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(ms)) : key;
+      return Number.isFinite(ms) ? new Intl.DateTimeFormat(this._hass?.locale?.language || this._hass?.language || "es-ES",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(ms)) : key;
     };
     const periodLabel=key=>key==="all"?"Todo el histórico":key.length===7?monthName(key):key;
     const belongsTo=(item,key)=>key==="all"||dateKey(item).slice(0,key.length)===key;
@@ -2063,7 +2064,7 @@ class EVChargeTrackerCard extends HTMLElement {
             <div class="metrics session-detail-grid">
               <div class="dates"><div class="date session-start">Inicio<b>${start}</b></div><div class="date session-end">${record.public_end_observed_at && !current ? "Fin observado" : "Fin"}<b>${current && !record.ended_at ? "En curso" : end}</b></div></div>
               <div class="metric session-duration"><strong>${this._duration(displayedDuration)}</strong><span>${durationLabelFor(durationBasis)}</span></div>
-              <div class="metric tariff-metric"><strong>${tariffPriceLabel}</strong><span>${tariffNameLabel}</span></div>
+              <div class="metric tariff-metric"><strong>${tariffPriceLabel}</strong><span ${tariffEntries.length === 1 ? "data-ct-literal" : ""}>${tariffNameLabel}</span></div>
             </div>
             ${durationDetails}
             ${!current && Number(record.public_consolidation_delay_seconds) >= 60 ? `<div class="row-sub" title="El cierre se confirma al recibir la desconexión del vehículo. El tiempo efectivo no incluye pausas.">Consolidada: ${this._date(record.completed_at)}</div>` : ""}
@@ -2083,7 +2084,7 @@ class EVChargeTrackerCard extends HTMLElement {
                 const value = reportedEnergy(item);
                 const sourceLabel=energySourceLabel(item)+(item.location_type === "public" && deliveredEnergy(item) === null && item.energy_measurement_status === "partial" ? " · parcial" : "");
                 const height = Math.max(4, value / maxEnergy * 88);
-                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit",timeZone:chargeTrackTimeZone(this._hass) }).format(new Date(item.started_at)) : "—";
+                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || this._hass?.language || "es-ES", { day:"2-digit", month:"2-digit",timeZone:chargeTrackTimeZone(this._hass) }).format(new Date(item.started_at)) : "—";
                 return `<div class="bar-wrap" role="button" tabindex="0" data-bar-key="${this._escape(String(historyProfileId||e.history||"")+":"+String(item.session_id || item.started_at || index))}" data-bar-date="${this._escape(this._date(item.started_at))}" data-bar-value="${this._escape(this._fmt(value,2)+" kWh")}" data-bar-source="${this._escape(sourceLabel)}" aria-label="${this._escape(label + " · " + this._fmt(value,2) + " kWh · " + sourceLabel)}"><div class="bar" style="height:${height}px"></div><span class="bar-label" data-sparse="${index === 0 || index === chartRows.length - 1 || (index % 2 === 0 && index < chartRows.length - 2) ? "show" : "hide"}">${this._escape(label)}</span></div>`;
               }).join("")}${trendlineMarkup(chartRows, reportedEnergy, maxEnergy, "#0a84ff")}<div class="bar-chart-tooltip" role="status" aria-live="polite" hidden></div></div></div>` : '<div class="chart-empty">Aún no hay datos de energía suficientes</div>'}
               ${this._chartInfo("energy-per-charge","Información sobre energía por carga",`Energía de cada sesión: contador validado o ticket; sin ellos, telemetría registrada (puede ser parcial)${chartRows.length >= 2 ? " · La línea discontinua muestra la tendencia lineal" : ""}. Toca una barra o pasa el cursor para ver su valor.`)}
@@ -2093,7 +2094,7 @@ class EVChargeTrackerCard extends HTMLElement {
               ${costRows.length ? `<div class="chart-plot"><div class="chart-y-axis"><span>${this._fmt(maxCost,2)}</span><span>${this._fmt(maxCost*0.75,2)}</span><span>${this._fmt(maxCost*0.5,2)}</span><span>${this._fmt(maxCost*0.25,2)}</span><span>0</span></div><div class="bars" data-bar-chart="cost">${costRows.map((item,index) => {
                 const value = historyCost(item);
                 const height = Math.max(4, value / maxCost * 88);
-                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { day:"2-digit", month:"2-digit",timeZone:chargeTrackTimeZone(this._hass) }).format(new Date(item.started_at)) : "—";
+                const label = item.started_at ? new Intl.DateTimeFormat(this._hass?.locale?.language || this._hass?.language || "es-ES", { day:"2-digit", month:"2-digit",timeZone:chargeTrackTimeZone(this._hass) }).format(new Date(item.started_at)) : "—";
                 const partial = historyCostPartial(item);
                 return `<div class="bar-wrap" role="button" tabindex="0" data-bar-key="${this._escape(String(historyProfileId||e.history||"")+":"+String(item.session_id || item.started_at || index))}" data-bar-date="${this._escape(this._date(item.started_at))}" data-bar-value="${this._escape(this._fmt(value,2)+" "+currencyLabel)}" data-bar-source="${partial ? "Coste parcial" : item.location_type === "public" ? "Coste público introducido" : "Coste consolidado"}" aria-label="${this._escape(label + " · " + this._fmt(value,2) + " " + currencyLabel + (partial ? " · parcial" : ""))}"><div class="bar cost" style="height:${height}px;opacity:${partial ? ".45" : ".82"}"></div><span class="bar-label" data-sparse="${index === 0 || index === costRows.length - 1 || (index % 2 === 0 && index < costRows.length - 2) ? "show" : "hide"}">${this._escape(label)}</span></div>`;
               }).join("")}${trendlineMarkup(costRows, historyCost, maxCost, "#30d158")}<div class="bar-chart-tooltip" role="status" aria-live="polite" hidden></div></div></div>` : '<div class="chart-empty">Sin costes calculables todavía</div>'}
@@ -2171,6 +2172,7 @@ class EVChargeTrackerCard extends HTMLElement {
       ? this.shadowRoot.querySelector(".state-scene-image") : null;
     if (previousStateSceneImage && stateSceneImage && previousStateSceneImage !== stateSceneImage &&
         previousStateSceneImageSrc === (stateSceneImage.getAttribute?.("src") || stateSceneImage.src)) {
+      previousStateSceneImage.setAttribute?.("alt",stateSceneImage.getAttribute?.("alt")||"");
       stateSceneImage.replaceWith(previousStateSceneImage);
     }
     let customVehicleImage = typeof this.shadowRoot.querySelector === "function"
@@ -2243,7 +2245,7 @@ class EVChargeTrackerCard extends HTMLElement {
         const raw = input.value.trim();
         const cost = parseDecimalInput(raw);
         if (cost !== null && (!Number.isFinite(cost) || cost < 0)) {
-          input.setCustomValidity("Introduce un importe válido igual o superior a 0 €.");
+          input.setCustomValidity(chargeTrackText("Introduce un importe válido igual o superior a 0 €.",this._hass));
           input.reportValidity?.();
           return;
         }
@@ -2280,7 +2282,7 @@ class EVChargeTrackerCard extends HTMLElement {
         const raw = input.value.trim();
         const value = parseDecimalInput(raw);
         if (value !== null && (!Number.isFinite(value) || value <= 0)) {
-          input.setCustomValidity("Introduce los kWh positivos del ticket o deja el campo vacío.");
+          input.setCustomValidity(chargeTrackText("Introduce los kWh positivos del ticket o deja el campo vacío.",this._hass));
           input.reportValidity?.();
           return;
         }
@@ -2296,7 +2298,7 @@ class EVChargeTrackerCard extends HTMLElement {
           this._render();
         } catch (_) {
           button.disabled = false;
-          input.setCustomValidity("No se ha podido guardar la energía del ticket.");
+          input.setCustomValidity(chargeTrackText("No se ha podido guardar la energía del ticket.",this._hass));
           input.reportValidity?.();
         }
       });
@@ -2346,7 +2348,7 @@ class EVChargeTrackerCard extends HTMLElement {
         } catch (_) {
           select.value = previous;
           select.disabled = false;
-          select.setCustomValidity?.("No se ha podido guardar el tipo AC/DC. Inténtalo de nuevo.");
+          select.setCustomValidity?.(chargeTrackText("No se ha podido guardar el tipo AC/DC. Inténtalo de nuevo.",this._hass));
           select.reportValidity?.();
         }
       });
@@ -2357,12 +2359,12 @@ class EVChargeTrackerCard extends HTMLElement {
       this._listenRender(manualFinalizeButton,"click", async () => {
         if (manualFinalizeButton.disabled || !this._hass || typeof this._hass.callService !== "function" || !e.manual_finalize) return;
         manualFinalizeButton.disabled = true;
-        manualFinalizeButton.textContent = "Guardando carga…";
+        manualFinalizeButton.textContent = chargeTrackText("Guardando carga…",this._hass);
         try {
           await this._hass.callService("button", "press", { entity_id: e.manual_finalize });
         } catch (_) {
           manualFinalizeButton.disabled = false;
-          manualFinalizeButton.textContent = "Reintentar confirmación";
+          manualFinalizeButton.textContent = chargeTrackText("Reintentar confirmación",this._hass);
         }
       }, { once: true });
     }
@@ -2663,7 +2665,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const endMarkerX = endObservedAt === null ? null : ((endObservedAt-firstAt)/span*320).toFixed(1);
     let hasMissingRegion = false;
     let hasDomesticGap = false;
-    const timeLabel = value => new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES", { hour: "2-digit", minute: "2-digit",timeZone:chargeTrackTimeZone(this._hass) }).format(new Date(value));
+    const timeLabel = value => new Intl.DateTimeFormat(this._hass?.locale?.language || this._hass?.language || "es-ES", { hour: "2-digit", minute: "2-digit",timeZone:chargeTrackTimeZone(this._hass) }).format(new Date(value));
     const earliestObservation = observationTimes.length ? Math.min(...observationTimes) : firstAt;
     const endMarker = endMarkerX === null ? "" : '<line class="curve-end-marker" x1="'+endMarkerX+'" x2="'+endMarkerX+'" y1="0" y2="48"><title>Fin observado</title></line>';
     const rows = definitions.map(definition => {
@@ -2757,7 +2759,7 @@ class EVChargeTrackerCard extends HTMLElement {
         if(activeHide&&activeHide!==hide)activeHide();activeHide=hide;
         if(selected)delete selected.dataset.selected;
         selected=bar;bar.dataset.selected="true";
-        tooltip.innerHTML=`<strong>${this._escape(bar.dataset.barValue)}</strong><span>${this._escape(bar.dataset.barDate)}</span><span>${this._escape(bar.dataset.barSource)}</span>`;
+        tooltip.innerHTML = chargeTrackMarkup(`<strong>${this._escape(bar.dataset.barValue)}</strong><span>${this._escape(bar.dataset.barDate)}</span><span>${this._escape(bar.dataset.barSource)}</span>`,this._hass);
         tooltip.hidden=false;
         const bounds=plot.getBoundingClientRect(),r=bar.getBoundingClientRect();
         tooltip.style.left=Math.max(0,Math.min(plot.clientWidth-tooltip.offsetWidth,r.left-bounds.left+r.width/2-tooltip.offsetWidth/2))+"px";
@@ -2793,7 +2795,7 @@ class EVChargeTrackerCard extends HTMLElement {
 
   _bindChargingCurveInteractions() {
     if (typeof this.shadowRoot?.querySelectorAll !== "function" || !this._curveSeries) return;
-    const locale = this._hass?.locale?.language || "es-ES";
+    const locale = this._hass?.locale?.language || this._hass?.language || "es-ES";
     const formatTime = value => new Intl.DateTimeFormat(locale,{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZone:chargeTrackTimeZone(this._hass)}).format(new Date(value));
     let activePlot = null;
     const plotRows = [...this.shadowRoot.querySelectorAll(".curve-plot")];
@@ -2805,7 +2807,7 @@ class EVChargeTrackerCard extends HTMLElement {
         const {definition,points,firstAt,span} = series;
         const exact = at === null ? points[points.length-1] : points.find(point => point.at === at);
         value.textContent = exact ? this._fmt(exact.value,definition.digits) + " " + definition.unit : "—";
-        value.title = at === null ? "" : exact ? "Lectura: " + formatTime(exact.at) : "Sin muestra registrada en esta serie a esa hora";
+        value.title = chargeTrackText(at === null ? "" : exact ? "Lectura: " + formatTime(exact.at) : "Sin muestra registrada en esta serie a esa hora",this._hass);
         if (at === null || plot === active) guide.setAttribute("hidden","");
         else {
           const x = Math.max(0,Math.min(320,(at-firstAt)/span*320));
@@ -2835,14 +2837,14 @@ class EVChargeTrackerCard extends HTMLElement {
         selected = index;
         const elapsed = this._fmt((point.at-firstAt)/60000,1);
         const source = Number.isFinite(point.sourceAt) && Math.abs(point.sourceAt-point.at)>2000 ? '<span>Último informe: '+this._escape(formatTime(point.sourceAt))+'</span>' : '';
-        tooltip.innerHTML = '<strong>'+this._escape(definition.label)+': '+this._escape(this._fmt(point.value,definition.digits))+' '+this._escape(definition.unit)+'</strong><span>'+this._escape(formatTime(point.at))+' · '+this._escape(elapsed)+' min</span>'+source;
+        tooltip.innerHTML = chargeTrackMarkup('<strong>'+this._escape(definition.label)+': '+this._escape(this._fmt(point.value,definition.digits))+' '+this._escape(definition.unit)+'</strong><span>'+this._escape(formatTime(point.at))+' · '+this._escape(elapsed)+' min</span>'+source,this._hass);
         line.setAttribute("x1",point.x);line.setAttribute("x2",point.x);
         dot.setAttribute("cx",point.x);dot.setAttribute("cy",point.y);selection.removeAttribute("hidden");
         place(point.x);
         syncAt(point.at,plot);
         this._curvePicked={session:this._curveSession,series:definition.key,at:point.at};
       };
-      const gap = x => { selected=-1; selection.setAttribute("hidden","");tooltip.textContent="Sin muestra conservada en este tramo";place(x);this._curvePicked=null;syncAt(null,null); };
+      const gap = x => { selected=-1; selection.setAttribute("hidden","");tooltip.textContent=chargeTrackText("Sin muestra conservada en este tramo",this._hass);place(x);this._curvePicked=null;syncAt(null,null); };
       const inspect = event => {
         const bounds=svg.getBoundingClientRect(); if (!bounds.width) return;
         const x=Math.max(0,Math.min(320,(event.clientX-bounds.left)/bounds.width*320));
@@ -2959,7 +2961,7 @@ class EVChargeTrackerCard extends HTMLElement {
     const grid=Array.from({length:5},(_,i)=>{const v=minY+(maxY-minY)*i/4,y=py(v),km=maxKm*(4-i)/4;return "<line x1='"+left+"' y1='"+y+"' x2='"+right+"' y2='"+y+"' stroke='var(--divider-color)' opacity='.55'/><text x='"+(left-9)+"' y='"+(y+3)+"' text-anchor='end' fill='var(--secondary-text-color)' font-size='10'>"+this._fmt(v,0)+"</text><text x='"+(right+8)+"' y='"+(pyKm(km)+3)+"' text-anchor='start' fill='var(--secondary-text-color)' font-size='10'>"+this._fmt(km,0)+"</text>";}).join("");
     const bars=points.filter(p=>p.km>0).map(p=>{const x=px(p.time),h=p.km/maxKm*(bottom-top)*.34,y=bottom-h;return "<g><rect x='"+(x-3.5)+"' y='"+y+"' width='7' height='"+h+"' fill='#4CAF50' opacity='.8'/><circle cx='"+x+"' cy='"+y+"' r='3.5' fill='#4CAF50' stroke='var(--card-background-color)' stroke-width='1.5'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='Kilómetros' data-value='"+this._fmt(p.km,1)+"' data-unit='km' data-color='#4CAF50' cx='"+x+"' cy='"+y+"' r='8' fill='#4CAF50' fill-opacity='.001' tabindex='0' role='button'/></g>";}).join("");
     const line=(key,name,color)=>{const rows=points.filter(p=>p[key]!==null);if(!rows.length)return "";const lines=chargeTrackSeriesSegments(points,key,monthly).filter(segment=>segment.length>1).map(segment=>"<polyline points='"+segment.map(p=>px(p.time).toFixed(1)+","+py(p[key]).toFixed(1)).join(" ")+"' fill='none' stroke='"+color+"' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>").join("");const dots=rows.map(p=>"<circle cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='3.5' fill='"+color+"' stroke='var(--card-background-color)' stroke-width='1.5'/><circle class='consumption-data-point' data-time='"+p.time+"' data-series='"+name+"' data-value='"+this._fmt(p[key],2)+"' data-unit='kWh/100 km' data-color='"+color+"' cx='"+px(p.time)+"' cy='"+py(p[key])+"' r='8' fill='"+color+"' fill-opacity='.001' tabindex='0' role='button'/>").join("");return lines+dots;};
-    const xlabels=Array.from({length:4},(_,i)=>{const t=start+(end-start)*i/3,x=px(t),label=new Date(t).toLocaleDateString("es-ES",{day:"2-digit",month:"short",timeZone:chargeTrackTimeZone(this._hass)});return "<text x='"+x+"' y='202' text-anchor='middle' fill='var(--secondary-text-color)' font-size='10'>"+label+"</text>";}).join("");
+    const xlabels=Array.from({length:4},(_,i)=>{const t=start+(end-start)*i/3,x=px(t),label=new Date(t).toLocaleDateString(this._hass?.locale?.language || this._hass?.language || "es-ES",{day:"2-digit",month:"short",timeZone:chargeTrackTimeZone(this._hass)});return "<text x='"+x+"' y='202' text-anchor='middle' fill='var(--secondary-text-color)' font-size='10'>"+label+"</text>";}).join("");
     const latestConsumption=[...points].reverse().find(p=>p.consumption!==null)?.consumption??null;
      const latestAverage=[...points].reverse().find(p=>p.average!==null)?.average??null;
      const latestKm=[...points].reverse().find(p=>p.km!==null)?.km??null;
@@ -3035,7 +3037,7 @@ class EVChargeTrackerCard extends HTMLElement {
     }).join("");
     const xLabels = Array.from({length:4},(_,i)=>{
       const time=domainStart+(domainEnd-domainStart)*i/3, x=px(time);
-      const label=new Date(time).toLocaleDateString("es-ES",{day:"2-digit",month:"short",timeZone:chargeTrackTimeZone(this._hass)});
+      const label=new Date(time).toLocaleDateString(this._hass?.locale?.language || this._hass?.language || "es-ES",{day:"2-digit",month:"short",timeZone:chargeTrackTimeZone(this._hass)});
       return `<line x1="${x}" y1="${bottom}" x2="${x}" y2="${bottom+4}" stroke="var(--secondary-text-color)"/><text x="${x}" y="202" text-anchor="middle" fill="var(--secondary-text-color)" font-size="10">${label}</text>`;
     }).join("");
 
@@ -3043,7 +3045,7 @@ class EVChargeTrackerCard extends HTMLElement {
       .map(session=>({time:Date.parse(session.started_at||""),label:session.started_at||""}))
       .filter(item=>Number.isFinite(item.time)&&item.time>=domainStart&&item.time<=domainEnd)
       .map(item=>{
-        const x=px(item.time), label=new Date(item.time).toLocaleString("es-ES",{timeZone:chargeTrackTimeZone(this._hass)});
+        const x=px(item.time), label=new Date(item.time).toLocaleString(this._hass?.locale?.language || this._hass?.language || "es-ES",{timeZone:chargeTrackTimeZone(this._hass)});
         return `<line x1="${x}" y1="${top}" x2="${x}" y2="${bottom}" stroke="var(--warning-color)" stroke-dasharray="3 4" opacity=".8"><title>Carga · ${label}</title></line>`;
       }).join("");
 
@@ -3052,7 +3054,7 @@ class EVChargeTrackerCard extends HTMLElement {
       if(!visible.length) return "";
       const lines=chargeTrackSeriesSegments(visible,"value",monthly).filter(segment=>segment.length>1).map(segment=>`<polyline points="${segment.map(p=>px(p.time).toFixed(1)+","+py(p.value).toFixed(1)).join(" ")}" fill="none" stroke="${row.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`).join("");
       const dots=visible.map(p=>{
-        const x=px(p.time), y=py(p.value), date=new Date(p.time).toLocaleString("es-ES",{timeZone:chargeTrackTimeZone(this._hass)});
+        const x=px(p.time), y=py(p.value), date=new Date(p.time).toLocaleString(this._hass?.locale?.language || this._hass?.language || "es-ES",{timeZone:chargeTrackTimeZone(this._hass)});
         return `<g><circle cx="${x}" cy="${y}" r="2.7" fill="${row.color}" pointer-events="none"/><circle class="range-data-point" data-time="${p.time}" data-series="${this._escape(row.name)}" data-value="${this._fmt(p.value,1)}" data-color="${row.color}" cx="${x}" cy="${y}" r="9" fill="${row.color}" fill-opacity=".001" tabindex="0" role="button" aria-label="${this._escape(row.name)} · ${date}: ${this._fmt(p.value,1)} km"></circle></g>`;
       }).join("");
       return lines+dots;
@@ -3133,9 +3135,9 @@ class EVChargeTrackerCard extends HTMLElement {
       if (selected===group.index && tooltip.classList.contains("visible")) return;
       selected = group.index;
       const options = {day:"2-digit",month:"short",year:"numeric",timeZone:chargeTrackTimeZone(this._hass),...(dateOnly?{}:{hour:"2-digit",minute:"2-digit"})};
-      const date = new Intl.DateTimeFormat(this._hass?.locale?.language || "es-ES",options).format(new Date(group.time));
+      const date = new Intl.DateTimeFormat(this._hass?.locale?.language || this._hass?.language || "es-ES",options).format(new Date(group.time));
       const rows = group.points.map(item => '<div class="range-tooltip-row"><span class="range-tooltip-name"><i class="range-tooltip-dot" style="background:'+item.dataset.color+'"></i>'+this._escape(item.dataset.series)+'</span><b>'+this._escape(item.dataset.value)+' '+this._escape(item.dataset.unit || "km")+'</b></div>').join("");
-      tooltip.innerHTML = '<strong>'+this._escape(date)+'</strong>'+rows;
+      tooltip.innerHTML = chargeTrackMarkup('<strong>'+this._escape(date)+'</strong>'+rows,this._hass);
       tooltip.classList.add("visible");
       // The tooltip is a sibling of the horizontal scroller, so its rows
       // cannot be clipped by the very short SVG on a narrow phone.
@@ -3213,11 +3215,13 @@ class EVChargeTrackerCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
+    const changedLanguage=chargeTrackLanguage(this._hass)!==chargeTrackLanguage(hass);
+    if(changedLanguage)this._built=false;
     this._hass = hass;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._build();
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => { picker.hass = hass; });
-    this._loadProfiles();
+    this._loadProfiles(changedLanguage);
   }
 
   _build() {
@@ -3229,7 +3233,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       ["odometer","Odómetro"],["range","Autonomía indicada"],["range_cltc","Autonomía CLTC (opcional)"],["plugged","Cable conectado"],["parked","Vehículo aparcado (necesario para analizar consumo en reposo)"],
       ["duration","Duración"],["history","Histórico"],["categorized_energy_efficiency","Eficiencia de carga · Categoría"],["categorized_input_energy","Energía de entrada medida · Categoría"],["battery_health_soh","Salud batería · SOH"],["battery_health_capacity","Salud batería · Capacidad"],["battery_health_degradation","Salud batería · Pérdida"],["battery_health_samples","Salud batería · Sesiones válidas"],["battery_health_confidence","Salud batería · Confianza"],["manual_finalize","Confirmar finalización manual"],
     ];
-    this.shadowRoot.innerHTML = [
+    this.shadowRoot.innerHTML = chargeTrackMarkup([
       "<style>",
       ":host{display:block;color:var(--primary-text-color)}",
       ".field{display:block;margin:14px 0}label{display:block;margin-bottom:7px;font-size:13px;font-weight:600}",
@@ -3267,7 +3271,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       "<label class='field'>Máximo de cargas históricas<input id='max_history' type='number' min='1' max='50'></label>",
       "<p id='editorFeedback' class='hint' role='status' aria-live='polite'></p>",
       "</div>",
-    ].join("");
+    ].join(""),this._hass);
     this.shadowRoot.getElementById("profileSelect").addEventListener("change", event => {
       const profile = this._profiles.find(item => item.entry_id === event.target.value);
       if (profile) this._applyProfile(profile);
@@ -3288,7 +3292,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         const value = event.detail.value;
         if (key === "soc_target" && value && (!/^(sensor|input_number|number)\./.test(value) || !this._hass?.states?.[value])) {
           const feedback = this.shadowRoot.getElementById("editorFeedback");
-          if (feedback) feedback.textContent = "El SOC objetivo debe ser una entidad existente del vehículo o del cargador (sensor.*, input_number.* o number.*).";
+          if (feedback) feedback.textContent = chargeTrackText("El SOC objetivo debe ser una entidad existente del vehículo o del cargador (sensor.*, input_number.* o number.*).",this._hass);
           picker.value = this._config.entities?.soc_target || "";
           return;
         }
@@ -3311,9 +3315,9 @@ class EVChargeTrackerCardEditor extends HTMLElement {
       const select = this.shadowRoot?.getElementById("profileSelect");
       const selectedId = this._config.profile_entry_id || "";
       if (select) {
-        select.innerHTML = "<option value=''>Selecciona un perfil…</option>" +
+        select.innerHTML = chargeTrackMarkup("<option value=''>Selecciona un perfil…</option>",this._hass) +
           this._profiles.map(p => "<option value='" + this._esc(p.entry_id) + "'>" +
-            this._esc((p.vehicle_name || "Vehículo") + " · " + (p.charger_name || "Cargador")) + "</option>").join("");
+            this._esc((p.vehicle_name || chargeTrackText("Vehículo",this._hass)) + " · " + (p.charger_name || chargeTrackText("Cargador",this._hass))) + "</option>").join("");
         select.value = selectedId;
       }
 
@@ -3331,15 +3335,15 @@ class EVChargeTrackerCardEditor extends HTMLElement {
         : newCard && this._profiles.length === 1 ? this._profiles[0] : null);
       if (resolved) this._applyProfile(resolved);
       const hint = this.shadowRoot?.getElementById("profileHint");
-      if (hint) hint.textContent = resolved
+      if (hint) hint.textContent = chargeTrackText(resolved
         ? "Entidades sincronizadas con la integración. Edita sensores en ChargeTrack → Opciones; aquí solo se configura la presentación."
         : selectedId ? "Perfil no disponible. Selecciona el perfil correcto; las entidades guardadas no se utilizan."
-        : "Selecciona un perfil para sincronizar las entidades. Las tarjetas antiguas sin perfil pueden conservar sus entidades manuales.";
+        : "Selecciona un perfil para sincronizar las entidades. Las tarjetas antiguas sin perfil pueden conservar sus entidades manuales.",this._hass);
       this._profilesLoaded = true;
       this._syncControls();
     } catch (_) {
       const hint = this.shadowRoot?.getElementById("profileHint");
-      if (hint) hint.textContent = "No se han podido cargar los perfiles; puedes seguir usando la configuración guardada.";
+      if (hint) hint.textContent = chargeTrackText("No se han podido cargar los perfiles; puedes seguir usando la configuración guardada.",this._hass);
     } finally {
       this._profilesLoading = false;
     }
@@ -3370,7 +3374,7 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     const linked = Boolean(this._config.profile_entry_id);
     get("entityFields").classList.toggle("hidden", linked || !this._manualMode);
     get("manualToggle").classList.toggle("hidden", linked);
-    get("manualToggle").textContent = this._manualMode ? "Ocultar entidades manuales" : "Editar entidades manualmente";
+    get("manualToggle").textContent = chargeTrackText(this._manualMode ? "Ocultar entidades manuales" : "Editar entidades manualmente",this._hass);
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach(picker => {
       picker.disabled = linked;
       picker.value = this._config.entities?.[picker.dataset.key] || "";
@@ -3416,6 +3420,715 @@ class EVChargeTrackerCardEditor extends HTMLElement {
     }[c]));
   }
 }
+// Display-only localization. Keep original state codes, entity IDs, data-*
+// arguments, user-entered names and the charging model unchanged. Spanish
+// strings remain the source messages; unsupported HA languages use English.
+function chargeTrackLanguage(hass) {
+  const language = hass?.locale?.language || hass?.language;
+  return !language || String(language).toLowerCase().split(/[-_]/)[0] === "es" ? "es" : "en";
+}
+const CT_EN_LABELS = [
+  ["Información", "Information"],
+  ["En espera", "Idle"],
+  ["Cargando", "Charging"],
+  ["Sesión pausada", "Session paused"],
+  ["Carga detenida", "Charging stopped"],
+  ["Carga detenida · Confirmando fin", "Charging stopped · Confirming end"],
+  ["Revisar datos", "Check data"],
+  ["Perfil no disponible", "Profile unavailable"],
+  ["Sin conexión con el perfil", "Profile offline"],
+  ["Sincronizando perfil", "Syncing profile"],
+  ["Estado sin configurar", "Status not configured"],
+  ["Estado no disponible", "Status unavailable"],
+  ["Completada", "Completed"],
+  ["ESTIMACIÓN BATERÍA · ÚLTIMO SOC", "BATTERY ESTIMATE · LAST SOC"],
+  ["ENERGÍA BATERÍA ESTIMADA · SOC", "ESTIMATED BATTERY ENERGY · SOC"],
+  ["Capacidad de referencia × incremento del SOC", "Reference capacity × SOC increase"],
+  ["Última lectura", "Last reading"],
+  ["antigüedad desconocida", "unknown age"],
+  ["Batería no disponible", "Battery unavailable"],
+  ["Batería actualizada", "Battery updated"],
+  ["Batería antigua", "Stale battery"],
+  ["Odómetro no disponible", "Odometer unavailable"],
+  ["Odómetro actualizado", "Odometer updated"],
+  ["Odómetro antiguo", "Stale odometer"],
+  ["Objetivo antiguo", "Stale target"],
+  ["Sin telemetría configurada", "No telemetry configured"],
+  ["no disponible", "unavailable"],
+  ["BMS · Última lectura", "BMS · Last reading"],
+  ["Recopilando datos", "Collecting data"],
+  ["Confianza baja", "Low confidence"],
+  ["Confianza media", "Medium confidence"],
+  ["Confianza alta", "High confidence"],
+  ["Dato comunicado por el BMS", "BMS-reported value"],
+  ["Estimación orientativa · eficiencia supuesta", "Indicative estimate · assumed efficiency"],
+  ["Estimación por energía medida en batería", "Estimate from measured battery energy"],
+  ["Estimación de capacidad", "Capacity estimate"],
+  ["Contador del cargador", "Charger meter"],
+  ["Ticket del cargador", "Charger receipt"],
+  ["Telemetría del vehículo", "Vehicle telemetry"],
+  ["Contador parcial", "Partial meter"],
+  ["Cargador/ticket completo", "Complete charger/receipt"],
+  ["Contador sin confirmar cobertura", "Meter coverage unconfirmed"],
+  ["Sólo telemetría del vehículo", "Vehicle telemetry only"],
+  ["Solo telemetría del vehículo", "Vehicle telemetry only"],
+  ["Origen sin clasificar", "Unclassified source"],
+  ["Sin energía registrada", "No energy recorded"],
+  ["COSTE CONSOLIDADO", "FINAL COST"],
+  ["COSTE PARCIAL", "PARTIAL COST"],
+  ["COSTE NO DISPONIBLE", "COST UNAVAILABLE"],
+  ["Tiempo efectivo", "Active charge time"],
+  ["Tiempo efectivo registrado", "Recorded active charge time"],
+  ["Tiempo de sesión", "Session time"],
+  ["Tiempo de sesión (incluidas pausas)", "Session time (including pauses)"],
+  ["Registro parcial del tiempo efectivo", "Partial active-time recording"],
+  ["Varios periodos", "Multiple periods"],
+  ["Precio estimado", "Estimated price"],
+  ["Precio fijo", "Fixed price"],
+  ["Precio del sensor", "Sensor price"],
+  ["Tarifa aplicada", "Tariff applied"],
+  ["Tarifa no disponible", "Tariff unavailable"],
+  ["DOMÉSTICA · AC", "HOME · AC"],
+  ["DOMÉSTICA · DC", "HOME · DC"],
+  ["PÚBLICA · AC", "PUBLIC · AC"],
+  ["PÚBLICA · DC", "PUBLIC · DC"],
+  ["SIN CLASIFICAR", "UNCLASSIFIED"],
+  ["TICKET MANUAL · MEDIDA", "MANUAL RECEIPT · MEASURED"],
+  ["TICKET MANUAL · ESTIMADA", "MANUAL RECEIPT · ESTIMATED"],
+  ["MEDICIÓN DIRECTA", "DIRECT MEASUREMENT"],
+  ["ESTIMACIÓN POR SOC", "SOC ESTIMATE"],
+  ["EN CURSO", "IN PROGRESS"],
+  ["TIPO DE CARGA NO CLASIFICADO", "UNCLASSIFIED CHARGE TYPE"],
+  ["CONFIGURA CAPACIDAD", "CONFIGURE CAPACITY"],
+  ["DATOS INCONSISTENTES", "INCONSISTENT DATA"],
+  ["RESOLUCIÓN INSUFICIENTE", "INSUFFICIENT RESOLUTION"],
+  ["ESPERANDO CONTADOR DEL CARGADOR", "WAITING FOR CHARGER METER"],
+  ["MEDICIÓN INCOMPLETA", "INCOMPLETE MEASUREMENT"],
+  ["PUNTO DE MEDIDA NO VALIDADO", "MEASUREMENT POINT NOT VERIFIED"],
+  ["ESPERANDO ENERGÍA AC", "WAITING FOR AC ENERGY"],
+  ["SOC PROVISIONAL", "PROVISIONAL SOC"],
+  ["ESPERANDO SOC", "WAITING FOR SOC"],
+  ["SIN DATOS", "NO DATA"],
+  ["ENERGÍA DE ENTRADA · TICKET MANUAL", "INPUT ENERGY · MANUAL RECEIPT"],
+  ["ENERGÍA DE ENTRADA · CARGADOR", "INPUT ENERGY · CHARGER"],
+  ["ENERGÍA EN BATERÍA · MEDIDA", "BATTERY ENERGY · MEASURED"],
+  ["ENERGÍA EN BATERÍA · ESTIMADA", "BATTERY ENERGY · ESTIMATED"],
+  ["PÉRDIDAS CALCULADAS", "CALCULATED LOSSES"],
+  ["Eficiencia energética por categoría", "Energy efficiency by category"],
+  ["Información sobre eficiencia de carga", "About charging efficiency"],
+  ["Configura la capacidad de referencia de la batería para estimar la energía almacenada.", "Configure the reference battery capacity to estimate stored energy."],
+  ["El cambio de SOC es demasiado pequeño para estimar la energía almacenada con fiabilidad.", "The SOC change is too small to estimate stored energy reliably."],
+  ["La energía de batería supera la energía de entrada del cargador. Se oculta el porcentaje por inconsistencia física.", "Battery energy exceeds charger input energy. The percentage is hidden because the readings are physically inconsistent."],
+  ["Configura un contador de salida del cargador o introduce los kWh del ticket tras consolidar la sesión. La potencia OTA del coche no sustituye esa medida.", "Configure a charger-output meter or enter receipt kWh after finalization. Vehicle OTA power is not a substitute."],
+  ["La medición del cargador tiene huecos o no cubre toda la sesión; no se calcula eficiencia.", "The charger meter has gaps or incomplete session coverage; efficiency cannot be calculated."],
+  ["No se ha verificado el punto físico de medida del cargador. En una carga pública consolidada puedes introducir los kWh del ticket.", "The charger measurement point has not been verified. For a completed public charge, you can enter receipt kWh."],
+  ["No se puede determinar si la carga es doméstica AC, pública AC o pública DC. No se calcula una eficiencia categorizada.", "The charging category cannot be determined. Category efficiency cannot be calculated."],
+  ["El SOC inicial o final aún no está corroborado; no se publica una eficiencia estimada con ese dato.", "Initial or final SOC is not yet confirmed; estimated efficiency is not published."],
+  ["Se necesita SOC inicial y final para estimar la energía almacenada.", "Initial and final SOC are needed to estimate stored energy."],
+  ["No hay datos suficientes para calcular la eficiencia.", "Insufficient data to calculate efficiency."],
+  ["La energía de entrada procede del contador del lado del cargador o de los kWh del ticket introducidos manualmente. La energía de batería puede ser una lectura directa o una estimación por capacidad × variación de SOC.", "Input energy comes from the charger-side meter or manually entered receipt kWh. Battery energy is a direct reading or estimated from capacity × SOC change."],
+  ["AC procede del contador del cargador. DC se estima con capacidad de referencia × variación real del SOC.", "AC energy comes from the charger meter. DC energy is estimated using reference capacity × actual SOC change."],
+  ["No se aplica un porcentaje fijo de pérdidas ni se presenta una estimación como lectura del BMS.", "No fixed loss rate is applied, and estimates are not presented as BMS readings."],
+  ["Sensibilidad a ±1 punto de SOC, manteniendo la capacidad nominal:", "Sensitivity to ±1 SOC point with nominal capacity:"],
+  ["La capacidad real también puede variar.", "Actual capacity may also vary."],
+  ["ÚLTIMA ESTIMACIÓN · ACTUALIZANDO", "LAST ESTIMATE · UPDATING"],
+  ["ESTIMACIÓN DISPONIBLE", "ESTIMATE AVAILABLE"],
+  ["TODO OK · SIN CONSUMO DETECTABLE", "ALL OK · NO DETECTABLE DRAIN"],
+  ["POR DEBAJO DE RESOLUCIÓN", "BELOW RESOLUTION"],
+  ["CONSUMO DETECTABLE / DÍA", "DETECTABLE DRAIN / DAY"],
+  ["ENERGÍA ESTIMADA / DÍA", "ESTIMATED ENERGY / DAY"],
+  ["POTENCIA MEDIA EQUIVALENTE", "EQUIVALENT AVG. POWER"],
+  ["BATERÍA / DÍA", "BATTERY / DAY"],
+  ["Información sobre consumo de batería en reposo", "About parked battery drain"],
+  ["Ventana observada:", "Observed window:"],
+  ["observaciones", "observations"],
+  ["Último valor válido conservado desde", "Last valid reading retained since"],
+  ["recopilando una nueva muestra", "collecting a new sample"],
+  ["Últimas 24 h:", "Last 24 h:"],
+  ["7 días:", "7 days:"],
+  ["kWh/día", "kWh/day"],
+  ["%/día", "%/day"],
+  ["Necesitamos al menos 6 horas de observaciones fiables con el vehículo aparcado y desconectado.", "At least 6 hours of reliable parked, unplugged observations are required."],
+  ["La variación del SOC está por debajo de 0,5 puntos porcentuales. No se detecta consumo por encima de la resolución de medida.", "SOC variation is below 0.5 percentage points. No drain above measurement resolution is detected."],
+  ["Configura la capacidad de referencia de la batería para convertir la variación de SOC en kWh.", "Configure the reference battery capacity to convert SOC variation into kWh."],
+  ["La variación observada supera el límite de plausibilidad; se descarta para evitar mostrar un falso consumo.", "The observed variation exceeds the plausibility limit; it is discarded to avoid reporting false drain."],
+  ["Configura un sensor binario de vehículo aparcado y otro de cable desconectado para activar el análisis.", "Configure a parked binary sensor and a disconnected-cable sensor to enable analysis."],
+  ["Sin pérdida detectable con la resolución del SOC; 0 es un indicador, no una medición de ausencia de consumo.", "No detectable loss at SOC resolution; 0 is an indicator, not proof of no drain."],
+  ["Estimación basada en SOC y capacidad configurada; no es una lectura directa del BMS y puede incluir temperatura o recalibración.", "Estimate based on SOC and configured capacity; not a direct BMS reading and may include temperature or recalibration effects."],
+  ["Límite orientativo de resolución (±1 punto de SOC): hasta", "Indicative resolution limit (±1 SOC point): up to"],
+  ["No es un límite físico garantizado.", "This is not a guaranteed physical limit."],
+  ["Consumo de batería en reposo", "Parked battery drain"],
+  ["Telemetría desactualizada", "Telemetry is stale"],
+  ["Telemetría no disponible", "Telemetry unavailable"],
+  ["Carga activa con cable desconectado", "Active charge with cable disconnected"],
+  ["Cable desconectado", "Cable disconnected"],
+  ["Listo para cargar · Cable conectado", "Ready to charge · Cable connected"],
+  ["Cargando · Flujo de energía activo", "Charging · Energy transfer active"],
+  ["Carga detenida · Cable conectado", "Charging stopped · Cable connected"],
+  ["Carga finalizada", "Charge finished"],
+  ["Estado que requiere atención", "State needs attention"],
+  ["Telemetría desactualizada · Sesión abierta", "Stale telemetry · Session open"],
+  ["Conexión no disponible", "Connection unavailable"],
+  ["Conexión sin monitorizar", "Connection not monitored"],
+  ["Sin configurar · Faltan sensores", "Not configured · Missing sensors"],
+  ["Doméstica AC", "Home AC"],
+  ["Doméstica DC", "Home DC"],
+  ["Doméstica · tipo pendiente", "Home · type pending"],
+  ["Pública AC", "Public AC"],
+  ["Pública DC", "Public DC"],
+  ["Pública · tipo pendiente", "Public · type pending"],
+  ["Doméstica y pública", "Home and public"],
+  ["Todo el histórico", "All history"],
+  ["divisa no registrada", "currency not recorded"],
+  ["Sólo telemetría", "Telemetry only"],
+  ["Sin dato", "No data"],
+  ["Cobertura por origen no conservada en estas estadísticas", "Source coverage was not retained in these statistics"],
+  ["Periodo de análisis", "Analysis period"],
+  ["Energía registrada", "Recorded energy"],
+  ["Coste conocido", "Known cost"],
+  ["Coste público conocido", "Known public cost"],
+  ["Otros costes conocidos", "Other known costs"],
+  ["Coste consolidado", "Final cost"],
+  ["Coste parcial conocido", "Known partial cost"],
+  ["Eficiencia por categoría", "Efficiency by category"],
+  ["Cobertura parcial", "Partial coverage"],
+  ["Información sobre resumen del histórico", "About the history summary"],
+  ["Tiempo efectivo medio", "Average active charge time"],
+  ["Tiempo de sesión medio", "Average session time"],
+  ["Energía · últimos 6 meses naturales", "Energy · last 6 calendar months"],
+  ["Media por carga", "Average per charge"],
+  ["No hay periodos con fecha registrada.", "No periods with a recorded date."],
+  ["Las cargas sin fecha válida sólo figuran en el total y en el histórico.", "Charges without a valid date appear only in totals and history."],
+  ["Información sobre análisis de cargas", "About charge analytics"],
+  ["Estadísticas mensuales y anuales", "Monthly and annual statistics"],
+  ["Resumen y evolución", "Summary and trends"],
+  ["Análisis de cargas", "Charging analytics"],
+  ["Coste total conocido", "Total known cost"],
+  ["Sólo sesiones con coste completo y energía de entrada válida", "Only sessions with full cost and valid input energy"],
+  ["Coste medio", "Average cost"],
+  ["cargas con coste y energía válidos", "charges with valid cost and energy"],
+  ["Métrica de evolución", "Trend metric"],
+  ["Selecciona una barra para ver el detalle", "Select a bar for details"],
+  ["Evolución anual", "Annual trend"],
+  ["Evolución mensual", "Monthly trend"],
+  ["Evolución semanal", "Weekly trend"],
+  ["Sin desglose", "No breakdown"],
+  ["Coste/kWh", "Cost/kWh"],
+  ["Información sobre cargas domésticas y públicas", "About home and public charges"],
+  ["Sin método registrado", "Method not recorded"],
+  ["Cobertura de coste público:", "Public cost coverage:"],
+  ["La eficiencia requiere energía de entrada válida del cargador. La energía de batería se mide o se estima mediante SOC y capacidad nominal. No se combinan AC y DC. El promedio heredado pondera por energía y se desglosa aquí por fuente.", "Efficiency requires valid charger input energy. Battery energy is measured or estimated with SOC and nominal capacity. AC and DC are not combined. The legacy average is energy-weighted and broken down by source here."],
+  ["Comparativa doméstica y pública", "Home and public comparison"],
+  ["Filtrar por tipo de carga", "Filter by charge type"],
+  ["Filtrar histórico por periodo", "Filter history by period"],
+  ["Filtros del histórico", "History filters"],
+  ["Histórico de cargas", "Charging history"],
+  ["Sesiones disponibles sólo en estadísticas", "Sessions available only in statistics"],
+  ["Sesiones sólo en estadísticas", "Sessions only in statistics"],
+  ["Objetivo: última lectura", "Target: last reading"],
+  ["Objetivo de batería no disponible", "Battery target unavailable"],
+  ["Objetivo alcanzado", "Target reached"],
+  ["Objetivo según última lectura · pendiente de confirmar", "Target based on last reading · unconfirmed"],
+  ["Progreso estimado por energía", "Energy-based progress estimate"],
+  ["Progreso hacia el objetivo", "Progress to target"],
+  ["Progreso registrado:", "Recorded progress:"],
+  ["del recorrido hasta el objetivo", "of the progress to target"],
+  ["Progreso registrado no disponible", "Recorded progress unavailable"],
+  ["última lectura", "last reading"],
+  ["Objetivo no disponible", "Target unavailable"],
+  ["Progreso hacia el objetivo no disponible", "Target progress unavailable"],
+  ["Escala de 0 a 100%", "Scale from 0 to 100%"],
+  ["Potencia manual", "Manual power"],
+  ["Potencia aprendida", "Learned power"],
+  ["Potencia medida", "Measured power"],
+  ["Potencia manual · respaldo", "Manual power · fallback"],
+  ["Pendiente de aprender", "Waiting for learning"],
+  ["Ritmo SOC observado", "Observed SOC rate"],
+  ["cargas AC", "AC charges"],
+  ["carga doméstica actual", "current home charge"],
+  ["carga actual", "current charge"],
+  ["Curva DC histórica", "Historical DC curve"],
+  ["del recorrido observado", "of the observed progress"],
+  ["resto a ritmo actual", "remainder at current rate"],
+  ["adaptada al ritmo actual", "adjusted to current rate"],
+  ["Ritmo SOC actual constante", "Constant current SOC rate"],
+  ["Potencia actual constante", "Constant current power"],
+  ["puede variar al subir el SOC", "may vary as SOC rises"],
+  ["Potencia media reciente", "Recent average power"],
+  ["Potencia actual", "Current power"],
+  ["Última potencia conocida · estimación", "Last known power · estimate"],
+  ["Potencia habitual · respaldo", "Typical power · fallback"],
+  ["SOC estimado", "Estimated SOC"],
+  ["Potencia habitual", "Typical power"],
+  ["Estimación con últimas lecturas", "Estimate using last readings"],
+  ["En pausa", "Paused"],
+  ["Calculando tiempo restante…", "Estimating time remaining…"],
+  ["Pendiente de aprender potencia", "Waiting to learn power"],
+  ["Cargas · Última carga", "Charges · Last charge"],
+  ["Indicada por el vehículo", "Vehicle-reported"],
+  ["Autonomía no disponible", "Range unavailable"],
+  ["AUTONOMÍA", "RANGE"],
+  ["Telemetría actual del vehículo", "Current vehicle telemetry"],
+  ["BATERÍA ACTUAL", "CURRENT BATTERY"],
+  ["KILOMETRAJE", "ODOMETER"],
+  ["Batería inicial · provisional", "Initial SOC · provisional"],
+  ["Batería inicial · aproximada", "Initial SOC · approximate"],
+  ["Batería inicial", "Initial battery"],
+  ["Batería final · provisional", "Final SOC · provisional"],
+  ["Batería final", "Final battery"],
+  ["ENERGÍA REGISTRADA · VEHÍCULO", "RECORDED ENERGY · VEHICLE"],
+  ["ENERGÍA ENTREGADA", "DELIVERED ENERGY"],
+  ["TELEMETRÍA DEL VEHÍCULO", "VEHICLE TELEMETRY"],
+  ["Última sesión consolidada", "Last finalized session"],
+  ["Última carga", "Last charge"],
+  ["Batería de la última sesión", "Last session battery"],
+  ["GUARDADA", "SAVED"],
+  ["NO NECESITA CARGA", "NO CHARGE NEEDED"],
+  ["POR CONFIRMAR", "UNCONFIRMED"],
+  ["EN ESPERA", "IDLE"],
+  ["Último SOC", "Last SOC"],
+  ["Batería actual", "Current battery"],
+  ["Último objetivo", "Last target"],
+  ["puntos hasta el objetivo", "points to target"],
+  ["Objetivo alcanzado según lectura disponible", "Target reached based on available reading"],
+  ["Configura un objetivo de batería válido.", "Configure a valid battery target."],
+  ["No es necesario cargar: ya has alcanzado o superado tu objetivo.", "No charge needed: you have reached or exceeded your target."],
+  ["Según la última lectura, se alcanzó el objetivo. Actualiza los datos para confirmar si necesitas cargar.", "The last reading indicates the target was reached. Refresh data to confirm whether charging is needed."],
+  ["Estimación según la potencia de carga indicada.", "Estimate based on the displayed charging power."],
+  ["No hay una lectura válida de batería.", "No valid battery reading is available."],
+  ["Configura la capacidad útil de la batería.", "Configure the usable battery capacity."],
+  ["Revisa la eficiencia de carga configurada.", "Check the configured charging efficiency."],
+  ["Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida.", "Set manual power or wait for ChargeTrack to learn from a valid session."],
+  ["No se puede calcular la previsión con los datos actuales.", "The forecast cannot be calculated with the current data."],
+  ["Pendiente de configurar", "Not configured yet"],
+  ["TIEMPO ESTIMADO DE CARGA", "ESTIMATED CHARGING TIME"],
+  ["Configura un objetivo de batería para calcular el tiempo necesario.", "Configure a battery target to calculate charging time."],
+  ["Previsión de próxima carga", "Next charge forecast"],
+  ["Próxima carga", "Next charge"],
+  ["Estado de batería", "Battery state"],
+  ["Sesión en curso", "Session in progress"],
+  ["Transferencia detenida · esperando desconexión o reanudación", "Transfer stopped · waiting for unplug or resume"],
+  ["Sesión abierta · esperando nueva telemetría", "Session open · waiting for fresh telemetry"],
+  ["Datos en actualización", "Updating data"],
+  ["La carga está temporalmente detenida", "Charging is temporarily paused"],
+  ["EN PAUSA", "PAUSED"],
+  ["RESUMEN", "SUMMARY"],
+  ["Aumento de batería no disponible", "Battery increase unavailable"],
+  ["puntos porcentuales", "percentage points"],
+  ["PUNTOS", "POINTS"],
+  ["Batería estimada", "Estimated battery"],
+  ["OBJETIVO DE CARGA", "CHARGE TARGET"],
+  ["ÚLTIMA POTENCIA", "LAST POWER"],
+  ["POTENCIA ACTUAL", "CURRENT POWER"],
+  ["Sin cálculo", "Not calculated"],
+  ["km/h de autonomía", "km/h of gained range"],
+  ["Velocidad real de carga", "Actual charging rate"],
+  ["Fin observado", "Observed end"],
+  ["En curso", "In progress"],
+  ["El cierre se confirma al recibir la desconexión del vehículo. El tiempo efectivo no incluye pausas.", "Completion is confirmed when vehicle disconnect is reported. Active time excludes pauses."],
+  ["Confirmar y guardar carga", "Confirm and save charge"],
+  ["La carga está detenida. Confirma para guardar esta sesión en el histórico.", "Charging has stopped. Confirm to save this session in history."],
+  ["Esperando señales de carga en OFF y una lectura válida de potencia igual a 0 W.", "Waiting for charge state OFF and a valid power reading equal to 0 W."],
+  ["Coste total", "Total cost"],
+  ["Inicio", "Start"],
+  ["Fin", "End"],
+  ["SOH del BMS", "BMS SOH"],
+  ["SOH orientativo", "Indicative SOH"],
+  ["SOH estimado", "Estimated SOH"],
+  ["Diferencia orientativa", "Indicative difference"],
+  ["Pérdida estimada", "Estimated loss"],
+  ["Rango orientativo:", "Indicative range:"],
+  ["La capacidad nominal está dentro del rango.", "Nominal capacity is within the range."],
+  ["Información sobre salud de batería", "About battery health"],
+  ["Periodo de muestra:", "Sample period:"],
+  ["Salud estimada de batería", "Estimated battery health"],
+  ["Salud de batería", "Battery health"],
+  ["Capacidad estimada", "Estimated capacity"],
+  ["Aún no hay datos de energía suficientes", "Insufficient energy data yet"],
+  ["Información sobre energía por carga", "About energy per charge"],
+  ["La línea discontinua muestra la tendencia lineal", "The dashed line shows the linear trend"],
+  ["Coste parcial", "Partial cost"],
+  ["Coste público introducido", "Entered public cost"],
+  ["Sin costes calculables todavía", "No calculable costs yet"],
+  ["Información sobre coste por carga", "About cost per charge"],
+  ["Los costes parciales se muestran atenuados", "Partial costs are shown faded"],
+  ["Energía por carga", "Energy per charge"],
+  ["Coste por carga", "Cost per charge"],
+  ["últimas", "last"],
+  ["Medición no disponible", "Measurement unavailable"],
+  ["Medición parcial", "Partial measurement"],
+  ["cobertura", "coverage"],
+  ["Medición completa", "Complete measurement"],
+  ["Doméstica", "Home"],
+  ["Pública", "Public"],
+  ["Tipo pendiente", "Type pending"],
+  ["Corregida manualmente", "Manually corrected"],
+  ["Corregir tipo de carga", "Correct charge location"],
+  ["Corregido manualmente", "Manually corrected"],
+  ["Corregir tipo AC/DC", "Correct AC/DC type"],
+  ["Coste público (€)", "Public cost (€)"],
+  ["Coste de esta carga pública en euros", "Cost of this public charge in euros"],
+  ["Sin ticket guardado", "No saved receipt"],
+  ["Se prioriza el contador validado.", "A validated meter takes priority."],
+  ["Energía entregada (kWh)", "Delivered energy (kWh)"],
+  ["Energía entregada por el cargador según ticket", "Charger-delivered energy from receipt"],
+  ["Guardar kWh", "Save kWh"],
+  ["Corregida", "Corrected"],
+  ["SOC no registrado", "SOC not recorded"],
+  ["SOC inicial aproximado", "Approximate initial SOC"],
+  ["Est. batería", "Battery est."],
+  ["Sin coste", "No cost"],
+  ["Incremento de batería", "Battery increase"],
+  ["Incremento no calculable", "Increase unavailable"],
+  ["Incremento de batería no disponible", "Battery increase unavailable"],
+  ["Detalles y editar ticket", "Details and edit receipt"],
+  ["Detalles de la carga", "Charge details"],
+  ["Desconexión o fin de sesión", "Disconnect or session end"],
+  ["Fin de transferencia", "Transfer end"],
+  ["Consolidada", "Finalized"],
+  ["Estimación hasta último SOC", "Estimate through last SOC"],
+  ["Batería estimada por SOC", "Battery estimate from SOC"],
+  ["Consulta las sesiones disponibles sólo en estadísticas.", "View sessions available only in statistics."],
+  ["No hay cargas que coincidan con los filtros.", "No charges match the selected filters."],
+  ["Aún no hay cargas consolidadas.", "No finalized charges yet."],
+  ["Cuando finalice tu primera sesión, aparecerá aquí el resumen.", "When your first session finishes, its summary will appear here."],
+  ["Mostrar más", "Show more"],
+  ["Introduce un importe válido igual o superior a 0 €.", "Enter a valid amount of at least €0."],
+  ["Introduce los kWh positivos del ticket o deja el campo vacío.", "Enter positive receipt kWh or leave the field blank."],
+  ["No se ha podido guardar la energía del ticket.", "Could not save receipt energy."],
+  ["No se ha podido guardar el tipo AC/DC. Inténtalo de nuevo.", "Could not save AC/DC type. Try again."],
+  ["Guardando carga…", "Saving charge…"],
+  ["Reintentar confirmación", "Retry confirmation"],
+  ["Todo", "All"],
+  ["Periodo de autonomía", "Range period"],
+  ["Periodo de consumo", "Consumption period"],
+  ["Curva de carga", "Charging curve"],
+  ["Carga pública", "Public charge"],
+  ["No hay curva pública registrada para esta sesión.", "No public charging curve was recorded for this session."],
+  ["Recopilando telemetría del vehículo para la curva pública.", "Collecting vehicle telemetry for the public charging curve."],
+  ["Información sobre curva de carga", "About the charging curve"],
+  ["Energía batería estimada", "Estimated battery energy"],
+  ["Autonomía indicada", "Indicated range"],
+  ["Autonomía CLTC", "CLTC range"],
+  ["Datos sin muestra conservada", "Data without retained samples"],
+  ["Telemetría de sesión", "Session telemetry"],
+  ["Recopilando datos suficientes para dibujar la curva.", "Collecting sufficient data to plot the curve."],
+  ["Se necesitan muestras de batería, potencia o energía de la sesión.", "Session battery, power or energy samples are required."],
+  ["Curva de carga multivariable", "Multi-series charging curve"],
+  ["Carga pública · telemetría del vehículo", "Public charge · vehicle telemetry"],
+  ["Evolución durante la sesión", "Session progress"],
+  ["Tiempo transcurrido", "Elapsed time"],
+  ["Última observación", "Last observation"],
+  ["Línea vertical discontinua: fin de carga observado", "Vertical dashed line: observed charge end"],
+  ["Guía entre muestras", "Guide between samples"],
+  ["Datos históricos no disponibles", "Historical data unavailable"],
+  ["Sin lecturas registradas", "No recorded readings"],
+  ["No se reconstruyen valores.", "Values are not reconstructed."],
+  ["Toca la gráfica o pasa el cursor para consultar la hora y el valor de cada muestra. Usa las flechas del teclado para recorrerlas.", "Tap or hover over the graph to view each sample’s time and value. Use the keyboard arrows to explore."],
+  ["Las guías discontinuas entre lecturas de batería unen muestras separadas entre 10 y 30 min; no son mediciones intermedias. Los huecos mayores o los de potencia y energía se conservan.", "Dashed guides connect SOC readings 10–30 minutes apart; they are not intermediate measurements. Larger gaps and power/energy gaps are preserved."],
+  ["Curva resumida: conserva lecturas reales del inicio al final y los extremos de cada tramo.", "Compacted curve: retains real observations from start to finish and segment endpoints."],
+  ["Puntos: lecturas reales.", "Points: actual readings."],
+  ["Línea discontinua: más de 10 min sin lecturas; guía visual, no medición.", "Dashed line: over 10 min without readings; visual guide, not measurement."],
+  ["Separación: pausa, reinicio o interrupción de telemetría.", "Break: pause, restart or telemetry interruption."],
+  ["La energía integrada no se extrapola.", "Integrated energy is not extrapolated."],
+  ["Sin muestra registrada en esta serie a esa hora", "No sample recorded in this series at that time"],
+  ["Sin muestra conservada en este tramo", "No retained sample in this segment"],
+  ["Último informe:", "Last report:"],
+  ["30 días", "30 days"],
+  ["3 meses", "3 months"],
+  ["9 meses", "9 months"],
+  ["1 año", "1 year"],
+  ["2 años", "2 years"],
+  ["3 años", "3 years"],
+  ["1 a", "1 y"],
+  ["2 a", "2 y"],
+  ["3 a", "3 y"],
+  ["Evolución del consumo", "Consumption history"],
+  ["Faltan datos de consumo.", "Consumption data missing."],
+  ["Información sobre la gráfica de consumo", "About the consumption graph"],
+  ["Configura el sensor de energía total acumulada y utiliza el odómetro ya configurado en ChargeTrack.", "Configure the accumulated energy sensor and use the odometer already configured in ChargeTrack."],
+  ["Consumo real", "Driving consumption"],
+  ["Energía de recarga / 100 km", "Charging input / 100 km"],
+  ["Consumo calculado", "Calculated consumption"],
+  ["Unidades no compatibles: energía en kWh o Wh, kilometraje en km, m o mi y si está configurada, media en kWh/100 km, Wh/km o km/kWh (entre otras unidades compatibles).", "Incompatible units: energy in kWh or Wh, mileage in km, m or mi, and if configured, average in kWh/100 km, Wh/km or km/kWh (among other compatible units)."],
+  ["Consultando estadísticas de Home Assistant…", "Loading Home Assistant statistics…"],
+  ["La gráfica aparecerá cuando existan estadísticas de energía y kilometraje.", "The graph will appear when energy and mileage statistics are available."],
+  ["El consumo real necesita variaciones válidas del contador de energía y del kilometraje.", "Driving consumption requires valid increments in energy and mileage."],
+  ["Evolución del consumo real y kilómetros diarios", "Driving consumption history and daily distance"],
+  ["Media 6 semanas", "6-week average"],
+  ["Kilómetros (escala visual propia)", "Distance (separate visual scale)"],
+  ["Origen del contador sin confirmar. Selecciónalo en la integración para distinguir consumo del vehículo y energía de recarga.", "Meter source unconfirmed. Select it in the integration to distinguish vehicle consumption from charging input."],
+  ["Qué muestra cada serie", "What each series shows"],
+  ["diferencias de energía acumulada / diferencias de kilometraje × 100, suavizado mediante una ventana móvil de 7 días (3 meses en la vista de todo el histórico). Solo se muestra cuando la ventana acumula al menos 20 km. Saltos, reinicios y huecos interrumpen la curva.", "accumulated energy difference / mileage difference × 100, smoothed with a 7-day rolling window (3 months in all-history view). Shown only when the window covers at least 20 km. Jumps, resets and gaps break the curve."],
+  ["Media 6 semanas (opcional):", "6-week average (optional):"],
+  ["estadística media diaria del sensor del vehículo, si está configurado.", "daily mean statistics of the vehicle sensor, if configured."],
+  ["Barras verdes:", "Green bars:"],
+  ["diferencia del kilometraje acumulado en cada periodo. Utilizan una escala visual independiente de las líneas de consumo.", "accumulated mileage difference in each period. They use a visual scale independent of consumption lines."],
+  ["Toca la gráfica o pasa el ratón por encima para consultar la lectura más cercana. Usa las flechas del teclado para recorrer las muestras.", "Tap or hover over the graph to inspect the nearest reading. Use keyboard arrows to move between samples."],
+  ["Se conserva la última pareja coherente de SOC y autonomía.", "The last coherent SOC and range pair is retained."],
+  ["Proyección no fiable por debajo del 5% de SOC.", "Projection unreliable below 5% SOC."],
+  ["Última proyección coherente de hace", "Last coherent projection from"],
+  ["Autonomía orientativa por consumo:", "Indicative consumption-based range:"],
+  ["km al 100% (capacidad de referencia", "km at 100% (reference capacity"],
+  ["media del vehículo", "vehicle average"],
+  ["contador acumulado del vehículo", "cumulative vehicle meter"],
+  ["Autonomía restante indicada", "Indicated remaining range"],
+  ["Proyección indicada al 100 %", "Indicated projection at 100%"],
+  ["Autonomía restante en condiciones favorables", "Favorable-condition remaining range"],
+  ["Autonomía en condiciones favorables al 100 %", "Favorable-condition range at 100%"],
+  ["Consultando el histórico de Home Assistant…", "Loading Home Assistant history…"],
+  ["No se pudieron consultar las estadísticas de Home Assistant.", "Could not retrieve Home Assistant statistics."],
+  ["Las curvas aparecerán cuando Home Assistant disponga de estadísticas de largo plazo.", "Curves will appear when Home Assistant has long-term statistics."],
+  ["Información sobre la gráfica de autonomía", "About the range graph"],
+  ["Evolución de autonomía", "Range history"],
+  ["Autonomía actual indicada por el vehículo", "Current vehicle-indicated range"],
+  ["kilómetros que estima el vehículo con la batería actual.", "distance estimated by the vehicle with its current battery."],
+  ["Autonomía en condiciones favorables", "Favorable-condition range"],
+  ["kilómetros restantes según la estimación optimista del vehículo.", "remaining distance according to the vehicle’s optimistic estimate."],
+  ["autonomía calculada a partir de la referencia favorable del vehículo y del SOC.", "range calculated from the vehicle’s favorable estimate and SOC."],
+  ["Marcas verticales:", "Vertical markers:"],
+  ["indican cuándo comenzó una sesión de carga.", "indicate when a charging session started."],
+  ["Qué muestra cada línea", "What each line shows"],
+  ["Evolución histórica de autonomía en kilómetros", "Range history in kilometers"],
+  ["Mi vehículo", "My vehicle"],
+  ["Estado de carga", "Charging status"],
+  ["Batería al inicio", "Initial battery"],
+  ["Batería al final", "Final battery"],
+  ["Aumento de batería", "Battery increase"],
+  ["Velocidad SOC por hora", "SOC rate per hour"],
+  ["Autonomía ganada por hora", "Range gained per hour"],
+  ["Batería en reposo · Consumo estimado", "Parked battery · Estimated drain"],
+  ["SOC objetivo (sensor del vehículo o cargador)", "Target SOC (vehicle or charger sensor)"],
+  ["Potencia instantánea de carga (W o kW)", "Instantaneous charging power (W or kW)"],
+  ["Autonomía CLTC (opcional)", "CLTC range (optional)"],
+  ["Cable conectado", "Cable connected"],
+  ["Vehículo aparcado (necesario para analizar consumo en reposo)", "Vehicle parked (required for parked drain analysis)"],
+  ["Duración", "Duration"],
+  ["Eficiencia de carga · Categoría", "Charging efficiency · Category"],
+  ["Energía de entrada medida · Categoría", "Measured input energy · Category"],
+  ["Salud batería · SOH", "Battery health · SOH"],
+  ["Salud batería · Capacidad", "Battery health · Capacity"],
+  ["Salud batería · Pérdida", "Battery health · Loss"],
+  ["Salud batería · Sesiones válidas", "Battery health · Valid sessions"],
+  ["Salud batería · Confianza", "Battery health · Confidence"],
+  ["Confirmar finalización manual", "Confirm manual finalization"],
+  ["Perfil del vehículo y cargador", "Vehicle and charger profile"],
+  ["Selecciona un perfil…", "Select a profile…"],
+  ["Selecciona el perfil de ChargeTrack. Los sensores se configuran únicamente en las opciones de la integración.", "Select the ChargeTrack profile. Sensors are configured only in the integration options."],
+  ["Leyenda de estados del cargador", "Charger state legend"],
+  ["Estados visuales del cargador (10)", "Visual charger states (10)"],
+  ["Anomalía de conexión", "Connection anomaly"],
+  ["Error del cargador", "Charger error"],
+  ["Listo · Cable conectado", "Ready · Cable connected"],
+  ["Detenida · Cable conectado", "Stopped · Cable connected"],
+  ["Carga completada pendiente de consolidación", "Charge completed, awaiting finalization"],
+  ["Completada · Pendiente de guardar", "Completed · Awaiting save"],
+  ["Inactivo, sin cable conectado", "Idle, cable disconnected"],
+  ["Inactivo · Sin cable", "Idle · Unplugged"],
+  ["Sin configurar", "Not configured"],
+  ["Actualizar perfiles", "Refresh profiles"],
+  ["Nombre visible", "Display name"],
+  ["Densidad de información", "Display density"],
+  ["Compacto · esencial", "Compact · essentials"],
+  ["Equilibrado · resumen", "Balanced · overview"],
+  ["Completo · histórico", "Complete · history"],
+  ["Automática", "Automatic"],
+  ["Clara", "Light"],
+  ["Oscura", "Dark"],
+  ["Mostrar gráfica de evolución de autonomía", "Show range history graph"],
+  ["Periodo de la gráfica de autonomía", "Range history period"],
+  ["Mostrar gráfica de evolución del consumo", "Show consumption history graph"],
+  ["Periodo de la gráfica de consumo", "Consumption history period"],
+  ["Los sensores de la gráfica de consumo se configuran en ChargeTrack → Opciones → Sensores y comportamiento. Deben disponer de estadísticas de largo plazo; energía y kilometraje serán contadores acumulativos.", "Consumption graph sensors are configured in ChargeTrack → Options → Sensors and behavior. They must have long-term statistics; energy and odometer must be cumulative counters."],
+  ["La capacidad nominal y la eficiencia de carga se configuran una sola vez en ChargeTrack → Opciones → Sensores y comportamiento. La tarjeta reutiliza esos mismos valores para la previsión y la salud de batería.", "Nominal capacity and charging efficiency are configured once in ChargeTrack → Options → Sensors and behavior. The card reuses these values for forecasts and battery health."],
+  ["Editar entidades manualmente", "Edit entities manually"],
+  ["Máximo de cargas históricas", "Maximum historical charges"],
+  ["El SOC objetivo debe ser una entidad existente del vehículo o del cargador (sensor.*, input_number.* o number.*).", "Target SOC must be an existing vehicle or charger entity (sensor.*, input_number.* or number.*)."],
+  ["Entidades sincronizadas con la integración. Edita sensores en ChargeTrack → Opciones; aquí solo se configura la presentación.", "Entities synced with the integration. Edit sensors in ChargeTrack → Options; configure presentation only here."],
+  ["Perfil no disponible. Selecciona el perfil correcto; las entidades guardadas no se utilizan.", "Profile unavailable. Select the correct profile; saved entities are not used."],
+  ["Selecciona un perfil para sincronizar las entidades. Las tarjetas antiguas sin perfil pueden conservar sus entidades manuales.", "Select a profile to synchronize entities. Older unlinked cards may keep manual entities."],
+  ["No se han podido cargar los perfiles; puedes seguir usando la configuración guardada.", "Could not load profiles; you can keep using the saved configuration."],
+  ["Ocultar entidades manuales", "Hide manual entities"],
+  ["Resumen de carga, batería, coste e histórico de vehículo eléctrico.", "EV charging, battery, cost and history overview."],
+  ["Importe opcional; déjalo vacío y guarda para borrar el coste.", "Optional amount; leave blank and save to clear the cost."],
+  ["Ticket opcional; vacío y guardar lo elimina.", "Optional receipt; leave blank and save to clear it."],
+  ["Se utiliza en el histórico, estadísticas y coste/kWh; eficiencia si hay SOC inicial y final.", "Used in history, statistics and cost/kWh; efficiency requires initial and final SOC."],
+  ["Toca una barra o pasa el cursor para ver su valor.", "Tap or hover over a bar to see its value."],
+  ["Energía de cada sesión: contador validado o ticket; sin ellos, telemetría registrada (puede ser parcial)", "Energy per session: validated meter or receipt; otherwise recorded telemetry (may be partial)"],
+  ["La capacidad real también puede variar.", "Actual capacity may also vary."],
+  ["Rango orientativo de resolución", "Indicative resolution range"],
+  ["No es un intervalo de confianza estadístico", "Not a statistical confidence interval"],
+  ["Sin método", "not specified"],
+  ["GUARDADO", "SAVED"],
+  ["Guardado:", "Saved:"],
+  ["Guardar", "Save"],
+  ["Pendiente", "Pending"],
+  ["Parcial", "Partial"],
+  ["Final", "Final"],
+  ["Provisional", "Provisional"],
+  ["Medida", "Measured"],
+  ["Estimada", "Estimated"],
+  ["estimado", "estimated"],
+  ["estimadas", "estimated"],
+  ["Medido", "Measured"],
+  ["Corregido", "Corrected"],
+  ["Tiempo", "Time"],
+  ["Coste", "Cost"],
+  ["Energía", "Energy"],
+  ["Potencia", "Power"],
+  ["Batería", "Battery"],
+  ["Autonomía", "Range"],
+  ["Kilometraje", "Odometer"],
+  ["Kilómetros", "Distance"],
+  ["Odómetro", "Odometer"],
+  ["Vehículo", "Vehicle"],
+  ["Cargador", "Charger"],
+  ["Eficiencia", "Efficiency"],
+  ["Carga", "Charge"],
+  ["Cargas", "Charges"],
+  ["Histórico", "History"],
+  ["Año", "Year"],
+  ["Mes", "Month"],
+  ["Tipo", "Type"],
+  ["Periodo", "Period"],
+  ["Ubicación", "Location"],
+  ["Cuenta", "Account"],
+  ["Todas", "All"],
+  ["Sí", "Yes"],
+  ["No", "No"],
+  ["Detalle", "Details"],
+  ["Pausada", "Paused"],
+  ["Detenida", "Stopped"],
+  ["Inactivo", "Idle"],
+  ["Listo", "Ready"],
+  ["Pérdidas", "Losses"],
+  ["sesiones", "sessions"],
+  ["sesión", "session"],
+  ["registros", "records"],
+  ["cargas", "charges"],
+  ["carga", "charge"],
+  ["estimación", "estimate"],
+  ["consumo", "consumption"],
+  ["media", "average"],
+  ["lecturas", "readings"],
+  ["muestras", "samples"],
+  ["muestra", "sample"],
+  ["días", "days"],
+  ["día", "day"],
+  ["meses", "months"],
+  ["años", "years"],
+  ["año", "year"],
+  ["puntos", "points"],
+  ["cobertura", "coverage"],
+  ["Contador", "Meter"],
+  ["Ticket", "Receipt"],
+  ["Telemetría", "Telemetry"],
+  ["Tarifa", "Tariff"],
+  ["histórico", "history"],
+  ["Total", "Total"],
+  ["restantes", "remaining"],
+  ["clasificadas", "classified"],
+  ["Energía total registrada", "Total recorded energy"],
+  ["Energía total", "Total energy"],
+  ["Eficiencia de carga", "Charging efficiency"],
+  ["Diferencia entre energía medida y estimada", "Difference between measured and estimated energy"],
+  ["Todos", "All"],
+  ["Suma de registros; desglose por fuente y cobertura a continuación", "Sum of records; source and coverage breakdown below"],
+  ["La suma registrada no es necesariamente energía completa entregada por cargadores. Cada sesión se contabiliza una sola vez; la fuente prioritaria es contador validado o ticket.", "Recorded energy is not necessarily complete charger-delivered energy. Each session is counted once; a validated meter or receipt takes priority."],
+  ["Las sesiones en otras monedas no se suman al total:", "Sessions in other currencies are not added to the total:"],
+  ["cargas sin divisa registrada; sus importes individuales se conservan, no se suman.", "charges without a recorded currency; their individual amounts are retained, not added."],
+  ["El coste medio incluye sólo pares de coste completo y energía de entrada válida.", "Average cost includes only pairs of complete cost and valid input energy."],
+  ["cargas con coste conocido tienen distribución tarifaria estimada.", "charges with known cost use estimated tariff allocation."],
+  ["Las divisas desconocidas no se suman.", "Unknown currencies are not added together."],
+  ["Otras divisas:", "Other currencies:"],
+  ["Otros costes conocidos de estadísticas:", "Other known costs from statistics:"],
+  ["Selecciona Mes, Año o Total para cambiar el periodo de los dos bloques superiores según el calendario de Home Assistant. Las barras no inventan lecturas. El coste conocido puede ser parcial; el detalle muestra los importes y la eficiencia separada por tipo.", "Choose Month, Year or Total to change both summary panels according to the Home Assistant calendar. Bar charts do not create readings. Known cost may be partial; details show amounts and efficiency by type."],
+  ["El coste/kWh usa pares válidos de coste completo y energía. Los costes públicos se calculan con importes introducidos.", "Cost/kWh uses valid pairs of complete cost and energy. Public costs use entered amounts."],
+  ["extrapolación de autonomía restante del vehículo ÷ SOC × 100; no es una medición independiente de autonomía real.", "extrapolation of vehicle-indicated remaining range ÷ SOC × 100; not an independent measurement of actual range."],
+  ["Lectura:", "Reading:"],
+  ["Eficiencia mixta", "Mixed efficiency"],
+  ["Cargas con coste conocido", "Charges with known cost"],
+  ["sesiones analizadas válidas. Las estimaciones requieren al menos 3 sesiones independientes comparables. Los datos del BMS prevalecen cuando están disponibles.", "valid sessions analyzed. Estimates require at least 3 independent comparable sessions. BMS readings take priority when available."],
+  ["Última lectura BMS:", "Last BMS reading:"],
+  ["Capacidad orientativa:", "Indicative capacity:"],
+  ["Sensibilidad a la resolución del SOC, dispersión y, si procede, eficiencia supuesta (±10 puntos, limitada al intervalo 70–100 %).", "Sensitivity to SOC resolution, dispersion and, where applicable, assumed efficiency (±10 points, bounded to 70–100%)."],
+  ["Eficiencia configurada:", "Configured efficiency:"],
+  ["Sin energía neta medida, no se puede separar pérdida de capacidad y pérdidas de carga.", "Without measured net battery energy, capacity loss cannot be separated from charging losses."],
+  ["Dispersión robusta:", "Robust dispersion:"],
+  ["Tendencia relativa entre grupos de muestras:", "Relative trend between sample groups:"],
+  ["Puede variar por temperatura o recalibración; no demuestra degradación irreversible.", "May vary with temperature or recalibration; it does not prove irreversible degradation."],
+  ["Sesiones descartadas:", "Excluded sessions:"],
+  ["La capacidad estimada supera la referencia configurada", "The estimated capacity exceeds the configured reference"],
+  ["Comprueba los datos; el SoH central se limita al 100 %, pero el rango de sensibilidad no se recorta.", "Check the data; central SoH is capped at 100%, but the sensitivity range is not truncated."],
+  ["Contador de consumo del vehículo; puede incluir climatización y otros auxiliares.", "Vehicle consumption meter; may include climate control and other auxiliary loads."],
+  ["Energía suministrada al cargar, incluidas pérdidas; no equivale al consumo de conducción.", "Energy delivered during charging, including losses; it is not driving consumption."],
+  ["EFICIENCIA ESTIMADA", "ESTIMATED EFFICIENCY"],
+  ["EFICIENCIA MEDIDA", "MEASURED EFFICIENCY"],
+  ["Eficiencia estimada", "Estimated efficiency"],
+  ["Eficiencia medida", "Measured efficiency"],
+  ["Objetivo", "Target"],
+  ["Consumido", "Consumed"],
+  ["Mixta", "Mixed"],
+  ["restos", "remainder"],
+  ["Sin método registrado", "Method not recorded"],
+  ["Estimación orientativa", "Indicative estimate"],
+  ["Ahorrado", "Saved"]
+];
+const CT_EN_ENTRIES = new Map(CT_EN_LABELS.map(([es,en])=>[es.toLocaleLowerCase("es"),en]));
+const CT_EN_PATTERN = new RegExp(
+  "(?<![\\p{L}\\p{N}_])(?:"+[...CT_EN_ENTRIES.keys()].sort((a,b)=>b.length-a.length)
+    .map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?![\\p{L}\\p{N}_])","giu");
+function chargeTrackText(text, hass) {
+  if (chargeTrackLanguage(hass)!=="en" || typeof text!=="string" || !text) return text;
+  // Dynamic number/date phrases: numbers have already been formatted for HA's
+  // locale. Only translate natural-language connectors, not stored values.
+  const protectedValues=[];
+  const masked=text.replace(/\b(?:sensor|binary_sensor|number|input_number|button|switch|device_tracker)\.[a-z0-9_]+\b|https?:\/\/[^\s]+/gi,match=>{protectedValues.push(match);return "\uE000"+(protectedValues.length-1)+"\uE001";});
+  const value = masked.replace(/hace (\d+(?:[.,]\d+)?)\s*(min|h)\b/gi,"$1 $2 ago")
+    .replace(/(\d+)\s+de\s+(\d+)/gi,"$1 of $2");
+  const translated=value.replace(CT_EN_PATTERN,matched=>{
+    let result=CT_EN_ENTRIES.get(matched.toLocaleLowerCase("es"));
+    if (!result) return matched;
+    const cased=/\p{Lu}/u.test(matched);
+    if(cased && matched===matched.toLocaleUpperCase("es") && matched!==matched.toLocaleLowerCase("es")) return result.toUpperCase();
+    if(/^[a-záéíóúñü]/u.test(matched)&&/^[A-Z]/.test(result)) result=result[0].toLowerCase()+result.slice(1);
+    if(/^[A-ZÁÉÍÓÚÑÜ]/u.test(matched)&&/^[a-z]/.test(result)) result=result[0].toUpperCase()+result.slice(1);
+    return result;
+  });
+  return translated.replace(/\uE000(\d+)\uE001/g,(all,index)=>protectedValues[Number(index)]??all);
+}
+function chargeTrackMarkup(markup,hass) {
+  if (chargeTrackLanguage(hass)!=="en" || typeof markup!=="string") return markup;
+  // Translate only rendered text and explicitly user-visible attributes.
+  // Never apply replacements to CSS, identifiers, href/src, value, data-*
+  // arguments, or user-supplied names. Retain markup structure and escaping.
+  const parts=markup.match(/<style\b[^>]*>[\s\S]*?<\/style\s*>|<!--[\s\S]*?-->|<(?:"[^"]*"|'[^']*'|[^'">])*>|[^<]+|</gi)||[];
+  let literalDepth=0;
+  let literalTag="";
+  return parts.map(part=>{
+    if(/^<style\b|^<!--/i.test(part)) return part;
+    if(part.startsWith("<")){
+      if(literalDepth){
+        if(new RegExp("^</"+literalTag+"\\s*>","i").test(part)) literalDepth=0;
+        return part;
+      }
+      const userText=part.match(/^<(h2)\b/i)||part.match(/^<(\w+)\b[^>]*\bdata-ct-literal(?:\s|=|>)/i)||part.match(/^<(div)\b[^>]*class=["']vehicle-subtitle["']/i);
+      if(userText){literalDepth=1;literalTag=userText[1];return part;}
+      return part.replace(/\b(aria-label|alt|title|placeholder)=(["'])(.*?)\2/gi,(all,key,quote,val)=>{
+        if(key.toLowerCase()==="alt"&&/class=["']state-scene-image["']/.test(part)){
+          const separator=val.lastIndexOf(" · ");
+          if(separator>=0)return key+"="+quote+val.slice(0,separator+3)+chargeTrackText(val.slice(separator+3),hass)+quote;
+        }
+        // Apostrophes introduced in a single-quoted attribute must be escaped.
+        const translated=chargeTrackText(val,hass).replace(quote==="'"?/'/g:/"/g,quote==="'"?"&#39;":"&quot;");
+        return key+"="+quote+translated+quote;
+      });
+    }
+    return literalDepth?part:chargeTrackText(part,hass);
+  }).join("");
+}
+
+
 if (typeof customElements.get !== "function" || !customElements.get("ev-charge-tracker-card"))
   customElements.define("ev-charge-tracker-card", EVChargeTrackerCard);
 if (typeof customElements.get !== "function" || !customElements.get("ev-charge-tracker-card-editor"))
@@ -3424,7 +4137,7 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some(card => card.type === "ev-charge-tracker-card")) window.customCards.push({
   type: "ev-charge-tracker-card",
   name: "ChargeTrack",
-  description: "Resumen de carga, batería, coste e histórico de vehículo eléctrico.",
+  description: "EV charging, battery, cost and history · Resumen de cargas, batería, coste e histórico.",
   preview: true,
   version: CARD_VERSION,
 });
