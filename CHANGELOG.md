@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.2.49 — Marketplace readiness
+
+- Native Home Assistant Marketplace install/setup links and a guided card setup; automatic registration when the frontend is loaded, without duplicating existing Lovelace resources.
+- Entity-permission filtering and profile-specific authorization for edits to charging history and ticket values.
+- Shareable diagnostics using only allow-listed statuses, counts and configuration-presence flags.
+- Public support, security and contribution guidance, improved onboarding, recurring compatibility checks and strict Marketplace validation.
+- Existing integrations, profile IDs, historical sessions, charging calculations and state semantics preserved.
+
+## 0.2.48 — Evidence-aware analytics
+
+Battery SoH and charging efficiency distinguish measurement and estimation; forecast power uses effective transfer time and comparable observed AC/DC data; analytics align Home Assistant calendar boundaries and separate complete/partial energy, costs and telemetry. Historical readings remain unchanged.
+
+## 0.2.47
+
+Confirm final domestic SOC against physical transfer completion instead of delayed unplug/consolidation.
+
+## Earlier releases
+
+See the [published release history](https://github.com/jacumal/ha-ev-charge-tracker/releases).

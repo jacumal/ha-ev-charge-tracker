@@ -1,0 +1,32 @@
+name: Home Assistant compatibility
+on:
+  schedule:
+    - cron: "31 5 * * 2"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, prerelease]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install current Home Assistant release
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          python -m pip install --upgrade pip
+          if [ "$CHANNEL" = prerelease ]; then
+            python -m pip install --pre homeassistant pytest pytest-asyncio
+          else
+            python -m pip install homeassistant pytest pytest-asyncio
+          fi
+          python -c "from importlib.metadata import version; print('Home Assistant', version('homeassistant'))"
+      - name: Test setup, reload, permissions and generic charging cycles
+        run: python -m pytest -q tests/test_setup_lifecycle.py tests/test_marketplace_security.py tests/test_full_ha_integration.py tests/test_functional_charge_matrix.py

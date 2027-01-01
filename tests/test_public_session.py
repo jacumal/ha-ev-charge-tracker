@@ -544,7 +544,7 @@ async def test_manual_acdc_classification_preserves_raw_history_and_updates_stat
     from custom_components.ev_charge_tracker.const import CONF_BATTERY_REFERENCE_CAPACITY_KWH
     from custom_components.ev_charge_tracker.websocket import websocket_correct_session_charging_type
     from types import SimpleNamespace
-    from unittest.mock import Mock
+    from unittest.mock import Mock, patch
 
     c = object.__new__(EVChargeCoordinator)
     c.config = {CONF_BATTERY_REFERENCE_CAPACITY_KWH: 80}
@@ -568,10 +568,12 @@ async def test_manual_acdc_classification_preserves_raw_history_and_updates_stat
     c._async_save=AsyncMock()
     c.async_set_updated_data=Mock()
     conn=Mock()
+    conn.user=SimpleNamespace(is_active=True,permissions=SimpleNamespace(check_entity=lambda entity, policy: True))
     hass=SimpleNamespace(data={"ev_charge_tracker":{"profile":c}})
-    # Actual WebSocket handler routes to the owning coordinator.
+    # Actual WebSocket handler routes to the authorized owning coordinator.
     msg={"id":5,"entry_id":"profile","session_id":"fixture","charging_type":"ac"}
-    await websocket_correct_session_charging_type.__wrapped__(hass,conn,msg)
+    with patch("custom_components.ev_charge_tracker.websocket.er.async_get",return_value=SimpleNamespace(async_get_entity_id=lambda *args: "sensor.profile_history")):
+        await websocket_correct_session_charging_type.__wrapped__(hass,conn,msg)
     conn.send_result.assert_called_once_with(5,{"success":True})
     assert record["charging_type"]=="ac"
     assert record["original_charging_type"]=="unknown"

@@ -4317,3 +4317,43 @@ test("coverage separates complete charger/ticket, partial meter, OTA and missing
   assert.match(html,/1 cargas sin divisa registrada/);
   assert.match(html,/Coste medio<\/span><strong>0,269 €\/kWh/);
 });
+
+test("linked read-only history remains visible without mutation controls", async () => {
+  const item = {session_id:"public-1", status:"completed", location_type:"public", charging_type:"dc",
+    started_at:"2026-12-29T08:00:00Z", ended_at:"2026-12-29T08:30:00Z", energy_kwh:20,
+    public_receipt_energy_kwh:20, public_cost_eur:8, soc_start:30, soc_end:54};
+  const states = {"sensor.status":{state:"idle",attributes:{}},
+    "sensor.history":{state:"1",attributes:{profile_entry_id:"profile",sessions:[item]}}};
+  const config = {display_mode:"complete",profile_entry_id:"profile",entities:{status:"sensor.status",history:"sensor.history"}};
+  const registry = new Map();
+  class HTMLElement {
+    attachShadow() { this.shadowRoot = {innerHTML:"",querySelectorAll:()=>[],querySelector:()=>null}; return this.shadowRoot; }
+  }
+  runInNewContext(source,{HTMLElement,customElements:{define:(n,c)=>registry.set(n,c)},window:{}});
+  const card = new (registry.get("ev-charge-tracker-card"))();
+  card.setConfig(config);
+  let allowed = true;
+  card._hass = {states, locale:{language:"es-ES"},callWS:async()=>({profiles:[{entry_id:"profile",entities:config.entities,can_edit_history:allowed}]})};
+  card._syncSelectedProfile(true);
+  await card._profileSyncPromise;
+  const writable = card.shadowRoot.innerHTML;
+  allowed = false;
+  card._syncSelectedProfile(true);
+  await card._profileSyncPromise;
+  const readonly = card.shadowRoot.innerHTML;
+  for (const control of ["session-location-select","session-charging-type-select","public-cost-input","public-receipt-input"]) {
+    assert.match(writable,new RegExp('<(?:select|input)[^>]*class="'+control+'"'));
+    assert.doesNotMatch(readonly,new RegExp('<(?:select|input)[^>]*class="'+control+'"'));
+  }
+  assert.match(readonly,/Detalles de la carga/);
+});
+
+test("auto-registered and manually registered resources do not redefine custom elements", () => {
+  const registry = new Map(), window = {};
+  const elements = { get:name=>registry.get(name), define:(name,constructor)=>{
+    assert.ok(!registry.has(name),"duplicate registration"); registry.set(name,constructor);
+  }};
+  for(let i=0;i<2;i++) runInNewContext(source,{HTMLElement:class {}, customElements:elements, window});
+  assert.equal(registry.size,2);
+  assert.equal(window.customCards.filter(card=>card.type==="ev-charge-tracker-card").length,1);
+});

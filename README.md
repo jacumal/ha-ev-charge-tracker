@@ -4,7 +4,15 @@
 
 ChargeTrack centralizes EV charging sessions, energy, battery state of charge (SOC), mileage, costs, tariffs and history. It works with Home Assistant entities and is independent of vehicle and charger brands.
 
-**Current release:** 0.2.48.
+**Current release:** 0.2.49.
+
+<!-- ha-marketplace:exclude-start -->
+[![Install ChargeTrack in Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=jacumal&repository=ha-ev-charge-tracker&category=integration)
+<!-- ha-marketplace:exclude-end -->
+
+**Documentation:** [Quick start (English)](docs/quick-start-en.md) · [Guía rápida (español)](docs/quick-start-es.md) · [Changelog](CHANGELOG.md) · [Report a problem](https://github.com/jacumal/ha-ev-charge-tracker/issues/new/choose)
+
+ChargeTrack is an independent community integration. It requires existing Home Assistant sensors; it does not connect to or control a charger or vehicle directly.
 
 ## Features
 
@@ -23,6 +31,14 @@ ChargeTrack centralizes EV charging sessions, energy, battery state of charge (S
 - Configure manual, sensor-based and time-of-use electricity prices.
 - Use the bundled Lovelace card with responsive layouts and light/dark themes. Live updates keep the card and unchanged sections mounted, preserving the reading position and input focus. Slow domestic battery reports are linked by clearly marked visual guides for bounded 10–30 minute intervals; no readings are created for missing history. Expand the information icon on each graph to read its interpretation without cluttering the card. Energy and cost bars expose the original session value, date and source on touch, mouse or keyboard. Range and consumption charts inspect actual historical observations with the same interaction and retain their selection during live updates. Charging curves use fine strokes and smaller markers. The Turbo header uses a bundled local typeface, and the segmented battery bars preserve the precise percentages. The ten charging-state animations use the coordinated retro pixel-art artwork, with versioned assets to avoid stale cached GIFs.
 - Keep data local to Home Assistant; no cloud account or external image service is required.
+
+## Dashboard examples
+
+Synthetic data from the automated browser test lab, not a customer's Home Assistant installation.
+
+| Charging curve (light) | History and comparison (light) |
+| --- | --- |
+| ![ChargeTrack charging curve and battery metrics](docs/screenshots/charging-analytics.jpg) | ![ChargeTrack session history and charging category comparison](docs/screenshots/history-and-comparison.jpg) |
 
 ## Charging efficiency
 
@@ -56,19 +72,25 @@ Optional **vehicle data refresh** is off by default. When enabled in Public char
 
 At least one vehicle cable-state sensor (AC or DC) must be configured for automatic public-session disconnection confirmation. Unknown, unavailable or stale cable readings do not confirm a disconnect. Domestic charger cable sensors are not used as a substitute for the vehicle's public cable state.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
-1. Install **ChargeTrack** from HACS as an integration.
-2. Restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration** and select ChargeTrack.
-4. Configure the entities that provide your vehicle and charger data.
-5. Add the Lovelace card as a JavaScript Module resource:
+1. Open **Settings → Marketplace → Add from link** with the [repository URL](https://github.com/jacumal/ha-ev-charge-tracker), category Integration. For compatible HACS installations choose Custom repositories instead. ChargeTrack is not yet a default catalog listing.
+2. Install the latest compatible release. The tested minimum Core version is 2026.12.2.
+<!-- ha-marketplace:exclude-end -->
 
-```text
-/ev_charge_tracker/ev-charge-tracker-card.js
-```
+## Set up after installing
 
-Add this resource once in Home Assistant. The integration serves the card JavaScript without long-lived cache headers, so future integration updates do not require changing the resource URL or incrementing a version query in Lovelace.
+1. Restart Home Assistant if requested after an update.
+2. [Add ChargeTrack to Home Assistant](https://my.home-assistant.io/redirect/config_flow_start/?domain=ev_charge_tracker), or go to **Settings → Devices & services → Add integration**.
+3. Choose a vehicle and charger profile and map your sensors. See the [sensor mapping guide](docs/quick-start-en.md) or [guía en español](docs/quick-start-es.md).
+4. In your dashboard editor, add ChargeTrack and select the profile.
+
+The integration loads its card module automatically when Home Assistant's frontend is active. The existing stable resource URL remains supported. If the card is not visible after refreshing the browser, add this JavaScript Module resource **once**, only if it is not already registered:
+
+    /ev_charge_tracker/ev-charge-tracker-card.js
+
+Existing manually added resources remain compatible. The module guards duplicate registration, and the URL is shared across profiles; no dashboard configuration or historical data needs to be recreated.
 
 ## Configure each function once
 
@@ -105,9 +127,11 @@ The reference test setup uses a Leapmotor C10 and a V2C charger. This is only an
 
 Run the automated checks with the GitHub Actions validation workflow. It checks Home Assistant compatibility, Python and JavaScript syntax, Lovelace behavior, responsive browser layouts, translations, HACS packaging and regression tests.
 
-## License
+## Support, privacy and license
 
-MIT.
+Use **Download diagnostics** from the integration menu to obtain a redacted diagnostic summary; review attachments before reporting. See [Security](SECURITY.md) and [Contributing](CONTRIBUTING.md).
+
+The integration code is MIT. Consult the [asset-provenance review](docs/asset-provenance.md) for graphics and fonts; the code license does not by itself establish rights in third-party visual elements. ChargeTrack is independent of Home Assistant and vehicle and charger manufacturers.
 
 
 ### Public charging completion
