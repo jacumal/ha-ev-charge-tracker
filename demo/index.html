@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Try ChargeTrack, the independent EV charging dashboard for Home Assistant, with fictional vehicle data.">
+  <title>ChargeTrack · interactive dashboard demo</title>
+  <style>
+    :root{color-scheme:dark;--bg:#08182b;--panel:#10283f;--line:#28465f;--text:#eaf5ff;--muted:#a9c5dc;--blue:#52c9ff;--green:#35d990}
+    *{box-sizing:border-box}
+    body{margin:0;font:15px/1.5 system-ui,sans-serif;background:radial-gradient(ellipse at 68% 0,#173e5d 0,transparent 55%),var(--bg);color:var(--text)}
+    a{color:var(--blue)} header{max-width:1140px;margin:auto;padding:35px 24px 18px;display:flex;align-items:center;gap:15px}
+    header img{width:63px;height:63px;border-radius:12px} h1{margin:0;font-size:30px;letter-spacing:-.04em} header p{margin:0;color:var(--muted)}
+    .layout{display:grid;grid-template-columns: minmax(270px,360px) minmax(0,600px);max-width:1120px;gap:32px;margin:auto;padding:18px 24px 45px;align-items:start}
+    aside{border:1px solid var(--line);background:var(--panel);border-radius:24px;padding:24px;position:sticky;top:16px}
+    .eyebrow{font-size:11px;font-weight:800;letter-spacing:.11em;color:var(--green)}h2{font-size:29px;line-height:1.15;letter-spacing:-.03em;margin:12px 0}
+    p{color:var(--muted)} small{color:var(--muted)} .controls{display:grid;gap:7px;margin:16px 0}
+    button{display:block;width:100%;border:1px solid #41627e;background:#142f48;color:var(--text);font:inherit;text-align:left;padding:11px 14px;border-radius:11px;cursor:pointer}
+    button[aria-pressed=true]{border-color:var(--blue);background:#164c71;box-shadow:0 0 0 1px var(--blue);font-weight:700}
+    button:focus-visible,a:focus-visible{outline:2px solid #fccc55;outline-offset:3px}
+    .row{display:flex;gap:8px;align-items:center}.row button{text-align:center}.hint{border-top:1px solid var(--line);padding-top:12px;font-size:13px}
+    .links{display:flex;gap:12px;flex-wrap:wrap;font-weight:700}
+    #host{min-width:0;background:#11263d;border:1px solid var(--line);border-radius:25px;padding:10px;overflow:hidden}ev-charge-tracker-card{display:block;max-width:100%;width:100%}
+    #loading{padding:40px;text-align:center}#error{background:#562d36;padding:13px;border-radius:10px;display:none}
+    @media(max-width:740px){header{padding:22px 18px 10px}.layout{grid-template-columns:1fr;padding:12px 12px 30px;gap:15px}aside{position:static;padding:18px}.controls{grid-template-columns:1fr 1fr}.row{flex-wrap:wrap}h2{font-size:25px}#host{padding:4px}}
+  </style>
+</head>
+<body>
+<header><img alt="ChargeTrack" src="../custom_components/ev_charge_tracker/brand/dark_icon.png"><div><h1>ChargeTrack</h1><p id="subtitle">EV Management Platform for Home Assistant</p></div></header>
+<main class="layout">
+  <aside>
+    <div class="eyebrow" id="eyebrow">INTERACTIVE DEMO · FICTIONAL DATA</div>
+    <h2 id="heading">Know every charge.</h2>
+    <p id="description">Explore the real Lovelace card using a fictional EV. Switch a scenario, inspect a graph or change the theme; no Home Assistant account is needed.</p>
+    <div class="row"><button id="en" aria-pressed="true" lang="en">English</button><button id="es" aria-pressed="false" lang="es">Español</button></div>
+    <div class="controls" aria-label="Charging scenarios">
+      <button data-scenario="home" aria-pressed="true">🔋 Home AC</button>
+      <button data-scenario="public" aria-pressed="false">⚡ Public DC</button>
+      <button data-scenario="paused" aria-pressed="false">⏸ Paused</button>
+      <button data-scenario="completed" aria-pressed="false">✓ Completed</button>
+      <button data-scenario="idle" aria-pressed="false">🌙 Parked / idle</button>
+    </div>
+    <div class="row"><button id="light" aria-pressed="true">☀ Light</button><button id="dark" aria-pressed="false">🌙 Dark</button></div>
+    <p class="hint" id="hint">Only the demo controls simulated states. The card's current labels are Spanish; its graphs and period selectors are interactive. History is read-only. No real data, login, charging control or external telemetry.</p>
+    <nav class="links"><a id="guide" href="https://github.com/jacumal/ha-ev-charge-tracker/blob/main/docs/user-guide-en.md">User guide</a><a href="https://github.com/jacumal/ha-ev-charge-tracker">GitHub</a></nav>
+    <p id="error" role="alert"></p>
+  </aside>
+  <section id="host" aria-label="ChargeTrack dashboard preview"><p id="loading">Loading the actual ChargeTrack card…</p></section>
+</main>
+<script type="module" src="demo.js"></script>
+</body>
+</html>

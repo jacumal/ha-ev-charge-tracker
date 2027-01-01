@@ -24,9 +24,23 @@ Desarrollado en España 🇪🇸 · Para toda la comunidad de Home Assistant
 
 ---
 
-ChargeTrack combina los sensores de tu vehículo eléctrico y cargador en una integración de Home Assistant y una tarjeta Lovelace adaptable. Monitoriza cargas domésticas y públicas AC/DC, consulta sesiones y costes y analiza salud de batería, eficiencia, autonomía y consumo, sin depender de un fabricante concreto.
+[![ChargeTrack — Conoce cada recarga](docs/marketing/hero-es.jpg)](docs/marketing/hero-es.jpg)
 
-**Qué necesita:** entidades de Home Assistant de tu vehículo y/o cargador. ChargeTrack lee los sensores seleccionados; no se conecta directamente a cuentas de fabricantes, no sustituye la integración del cargador ni controla la carga. Las funciones avanzadas son opcionales y dependen de las mediciones disponibles.
+[Instalar](#primeros-pasos) · [Explorar la tarjeta](#explora-chargetrack) · [Probar demo interactiva local](demo/README.md) · [Manual de usuario](docs/user-guide-es.md)
+
+## Conoce cada recarga.
+
+**ChargeTrack es tu centro de control de recargas para Home Assistant.** Integra en un único dashboard la telemetría de tu vehículo eléctrico (EV) y tu cargador, para comprender la energía, el coste real, la autonomía y la evolución de tu batería, tanto en casa como en la carretera.
+
+- ⚡ **Todas tus recargas, una sola visión:** doméstica y pública, AC y DC; curvas, sesiones, pausas, objetivos y tiempo efectivo.
+- 💡 **Entiende tus datos, no solo los totales:** costes por carga, tarifas, eficiencia, tendencias y estimaciones que distinguen medida de incertidumbre.
+- 🔌 **Independiente de marca:** selecciona las entidades que ya tienes en Home Assistant. Sin cuenta nueva ni suscripción a ChargeTrack.
+- 🏠 **Local-first:** ChargeTrack almacena los registros en HA y no envía órdenes de carga al coche ni requiere ubicación GPS.
+- 🌍 **Diseñado para la comunidad global:** sensores por función, configuración y documentación EN/ES, unidades y moneda configurables.
+
+**Una instalación. Dos componentes.** La integración y la tarjeta Lovelace se distribuyen juntas. La compatibilidad y las funciones avanzadas dependen de la telemetría disponible en tus integraciones de coche/cargador.
+
+> **Pruébalo antes de instalar:** [demo interactiva local](demo/README.md). Utiliza la tarjeta real con un vehículo ficticio, cinco escenarios de carga y temas claro/oscuro. No necesita cuenta HA ni envía comandos. La demo pública en GitHub Pages aún no está activada.
 
 ## Explora ChargeTrack
 
@@ -295,4 +309,8 @@ En Home Assistant. ChargeTrack no exige cuentas externas ni GPS, y no envía com
 - [Cambios de versión](CHANGELOG.md) · [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Informar de una incidencia](https://github.com/jacumal/ha-ev-charge-tracker/issues/new/choose).
 - Soporte: descarga el resumen de diagnósticos anonimizado desde el menú de integración y revísalo antes de adjuntarlo. No compartas credenciales, identificadores ni registros privados.
 
-ChargeTrack es independiente de Home Assistant y las marcas de vehículos/cargadores. El código de la integración usa licencia MIT; consulta la [revisión de procedencia gráfica y tipográfica](docs/asset-provenance.md). ChargeTrack funciona localmente sin servicio externo propio; tus integraciones de telemetría pueden utilizar servicios en la nube.\n\n## ☕ Apoya el proyecto\n\nSi ChargeTrack te resulta útil, puedes invitarme a un café para apoyar su mantenimiento, documentación y nuevas funciones. Es totalmente opcional.\n\n[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Apoyar%20el%20proyecto-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://www.buymeacoffee.com/jacumal)\n
+ChargeTrack es independiente de Home Assistant y las marcas de vehículos/cargadores. El código de la integración usa licencia MIT; consulta la [revisión de procedencia gráfica y tipográfica](docs/asset-provenance.md). ChargeTrack funciona localmente sin servicio externo propio; tus integraciones de telemetría pueden utilizar servicios en la nube.\n\n## 🤝 Comunidad
+
+¿Utilizas ChargeTrack con otro vehículo o cargador? Comparte tu experiencia, mejoras o incidencias en [GitHub Issues](https://github.com/jacumal/ha-ev-charge-tracker/issues). Ayuda a otros usuarios indicando qué integración y qué tipos de entidades utilizas, sin publicar IDs privados ni datos personales. [Guía de contribución](CONTRIBUTING.md). Si te resulta útil, una estrella en GitHub ayuda a que otros usuarios lo encuentren.
+
+## ☕ Apoya el proyecto\n\nSi ChargeTrack te resulta útil, puedes invitarme a un café para apoyar su mantenimiento, documentación y nuevas funciones. Es totalmente opcional.\n\n[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Apoyar%20el%20proyecto-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://www.buymeacoffee.com/jacumal)\n

@@ -24,9 +24,23 @@ Made in Spain 🇪🇸 · Built for the worldwide Home Assistant community
 
 ---
 
-ChargeTrack combines your EV and charger sensors into one Home Assistant integration and a responsive Lovelace card. Monitor home and public AC/DC charging, review sessions and costs, and understand battery health, efficiency, range and consumption — without tying the platform to a specific manufacturer.
+[![ChargeTrack — Know every charge](docs/marketing/hero-en.jpg)](docs/marketing/hero-en.jpg)
 
-**What it needs:** existing Home Assistant entities for your vehicle and/or charger. ChargeTrack reads your selected telemetry; it does not connect directly to an OEM account, replace a charger integration or control charging. Advanced features are optional and depend on the measurements you actually have.
+[Install](#get-started) · [Explore dashboard](#explore-chargetrack) · [Try the local interactive demo](demo/README.md) · [User guide](docs/user-guide-en.md)
+
+## Know every charge.
+
+**ChargeTrack is your EV charging command center for Home Assistant.** Bring your electric vehicle and charger telemetry into one dashboard, to understand energy, real charging cost, range and battery trends — at home and on the road.
+
+- ⚡ **Every charge, one view:** home and public AC/DC, charging curves, sessions, pauses, targets and effective duration.
+- 💡 **Understand your data, not just totals:** per-charge cost, tariffs, efficiency, trends and estimates that distinguish measurements from uncertainty.
+- 🔌 **Brand-independent:** map the entities you already have in Home Assistant. No new account or ChargeTrack subscription.
+- 🏠 **Local-first:** ChargeTrack records stay in HA; it does not send charging commands to your car or require GPS.
+- 🌍 **Built for the global community:** map sensors by role, choose units/currency, and use English or Spanish setup and documentation.
+
+**One installation. Two components.** The integration and Lovelace card are bundled together. Compatibility and advanced features depend on the telemetry available from your vehicle/charger integrations.
+
+> **Try before installing:** [local interactive demo](demo/README.md). Explore the actual dashboard with a fictional EV, five charging scenarios and light/dark themes. No HA account or charging commands. A public GitHub Pages demo has not yet been activated.
 
 ## Explore ChargeTrack
 
@@ -295,4 +309,8 @@ In Home Assistant. ChargeTrack itself requires no external account or GPS and do
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Report a problem](https://github.com/jacumal/ha-ev-charge-tracker/issues/new/choose).
 - Support: download the redacted diagnostic summary from the integration menu; review it before posting an issue. Do not share credentials, identifiers or private session records.
 
-ChargeTrack is independent of Home Assistant and vehicle/charger brands. The integration code is MIT; see the [graphic and font provenance review](docs/asset-provenance.md) for asset-specific limitations. A local-first design with no external service required by ChargeTrack itself; your existing telemetry integration may use a cloud provider.\n\n## ☕ Support the project\n\nIf ChargeTrack helps you, you can buy me a coffee to support maintenance, documentation and new features. Support is entirely optional.\n\n[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20the%20project-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://www.buymeacoffee.com/jacumal)\n
+ChargeTrack is independent of Home Assistant and vehicle/charger brands. The integration code is MIT; see the [graphic and font provenance review](docs/asset-provenance.md) for asset-specific limitations. A local-first design with no external service required by ChargeTrack itself; your existing telemetry integration may use a cloud provider.\n\n## 🤝 Community
+
+Using ChargeTrack with another EV or charger? Share your experience, feature ideas or issues on [GitHub Issues](https://github.com/jacumal/ha-ev-charge-tracker/issues). Help others by describing integration and entity types, without posting private IDs or personal data. [Contribution guide](CONTRIBUTING.md). If ChargeTrack helps, a GitHub star makes it easier for others to discover.
+
+## ☕ Support the project\n\nIf ChargeTrack helps you, you can buy me a coffee to support maintenance, documentation and new features. Support is entirely optional.\n\n[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20the%20project-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://www.buymeacoffee.com/jacumal)\n
