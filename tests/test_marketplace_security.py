@@ -8,7 +8,7 @@ import pytest
 from homeassistant.auth.permissions.const import POLICY_READ, POLICY_CONTROL
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from custom_components.ev_charge_tracker import (
-    DOMAIN, CARD_URL, _register_card_for_profile, _unregister_card_for_profile,
+    DOMAIN, FRONTEND_MODULE_URL_KEY, _versioned_card_url, _register_card_for_profile, _unregister_card_for_profile,
 )
 from custom_components.ev_charge_tracker import websocket as ws
 from custom_components.ev_charge_tracker.diagnostics import async_get_config_entry_diagnostics
@@ -116,13 +116,14 @@ async def test_diagnostics_contains_no_session_records_entity_ids_or_personal_da
 
 def test_frontend_module_shared_between_profiles_and_safe_for_headless():
     manager=set()
-    hass=SimpleNamespace(data={DOMAIN:{},DATA_EXTRA_MODULE_URL:manager})
+    module_url=_versioned_card_url("0.2.52")
+    hass=SimpleNamespace(data={DOMAIN:{FRONTEND_MODULE_URL_KEY:module_url},DATA_EXTRA_MODULE_URL:manager})
     _register_card_for_profile(hass,"p1")
     _register_card_for_profile(hass,"p2")
     _register_card_for_profile(hass,"p1")
-    assert manager=={CARD_URL}
+    assert manager=={module_url}
     _unregister_card_for_profile(hass,"p1")
-    assert manager=={CARD_URL}
+    assert manager=={module_url}
     _unregister_card_for_profile(hass,"p2")
     assert manager==set()
     _unregister_card_for_profile(hass,"p2")

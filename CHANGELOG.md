@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.52 — Automatic Lovelace resource updates
+
+- Serve and register the bundled card at a unique release-versioned path, preventing outdated JavaScript from being reused by browsers or reverse proxies.
+- Migrate only existing UI-managed ChargeTrack JavaScript resources automatically to the matching release path, preserving resource IDs and all other resources.
+- Keep the original URL available for compatibility. YAML-managed resources are never modified. The charging engine, profiles and stored history remain unchanged.
+
 ## 0.2.51 — Complete dynamic localization
 
 - Complete English translations for charging forecasts, stale telemetry, session diagnostics, recovery, tariff errors and missing chart data.

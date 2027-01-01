@@ -8,7 +8,7 @@ ChargeTrack reads entities provided by other Home Assistant integrations. It is 
 
 1. Open Settings → Marketplace, choose Add from link, and paste https://github.com/jacumal/ha-ev-charge-tracker (category: Integration). On older compatible HACS installations, use Custom repositories. The current supported Core minimum is 2026.12.2.
 2. Add ChargeTrack in Settings → Devices & services → Add integration. Restart HA if requested after update.
-3. Choose a vehicle and charger profile and its sensors. Add the ChargeTrack card in your dashboard and select that profile. The integration registers the card module automatically when frontend is enabled. If it is not shown, reload the browser or add the stable JS module resource once: /ev_charge_tracker/ev-charge-tracker-card.js. Do not add a second copy if it is already registered.
+3. Choose a vehicle and charger profile and its sensors. Add the ChargeTrack card in your dashboard and select that profile. The integration registers the current release automatically when the frontend is enabled, and migrates older UI-managed ChargeTrack resources without deleting or adding entries. Restart HA when prompted after updating and refresh your browser; no manual version change is needed. If you previously added the resource in YAML, remove that legacy ChargeTrack entry once to avoid a cached duplicate; ChargeTrack never edits YAML.
 
 ## Map sensors by meaning
 

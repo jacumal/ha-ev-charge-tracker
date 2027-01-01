@@ -88,11 +88,7 @@ At least one vehicle cable-state sensor (AC or DC) must be configured for automa
 3. Choose a vehicle and charger profile and map your sensors. See the [sensor mapping guide](quick-start-en.md) or [guía en español](quick-start-es.md).
 4. In your dashboard editor, add ChargeTrack and select the profile.
 
-The integration loads its card module automatically when Home Assistant's frontend is active. The existing stable resource URL remains supported. If the card is not visible after refreshing the browser, add this JavaScript Module resource **once**, only if it is not already registered:
-
-    /ev_charge_tracker/ev-charge-tracker-card.js
-
-Existing manually added resources remain compatible. The module guards duplicate registration, and the URL is shared across profiles; no dashboard configuration or historical data needs to be recreated.
+The integration loads its current card module automatically when Home Assistant's frontend is active. The served URL includes the installed version in its path, rather than a cache-busting query. Existing UI-managed local ChargeTrack modules are updated to the same URL with their original resource IDs; every profile uses that one module. The old stable route remains available for compatibility. YAML-managed resources are never modified: remove an old duplicate YAML module once, and let automatic registration handle future updates. No dashboard configuration or historical data needs to be recreated.
 
 ## Configure each function once
 
