@@ -47,6 +47,24 @@ test("Public-facing static demo works on desktop and phone with synthetic read-o
       assert.equal(result.overflow,false);
       if(scenario==="public"){assert.match(result.text,/PUBLIC DC/i);assert.match(result.text,/67\s*%/);assert.doesNotMatch(result.text,/Battery unavailable/);}
     }
+    // Reproduce slow vehicle reports and a retained diagnostic from the real HA
+    // scenario using only the demo's synthetic entities.
+    await card.evaluate(el=>{
+      const h=el._hass;
+      const old=new Date(Date.now()-22*60000).toISOString();
+      const states={...h.states};
+      for(const id of ["sensor.demo_soc","sensor.demo_target","sensor.demo_odometer"]){
+        states[id]={...states[id],last_updated:old,last_reported:old};
+      }
+      states["sensor.demo_history"]={...states["sensor.demo_history"],attributes:{...states["sensor.demo_history"].attributes,
+        diagnostic:"Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando odómetro aumentado"}};
+      el.hass={...h,states};
+    });
+    const englishText=await card.locator(".wrap").innerText();
+    assert.match(englishText,/Home AC charging forecast to your battery target/);
+    assert.match(englishText,/Last available readings; the data may have changed/);
+    assert.match(englishText,/Home charging ended; session awaiting finalization: waiting for odometer increase/);
+    assert.doesNotMatch(englishText,/Previsión home|hasta tu target|End de charge|consolidación/);
     await page.locator("#dark").click();await page.locator("#es").click();
     assert.equal(await card.locator(".wrap").getAttribute("data-theme"),"dark");
     assert.equal(await page.locator("html").getAttribute("lang"),"es");

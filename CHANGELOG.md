@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.51 — Complete dynamic localization
+
+- Complete English translations for charging forecasts, stale telemetry, session diagnostics, recovery, tariff errors and missing chart data.
+- Preserve Spanish labels, user values, entity IDs and charging/accounting behavior.
+- Regression checks for dynamic messages and language fallback across charging states.
+
 ## 0.2.50 — Bilingual Lovelace experience
 
 - English/Spanish card and editor display based on Home Assistant language, keeping all entities and commands unchanged.

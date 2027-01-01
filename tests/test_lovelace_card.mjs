@@ -14,7 +14,7 @@ const source = readFileSync(
 const studioSource = readFileSync(new URL("../design-studio/index.html", import.meta.url), "utf8");
 const integrationSource = readFileSync(new URL("../custom_components/ev_charge_tracker/__init__.py", import.meta.url), "utf8");
 
-function createCard(config = {}, states = {}) {
+function createCard(config = {}, states = {}, language = "es-ES") {
   const registry = new Map();
   class HTMLElement {
     attachShadow() {
@@ -30,7 +30,7 @@ function createCard(config = {}, states = {}) {
   const Card = registry.get("ev-charge-tracker-card");
   const card = new Card();
   card.setConfig(config);
-  card.hass = { states, locale: { language: "es-ES" } };
+  card.hass = { states, locale: { language } };
   return card.shadowRoot.innerHTML;
 }
 
@@ -4411,4 +4411,177 @@ test("the documented English catalog contains normalized translations with local
   assert.match(en,/Range history/);
   assert.match(en,/3 min remaining/);
   assert.match(en,/4 of 5 valid sessions analyzed/);
+});
+
+
+test("renders operational diagnostics completely in English and retains the original Spanish, including legacy history", () => {
+  const fixtures = [
+    ["Esperando una nueva carga", "Waiting for a new charge"],
+    ["Telemetría recuperada", "Telemetry recovered"],
+    ["Sesión recuperada tras reiniciar Home Assistant", "Session recovered after restarting Home Assistant"],
+    ["Carga detectada al iniciar Home Assistant", "Charge detected at Home Assistant startup"],
+    ["Carga reanudada según el cargador", "Charging resumed according to the charger"],
+    ["Carga pública detectada", "Public charge detected"],
+    ["Carga pública consolidada", "Public charge finalized"],
+    ["Sesión iniciada", "Session started"],
+    ["Carga terminada; pendiente de consolidación", "Charging ended; awaiting finalization"],
+    ["Referencia inicial de energía establecida", "Initial energy reference established"],
+    ["Contador reiniciado; nueva referencia establecida", "Meter reset; new reference established"],
+    ["Tarifas no válidas: tramo no contabilizado", "Invalid tariffs: interval not accounted for"],
+    ["Energía detectada durante pausa sin intervalo tarifario atribuible", "Energy detected during a pause with no attributable tariff interval"],
+    ["Precio dinámico no disponible para parte de la energía", "Dynamic price unavailable for part of the energy"],
+    ["Intervalo o energía no válidos.", "Invalid interval or energy."],
+    ["El número de periodos debe ser 1, 2 o 3.", "The number of periods must be 1, 2 or 3."],
+    ["El precio debe ser un número finito no negativo.", "The price must be a finite non-negative number."],
+    ["Sesión pendiente; se conserva hasta odómetro y SOC válidos", "Session pending; retained until valid odometer and SOC readings are available"],
+    ["Fin del cargador detectado; comprobando señales de seguridad", "Charger completion detected; checking safety signals"],
+    ["Potencia activa; sesión mantenida en curso", "Power is active; keeping the session in progress"],
+    ["Sesión pendiente; esperando una nueva señal del cargador", "Session pending; waiting for a new charger signal"],
+    ["Carga reanudada; se conserva la sesión", "Charging resumed; retaining the session"],
+    ["Recuperación tras reinicio: el cargador doméstico no ofreció un estado válido en 5 minutos", "Recovery after restart: the home charger did not report a valid state within 5 minutes"],
+    ["Recuperación tras reinicio; esperando un estado válido del cargador doméstico", "Recovery after restart; waiting for a valid home charger state"],
+    ["Recuperación tras reinicio; esperando una marca temporal válida del cargador doméstico", "Recovery after restart; waiting for a valid home charger timestamp"],
+    ["Recuperación tras reinicio; esperando 30 s de estado del cargador doméstico sin cambios", "Recovery after restart; waiting for 30 s of an unchanged home charger state"],
+    ["Sesión recuperada; el cargador doméstico continúa indicando carga activa", "Session recovered; the home charger still reports active charging"],
+    ["Recuperación tras reinicio; comprobando desconexión física del cable", "Recovery after restart; checking physical cable disconnection"],
+    ["Carga activa según el cargador doméstico", "Home charger reports active charging"],
+    ["Esperando fin de carga o desconexión física del cable", "Waiting for charging to end or the cable to be disconnected"],
+    ["Sesión pendiente; hora de fin no válida", "Session pending; invalid end time"],
+    ["Carga pendiente de confirmación manual", "Charge awaiting manual confirmation"],
+    ["Recuperación tras reinicio; esperando 30 s de lecturas estables del EVSE", "Recovery after restart; waiting for 30 s of stable EVSE readings"],
+    ["Potencia activa detectada; la sesión continúa", "Active power detected; the session continues"],
+    ["Esperando la señal de fin del cargador", "Waiting for the charger completion signal"],
+    ["Fin del cargador detectado; esperando una lectura OFF válida", "Charger completion detected; waiting for a valid OFF reading"],
+    ["Otra señal de carga no está confirmada OFF; se mantiene la sesión", "Another charging signal is not confirmed OFF; retaining the session"],
+    ["Potencia activa detectada; se mantiene la sesión", "Active power detected; retaining the session"],
+    ["Fin del cargador detectado; esperando una lectura válida de energía", "Charger completion detected; waiting for a valid energy reading"],
+    ["Energía todavía activa o contador actualizándose; esperando estabilidad", "Energy is still active or the meter is updating; waiting for stability"],
+    ["Última carga consolidada", "Last charge finalized"],
+    ["Confirmación manual bloqueada: actividad de carga no descartada; falta confirmar que todas las señales están OFF", "Manual confirmation blocked: charging activity has not been ruled out; all signals must be confirmed OFF"],
+    ["Lectura no disponible: sensor.carga_publica · Lectura no disponible: binary_sensor.estado_del_cargador", "Reading unavailable: sensor.carga_publica · Reading unavailable: binary_sensor.estado_del_cargador"],
+    ["Unidad de energía no compatible: sin unidad", "Unsupported energy unit: no unit"],
+    ["Unidad de energía no compatible: watt", "Unsupported energy unit: watt"],
+    ["No hay tarifa configurada para 2027-01-01T22:00:00+01:00", "No tariff configured for 2027-01-01T22:00:00+01:00"],
+    ["Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando odómetro aumentado", "Home charging ended; session awaiting finalization: waiting for odometer increase"],
+    ["Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando SOC válido", "Home charging ended; session awaiting finalization: waiting for valid SOC"],
+    ["Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando odómetro aumentado y SOC válido", "Home charging ended; session awaiting finalization: waiting for odometer increase and valid SOC"],
+    ["Fin del cargador detectado; validando estabilidad (87 s)", "Charger completion detected; checking stability (87 s)"],
+  ];
+  const ctx={HTMLElement:class{},customElements:{define(){}},window:{}};
+  runInNewContext(source+'\nwindow.localize=chargeTrackText;',ctx);
+  for(const [es,en] of fixtures){
+    assert.equal(ctx.window.localize(es,{locale:{language:"es-ES"}}),es);
+    assert.equal(ctx.window.localize(es,{locale:{language:"en-US"}}),en,es);
+    assert.equal(ctx.window.localize(es,{locale:{language:"de-DE"}}),en,es);
+  }
+  assert.equal(ctx.window.localize("telemetría del vehículo",{locale:{language:"en"}}),"vehicle telemetry");
+  assert.equal(ctx.window.localize("TELEMETRÍA DEL VEHÍCULO",{locale:{language:"en"}}),"VEHICLE TELEMETRY");
+});
+
+test("idle forecast and delayed consolidation seen in the live HA card render completely in either language", () => {
+  const old = new Date(Date.now()-22*60000).toISOString();
+  const config={display_mode:"complete",battery_reference_capacity_kwh:81.9,entities:{
+    status:"sensor.status",history:"sensor.history",current_soc:"sensor.soc",soc_target:"sensor.target"}};
+  const diagnostic="Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando odómetro aumentado";
+  const states={"sensor.status":{state:"idle",attributes:{}},
+    "sensor.soc":{state:"71",last_reported:old,attributes:{unit_of_measurement:"%"}},
+    "sensor.target":{state:"90",last_reported:old,attributes:{unit_of_measurement:"%"}},
+    "sensor.history":{state:"1",attributes:{diagnostic,sessions:[{status:"completed",location_type:"domestic",charging_type:"ac",average_power_source:"sensor",average_power_kw:4.44}]}}};
+  const en=createCard(config,states,"en-US");
+  assert.match(en,/Home AC charging forecast to your battery target/);
+  assert.match(en,/Last available readings; the data may have changed/);
+  assert.match(en,/Home charging ended; session awaiting finalization: waiting for odometer increase/);
+  assert.match(en,/Learned power: <strong>4.44 kW/);
+  assert.doesNotMatch(en,/Previsión home|hasta tu target|lecturas disponibles|End de charge|consolidación/);
+  const es=createCard(config,states,"es-ES");
+  assert.match(es,/Previsión doméstica AC hasta tu objetivo de batería/);
+  assert.match(es,/Últimas lecturas disponibles; los datos pueden haber cambiado/);
+  assert.match(es,/Fin de carga doméstica detectado; sesión pendiente de consolidación: esperando odómetro aumentado/);
+  assert.match(es,/Potencia aprendida: <strong>4,44 kW/);
+  const fallback=createCard(config,states,"fr-FR");
+  assert.match(fallback,/Home AC charging forecast to your battery target/);
+  assert.match(fallback,/Home charging ended; session awaiting finalization: waiting for odometer increase/);
+  states["sensor.history"].attributes.sessions[0].charging_type="dc";
+  assert.match(createCard(config,states,"en-US"),/Home DC charging forecast to your battery target/);
+});
+
+test("English chart information and missing data messages translate complete sentences and never mix languages", () => {
+  const ctx={HTMLElement:class{},customElements:{define(){}},window:{}};
+  runInNewContext(source+'\nwindow.localize=chargeTrackMarkup;',ctx);
+  const blocks=[
+    ["Las curvas públicas requieren telemetría del vehículo; no se recrean muestras ausentes.","Public charging curves require vehicle telemetry; missing samples are not reconstructed."],
+    ["El importe mostrado solo incluye la parte del consumo con precio conocido; el coste final puede variar.","The amount shown includes only energy with a known price; the final cost may vary."],
+    ["SOC y autonomía se han actualizado en momentos distintos; esperando una pareja coherente.","SOC and range were updated at different times; waiting for a consistent pair of readings."],
+    ["La autonomía se calcula a partir de las lecturas históricas disponibles; los sensores opcionales se muestran sólo si tienen datos suficientes.","Range is calculated from available historical readings; optional sensors are displayed only when enough data is available."],
+    ["No se han podido consultar las estadísticas. Se volverá a intentar automáticamente. Comprueba que los sensores obligatorios de energía y kilometraje tienen estadísticas de largo plazo; la media de seis semanas es opcional.","Statistics could not be retrieved. The card will retry automatically. Check that the required energy and odometer sensors have long-term statistics; the six-week average is optional."]
+  ];
+  for(const [es,en] of blocks){
+    const original='<p aria-label="'+es+'">'+es+'</p>';
+    assert.equal(ctx.window.localize(original,{locale:{language:"es"}}),original);
+    assert.equal(ctx.window.localize(original,{locale:{language:"en"}}),'<p aria-label="'+en+'">'+en+'</p>');
+  }
+});
+
+test("all ten visual states have localized accessible labels without changing custom vehicle names or assets", () => {
+  const fixtures=[
+    ["charging","charging",null,null,"Cargando · Flujo de energía activo","Charging · Energy transfer active","coche_carga_fondo_transparente.gif"],
+    ["idle","idle",null,null,"En espera","Idle","idle.gif"],
+    ["unavailable","unavailable",null,null,"Conexión sin monitorizar","Connection not monitored","unavailable.gif"],
+    ["not_configured",null,null,null,"Sin configurar · Faltan sensores","Not configured · Missing sensors","not_configured.gif"],
+    ["connected","idle","on",null,"Listo para cargar · Cable conectado","Ready to charge · Cable connected","cargador_esperando_ochentero_waiting_doc_v2.gif"],
+    ["paused","pending_finalization","on","paused","Sesión pausada","Session paused","cargador_error_ochentero_pause_arcade.gif"],
+    ["stopped","pending_finalization","on","pending_finalization","Carga detenida · Cable conectado","Charging stopped · Cable connected","cargador_error_ochentero_stop_arcade.gif"],
+    ["completed","pending_finalization","off","pending_finalization","Carga finalizada","Charge finished","carga_completa_ochentera_charged_solid.gif"],
+    ["anomaly","charging","off",null,"Carga activa con cable desconectado","Active charge with cable disconnected","alerta_anomalia_ochentera.gif"],
+    ["error","needs_attention",null,null,"Estado que requiere atención","State needs attention","cargador_error_ochentero.gif"]
+  ];
+  const name="Mi vehículo · Carga pública";
+  for(const [label,status,plugged,current,es,en,asset] of fixtures){
+    const entities={},states={};
+    if(status){entities.status="sensor.status";states["sensor.status"]={state:status,attributes:{}};}
+    if(plugged){entities.plugged="binary_sensor.plugged";states["binary_sensor.plugged"]={state:plugged,attributes:{}};}
+    if(current){entities.history="sensor.history";states["sensor.history"]={state:"1",attributes:{current_session:{status:current}}};}
+    for(const [locale,expected] of [["es-ES",es],["en-US",en],["de-DE",en]]){
+      const html=createCard({name,entities},states,locale);
+      const alt=html.match(/<img class="state-scene-image"[^>]+alt="([^"]+)"/)?.[1];
+      assert.equal(alt,name+" · "+expected,label+" "+locale);
+      assert.ok(html.includes("/ev_charge_tracker/pixel-art/"+asset),label+" "+locale);
+    }
+  }
+});
+
+test("battery-health rejection reasons from the integration use readable localized labels without changing stored codes", () => {
+  const fixtures = {
+    "registro_no_valido": ["Registro no válido", "Invalid record"],
+    "sesion_no_completada": ["Sesión no completada", "Session not completed"],
+    "soc_no_confirmado": ["SOC no confirmado", "SOC not confirmed"],
+    "soc_inicial_ausente": ["SOC inicial ausente", "Initial SOC missing"],
+    "soc_final_ausente": ["SOC final ausente", "Final SOC missing"],
+    "soc_fuera_de_rango": ["SOC fuera de rango", "SOC out of range"],
+    "incremento_soc_fuera_de_rango": ["Incremento del SOC fuera de rango", "SOC increase out of range"],
+    "fechas_no_validas": ["Fechas no válidas", "Invalid dates"],
+    "duracion_fuera_de_rango": ["Duración fuera de rango", "Duration out of range"],
+    "energia_inconsistente": ["Energía inconsistente", "Inconsistent energy"],
+    "energia_bateria_independiente_ausente": ["Energía independiente de batería ausente", "Independent battery energy missing"],
+    "punto_medida_no_verificado": ["Punto de medida no verificado", "Measurement point unverified"],
+    "energia_no_validada": ["Energía no validada", "Energy not validated"],
+    "eficiencia_no_valida": ["Eficiencia no válida", "Invalid efficiency"],
+    "energia_ausente_o_no_numerica": ["Energía ausente o no numérica", "Energy missing or non-numeric"],
+    "energia_fuera_de_rango": ["Energía fuera de rango", "Energy out of range"],
+    "capacidad_fuera_de_rango": ["Capacidad fuera de rango", "Capacity out of range"],
+    "sesion_duplicada": ["Sesión duplicada", "Duplicate session"],
+    "metodo_no_comparable_o_limite": ["Método no comparable o límite de muestras", "Non-comparable method or sample limit"],
+  };
+  const rejected=Object.fromEntries(Object.keys(fixtures).map(k=>[k,1]));
+  const states={"sensor.status":{state:"idle",attributes:{}},
+    "sensor.samples":{state:"0",attributes:{total_sessions:19,rejected_sessions:rejected}}};
+  const config={display_mode:"complete",entities:{status:"sensor.status",battery_health_samples:"sensor.samples"}};
+  for(const [language,index] of [["es-ES",0],["en-US",1],["fr-FR",1]]){
+    const html=createCard(config,states,language);
+    for(const [code,labels] of Object.entries(fixtures)){
+      assert.ok(html.includes("1 × "+labels[index]),language+" "+code);
+      assert.ok(!html.includes(code),language+" raw code "+code);
+    }
+  }
+  assert.deepEqual(states["sensor.samples"].attributes.rejected_sessions,rejected);
 });
