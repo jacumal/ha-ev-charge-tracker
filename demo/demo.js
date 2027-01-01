@@ -1,10 +1,12 @@
 /** Browser demo only: load the actual bundled card and supply synthetic state.
  * Never contact Home Assistant or vehicle/charger providers. */
 const assetBase=new URL("../custom_components/ev_charge_tracker/frontend/",import.meta.url).href;
-const state={scenario:"home",theme:"light",language:"en"};
+const browserLanguage=navigator.language||navigator.languages?.[0]||"en";
+const initialLanguage=String(browserLanguage).toLowerCase().split(/[-_]/)[0]==="es"?"es":"en";
+const state={scenario:"home",theme:"light",language:initialLanguage};
 const copy={
-  en:{subtitle:"EV Management Platform for Home Assistant",eyebrow:"INTERACTIVE DEMO · FICTIONAL DATA",heading:"Know every charge.",description:"Explore the real Lovelace card using a fictional EV. Switch a scenario, inspect a graph or change the theme; no Home Assistant account is needed.",hint:"Only the demo controls simulated states. The card follows your language choice; its graphs and period selectors are interactive. History is read-only. No real data, login, charging control or external telemetry.",labels:["🔋 Home AC","⚡ Public DC","⏸ Paused","✓ Completed","🌙 Parked / idle"],light:"☀ Light",dark:"🌙 Dark",guide:"User guide"},
-  es:{subtitle:"Plataforma de gestión de vehículos eléctricos para Home Assistant",eyebrow:"DEMO INTERACTIVA · DATOS FICTICIOS",heading:"Conoce cada recarga.",description:"Explora la tarjeta Lovelace real de un coche ficticio. Cambia de escenario, consulta las gráficas o cambia el tema; no necesitas cuenta de Home Assistant.",hint:"Los controles solo simulan estados. La tarjeta sigue el idioma elegido; las gráficas y selectores son interactivos. Histórico de solo lectura. Sin datos reales, inicio de sesión, control de carga ni telemetría externa.",labels:["🔋 Doméstica AC","⚡ Pública DC","⏸ En pausa","✓ Completada","🌙 Aparcado / inactivo"],light:"☀ Claro",dark:"🌙 Oscuro",guide:"Manual de usuario"}
+  en:{subtitle:"EV Management Platform for Home Assistant",eyebrow:"INTERACTIVE DEMO · FICTIONAL DATA",heading:"Know every charge.",description:"Explore the real Lovelace card using a fictional EV. Switch a scenario, inspect a graph or change the theme; no Home Assistant account is needed.",hint:"Only the demo controls simulated states. The demo uses your browser language (Spanish or English) automatically; you can also switch languages. its graphs and period selectors are interactive. History is read-only. No real data, login, charging control or external telemetry.",labels:["🔋 Home AC","⚡ Public DC","⏸ Paused","✓ Completed","🌙 Parked / idle"],light:"☀ Light",dark:"🌙 Dark",guide:"User guide"},
+  es:{subtitle:"Plataforma de gestión de vehículos eléctricos para Home Assistant",eyebrow:"DEMO INTERACTIVA · DATOS FICTICIOS",heading:"Conoce cada recarga.",description:"Explora la tarjeta Lovelace real de un coche ficticio. Cambia de escenario, consulta las gráficas o cambia el tema; no necesitas cuenta de Home Assistant.",hint:"Los controles solo simulan estados. La demo detecta automáticamente el idioma del navegador (español o inglés); también puedes cambiarlo. las gráficas y selectores son interactivos. Histórico de solo lectura. Sin datos reales, inicio de sesión, control de carga ni telemetría externa.",labels:["🔋 Doméstica AC","⚡ Pública DC","⏸ En pausa","✓ Completada","🌙 Aparcado / inactivo"],light:"☀ Claro",dark:"🌙 Oscuro",guide:"Manual de usuario"}
 };
 const now=Date.now(),ago=m=>new Date(now-m*60000).toISOString(),day=d=>new Date(now-d*86400000).toISOString();
 const sensor=(v,u="",extra={})=>({state:String(v),attributes:{unit_of_measurement:u,...extra},last_updated:ago(0),last_reported:ago(0)});
@@ -71,7 +73,7 @@ for(const button of document.querySelectorAll("[data-scenario]"))button.addEvent
 });
 for(const theme of ["light","dark"])document.getElementById(theme).addEventListener("click",()=>{state.theme=theme;for(const t of ["light","dark"])document.getElementById(t).setAttribute("aria-pressed",String(t===theme));render();});
 for(const lang of ["en","es"])document.getElementById(lang).addEventListener("click",()=>setLanguage(lang));
-setLanguage("en");
+setLanguage(initialLanguage);
 try{
   const response=await fetch(new URL("ev-charge-tracker-card.js",assetBase));
   if(!response.ok)throw Error("Card module unavailable");

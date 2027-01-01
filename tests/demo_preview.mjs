@@ -21,7 +21,7 @@ test("Public-facing static demo works on desktop and phone with synthetic read-o
   let browser;t.after(async()=>{await browser?.close();await new Promise(r=>server.close(r));});
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH}:{})});
   for(const width of [1280,390]){
-    const page=await browser.newPage({viewport:{width,height:900},hasTouch:width===390});
+    const page=await browser.newPage({viewport:{width,height:900},hasTouch:width===390,locale:width===390?"es-ES":"de-DE"});
     const errors=[],external=[];
     page.on("pageerror",error=>errors.push(String(error)));
     page.on("request",req=>{if(!req.url().startsWith(url)&&!req.url().startsWith("blob:"))external.push(req.url());});
@@ -30,6 +30,11 @@ test("Public-facing static demo works on desktop and phone with synthetic read-o
     await card.locator(".state-scene-image").waitFor();
     await card.locator(".range-data-point").first().waitFor();
     await card.locator(".consumption-data-point").first().waitFor();
+    // Native browser Spanish is selected on mobile; any other locale uses English.
+    const expectedLanguage=width===390?"es":"en";
+    assert.equal(await page.locator("html").getAttribute("lang"),expectedLanguage);
+    assert.match(await card.locator(".wrap").innerText(),expectedLanguage==="es"?/BATERÍA ACTUAL/:/CURRENT BATTERY/i);
+    await page.locator("#en").click();
     for(const [scenario,visual] of [["home","charging"],["public","charging"],["paused","pause"],["completed","completed"],["idle","disconnected"]]){
       await page.locator('[data-scenario="'+scenario+'"]').click();
       await page.waitForFunction(expected=>{
