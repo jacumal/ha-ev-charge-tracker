@@ -1302,3 +1302,36 @@ test("battery health source and sensitivity remain readable on mobile and deskto
     await c.locator(".battery-health .chart-info summary").click();
   }
 });
+
+test("DC forecast source and pause remain legible on desktop and phone",async t=>{
+  const page=await startBrowser(t,1353);
+  const c=page.locator("ev-charge-tracker-card");
+  await page.evaluate(()=>{
+    const card=document.querySelector("ev-charge-tracker-card");
+    const now=new Date().toISOString(), started=new Date(Date.now()-600000).toISOString();
+    card.setConfig({name:"Sample EV",display_mode:"complete",battery_reference_capacity_kwh:81.9,battery_charging_efficiency:.9,soc_target:80,entities:{status:"sensor.ct_status",history:"sensor.ct_history"}});
+    const row={status:"completed",location_type:"public",charging_type:"dc",dc_forecast_bands:{"60":20,"65":30,"70":60,"75":90}};
+    const current={status:"charging",location_type:"public",charging_type:"dc",started_at:started,public_vehicle_cable_connected:true,public_live_soc_pct:60,public_live_soc_at:now,public_live_power_kw:140,public_live_power_at:now};
+    card.hass={locale:{language:"es-ES"},states:{
+      "sensor.ct_status":{state:"charging",attributes:{}},
+      "sensor.ct_history":{state:"2",attributes:{current_session:current,sessions:[{...row,session_id:"a"},{...row,session_id:"b"}]}}
+    }};
+  });
+  for (const width of [320,390,500,900]) {
+    await page.evaluate(width=>document.getElementById("host").style.setProperty("--fixture-card-width",width+"px"),width);
+    const result=await c.evaluate(el=>{
+      const r=el.shadowRoot, p=r.querySelector(".live-countdown"), box=r.querySelector(".soc-progress-wrap");
+      return {text:p.innerText,overflow:box.scrollWidth-box.clientWidth};
+    });
+    assert.match(result.text,/17 min restantes/);
+    assert.match(result.text,/Curva DC histórica/);
+    assert.ok(result.overflow<=1,width+"px: "+JSON.stringify(result));
+  }
+  await c.evaluate(el=>{
+    const states=structuredClone(el._hass.states);
+    states["sensor.ct_status"].state="paused";
+    states["sensor.ct_history"].attributes.current_session.status="paused";
+    el.hass={...el._hass,states};
+  });
+  assert.match(await c.locator(".live-countdown").innerText(),/En pausa/);
+});

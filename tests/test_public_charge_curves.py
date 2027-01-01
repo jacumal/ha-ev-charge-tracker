@@ -73,6 +73,14 @@ def test_public_ac_dc_curve_live_rate_and_final_history(monkeypatch, dc, power, 
     assert record["curve_samples"][-1]["soc_pct"] == socs[2]+1
     assert len(c.data["history"]) == 1
     assert c.data["history"][0]["curve_samples"] == record["curve_samples"]
+    # Compact observed rate bands survive consolidation without fabricating
+    # curve points, even when the final reading arrives at transfer stop.
+    if dc:
+        assert record["dc_forecast_bands"]["20"] == pytest.approx(25)
+        assert record["dc_forecast_bands"]["35"] == pytest.approx(25)
+        assert "45" not in record["dc_forecast_bands"]
+    else:
+        assert record["dc_forecast_bands"] == {}
 
 
 def test_public_curves_do_not_duplicate_reports_or_substitute_invalid_telemetry(monkeypatch):

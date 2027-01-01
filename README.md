@@ -141,3 +141,26 @@ ticket) and measured battery energy when available; otherwise it is explicitly
 an estimate using nominal capacity and SOC change. The card and historical
 statistics distinguish measured/estimated/unspecified legacy results within
 each AC/DC category, preserving raw energy, cost, SOC and timestamps.
+
+### Charging forecast and learned power (0.2.48)
+
+Automatic home power learning prefers a complete charger counter divided by
+**effective charging time**, not time spent connected or paused. A measured
+power average weights actual adjacent observations by elapsed time and ignores
+zero-power intervals and gaps. Sensor-only mode uses measured power; manual
+mode retains the configured power. The next home charge uses the latest
+classified domestic AC or DC type (AC by default), with no learning from public
+or unclassified sessions. Historical elapsed-time estimates are not reused as
+effective power.
+
+When at least two comparable completed home AC sessions have confirmed SOC
+endpoints, their median observed SOC gain per effective hour can inform the
+forecast without applying a fixed efficiency assumption again. Public AC can
+use a fresh observed SOC rate from the current uninterrupted session. Public DC
+forecasting learns compact five-percentage-point SOC bands from real, distinct
+SOC and power observations in uninterrupted public sessions, requiring two
+independent sessions with compatible evidence per band. It does not forecast
+a faster rate than the current observed/estimated pace; uncovered bands use
+the explicitly labelled current-rate approximation. Manual home power and
+existing fallback behaviour remain available. No extra telemetry requests,
+synthetic samples or changes to recorded sessions are needed.

@@ -787,13 +787,16 @@ class PowerSampleThrottlingTests(unittest.TestCase):
         samples = [{"at": "2026-12-15T10:00:00", "power_kw": 7.0}]
         self.assertTrue(_should_capture_power_sample(samples, 7.0, start + timedelta(seconds=10)))
 
-    def test_automatic_power_learning_estimates_energy_over_session_duration(self):
+    def test_automatic_power_learning_estimates_energy_over_effective_duration(self):
         session = {
-            "started_at": "2026-11-19T10:00:00+00:00",
-            "ended_at": "2026-11-19T11:00:00+00:00",
+            "started_at": "2026-12-30T23:37:00+00:00",
+            "ended_at": "2026-12-31T17:48:00+00:00",
             "status": "pending_finalization",
-            "energy_kwh": 12.5,
+            "energy_kwh": 34.53,
             "energy_valid": True,
+            "energy_meter_complete": True,
+            "state_durations_seconds": {"charging": 27600, "paused": 37860, "stop": 0},
+            "state_last_accounted_at": "2026-12-31T17:48:00+00:00",
             "price_per_kwh": 0.2,
             "cost_complete": True,
             "tariff_breakdown": {},
@@ -805,16 +808,34 @@ class PowerSampleThrottlingTests(unittest.TestCase):
 
         coordinator._finalize()
 
-        self.assertEqual(coordinator.data["latest"]["average_power_kw"], 12.5)
-        self.assertEqual(coordinator.data["latest"]["average_power_source"], "energy_time_estimate")
+        self.assertAlmostEqual(coordinator.data["latest"]["average_power_kw"], 4.504, places=3)
+        self.assertEqual(coordinator.data["latest"]["average_power_source"], "energy_effective_time_estimate")
+        self.assertEqual(coordinator.data["latest"]["energy_kwh"], 34.53)
+
+    def test_automatic_power_learning_rejects_unproven_effective_time_and_partial_meter(self):
+        for extra in (
+            {"energy_meter_complete": True},
+            {"energy_meter_complete": False, "state_durations_seconds": {"charging": 1800, "paused": 1800, "stop": 0},
+             "state_last_accounted_at": "2026-11-19T11:00:00+00:00"},
+        ):
+            with self.subTest(extra=extra):
+                session = {"started_at": "2026-11-19T10:00:00+00:00",
+                    "ended_at": "2026-11-19T11:00:00+00:00",
+                    "energy_kwh": 5.0, "energy_valid": True, **extra}
+                coordinator = self.make_coordinator(session)
+                coordinator._finalize()
+                self.assertNotIn("average_power_kw", coordinator.data["latest"])
 
     def test_automatic_power_learning_rejects_implausible_average(self):
         session = {
             "started_at": "2026-11-19T10:00:00+00:00",
             "ended_at": "2026-11-19T10:30:00+00:00",
             "status": "pending_finalization",
-            "energy_kwh": 488.46,
+            "energy_kwh": 588.46,
             "energy_valid": True,
+            "energy_meter_complete": True,
+            "state_durations_seconds": {"charging": 1800, "paused": 0, "stop": 0},
+            "state_last_accounted_at": "2026-11-19T10:30:00+00:00",
             "price_per_kwh": 0.2,
             "cost_complete": True,
             "tariff_breakdown": {},

@@ -28,6 +28,7 @@ from .charging_analytics import build_charging_analytics
 from .energy_efficiency import session_reported_energy
 from .units import convert_unit
 from .session_state import session_duration_summary
+from .charging_forecast import confirmed_ac_rate
 
 
 MAX_FRONTEND_CURVE_SAMPLES = 300
@@ -84,7 +85,46 @@ def _session_rate_per_hour(session: dict | None, key: str, domestic_limit: float
     record = session or {}
     samples = record.get("curve_samples")
     if record.get("location_type") != "public":
-        return _telemetry_rate_per_hour(samples, key, domestic_limit)
+        # The old rolling slope could join SOC from opposite sides of a
+        # pause or count a recycled value at a collection timestamp. Limit
+        # it to the latest active interval and real source reports.
+        if not isinstance(samples, list):
+            return None
+        timestamp_key = "soc_at" if key == "soc_pct" else "range_at"
+        def observed_at(value):
+            if not isinstance(value, str):
+                return None
+            try:
+                parsed = datetime.fromisoformat(value)
+                return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            except ValueError:
+                return None
+        boundaries = [observed_at(record.get("started_at"))]
+        for transition in record.get("state_transitions") or []:
+            if isinstance(transition, dict):
+                boundaries.append(observed_at(transition.get("at")))
+        for point in record.get("learning_power_samples") or []:
+            if isinstance(point, dict) and isinstance(point.get("power_kw"), (float, int)) and point["power_kw"] <= 0.05:
+                boundaries.append(observed_at(point.get("at")))
+        for point in samples:
+            if isinstance(point, dict) and isinstance(point.get("power_kw"), (float, int)) and point["power_kw"] <= 0.05:
+                boundaries.append(observed_at(point.get("at")))
+        boundary = max((value for value in boundaries if value is not None), default=None)
+        observations = {}
+        for point in samples:
+            if not isinstance(point, dict):
+                continue
+            at = observed_at(point.get(timestamp_key))
+            if at is not None and (boundary is None or at >= boundary) and point.get(key) is not None:
+                observations[at] = point
+        contiguous = []
+        last_at = None
+        for at, point in sorted(observations.items()):
+            if last_at is not None and (at - last_at).total_seconds() > 600:
+                contiguous = []
+            contiguous.append(point)
+            last_at = at
+        return _telemetry_rate_per_hour(contiguous, key, domestic_limit)
     segment = record.get("public_curve_segment", 0)
     if not isinstance(samples, list):
         return None
@@ -630,7 +670,11 @@ class EVChargeHistorySensor(EVChargeBaseSensor):
         latest = self.coordinator.data.get("latest")
         now = dt_util.utcnow()
         def with_duration(record):
-            return {**record, **session_duration_summary(record, now=now)} if isinstance(record, dict) else record
+            if not isinstance(record, dict):
+                return record
+            duration = session_duration_summary(record, now=now)
+            rate = confirmed_ac_rate(record, duration["duration_seconds"], duration["duration_basis"]) if record.get("status") == "completed" else None
+            return {**record, **duration, "forecast_ac_soc_rate": rate}
         # HA State attributes freeze the outer mapping only. Publishing references
         # to mutable coordinator records causes the old State to change in place;
         # the websocket then omits changed nested attributes from its state diff.

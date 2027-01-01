@@ -49,6 +49,71 @@ function chargeTrackApplyProfile(config, profile) {
     battery_charging_efficiency: profile.battery_charging_efficiency ?? 0.90,
   };
 }
+function chargeTrackMedian(values) {
+  const ordered = values.filter(Number.isFinite).sort((a,b) => a-b);
+  if (!ordered.length) return null;
+  const mid = Math.floor(ordered.length/2);
+  return ordered.length%2 ? ordered[mid] : (ordered[mid-1]+ordered[mid])/2;
+}
+function chargeTrackRecentPower(samples, now) {
+  const points = new Map();
+  for (const sample of Array.isArray(samples) ? samples : []) {
+    const at = Date.parse(sample?.at || ""), p = sample?.power_kw;
+    if (Number.isFinite(at) && now-at >= 0 && now-at <= 600000 && typeof p === "number" && Number.isFinite(p) && p >= 0 && p <= 1000)
+      points.set(at, Math.min(points.get(at) ?? p, p));
+  }
+  const sorted = [...points].sort((a,b)=>a[0]-b[0]);
+  if (sorted.length < 2 || now-sorted.at(-1)[0] > 180000 || sorted.at(-1)[1] <= 0.05) return null;
+  let weighted = 0, elapsed = 0;
+  // Only the current uninterrupted run can inform live power.
+  for (let i=sorted.length-1; i>0; i--) {
+    const [b,pb] = sorted[i], [a,pa] = sorted[i-1], gap=b-a;
+    if (gap<=0 || gap>180000 || Math.min(pa,pb)<=0.05) break;
+    weighted += (pa+pb)/2*gap;
+    elapsed += gap;
+  }
+  return elapsed >= 30000 ? weighted/elapsed : null;
+}
+function chargeTrackSessionPower(item, mode) {
+  const valid = value => typeof value === "number" && Number.isFinite(value) && value > 0.05 && value <= 1000;
+  const seconds = item.effective_duration_seconds;
+  if (mode !== "sensor" && item.duration_basis === "effective" && typeof seconds === "number" && seconds >= 60 &&
+      item.energy_valid === true && item.energy_meter_complete === true && valid(item.energy_kwh*3600/seconds))
+    return item.energy_kwh*3600/seconds;
+  // A legacy elapsed-time estimate is never equivalent to effective time.
+  if (item.average_power_source !== "sensor" || !valid(item.average_power_kw)) return null;
+  if (typeof item.average_power_covered_seconds === "number" && typeof seconds === "number" &&
+      seconds > 0 && item.average_power_covered_seconds/seconds < 0.25) return null;
+  return item.average_power_kw;
+}
+function chargeTrackDcForecast(history, start, target, fallbackMinutes) {
+  if (target <= start || !Number.isFinite(start) || !Number.isFinite(target)) return null;
+  const seen = new Set(), rows = [];
+  for (const row of history) {
+    const key = row?.session_id || row?.started_at;
+    if (!key || seen.has(key) || row.status !== "completed" || row.location_type !== "public" || row.charging_type !== "dc") continue;
+    seen.add(key);
+    if (row.dc_forecast_bands && typeof row.dc_forecast_bands === "object") rows.push(row);
+    if (rows.length >= 8) break;
+  }
+  let seconds=0, covered=0;
+  const fallbackRate=Number.isFinite(fallbackMinutes) ? fallbackMinutes*60/(target-start) : null;
+  for (let low=0; low<100; low+=5) {
+    const span=Math.min(target,low+5)-Math.max(start,low);
+    if (span<=0) continue;
+    const rates=rows.map(row=>row.dc_forecast_bands[String(low)]).filter(rate=>typeof rate==="number"&&Number.isFinite(rate)&&rate>=3&&rate<=600);
+    // Compare independent sessions; sparse or wildly inconsistent evidence
+    // falls back rather than presenting a false learned taper.
+    if (rates.length>=2 && Math.max(...rates)/Math.min(...rates)<=2.5) {
+      // Do not predict a faster pace than the observed/estimated current
+      // pace. A slower charger or cold battery can invalidate a prior curve.
+      seconds+=span*Math.max(chargeTrackMedian(rates), fallbackRate ?? 0);
+      covered+=span;
+    } else if (fallbackRate!==null) seconds+=span*fallbackRate;
+    else return null;
+  }
+  return covered>0 ? {minutes:seconds/60, coverage:covered/(target-start)} : null;
+}
 const STATE_SCENE_BASE = "/ev_charge_tracker/state-scenes/";
 // A document-level FontFace also works inside the card's shadow root.
 // Register once per module, outside the live rendering cycle.
@@ -1155,28 +1220,29 @@ class EVChargeTrackerCard extends HTMLElement {
       return `<div class="soc-progress" role="img" aria-label="${this._escape(scaleLabel)}"><div class="soc-progress-track"><span class="soc-progress-fill" style="width:${knownSoc ? value : 0}%">${initialSegment}</span></div>${marker}</div>`;
     };
 
-    // Use a recent rolling power average while charging. Completed sessions
-    // contribute a persisted average so the card can forecast while idle too.
+    // Actual elapsed intervals, not a vote per irregular sensor report.
     const nowMs = Date.now();
-    const recentPowerSamples = Array.isArray(current?.power_samples) ? current.power_samples.filter(sample => {
-      const at = Date.parse(sample?.at || "");
-      const kw = Number(sample?.power_kw);
-      return Number.isFinite(at) && nowMs - at >= 0 && nowMs - at <= 10 * 60 * 1000 &&
-        Number.isFinite(kw) && kw > 0.05 && kw <= 100;
-    }) : [];
-    const recentAveragePowerKw = recentPowerSamples.length
-      ? recentPowerSamples.reduce((sum, sample) => sum + Number(sample.power_kw), 0) / recentPowerSamples.length
-      : null;
+    const recentAveragePowerKw = chargeTrackRecentPower(current?.learning_power_samples?.length ? current.learning_power_samples : current?.power_samples, nowMs);
     const powerSourceMode = this._attr(e.history, "power_source_mode", "automatic");
-    const learnedPowerValues = (Array.isArray(history) ? history : [])
-      .filter(item => item?.status === "completed" && item.location_type !== "public" &&
-        (powerSourceMode !== "sensor" || !item.average_power_source || item.average_power_source === "sensor") &&
-        Number.isFinite(Number(item.average_power_kw)) &&
-        Number(item.average_power_kw) > 0.05 && Number(item.average_power_kw) <= 100)
-      .slice(0, 5).map(item => Number(item.average_power_kw));
-    const learnedAveragePowerKw = learnedPowerValues.length
-      ? learnedPowerValues.reduce((sum, value) => sum + value, 0) / learnedPowerValues.length
-      : null;
+    const historyRows = Array.isArray(history) ? history : [];
+    // Idle uses the most recent classified home charging type (AC by default).
+    // Unknown locations and public sessions cannot train the home model.
+    const lastDomestic = historyRows.find(item => item?.status === "completed" &&
+      item.location_type === "domestic" && ["ac","dc"].includes(item.charging_type));
+    const domesticKind = charging && !publicSession
+      ? (current?.charging_type === "dc" ? "dc" : "ac")
+      : (lastDomestic?.charging_type || "ac");
+    const seenHomeSessions = new Set();
+    const domesticRows = historyRows.filter(item => {
+      if (item?.status !== "completed" || item.location_type !== "domestic" || item.charging_type !== domesticKind) return false;
+      const key = item.session_id || item.started_at;
+      if (key && seenHomeSessions.has(key)) return false;
+      if (key) seenHomeSessions.add(key);
+      return true;
+    });
+    const learnedRows = domesticRows.map(item => ({ item, power: chargeTrackSessionPower(item, powerSourceMode) }))
+      .filter(row => row.power !== null).slice(0, 5);
+    const learnedAveragePowerKw = chargeTrackMedian(learnedRows.map(row => row.power));
     const manualPowerKw = Number(this._attr(e.history, "manual_power_kw", 7.4));
     const validManualPowerKw = Number.isFinite(manualPowerKw) && manualPowerKw > 0.05 && manualPowerKw <= 100
       ? manualPowerKw : null;
@@ -1189,27 +1255,76 @@ class EVChargeTrackerCard extends HTMLElement {
       ? "Potencia manual"
       : learnedAveragePowerKw !== null
         ? (powerSourceMode === "automatic" ? "Potencia aprendida" : "Potencia medida")
-        : (validManualPowerKw !== null ? "Potencia manual · respaldo" : "Pendiente de aprender");
+        : (powerSourceMode === "automatic" && validManualPowerKw !== null ? "Potencia manual · respaldo" : "Pendiente de aprender");
+    const usableLivePower = chargingPowerKw !== null && chargingPowerKw > 0.05 && chargingPowerKw <= 1000 ? chargingPowerKw : null;
     const effectivePowerKw = publicSession
-      ? (charging && chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : null)
+      ? (charging ? usableLivePower : null)
       : charging
       ? (powerSourceMode === "manual"
         ? validManualPowerKw
-        : (recentAveragePowerKw ?? (chargingPowerKw !== null && chargingPowerKw > 0.05 ? chargingPowerKw : (powerSourceMode === "automatic" ? validManualPowerKw : null))))
+        : (recentAveragePowerKw ?? usableLivePower ?? (powerSourceMode === "automatic" ? (learnedAveragePowerKw ?? validManualPowerKw) : null)))
       : (!current ? idlePowerKw : null);
-    // Forecast while actively charging or while genuinely idle. A completed
-    // session is historical: never replace its recorded progress with an idle
-    // forecast (or a "learn power" prompt).
     const canForecastWhileIdle = !current && !charging && !completedSession && ["idle", "disconnected", "connected"].includes(status);
-    const countdownCanRun = (charging || canForecastWhileIdle) && progressSoc !== null && validTargetSoc &&
-      targetSoc > progressSoc && validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null && effectivePowerKw > 0.05;
-    // Convert charger-side power to battery-side power before estimating the
-    // remaining time; charging losses must lengthen the countdown.
-    const countdownMinutes = countdownCanRun
-      ? (batteryCapacityKwh * (targetSoc - progressSoc) / 100) / (effectivePowerKw * chargingEfficiency) * 60
+    const forecastSoc = progressSoc ?? (validSocValue ? currentSoc : null);
+    const countdownEligible = (charging || canForecastWhileIdle) && forecastSoc !== null && validTargetSoc && targetSoc > forecastSoc;
+    const countdownCanRun = countdownEligible && validBatteryCapacity && validChargingEfficiency && effectivePowerKw !== null && effectivePowerKw > 0.05;
+    let countdownMinutes = countdownCanRun
+      ? (batteryCapacityKwh * (targetSoc - forecastSoc) / 100) / (effectivePowerKw * chargingEfficiency) * 60
       : null;
-    const countdownLabel = countdownCanRun && Number.isFinite(countdownMinutes)
-      ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}${forecastUsesOldValues ? " · Estimación con últimas lecturas" : ""}`
+    let forecastBasis = null;
+    // Learn net SOC/hour only from confirmed complete home AC sessions at
+    // comparable power. This avoids applying an assumed efficiency twice.
+    if (countdownEligible && !publicSession && domesticKind === "ac" && powerSourceMode !== "manual" && effectivePowerKw !== null) {
+      const rates = learnedRows.filter(row => (row.item.session_id || row.item.started_at) && Math.abs(row.power/effectivePowerKw-1) <= 0.15)
+        .map(row => row.item.forecast_ac_soc_rate)
+        .filter(rate => typeof rate === "number" && rate > 0 && rate <= 100);
+      if (rates.length >= 2 && !progressSocIsEstimated) {
+        countdownMinutes = (targetSoc-forecastSoc)/chargeTrackMedian(rates)*60;
+        forecastBasis = "Ritmo SOC observado · " + rates.length + " cargas AC";
+      }
+    }
+    if (countdownEligible && charging && !publicSession && socIsFresh && powerSourceMode !== "manual" &&
+        forecastBasis === null && usableLivePower !== null && typeof socRate === "number" && socRate > 0 && socRate <= 100) {
+      const rateAt = Date.parse(sourceTimestamp(e.soc_rate) || "");
+      const boundary = (current?.state_transitions || []).at(-1)?.at || current?.started_at;
+      if (Number.isFinite(rateAt) && nowMs-rateAt >= 0 && nowMs-rateAt <= 180000 && rateAt >= Date.parse(boundary || "")) {
+        countdownMinutes = (targetSoc-forecastSoc)/socRate*60;
+        forecastBasis = "Ritmo SOC observado · carga doméstica actual";
+      }
+    }
+    let publicObservedRate = null;
+    if (countdownEligible && publicSession && socIsFresh && usableLivePower !== null &&
+        typeof socRate === "number" && socRate > 0 && socRate <= (current?.charging_type === "dc" ? 1200 : 100)) {
+      const rateAt = Date.parse(sourceTimestamp(e.soc_rate) || "");
+      if (Number.isFinite(rateAt) && nowMs-rateAt >= 0 && nowMs-rateAt <= 180000 && rateAt >= Date.parse(current.public_curve_segment_started_at || current.started_at || "")) {
+        publicObservedRate = socRate;
+        countdownMinutes = (targetSoc-forecastSoc)/publicObservedRate*60;
+        forecastBasis = "Ritmo SOC observado · carga actual";
+      }
+    }
+    // DC charging is not constant power. Use SOC bands observed in at least
+    // two independent public DC sessions. Uncovered bands retain the explicitly
+    // labelled constant-power approximation, never an invented taper curve.
+    if (countdownEligible && publicSession && current?.charging_type === "dc" && socIsFresh && usableLivePower !== null) {
+      const dc = chargeTrackDcForecast(historyRows, forecastSoc, targetSoc, countdownMinutes);
+      if (dc !== null) {
+        countdownMinutes = dc.minutes;
+        forecastBasis = "Curva DC histórica · " + Math.round(dc.coverage*100) + "% del recorrido observado" + (dc.coverage < 0.999 ? " · resto a ritmo actual" : "") + " · adaptada al ritmo actual";
+      } else if (countdownMinutes !== null) {
+        forecastBasis = (publicObservedRate !== null ? "Ritmo SOC actual constante" : "Potencia actual constante") + " · puede variar al subir el SOC";
+      }
+    }
+    if (countdownMinutes !== null && forecastBasis === null && charging && !publicSession) {
+      if (powerSourceMode === "manual") forecastBasis = "Potencia manual";
+      else if (recentAveragePowerKw !== null) forecastBasis = "Potencia media reciente";
+      else if (usableLivePower !== null) {
+        const powerAt = Date.parse(sourceTimestamp(e.power) || "");
+        forecastBasis = Number.isFinite(powerAt) && nowMs-powerAt <= 180000 && nowMs>=powerAt ? "Potencia actual" : "Última potencia conocida · estimación";
+      } else forecastBasis = learnedAveragePowerKw !== null ? "Potencia habitual · respaldo" : "Potencia manual · respaldo";
+    }
+    const forecastAvailable = countdownEligible && Number.isFinite(countdownMinutes) && countdownMinutes >= 0;
+    const countdownLabel = forecastAvailable
+      ? `${progressSocIsEstimated ? "Progreso estimado por energía · " : ""}⏱ ${this._duration(countdownMinutes)} restantes${progressSocIsEstimated ? " · SOC estimado" : (!charging ? " · Potencia habitual" : "")}${forecastUsesOldValues ? " · Estimación con últimas lecturas" : ""}${forecastBasis ? " · " + forecastBasis : ""}`
       : current && !charging ? "En pausa"
         : validTargetSoc && progressSoc !== null && progressSoc >= targetSoc ? (socIsFresh && targetConfirmed ? "Objetivo alcanzado" : "Objetivo según última lectura · pendiente de confirmar")
           : charging ? "Calculando tiempo restante…"
@@ -1799,7 +1914,7 @@ class EVChargeTrackerCard extends HTMLElement {
           </section>` : ""}
           ${!current && !completedSession && ["idle", "disconnected", "connected"].includes(status) ? `<section class="latest forecast-panel" aria-label="Previsión de próxima carga">
             <div class="latest-heading">
-              <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión hasta tu objetivo de batería</div></div>
+              <div><div class="section-title">Próxima carga</div><div class="chart-subtitle">Previsión doméstica ${domesticKind.toUpperCase()} hasta tu objetivo de batería</div></div>
               <span class="session-state">${noChargeConfirmed ? "NO NECESITA CARGA" : idleTargetReachedOnLastReading ? "POR CONFIRMAR" : "EN ESPERA"}</span>
             </div>
             <div class="rings rings-compact" aria-label="Estado de batería">${this._socRing(validSocValue ? currentSoc : null, validSocValue && !socIsFresh ? "Último SOC" : "Batería actual")}${this._socRing(validTargetSoc ? targetSoc : null, validTargetSoc && !targetIsFresh ? "Último objetivo" : "Objetivo")}</div>
@@ -1808,8 +1923,8 @@ class EVChargeTrackerCard extends HTMLElement {
               ${socTargetBar(validSocValue ? currentSoc : null, socIsFresh ? "Batería actual" : "Último SOC")}
               <div class="forecast-time">
                 <span class="forecast-caption">TIEMPO ESTIMADO DE CARGA</span>
-                <strong>${countdownCanRun && Number.isFinite(countdownMinutes) ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
-                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : noChargeConfirmed ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : idleTargetReachedOnLastReading ? "Según la última lectura, se alcanzó el objetivo. Actualiza los datos para confirmar si necesitas cargar." : countdownCanRun && Number.isFinite(countdownMinutes) ? (forecastUsesOldValues ? "Estimación usando el último SOC disponible y el objetivo conocido. Los datos pueden haber cambiado." : "Estimación según la potencia de carga indicada.") : !validSocValue ? "No hay una lectura válida de batería." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
+                <strong>${forecastAvailable ? this._duration(countdownMinutes) + " restantes" : "—"}</strong>
+                <span class="soc-progress-label">${this._escape(!targetSocConfigured || !validTargetSoc ? "Configura un objetivo de batería válido." : noChargeConfirmed ? "No es necesario cargar: ya has alcanzado o superado tu objetivo." : idleTargetReachedOnLastReading ? "Según la última lectura, se alcanzó el objetivo. Actualiza los datos para confirmar si necesitas cargar." : forecastAvailable ? ((forecastBasis || "Estimación según la potencia de carga indicada.") + (forecastUsesOldValues ? " · Últimas lecturas disponibles; los datos pueden haber cambiado." : "")) : !validSocValue ? "No hay una lectura válida de batería." : !validBatteryCapacity ? "Configura la capacidad útil de la batería." : !validChargingEfficiency ? "Revisa la eficiencia de carga configurada." : !idlePowerKw ? "Configura una potencia manual o espera a que ChargeTrack aprenda de una sesión válida." : "No se puede calcular la previsión con los datos actuales.")}</span>
                 ${targetAgeNote ? `<span class="soc-progress-label">${this._escape(targetAgeNote)}</span>` : ""}
                 <span class="forecast-power">${idlePowerSourceLabel}: <strong>${idlePowerKw !== null ? this._fmt(idlePowerKw,2,true) + " kW" : "Pendiente de configurar"}</strong></span>
               </div>

@@ -34,7 +34,8 @@ from .public_session import (
     public_stop_is_confirmed,
     public_stop_is_stable,
 )
-from .session_state import normalize_session_state
+from .session_state import normalize_session_state, session_duration_summary
+from .charging_forecast import measured_power_average, observed_dc_bands, MAX_POWER_KW
 from .public_charging import (
     add_public_power_sample,
     estimate_public_battery_gain_kwh,
@@ -618,6 +619,9 @@ class EVChargeCoordinator(DataUpdateCoordinator):
                 changed = True
 
             if record is not self.data.get("session"):
+                if record.get("location_type") == "public" and record.get("status") == "completed" and "dc_forecast_bands" not in record and record.get("curve_samples"):
+                    record["dc_forecast_bands"] = observed_dc_bands(record)
+                    changed = True
                 # Raw samples are allocation inputs only while a session is
                 # active. Completed records keep their compact tariff totals.
                 for key in ("power_samples", "price_samples"):
@@ -2067,6 +2071,7 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
+        session["dc_forecast_bands"] = observed_dc_bands(session)
         record = dict(session)
         record["session_id"] = record["started_at"]
         self.data["latest"] = record
@@ -4352,68 +4357,27 @@ class EVChargeCoordinator(DataUpdateCoordinator):
             getattr(self, "config", {}).get(CONF_BATTERY_REFERENCE_CAPACITY_KWH),
         )
         self.data["categorized_energy_efficiency"] = session["categorized_energy_efficiency"]
-        # Learn effective charging power using a time-weighted trapezoidal
-        # average. Ignore zero/near-zero samples (pauses) and long gaps so a
-        # stale reading cannot distort the profile.
+        # Measured positive intervals and complete meter/effective-time estimates
+        # are different evidence. Do not use total connected time as charge time.
         power_samples = session.get("learning_power_samples") or session.get("power_samples") or []
-        parsed_power_samples = []
-        for item in power_samples:
-            if not isinstance(item, dict):
-                continue
-            power = _number(item.get("power_kw"))
-            try:
-                observed_at = datetime.fromisoformat(item.get("at") or "")
-                if observed_at.tzinfo is None:
-                    observed_at = observed_at.replace(tzinfo=timezone.utc)
-                else:
-                    observed_at = observed_at.astimezone(timezone.utc)
-            except (TypeError, ValueError, OverflowError):
-                continue
-            if power is not None and 0 <= power <= 100:
-                parsed_power_samples.append((observed_at, power))
-        parsed_power_samples.sort(key=lambda sample: sample[0])
-        weighted_power_hours = 0.0
-        charging_hours = 0.0
-        for (start_at, start_power), (end_at, end_power) in zip(
-            parsed_power_samples, parsed_power_samples[1:]
-        ):
-            elapsed_seconds = (end_at - start_at).total_seconds()
-            # Both endpoints must be actively charging. A recorded zero-power
-            # sample breaks the interval so pauses cannot inflate the average.
-            if 0 < elapsed_seconds <= 600 and start_power > 0.05 and end_power > 0.05:
-                elapsed_hours = elapsed_seconds / 3600
-                weighted_power_hours += (
-                    (start_power + end_power) / 2
-                ) * elapsed_hours
-                charging_hours += elapsed_hours
-        if (
-            session.get("energy_valid")
-            and len([sample for sample in parsed_power_samples if sample[1] > 0.05]) >= 3
-            and charging_hours > 0
-        ):
-            session["average_power_kw"] = round(
-                weighted_power_hours / charging_hours, 3
-            )
+        average, coverage = measured_power_average(power_samples)
+        if average is not None:
+            session["average_power_kw"] = average
             session["average_power_source"] = "sensor"
-        # When no usable instantaneous power profile exists, automatic mode can
-        # learn an effective session-average from delivered energy / wall time.
-        # This is deliberately labelled as an estimate: pauses are included.
+            session["average_power_covered_seconds"] = coverage
+        duration = session_duration_summary(session)
         if (
-            "average_power_kw" not in session
+            average is None
             and self.config.get(CONF_POWER_SOURCE_MODE, POWER_SOURCE_AUTOMATIC) == POWER_SOURCE_AUTOMATIC
-            and session.get("energy_valid")
+            and session.get("energy_valid") and session.get("energy_meter_complete") is True
+            and duration["duration_basis"] == "effective"
         ):
-            try:
-                started = datetime.fromisoformat(session.get("started_at") or "")
-                ended = datetime.fromisoformat(session.get("ended_at") or "")
-                elapsed_hours = (ended - started).total_seconds() / 3600
-                delivered_kwh = _number(session.get("energy_kwh"))
-                estimated_power = delivered_kwh / elapsed_hours if delivered_kwh is not None and elapsed_hours > 0 else None
-            except (TypeError, ValueError, OverflowError):
-                estimated_power = None
-            if estimated_power is not None and 0.05 < estimated_power <= 100:
+            seconds = duration["effective_duration_seconds"]
+            delivered_kwh = _number(session.get("energy_kwh"))
+            estimated_power = delivered_kwh * 3600 / seconds if delivered_kwh is not None and seconds > 0 else None
+            if estimated_power is not None and 0.05 < estimated_power <= MAX_POWER_KW:
                 session["average_power_kw"] = round(estimated_power, 3)
-                session["average_power_source"] = "energy_time_estimate"
+                session["average_power_source"] = "energy_effective_time_estimate"
         # Raw telemetry is only needed while allocating the active session.
         # Keep the compact tariff result, not thousands of power samples, in history.
         session.pop("power_samples", None)
